@@ -463,6 +463,10 @@
     <string name="calendar_day_selected">Selected</string>
     <string name="calendar_day_booked">Booked</string>
     <string name="calendar_legend_booked">Booked by a renter: cannot be offered</string>
+    <string name="calendar_day_requested_by_you">Requested by you</string>
+    <string name="calendar_day_booked_by_you">Booked by you</string>
+    <string name="calendar_legend_requested_by_you">Requested by you: waiting for the lender</string>
+    <string name="calendar_legend_booked_by_you">Booked by you</string>
     <string name="calendar_day_range_start">Start of a range. Tap another day to select the days in between.</string>
     <string name="calendar_day_selected_range_start">Selected, and start of a range. Tap another day to select the days in between.</string>
     <!-- Lower case: TalkBack reads it after "Double-tap and hold to". -->
@@ -544,6 +548,9 @@
 
     <!-- Booking requests received by a lender -->
     <string name="listing_detail_booking_requests">Booking requests</string>
+    <string name="listing_detail_own_bookings">Your requests: %1$s</string>
+    <string name="listing_detail_own_booking_waiting">waiting</string>
+    <string name="listing_detail_own_booking_confirmed">confirmed</string>
     <string name="received_requests_title">Booking requests</string>
     <string name="received_requests_empty">No one has requested this listing yet.</string>
     <string name="received_requests_waiting">Waiting for your answer</string>

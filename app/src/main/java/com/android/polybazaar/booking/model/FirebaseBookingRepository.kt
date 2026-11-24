@@ -207,6 +207,19 @@ class FirebaseBookingRepository(
     awaitClose { listener.remove() }
   }
 
+  override suspend fun getRenterBookingsForListing(listingId: String): List<Booking> {
+    val uid = signedInUid("Sign in to read bookings")
+    // Both equalities: the renter's own bookings, which the rules let them read, on this listing.
+    return firestore
+        .collection(BOOKINGS)
+        .whereEqualTo("renterUid", uid)
+        .whereEqualTo("listingId", listingId)
+        .get()
+        .await()
+        .documents
+        .map { it.toBooking() }
+  }
+
   override suspend fun cancelBooking(booking: Booking, onWriteFailure: (Exception) -> Unit) {
     signedInUid("Sign in to cancel a booking")
     if (booking.status != BookingStatus.CONFIRMED) {

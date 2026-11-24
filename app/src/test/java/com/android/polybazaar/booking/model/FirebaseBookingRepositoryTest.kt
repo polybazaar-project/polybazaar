@@ -683,6 +683,25 @@ class FirebaseBookingRepositoryTest {
   }
 
   @Test
+  fun getRenterBookingsForListing_queriesTheSignedInRentersBookingsOnThatListing() = runTest {
+    val onListing = mock<Query>()
+    whenever(renterQuery.whereEqualTo("listingId", "listing")).thenReturn(onListing)
+    whenever(onListing.get()).thenReturn(Tasks.forResult(snapshot))
+    whenever(snapshot.documents).thenReturn(listOf(stored))
+    whenever(stored.id).thenReturn("b1")
+    whenever(stored.getString("listingId")).thenReturn("listing")
+    whenever(stored.getString("renterUid")).thenReturn("renter")
+    whenever(stored.getString("lenderUid")).thenReturn("lender")
+    whenever(stored.get("days")).thenReturn(listOf(LocalDate.of(2026, 12, 31).toEpochDay()))
+    whenever(stored.getString("status")).thenReturn("REQUESTED")
+
+    val bookings = repository.getRenterBookingsForListing("listing")
+
+    assertEquals(listOf("b1"), bookings.map { it.id })
+    assertEquals(setOf(LocalDate.of(2026, 12, 31)), bookings.single().days)
+  }
+
+  @Test
   fun getBookingsForLenderQueriesTheSignedInLenderAndDecodesBookings() = runTest {
     whenever(allLenderQuery.get()).thenReturn(Tasks.forResult(snapshot))
     whenever(snapshot.documents).thenReturn(listOf(stored))

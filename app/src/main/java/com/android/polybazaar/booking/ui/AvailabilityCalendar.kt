@@ -76,7 +76,11 @@ internal enum class CalendarDayState {
   /** Chosen by the user of this calendar. */
   SELECTED,
   /** Booked by a renter, so it cannot be offered or chosen (#399). A mark, see [isMark]. */
-  BOOKED;
+  BOOKED,
+  /** Already requested by the renter choosing, waiting for an answer (#401). A mark. */
+  REQUESTED_BY_YOU,
+  /** In a confirmed booking of the renter choosing (#401). A mark. */
+  BOOKED_BY_YOU;
 
   /** Whether the day can be tapped, to choose it or to unchoose it. */
   val canBeChosen: Boolean
@@ -87,7 +91,7 @@ internal enum class CalendarDayState {
    * ([CalendarLegend]), rather than only whether it can be chosen.
    */
   val isMark: Boolean
-    get() = this == BOOKED
+    get() = this == BOOKED || this == REQUESTED_BY_YOU || this == BOOKED_BY_YOU
 }
 
 /**
@@ -337,8 +341,8 @@ private fun DayCell(
           color = dayTextColor(state, isRangeAnchor),
           fontSize = 14.sp,
           fontWeight = if (state == CalendarDayState.SELECTED) FontWeight.Bold else null,
-          // A marked day is told apart without colour too: crossed out.
-          textDecoration = if (state.isMark) TextDecoration.LineThrough else null,
+          // A day booked by someone else is told apart without colour too: crossed out.
+          textDecoration = state.markDecoration,
           // The cell already says the full date.
           modifier = Modifier.clearAndSetSemantics {},
       )
@@ -370,7 +374,9 @@ private fun dayTextColor(state: CalendarDayState, isRangeAnchor: Boolean): Color
       state == CalendarDayState.SELECTED -> Color.White
       // The start of a range sits on a light circle, where a selected day's white would not show.
       isRangeAnchor -> AuthColors.Accent
-      state.isMark -> AuthColors.TextSecondary
+      state == CalendarDayState.BOOKED -> AuthColors.TextSecondary
+      // The renter's own days, on a light accent circle.
+      state.isMark -> AuthColors.Accent
       state == CalendarDayState.DISABLED -> AuthColors.TextSecondary.copy(alpha = 0.45f)
       state == CalendarDayState.SELECTABLE -> AuthColors.TextPrimary
       else -> Color.White
@@ -381,6 +387,8 @@ private val CalendarDayState.labelRes: Int
   get() =
       when (this) {
         CalendarDayState.BOOKED -> R.string.calendar_day_booked
+        CalendarDayState.REQUESTED_BY_YOU -> R.string.calendar_day_requested_by_you
+        CalendarDayState.BOOKED_BY_YOU -> R.string.calendar_day_booked_by_you
         else -> R.string.calendar_day_unavailable
       }
 
@@ -389,12 +397,23 @@ private val CalendarDayState.legendRes: Int
   get() =
       when (this) {
         CalendarDayState.BOOKED -> R.string.calendar_legend_booked
+        CalendarDayState.REQUESTED_BY_YOU -> R.string.calendar_legend_requested_by_you
+        CalendarDayState.BOOKED_BY_YOU -> R.string.calendar_legend_booked_by_you
         else -> R.string.calendar_day_unavailable
       }
 
 /** The circle behind a marked day. */
 private val CalendarDayState.markColor: Color
-  get() = AuthColors.Outline
+  get() =
+      when (this) {
+        CalendarDayState.REQUESTED_BY_YOU -> AuthColors.AccentContainer
+        CalendarDayState.BOOKED_BY_YOU -> AuthColors.Accent.copy(alpha = 0.3f)
+        else -> AuthColors.Outline
+      }
+
+/** A day booked by someone else is crossed out; the renter's own days are not. */
+private val CalendarDayState.markDecoration: TextDecoration?
+  get() = if (this == CalendarDayState.BOOKED) TextDecoration.LineThrough else null
 
 /**
  * What each of the [marks] shown in the calendar means: a sample day drawn as the calendar draws
@@ -421,7 +440,7 @@ internal fun CalendarLegend(marks: Set<CalendarDayState>, modifier: Modifier = M
                   text = "1",
                   color = dayTextColor(mark, isRangeAnchor = false),
                   fontSize = 11.sp,
-                  textDecoration = TextDecoration.LineThrough,
+                  textDecoration = mark.markDecoration,
               )
             }
             Text(
