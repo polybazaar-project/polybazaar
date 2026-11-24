@@ -34,6 +34,7 @@ import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.PendingListingQueue
 import com.android.polybazaar.listing.model.PhotoStorage
+import com.android.polybazaar.listing.model.withDates
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.model.LocationRepository
@@ -67,6 +68,9 @@ import kotlinx.coroutines.launch
  * @property suggestedPoint where the map picker opens: the chosen location, else the lender's
  *   position once found, else EPFL.
  * @property availableDates the days the owner offers the listing on, chosen in the calendar.
+ * @property bookedDates the edited listing's days to come that renters booked (#399). Shown in the
+ *   calendar, they can never be offered: [availableDates] never holds one. The form never saves
+ *   them, only the booking flow changes them.
  * @property today the day earlier days cannot be offered from, for the calendar to use as well.
  *   Always given, so that building a state never reads the clock.
  * @property isLoading true while the edited listing is being loaded into the form.
@@ -101,6 +105,7 @@ data class ListingFormUiState(
     val locationNameSuggested: Boolean = false,
     val suggestedPoint: Coordinates = Campus.EPFL.centre,
     val availableDates: Set<LocalDate> = emptySet(),
+    val bookedDates: Set<LocalDate> = emptySet(),
     val isLoading: Boolean = false,
     val loadError: AppError? = null,
     val savedListing: Listing? = null,
@@ -175,8 +180,8 @@ private fun showAmountError(touched: Boolean, input: String, max: Double = MAX_P
     touched && input.isNotEmpty() && parsePrice(input, max) == null
 
 /**
- * The form filled with the saved [listing], ready to edit. Its available days before [today] are
- * left out: they can no longer be offered, and the calendar could not show them to remove them.
+ * The form filled with the saved [listing], ready to edit. Its available and booked days before
+ * [today] are left out: they can no longer be offered, and the calendar could not show them.
  */
 private fun formFor(listing: Listing, today: LocalDate) =
     ListingFormUiState(
@@ -193,7 +198,8 @@ private fun formFor(listing: Listing, today: LocalDate) =
         location = listing.location,
         suggestedPoint =
             listing.location?.let { Coordinates(it.latitude, it.longitude) } ?: Campus.EPFL.centre,
-        availableDates = upcomingDays(listing.availableDates, today),
+        availableDates = upcomingDays(listing.availableDates - listing.bookedDates, today),
+        bookedDates = upcomingDays(listing.bookedDates, today),
         today = today,
     )
 
@@ -305,8 +311,11 @@ class ListingFormViewModel(
               loadedListing = listing
               // The owner's edit made offline, until it is saved, is what they edit again.
               val queuedEdit = queuedChange()?.takeIf { it.ownerUid == listing.ownerUid }?.edit
+              // Its booked days come from the listing just read: only bookings change them, and
+              // the queue does not keep them (#399).
+              val edited = queuedEdit?.let { it.withDates(it.availableDates, listing.bookedDates) }
               updateState {
-                formFor(queuedEdit ?: listing, today())
+                formFor(edited ?: listing, today())
                     .copy(
                         isLoading = true,
                         isOnline = it.isOnline,
@@ -364,7 +373,10 @@ class ListingFormViewModel(
   fun selectCategory(category: ListingCategory) = changeForm { it.copy(category = category) }
 
   /** Replaces the days the listing is offered on with those chosen in the calendar. */
-  fun updateAvailableDates(days: Set<LocalDate>) = changeForm { it.copy(availableDates = days) }
+  fun updateAvailableDates(days: Set<LocalDate>) = changeForm {
+    // A booked day cannot be offered again (#399); the calendar does not let it be chosen either.
+    it.copy(availableDates = days - it.bookedDates)
+  }
 
   /**
    * Opens the map picker where the lender is, when the form has no location yet. If their position
@@ -643,6 +655,7 @@ class ListingFormViewModel(
     const val PHOTOS = "photos"
     const val MAX_RENTAL_DAYS = "maxRentalDays"
     const val AVAILABLE_DATES = "availableDates"
+    const val BOOKED_DATES = "bookedDates"
     const val LOCATION_LATITUDE = "locationLatitude"
     const val LOCATION_LONGITUDE = "locationLongitude"
     const val LOCATION_NAME = "locationName"
@@ -680,6 +693,7 @@ class ListingFormViewModel(
       set(SUGGESTED_LONGITUDE, state.suggestedPoint.longitude)
       // As days since 1970: a LongArray survives the app being killed, a set of dates might not.
       set(AVAILABLE_DATES, state.availableDates.map { it.toEpochDay() }.toLongArray())
+      set(BOOKED_DATES, state.bookedDates.map { it.toEpochDay() }.toLongArray())
     }
 
     /** The saved location, or null when the form had none. */
@@ -722,6 +736,11 @@ class ListingFormViewModel(
             availableDates =
                 upcomingDays(
                     get<LongArray>(AVAILABLE_DATES)?.map(LocalDate::ofEpochDay)?.toSet().orEmpty(),
+                    today,
+                ),
+            bookedDates =
+                upcomingDays(
+                    get<LongArray>(BOOKED_DATES)?.map(LocalDate::ofEpochDay)?.toSet().orEmpty(),
                     today,
                 ),
             today = today,

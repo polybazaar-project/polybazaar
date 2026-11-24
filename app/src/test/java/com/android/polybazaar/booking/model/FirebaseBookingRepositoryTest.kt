@@ -13,7 +13,6 @@ import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.EventListener
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
@@ -22,6 +21,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Transaction
+import com.google.firebase.firestore.WriteBatch
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +37,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -694,12 +695,89 @@ class FirebaseBookingRepositoryTest {
     )
   }
 
+  /** A waiting request, stored as "booking-id": cancelling it gives no day back. */
+  private val waiting = booking.copy(id = "booking-id")
+
+  @Test
+  fun cancelBookingOfAConfirmedBooking_givesItsDaysBackToTheListing_inTheSameQueuedWrite() =
+      runTest {
+        val batch = mock<WriteBatch>()
+        whenever(firestore.batch()).thenReturn(batch)
+        whenever(batch.update(any<DocumentReference>(), any<String>(), any())).thenReturn(batch)
+        whenever(batch.update(any<DocumentReference>(), any<Map<String, Any>>())).thenReturn(batch)
+        val pendingWrite = TaskCompletionSource<Void>()
+        whenever(batch.commit()).thenReturn(pendingWrite.task)
+        val listings = mock<CollectionReference>()
+        val listing = mock<DocumentReference>()
+        whenever(firestore.collection("listings")).thenReturn(listings)
+        whenever(listings.document("listing")).thenReturn(listing)
+        var reported: Exception? = null
+
+        withTimeout(1_000) {
+          repository.cancelBooking(waiting.copy(status = BookingStatus.CONFIRMED)) { reported = it }
+        }
+
+        verify(batch).update(document, "status", "CANCELLED")
+        val moved = argumentCaptor<Map<String, Any>>()
+        verify(batch).update(eq(listing), moved.capture())
+        assertEquals("booking-id", moved.firstValue["bookingId"])
+        val days =
+            listOf(LocalDate.of(2026, 12, 31).toEpochDay(), LocalDate.of(2027, 1, 2).toEpochDay())
+        assertEquals(days, fieldValueElements(moved.firstValue.getValue("availableDates")).sorted())
+        assertEquals(days, fieldValueElements(moved.firstValue.getValue("bookedDates")).sorted())
+        // Queued, not awaited: it also works offline. A later refusal still reaches the caller.
+        assertTrue(!pendingWrite.task.isComplete)
+        val refused = IllegalStateException("refused")
+        pendingWrite.setException(refused)
+        assertSame(refused, reported)
+      }
+
+  @Test
+  fun cancelBookingOfAConfirmedBooking_onADeletedListing_cancelsItWithoutGivingDaysBack() =
+      runTest {
+        val batch = mock<WriteBatch>()
+        whenever(firestore.batch()).thenReturn(batch)
+        whenever(batch.update(any<DocumentReference>(), any<String>(), any())).thenReturn(batch)
+        whenever(batch.update(any<DocumentReference>(), any<Map<String, Any>>())).thenReturn(batch)
+        val batchWrite = TaskCompletionSource<Void>()
+        whenever(batch.commit()).thenReturn(batchWrite.task)
+        val statusWrite = TaskCompletionSource<Void>()
+        whenever(document.update("status", "CANCELLED")).thenReturn(statusWrite.task)
+        val listings = mock<CollectionReference>()
+        whenever(firestore.collection("listings")).thenReturn(listings)
+        whenever(listings.document("listing")).thenReturn(mock<DocumentReference>())
+        var reported: Exception? = null
+
+        repository.cancelBooking(waiting.copy(status = BookingStatus.CONFIRMED)) { reported = it }
+        verify(document, never()).update("status", "CANCELLED")
+        // The listing is gone, so its update fails the whole batch.
+        batchWrite.setException(
+            FirebaseFirestoreException("no listing", FirebaseFirestoreException.Code.NOT_FOUND)
+        )
+
+        verify(document).update("status", "CANCELLED")
+        assertNull(reported)
+        // A refusal of the status alone still reaches the caller.
+        val refused = IllegalStateException("refused")
+        statusWrite.setException(refused)
+        assertSame(refused, reported)
+      }
+
+  /** The epoch days an arrayUnion or arrayRemove holds; the SDK keeps them package-private. */
+  private fun fieldValueElements(value: Any): List<Long> =
+      value.javaClass
+          .getDeclaredMethod("getElements")
+          .apply { isAccessible = true }
+          .invoke(value)
+          .let { it as List<*> }
+          .map { it as Long }
+
   @Test
   fun cancelBookingQueuesOfflineWriteWithoutWaitingForServer() = runTest {
     val pendingWrite = TaskCompletionSource<Void>()
     whenever(document.update("status", "CANCELLED")).thenReturn(pendingWrite.task)
 
-    withTimeout(1_000) { repository.cancelBooking("booking-id") }
+    withTimeout(1_000) { repository.cancelBooking(waiting) }
 
     assertTrue(!pendingWrite.task.isComplete)
     verify(document).update("status", "CANCELLED")
@@ -714,7 +792,7 @@ class FirebaseBookingRepositoryTest {
         FirebaseBookingRepository(firestore, auth, journal = journal) { reportedFailure = it }
     var reportedToCaller: Exception? = null
 
-    repository.cancelBooking("booking-id", onWriteFailure = { reportedToCaller = it })
+    repository.cancelBooking(waiting, onWriteFailure = { reportedToCaller = it })
     val failure = IllegalStateException("Write rejected")
     pendingWrite.setException(failure)
 
@@ -729,7 +807,7 @@ class FirebaseBookingRepositoryTest {
     var logged: Exception? = null
     val repository = FirebaseBookingRepository(firestore, auth, journal = journal) { logged = it }
 
-    repository.cancelBooking("booking-id")
+    repository.cancelBooking(waiting)
     val failure = IllegalStateException("Write rejected")
     pendingWrite.setException(failure)
 
@@ -740,7 +818,7 @@ class FirebaseBookingRepositoryTest {
   fun cancelBookingRejectsSignedOutUser() = runTest {
     whenever(auth.currentUser).thenReturn(null)
 
-    val error = runCatching { repository.cancelBooking("booking-id") }.exceptionOrNull()
+    val error = runCatching { repository.cancelBooking(waiting) }.exceptionOrNull()
 
     assertTrue(error is FirebaseFirestoreException)
     assertEquals(
@@ -817,19 +895,21 @@ class FirebaseBookingRepositoryTest {
 
     repository.acceptBooking(accepted)
 
-    val removed = argumentCaptor<Any>()
+    val moved = argumentCaptor<Map<String, Any>>()
     inOrder(transaction) {
       // Every read before the first write, as a transaction requires.
       verify(transaction).get(bookingDocument("overlapping"))
       verify(transaction).update(bookingDocument("accepted"), "status", "CONFIRMED")
       verify(transaction).update(bookingDocument("overlapping"), "status", "DECLINED")
-      verify(transaction).update(eq(listing), eq("availableDates"), removed.capture())
+      verify(transaction).update(eq(listing), moved.capture())
     }
+    // The days move from the offered ones to the booked ones, and the listing names the booking.
     // FieldValue has no equals: its elements are read instead, the stored epoch days.
-    assertEquals(
-        listOf(LocalDate.of(2026, 12, 1).toEpochDay(), LocalDate.of(2026, 12, 2).toEpochDay()),
-        arrayRemoveElements(removed.firstValue as FieldValue).map { it as Long }.sorted(),
-    )
+    val days =
+        listOf(LocalDate.of(2026, 12, 1).toEpochDay(), LocalDate.of(2026, 12, 2).toEpochDay())
+    assertEquals(days, fieldValueElements(moved.firstValue.getValue("availableDates")).sorted())
+    assertEquals(days, fieldValueElements(moved.firstValue.getValue("bookedDates")).sorted())
+    assertEquals("accepted", moved.firstValue["bookingId"])
     verify(transaction, never()).update(eq(bookingDocument("elsewhere")), any<String>(), any())
     verify(transaction, never()).update(eq(bookingDocument("answered")), any<String>(), any())
   }
@@ -894,11 +974,6 @@ class FirebaseBookingRepositoryTest {
     verify(transaction).update(bookingDocument("current"), "status", "DECLINED")
     verify(transaction, never()).update(eq(bookingDocument("finished")), any<String>(), any())
   }
-
-  /** The elements of an arrayRemove, which the SDK keeps package-private. */
-  private fun arrayRemoveElements(value: FieldValue): List<*> =
-      value.javaClass.getDeclaredMethod("getElements").apply { isAccessible = true }.invoke(value)
-          as List<*>
 
   @Test
   fun acceptBookingFailsWhenTheWriteIsRefused() = runTest {

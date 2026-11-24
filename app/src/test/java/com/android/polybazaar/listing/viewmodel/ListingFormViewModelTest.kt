@@ -804,6 +804,49 @@ class ListingFormViewModelTest {
     assertEquals(7, restored.uiState.value.maxRentalDays)
   }
 
+  /**
+   * [storedItem] offered on the 3rd and 4th day from [today] and booked on the 1st and 2nd, and on
+   * the day before today. A function: [today] is declared further down, so a property would read it
+   * before it is set.
+   */
+  private fun bookedItem() =
+      storedItem.copy(
+          availableDates = setOf(today.plusDays(3), today.plusDays(4)),
+          bookedDates = setOf(today.minusDays(1), today.plusDays(1), today.plusDays(2)),
+      )
+
+  /** An edit form for [bookedItem], after its load has finished. */
+  private fun bookedEditForm(handle: SavedStateHandle = savedStateHandle): ListingFormViewModel {
+    repository.storedListing = bookedItem()
+    return newForm("l1", handle) { today }.also { testDispatcher.scheduler.advanceUntilIdle() }
+  }
+
+  @Test
+  fun edit_showsTheBookedDaysToCome_apartFromTheOfferedOnes() = runTest {
+    val state = bookedEditForm().uiState.value
+
+    assertEquals(setOf(today.plusDays(1), today.plusDays(2)), state.bookedDates)
+    assertEquals(setOf(today.plusDays(3), today.plusDays(4)), state.availableDates)
+  }
+
+  @Test
+  fun edit_aBookedDayCannotBeOffered() = runTest {
+    val form = bookedEditForm()
+
+    form.updateAvailableDates(setOf(today.plusDays(1), today.plusDays(3), today.plusDays(5)))
+
+    assertEquals(setOf(today.plusDays(3), today.plusDays(5)), form.uiState.value.availableDates)
+  }
+
+  @Test
+  fun edit_theBookedDaysSurviveTheAppBeingKilled() = runTest {
+    bookedEditForm()
+
+    val restored = bookedEditForm(afterAppKilled(savedStateHandle))
+
+    assertEquals(setOf(today.plusDays(1), today.plusDays(2)), restored.uiState.value.bookedDates)
+  }
+
   // The security rules refuse a type change, so the form does not offer it.
   @Test
   fun edit_cannotChangeTheType() = runTest {
@@ -1905,6 +1948,27 @@ class ListingFormViewModelTest {
     assertEquals(storedItem, change.base)
     assertEquals(uris(1), photoStorage.deleted)
     assertEquals("Final drill", editViewModel.uiState.value.title)
+  }
+
+  @Test
+  fun edit_fromAQueuedEdit_takesTheBookedDaysFromTheListingRead() = runTest {
+    // The queue keeps the edit without booked days, and one of its offered days was booked since.
+    pendingQueue.enqueueChange(
+        "l1",
+        null,
+        edit =
+            storedItem.copy(
+                title = "Queued drill",
+                availableDates = setOf(today.plusDays(1), today.plusDays(3)),
+            ),
+        base = storedItem,
+    )
+
+    val state = bookedEditForm().uiState.value
+
+    assertEquals("Queued drill", state.title)
+    assertEquals(setOf(today.plusDays(1), today.plusDays(2)), state.bookedDates)
+    assertEquals(setOf(today.plusDays(3)), state.availableDates)
   }
 
   @Test

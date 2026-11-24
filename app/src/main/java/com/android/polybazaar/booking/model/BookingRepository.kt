@@ -43,13 +43,16 @@ interface BookingRepository {
   fun observeBookingsForRenter(): Flow<ObservedBookings>
 
   /**
-   * Queues a cancellation without waiting for server confirmation; offline, the write stays queued
-   * until the connection returns. If the server later rejects it, for example because the booking
-   * is no longer requested or confirmed, the failure reaches [onWriteFailure].
+   * Queues the cancellation of [booking] without waiting for server confirmation; offline, the
+   * write stays queued until the connection returns. Cancelling a confirmed booking gives its days
+   * back to the listing in the same write (#399), whoever cancels it; on a listing deleted since,
+   * only its status changes. If the server later rejects it, for example because the booking is no
+   * longer requested or confirmed, the failure reaches [onWriteFailure].
    *
+   * @param booking the booking as last read: its status decides whether days are given back.
    * @param onWriteFailure receives a write failure that arrives after local queuing.
    */
-  suspend fun cancelBooking(id: String, onWriteFailure: (Exception) -> Unit = {})
+  suspend fun cancelBooking(booking: Booking, onWriteFailure: (Exception) -> Unit = {})
 
   /**
    * Queues the lender's decline of a request on one of their listings, without waiting for server
@@ -82,10 +85,11 @@ interface BookingRepository {
 
   /**
    * Accepts [booking], a request on one of the signed-in lender's listings, in a single
-   * transaction: it becomes [BookingStatus.CONFIRMED], its days are taken off the listing's
-   * available days so no one can request them again, and every other request on the listing that
-   * asks for one of those days and is still waiting becomes [BookingStatus.DECLINED]. Requests for
-   * other days, and those answered or cancelled meanwhile, stay as they are.
+   * transaction: it becomes [BookingStatus.CONFIRMED], its days move from the listing's available
+   * days to its booked days so no one can request or offer them again (#399), and every other
+   * request on the listing that asks for one of those days and is still waiting becomes
+   * [BookingStatus.DECLINED]. Requests for other days, and those answered or cancelled meanwhile,
+   * stay as they are.
    *
    * Needs a connection. Fails when nobody is signed in, or when Firestore cannot answer or refuses
    * the write: for example when [booking] was already answered, or one of its days was taken by

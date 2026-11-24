@@ -190,12 +190,15 @@ class FakeListingRepository(
     answer(Unit).getOrThrow()
     updatedListings += listing
     val newPaths = listing.images.indices.map { "fake/${listing.listingId}/new-$it" }
+    // As the real repository: the stored booked days stay, and are never offered again.
+    val booked = allListings.find { it.listingId == listing.listingId }?.bookedDates.orEmpty()
+    val edited = listing.withDates(listing.availableDates - booked, booked)
     val saved =
-        when (listing) {
+        when (edited) {
           is ServiceListing ->
-              listing.copy(images = emptyList(), imagePaths = listing.imagePaths + newPaths)
+              edited.copy(images = emptyList(), imagePaths = edited.imagePaths + newPaths)
           is ItemListing ->
-              listing.copy(images = emptyList(), imagePaths = listing.imagePaths + newPaths)
+              edited.copy(images = emptyList(), imagePaths = edited.imagePaths + newPaths)
         }
     allListings = allListings.map { if (it.listingId == saved.listingId) saved else it }
     myListings = myListings.map { if (it.listingId == saved.listingId) saved else it }

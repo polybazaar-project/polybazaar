@@ -286,6 +286,7 @@
     <!-- Listing form -->
     <string name="listing_form_availability_label">Availability</string>
     <string name="listing_form_availability_placeholder">Choose the days it is available</string>
+    <string name="listing_form_booked_days">Booked by renters: %1$s. These days cannot be offered again.</string>
     <!-- What TalkBack reads for the field: its label, then the days chosen or the placeholder. -->
     <string name="listing_form_availability_description">%1$s: %2$s</string>
     <string name="listing_form_availability_item_title">When can you lend it?</string>
@@ -313,6 +314,8 @@
     <string name="calendar_day_available">Available</string>
     <string name="calendar_day_not_selected">Not selected</string>
     <string name="calendar_day_selected">Selected</string>
+    <string name="calendar_day_booked">Booked</string>
+    <string name="calendar_legend_booked">Booked by a renter: cannot be offered</string>
     <string name="calendar_day_range_start">Start of a range. Tap another day to select the days in between.</string>
     <string name="calendar_day_selected_range_start">Selected, and start of a range. Tap another day to select the days in between.</string>
     <!-- Lower case: TalkBack reads it after "Double-tap and hold to". -->
@@ -405,7 +408,7 @@
     <string name="received_requests_unavailable">Some of these days are no longer offered, so this request can\'t be accepted.</string>
     <string name="received_requests_cancel">Cancel</string>
     <string name="received_requests_cancel_title">Cancel this booking?</string>
-    <string name="received_requests_cancel_text">%1$s will no longer have %2$s. These days stay off your listing: add them back in Edit listing to lend them again.</string>
+    <string name="received_requests_cancel_text">%1$s will no longer have %2$s. These days will be offered on your listing again.</string>
     <string name="received_requests_cancel_booking">Cancel booking</string>
     <string name="received_requests_keep">Keep booking</string>
     <string name="received_requests_confirm_title">Accept this request?</string>

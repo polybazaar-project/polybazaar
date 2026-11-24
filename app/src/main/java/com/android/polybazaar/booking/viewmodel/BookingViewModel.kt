@@ -323,11 +323,14 @@ class BookingViewModel(
    * later rejects the write, the booking returns to its previous status and the error is exposed,
    * with the booking in [BookingUiState.failedCancelId] so that the cancellation can be retried.
    * [BookingUiState.cancellingBookingIds] holds the booking only until the write is queued.
+   * Cancelling a confirmed booking gives its days back to its listing in the same write (#399), so
+   * only a listed booking, whose status is known, can be cancelled.
    */
   fun cancelBooking(id: String) {
-    val previousStatus = _uiState.value.bookings.firstOrNull { it.id == id }?.status
+    val booking = _uiState.value.bookings.firstOrNull { it.id == id } ?: return
+    val previousStatus = booking.status
     // A cancelled or declined booking is over: there is nothing left to cancel.
-    if (id in _uiState.value.cancellingBookingIds || previousStatus?.isEnded == true) return
+    if (id in _uiState.value.cancellingBookingIds || previousStatus.isEnded) return
     _uiState.update {
       it.copy(
           cancellingBookingIds = it.cancellingBookingIds + id,
@@ -338,7 +341,7 @@ class BookingViewModel(
     viewModelScope.launch {
       var rejected = false
       try {
-        bookingRepository.cancelBooking(id) { exception ->
+        bookingRepository.cancelBooking(booking) { exception ->
           rejected = true
           _uiState.update {
             // The rules refuse to cancel a declined request. Once a live update has shown it

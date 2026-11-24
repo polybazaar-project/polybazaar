@@ -46,6 +46,10 @@ enum class ListingCategory(
  *   [ListingRepository.setPaused] changes it: creating and editing a listing ignore it.
  * @property availableDates the days the owner offers the listing on. Empty until the owner chooses
  *   some, which is also what older listings without the field read as: no day can be requested.
+ * @property bookedDates the days of the listing's confirmed bookings (#399). Accepting a request
+ *   moves its days here from [availableDates], and cancelling a confirmed booking moves them back,
+ *   so the two never share a day and a booked day cannot be offered again. Only the booking flow
+ *   changes them: creating and editing a listing never write them. Empty on older listings.
  * @property location where the listing is offered. Null until the owner sets one, which is also
  *   what older listings without the field read as.
  */
@@ -61,6 +65,7 @@ sealed class Listing(
     open val isPaused: Boolean,
     open val availableDates: Set<LocalDate>,
     open val location: ListingLocation?,
+    open val bookedDates: Set<LocalDate>,
 ) {
   abstract val type: ListingType
 
@@ -76,6 +81,13 @@ sealed class Listing(
       isPaused: Boolean,
   ): Listing
 }
+
+/** This listing with these offered and booked days, everything else unchanged. */
+fun Listing.withDates(availableDates: Set<LocalDate>, bookedDates: Set<LocalDate>): Listing =
+    when (this) {
+      is ServiceListing -> copy(availableDates = availableDates, bookedDates = bookedDates)
+      is ItemListing -> copy(availableDates = availableDates, bookedDates = bookedDates)
+    }
 
 /** This listing with its pause state set to [isPaused], everything else unchanged. */
 fun Listing.withPaused(isPaused: Boolean): Listing =
@@ -96,6 +108,7 @@ data class ServiceListing(
     override val isPaused: Boolean = false,
     override val availableDates: Set<LocalDate> = emptySet(),
     override val location: ListingLocation? = null,
+    override val bookedDates: Set<LocalDate> = emptySet(),
 ) :
     Listing(
         category,
@@ -109,6 +122,7 @@ data class ServiceListing(
         isPaused,
         availableDates,
         location,
+        bookedDates,
     ) {
   override val type = ListingType.SERVICE
 
@@ -150,6 +164,7 @@ data class ItemListing(
     override val isPaused: Boolean = false,
     override val availableDates: Set<LocalDate> = emptySet(),
     override val location: ListingLocation? = null,
+    override val bookedDates: Set<LocalDate> = emptySet(),
 ) :
     Listing(
         category,
@@ -163,6 +178,7 @@ data class ItemListing(
         isPaused,
         availableDates,
         location,
+        bookedDates,
     ) {
   override val type = ListingType.ITEM
 

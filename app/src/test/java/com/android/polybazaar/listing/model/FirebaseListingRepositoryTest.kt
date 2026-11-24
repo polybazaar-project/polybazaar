@@ -461,6 +461,76 @@ class FirebaseListingRepositoryTest {
   }
 
   @Test
+  fun updateListing_neverOffersABookedDay_andKeepsTheBookedDaysAsStored() = runTest {
+    // The 20771st day was booked after the form was opened, which still offers it.
+    givenStoredListing(
+        itemFields +
+            ("availableDates" to listOf(20770L)) +
+            ("bookedDates" to listOf(20771L)) +
+            ("bookingId" to "b1")
+    )
+    whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    val staleForm =
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            "Bosch drill set",
+            "With bits",
+            refundValue = 120.0,
+            listingId = listingId,
+            availableDates = setOf(LocalDate.ofEpochDay(20770), LocalDate.ofEpochDay(20771)),
+        )
+
+    val saved = repository.updateListing(staleForm)
+
+    val written = argumentCaptor<Map<String, Any>>()
+    verify(document).update(written.capture())
+    assertEquals(listOf(20770L), written.firstValue["availableDates"])
+    // The edit leaves the booked days and the booking to the booking flow (#399).
+    assertFalse(written.firstValue.containsKey("bookedDates"))
+    assertFalse(written.firstValue.containsKey("bookingId"))
+    assertEquals(setOf(LocalDate.ofEpochDay(20770)), saved.availableDates)
+    assertEquals(setOf(LocalDate.ofEpochDay(20771)), saved.bookedDates)
+  }
+
+  @Test
+  fun getAllListings_readsTheBookedDays_absentOnOlderListings() = runTest {
+    givenAllListings(
+        listingDocument("booked", itemFields + ("bookedDates" to listOf(20771L))),
+        listingDocument("older", itemFields),
+    )
+
+    val result = repository.getAllListings().getOrThrow()
+
+    assertEquals(
+        listOf("booked" to setOf(LocalDate.ofEpochDay(20771)), "older" to emptySet()),
+        result.map { it.listingId to it.bookedDates },
+    )
+  }
+
+  @Test
+  fun createListing_writesNoBookedDays() = runTest {
+    whenever(newDocument.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    val drill =
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            "Drill",
+            "With bits",
+            availableDates = setOf(LocalDate.ofEpochDay(20770)),
+            // Ignored: a new listing has no booking yet.
+            bookedDates = setOf(LocalDate.ofEpochDay(20771)),
+        )
+
+    repository.createListing(drill)
+
+    val created = argumentCaptor<Map<String, Any>>()
+    verify(newDocument).set(created.capture())
+    assertFalse(created.firstValue.containsKey("bookedDates"))
+    assertFalse(created.firstValue.containsKey("bookingId"))
+  }
+
+  @Test
   fun getAllListings_readsTheAvailableDays_andLeavesOutWhatIsNotADay() = runTest {
     givenAllListings(
         // Firestore returns whole numbers as Long.

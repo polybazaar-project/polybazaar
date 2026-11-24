@@ -16,6 +16,9 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -45,6 +48,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
 import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
+import com.android.polybazaar.booking.ui.CalendarDayState
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
@@ -1184,6 +1188,40 @@ class CreateListingScreenTest {
     }
 
     availabilityField().assertTextContains("13–14, 28 Nov")
+  }
+
+  @Test
+  fun availability_listsTheBookedDays_onlyWhenThereAreSome() {
+    var uiState by mutableStateOf(ListingFormUiState(today = TODAY))
+    composeTestRule.setContent {
+      CreateListingContent(uiState = uiState, actions = ListingFormActions())
+    }
+    node(CreateListingScreenTags.BOOKED_DAYS).assertDoesNotExist()
+
+    uiState =
+        uiState.copy(bookedDates = setOf(LocalDate.of(2026, 11, 20), LocalDate.of(2026, 11, 21)))
+
+    node(CreateListingScreenTags.BOOKED_DAYS)
+        .performScrollTo()
+        .assertTextEquals("Booked by renters: 20–21 Nov. These days cannot be offered again.")
+  }
+
+  @Test
+  fun inTheCalendar_aBookedDayCannotBeChosen() {
+    val booked = LocalDate.of(2026, 11, 12)
+    var chosen: Set<LocalDate>? = null
+    composeTestRule.setContent {
+      CreateListingContent(
+          uiState = ListingFormUiState(today = TODAY, bookedDates = setOf(booked)),
+          actions = ListingFormActions(onAvailableDatesChange = { chosen = it }),
+      )
+    }
+
+    availabilityField().performScrollTo().performClick()
+    node(AvailabilityCalendarTags.day(booked)).performClick()
+
+    assertEquals(null, chosen)
+    node(AvailabilityCalendarTags.legend(CalendarDayState.BOOKED)).assertExists()
   }
 
   @Test
