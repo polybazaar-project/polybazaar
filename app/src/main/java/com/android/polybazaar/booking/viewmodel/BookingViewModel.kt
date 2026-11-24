@@ -184,10 +184,7 @@ class BookingViewModel(
           val reviewedJob = observeReviewedIds?.let { launch { collectReviewedIds(it) } }
           try {
             observe().collect { observed ->
-              val bookings =
-                  observed.bookings.sortedWith(
-                      compareBy({ it.days.minOrNull() ?: LocalDate.MAX }, { it.id })
-                  )
+              val bookings = observed.bookings.sortedWith(BOOKING_ORDER)
               _uiState.update { it.withObservedBookings(observed, bookings) }
               ids.value = bookings.mapTo(mutableSetOf(), nameId)
             }
@@ -359,8 +356,11 @@ class BookingViewModel(
   fun cancelBooking(id: String) {
     val booking = _uiState.value.bookings.firstOrNull { it.id == id } ?: return
     val previousStatus = booking.status
-    // A cancelled or declined booking is over: there is nothing left to cancel.
-    if (id in _uiState.value.cancellingBookingIds || previousStatus.isEnded) return
+    // Only a confirmed booking is cancelled: a request is withdrawn instead (#400), and a cancelled
+    // or declined booking is over.
+    if (id in _uiState.value.cancellingBookingIds || previousStatus != BookingStatus.CONFIRMED) {
+      return
+    }
     _uiState.update {
       it.copy(
           cancellingBookingIds = it.cancellingBookingIds + id,
@@ -374,20 +374,12 @@ class BookingViewModel(
         bookingRepository.cancelBooking(booking) { exception ->
           rejected = true
           _uiState.update {
-            // The rules refuse to cancel a declined request. Once a live update has shown it
-            // declined, the refusal is no error to retry, and the request must not come back.
-            if (
-                it.bookings.any { kept -> kept.id == id && kept.status == BookingStatus.DECLINED }
-            ) {
-              it.copy(cancellingBookingIds = it.cancellingBookingIds - id)
-            } else {
-              it.copy(
-                  bookings = it.bookings.withStatus(id, previousStatus),
-                  cancellingBookingIds = it.cancellingBookingIds - id,
-                  failedCancelId = id,
-                  error = exception.toAppError(),
-              )
-            }
+            it.copy(
+                bookings = it.bookings.withStatus(id, previousStatus),
+                cancellingBookingIds = it.cancellingBookingIds - id,
+                failedCancelId = id,
+                error = exception.toAppError(),
+            )
           }
         }
         if (!rejected) {
@@ -406,6 +398,54 @@ class BookingViewModel(
     }
   }
 
+  /**
+   * Withdraws the renter's request [id], which deletes it (#400). Its row disappears at once, also
+   * offline. If the server later refuses the delete, the row comes back with the error, unless the
+   * lender answered the request meanwhile: the live list then shows their answer, with no error to
+   * retry. Ignored for a booking not listed or no longer waiting: a confirmed booking is cancelled
+   * instead.
+   */
+  fun withdrawBooking(id: String) {
+    val request = _uiState.value.bookings.firstOrNull { it.id == id } ?: return
+    if (request.status != BookingStatus.REQUESTED || id in _uiState.value.cancellingBookingIds) {
+      return
+    }
+    _uiState.update {
+      it.copy(bookings = it.bookings - request, failedCancelId = null, error = null)
+    }
+    viewModelScope.launch {
+      try {
+        bookingRepository.withdrawBooking(id) { exception -> putBack(request, exception) }
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        putBack(request, exception)
+      }
+    }
+  }
+
+  /**
+   * Lists [request] again, in its place, after its withdrawal failed with [exception]. When the
+   * live list already shows it answered by the lender, the refusal is no error: their answer stays.
+   */
+  private fun putBack(request: Booking, exception: Exception) {
+    _uiState.update {
+      val listed = it.bookings.firstOrNull { kept -> kept.id == request.id }
+      when {
+        listed != null && listed.status != BookingStatus.REQUESTED -> it
+        listed != null -> it.copy(error = exception.toAppError())
+        else ->
+            it.copy(
+                bookings = (it.bookings + request).sortedWith(BOOKING_ORDER),
+                error = exception.toAppError(),
+            )
+      }
+    }
+  }
+
   private fun List<Booking>.withStatus(id: String, status: BookingStatus?): List<Booking> =
       if (status == null) this else map { if (it.id == id) it.copy(status = status) else it }
 }
+
+/** Earliest first; the ID only keeps the order stable between bookings of the same day. */
+private val BOOKING_ORDER: Comparator<Booking> =
+    compareBy({ it.days.minOrNull() ?: LocalDate.MAX }, { it.id })

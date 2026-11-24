@@ -5,6 +5,7 @@ import { getMessaging } from "firebase-admin/messaging";
 import { setGlobalOptions } from "firebase-functions/v2";
 import {
   onDocumentCreated,
+  onDocumentDeleted,
   onDocumentUpdated,
   onDocumentUpdatedWithAuthContext,
 } from "firebase-functions/v2/firestore";
@@ -41,6 +42,15 @@ export const onBookingCreated = onDocumentCreated("bookings/{bookingId}", (event
   return notifyBookingChange(getFirestore(), getMessaging(), event.params, {
     before: null,
     after: event.data.data(),
+  });
+});
+
+// Only a renter withdrawing their request deletes a booking (#400), so no auth context is needed.
+export const onBookingDeleted = onDocumentDeleted("bookings/{bookingId}", (event) => {
+  if (event.data == null) return;
+  return notifyBookingChange(getFirestore(), getMessaging(), event.params, {
+    before: event.data.data(),
+    after: null,
   });
 });
 

@@ -882,6 +882,7 @@ class FirebaseBookingRepositoryTest {
     whenever(document.getString("lenderUid")).thenReturn("lender")
     whenever(document.get("days")).thenReturn(days.map { LocalDate.of(2026, 12, it).toEpochDay() })
     whenever(document.getString("status")).thenReturn(status.name)
+    whenever(document.exists()).thenReturn(true)
     return document
   }
 
@@ -986,6 +987,86 @@ class FirebaseBookingRepositoryTest {
 
     verify(transaction).update(bookingDocument("accepted"), "status", "CONFIRMED")
     verify(transaction, never()).update(eq(bookingDocument("overlapping")), any<String>(), any())
+  }
+
+  @Test
+  fun acceptBookingOfARequestWithdrawnMeanwhile_failsSayingSo_withoutWriting() = runTest {
+    val withdrawn = storedBooking("accepted", listOf(1), BookingStatus.REQUESTED)
+    val transaction =
+        givenLenderWith(
+            storedBooking("accepted", listOf(1), BookingStatus.REQUESTED),
+            readAgain = mapOf("accepted" to withdrawn),
+        )
+    whenever(withdrawn.exists()).thenReturn(false)
+    whenever(firestore.collection("listings")).thenReturn(mock())
+    val accepted =
+        Booking(
+            "listing",
+            "renter-accepted",
+            "lender",
+            setOf(LocalDate.of(2026, 12, 1)),
+            id = "accepted",
+        )
+
+    val error = runCatching { repository.acceptBooking(accepted) }.exceptionOrNull()
+
+    assertTrue(error is BookingWithdrawnException)
+    verify(transaction, never()).update(any<DocumentReference>(), any<String>(), any())
+  }
+
+  @Test
+  fun acceptBookingSkipsAnOverlappingRequestWithdrawnMeanwhile() = runTest {
+    val gone = storedBooking("overlapping", listOf(1), BookingStatus.REQUESTED)
+    val transaction =
+        givenLenderWith(
+            storedBooking("accepted", listOf(1), BookingStatus.REQUESTED),
+            storedBooking("overlapping", listOf(1), BookingStatus.REQUESTED),
+            readAgain = mapOf("overlapping" to gone),
+        )
+    // A deleted document reads as missing, without fields.
+    whenever(gone.exists()).thenReturn(false)
+    whenever(gone.getString("status")).thenReturn(null)
+    whenever(firestore.collection("listings")).thenReturn(mock())
+    val accepted =
+        Booking(
+            "listing",
+            "renter-accepted",
+            "lender",
+            setOf(LocalDate.of(2026, 12, 1)),
+            id = "accepted",
+        )
+
+    repository.acceptBooking(accepted)
+
+    verify(transaction).update(bookingDocument("accepted"), "status", "CONFIRMED")
+    verify(transaction, never()).update(eq(bookingDocument("overlapping")), any<String>(), any())
+  }
+
+  @Test
+  fun withdrawBookingQueuesTheDelete_andReportsALaterRefusal() = runTest {
+    val pendingDelete = TaskCompletionSource<Void>()
+    whenever(document.delete()).thenReturn(pendingDelete.task)
+    var reported: Exception? = null
+
+    withTimeout(1_000) { repository.withdrawBooking("booking-id") { reported = it } }
+
+    assertTrue(!pendingDelete.task.isComplete)
+    val refused = IllegalStateException("refused")
+    pendingDelete.setException(refused)
+    assertSame(refused, reported)
+  }
+
+  @Test
+  fun withdrawBookingRejectsSignedOutUser() = runTest {
+    whenever(auth.currentUser).thenReturn(null)
+
+    val error = runCatching { repository.withdrawBooking("booking-id") }.exceptionOrNull()
+
+    assertEquals(
+        FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        (error as FirebaseFirestoreException).code,
+    )
+    verify(document, never()).delete()
   }
 
   @Test

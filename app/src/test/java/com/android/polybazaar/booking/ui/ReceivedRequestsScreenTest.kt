@@ -266,6 +266,15 @@ class ReceivedRequestsScreenTest {
   }
 
   @Test
+  fun aRequestWithdrawnMeanwhile_isSaid() {
+    setContent(loaded.copy(requestWithdrawn = true))
+
+    node(ReceivedRequestsScreenTags.WITHDRAWN_NOTICE)
+        .assertTextEquals(context.getString(R.string.received_requests_withdrawn))
+    node(ReceivedRequestsScreenTags.ACCEPT_ERROR).assertDoesNotExist()
+  }
+
+  @Test
   fun keepingTheRequest_declinesNothing() {
     val declined = mutableListOf<Booking>()
     setContent(loaded, ReceivedRequestsActions(onDecline = { declined += it }))

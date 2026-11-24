@@ -245,6 +245,16 @@ class FirebaseBookingRepository(
         }
   }
 
+  override suspend fun withdrawBooking(id: String, onWriteFailure: (Exception) -> Unit) {
+    signedInUid("Sign in to withdraw a request")
+    firestore.collection(BOOKINGS).document(id).delete().addOnFailureListener(
+        Executor { it.run() }
+    ) {
+      logWriteFailure(it)
+      onWriteFailure(it)
+    }
+  }
+
   override suspend fun declineBooking(id: String, onWriteFailure: (Exception) -> Unit) {
     signedInUid("Sign in to decline a request")
     queueStatus(id, BookingStatus.DECLINED, onWriteFailure)
@@ -360,9 +370,13 @@ class FirebaseBookingRepository(
     val bookings = firestore.collection(BOOKINGS)
     firestore
         .runTransaction { transaction ->
-          // Each one is read again in the transaction, and only declined while still waiting: its
-          // renter may have cancelled it since, and declining a cancelled booking would make the
-          // rules refuse the whole accept. All reads come before the writes.
+          // The request itself first: its renter may have withdrawn it since, deleting it (#400).
+          if (!transaction.get(bookings.document(booking.id)).exists()) {
+            throw BookingWithdrawnException(booking.id)
+          }
+          // Each other one is read again too, and only declined while still waiting: its renter may
+          // have withdrawn it since, and declining a missing booking would make the whole accept
+          // fail. All reads come before the writes.
           val stillWaiting = overlapping.filter {
             transaction.get(bookings.document(it.id)).getString(STATUS) ==
                 BookingStatus.REQUESTED.name

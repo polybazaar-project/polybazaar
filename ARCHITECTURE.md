@@ -102,7 +102,7 @@ Other places:
 - **`app/src/main/res/values/`**: `strings.xml` and `errors.xml` (the `AppError` messages).
 - **`firestore.rules`, `storage.rules`, `firestore.indexes.json`**: the security rules and indexes, deployed with `firebase.json`.
 - **`rules-tests/`**: tests of both rule files on the emulator (Node).
-- **`functions/`**: Cloud Functions (Node 22) that send push notifications for new messages and photos, and for booking requests, accepts, declines and cancellations. Setup and deploy are in the README.
+- **`functions/`**: Cloud Functions (Node 22) that send push notifications for new messages and photos, and for booking requests, accepts, declines, cancellations and withdrawn requests (`onBookingDeleted`). Setup and deploy are in the README.
 - **`.github/`**: CI workflows (`ci.yml` for the app, `rules.yml`, `functions.yml`), the PR template and the team skills.
 - **`.githooks/`**: a pre-commit hook that runs `ktfmtCheck`.
 
@@ -145,7 +145,7 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 
 ## Offline
 
-- **Firestore** keeps its default on-device cache: reads come from the cache when offline, and writes are queued and sent when the connection returns. Booking requests, cancellations, declines and confirmations, and text messages, are queued without waiting for the server, and a later refusal arrives through an `onWriteFailure` callback. Accepting a booking and sending a photo wait for the server. `ObservedListing.NotCached` marks a listing the cache doesn't have, because the cache alone can't tell that it was deleted.
+- **Firestore** keeps its default on-device cache: reads come from the cache when offline, and writes are queued and sent when the connection returns. Booking requests, withdrawals, cancellations, declines and confirmations, and text messages, are queued without waiting for the server, and a later refusal arrives through an `onWriteFailure` callback. Accepting a booking and sending a photo wait for the server. `ObservedListing.NotCached` marks a listing the cache doesn't have, because the cache alone can't tell that it was deleted.
 - **Listing outbox:** a listing created offline goes to `PendingListingQueue` as a draft, with copies of its photos, under an id from `ListingRepository.newListingId`. A pause, resume or delete made offline goes there too, as one `PendingListingChange` per listing: a later pause or resume wins, and a delete replaces everything. Once online, `ListingOutboxSyncViewModel` publishes each draft under its id, so a retry can't duplicate it, and saves each change, dropping one whose listing was deleted elsewhere.
 - **Chat photos:** a photo sent offline waits in `PhotoOutbox` and `PhotoOutboxSenderViewModel` sends it once online. Online, the message is written first with its photo pending, then uploaded in `photoUploadScope`, so leaving the conversation doesn't cancel the upload.
 - **Booking confirmations:** `ConfirmationJournal` records each handover or return confirmation until the server has it, so one made offline is recovered after the app closes, or reported as `CONFIRMATION_NOT_SAVED`.
@@ -176,6 +176,7 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 - **Deleted**: a listing whose document is gone. Its conversations stay and show it as deleted.
 - **Draft**: a listing created offline and kept in `PendingListingQueue` until it is published.
 - **Booking**: a renter's request for some days of a listing, which need not follow each other. `BookingStatus` goes from `REQUESTED` to `CONFIRMED` when the owner accepts, which also declines the overlapping requests and takes the days off the listing, to `DECLINED` when the owner declines it, or to `CANCELLED`. Either party can cancel a `CONFIRMED` booking until the handover is notified. A confirmed booking then moves through the `ConfirmationAction`s: the lender notifies the handover, the renter confirms it, the renter notifies the return, and the lender confirms it.
+- **Withdrawn request**: a request its renter took back while it waited for an answer (#400). Withdrawing deletes the booking document, so only a `CONFIRMED` booking is ever `CANCELLED`, and the lender hears of it through `onBookingDeleted`. Accepting a request reads it again in its transaction and reports one withdrawn meanwhile as `BookingWithdrawnException`.
 - **Campus**: EPFL or UNIL, where the map centres when the user doesn't share their location.
 
 ## Decisions

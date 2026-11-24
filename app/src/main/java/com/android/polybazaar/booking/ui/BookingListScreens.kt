@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,6 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -80,11 +84,17 @@ object BookingListScreenTags {
   const val CONFIRMATION_DISMISS = "booking_confirmation_dismiss"
   const val RATE_LENDER = "booking_list_rate_lender"
   const val REVIEW_SENT = "booking_list_review_sent"
+  const val WITHDRAW_BUTTON = "booking_list_withdraw_button"
+  const val WITHDRAW_DIALOG = "booking_list_withdraw_dialog"
+  const val WITHDRAW_DIALOG_TEXT = "booking_list_withdraw_dialog_text"
+  const val WITHDRAW_CONFIRM = "booking_list_withdraw_confirm"
+  const val WITHDRAW_KEEP = "booking_list_withdraw_keep"
 }
 
 /**
- * The renter's own bookings, loaded by [viewModel], each cancellable while still active. A
- * completed booking not reviewed yet offers "Rate lender", which calls [onRateLender] with its id.
+ * The renter's own bookings, loaded by [viewModel]. A waiting request can be withdrawn, and a
+ * confirmed booking cancelled while still to come. A completed booking not reviewed yet offers
+ * "Rate lender", which calls [onRateLender] with its id.
  */
 @Composable
 fun RenterBookingsScreen(
@@ -106,6 +116,7 @@ fun RenterBookingsScreen(
       onConfirm = viewModel::confirmBooking,
       onDismissConfirmation = viewModel::dismissConfirmationFailure,
       onRateLender = onRateLender,
+      onWithdraw = viewModel::withdrawBooking,
   )
 }
 
@@ -115,7 +126,8 @@ fun RenterBookingsScreen(
  * queued shows "Cancelling…". An error from a cancellation the server rejected shows above the
  * list, which keeps the restored booking; its Retry cancels that booking again instead of
  * reloading. A booking whose days are all before [today] is history and cannot be cancelled. A
- * completed booking shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed.
+ * completed booking shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed. A waiting
+ * request is withdrawn instead of cancelled (#400): after confirmation, [onWithdraw] deletes it.
  */
 @Composable
 fun BookingListContent(
@@ -128,7 +140,11 @@ fun BookingListContent(
     onConfirm: (String, ConfirmationAction) -> Unit = { _, _ -> },
     onDismissConfirmation: (String) -> Unit = {},
     onRateLender: (String) -> Unit = {},
+    onWithdraw: (String) -> Unit = {},
 ) {
+  // The request waiting for the renter to confirm its withdrawal. Saveable, so the dialog survives
+  // a rotation.
+  var withdrawingId by rememberSaveable { mutableStateOf<String?>(null) }
   Column(
       modifier =
           Modifier.fillMaxSize()
@@ -187,11 +203,77 @@ fun BookingListContent(
                   onConfirm = onConfirm,
                   onDismissConfirmation = onDismissConfirmation,
                   onRateLender = onRateLender,
+                  onWithdraw = { withdrawingId = it },
               )
             }
           }
     }
   }
+  // Looked up again on every change: the request may have left the list, or been answered.
+  val toWithdraw =
+      uiState.bookings.find { it.id == withdrawingId && it.status == BookingStatus.REQUESTED }
+  if (toWithdraw != null) {
+    WithdrawDialog(
+        days = formatRuns(groupIntoRuns(toWithdraw.days)),
+        onConfirm = {
+          withdrawingId = null
+          onWithdraw(toWithdraw.id)
+        },
+        onDismiss = { withdrawingId = null },
+    )
+  }
+}
+
+/** Asks the renter to confirm withdrawing their request for [days], which deletes it. */
+@Composable
+private fun WithdrawDialog(days: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      containerColor = AuthColors.CardBackground,
+      shape = RoundedCornerShape(20.dp),
+      modifier = Modifier.testTag(BookingListScreenTags.WITHDRAW_DIALOG),
+      title = {
+        Text(
+            text = stringResource(R.string.bookings_withdraw_title),
+            color = AuthColors.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
+      },
+      text = {
+        Text(
+            text = stringResource(R.string.bookings_withdraw_text, days),
+            color = AuthColors.TextSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.testTag(BookingListScreenTags.WITHDRAW_DIALOG_TEXT),
+        )
+      },
+      confirmButton = {
+        TextButton(
+            onClick = onConfirm,
+            modifier = Modifier.testTag(BookingListScreenTags.WITHDRAW_CONFIRM),
+        ) {
+          Text(
+              text = stringResource(R.string.bookings_withdraw),
+              color = AuthColors.Danger,
+              fontWeight = FontWeight.SemiBold,
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag(BookingListScreenTags.WITHDRAW_KEEP),
+        ) {
+          Text(
+              text = stringResource(R.string.bookings_withdraw_keep),
+              color = AuthColors.TextSecondary,
+              fontWeight = FontWeight.SemiBold,
+          )
+        }
+      },
+  )
 }
 
 /**
@@ -261,7 +343,8 @@ private fun ErrorRow(
  * handover and return step with the action that is [party]'s turn. A confirmation recovered as
  * failed after the app closed can be dismissed with [onDismissConfirmation]. Cancel is disabled
  * unless [cancelEnabled]. For the renter, a completed booking offers "Rate lender" ([onRateLender]
- * with its id) once [BookingUiState.reviewedBookingIds] is known and does not hold it.
+ * with its id) once [BookingUiState.reviewedBookingIds] is known and does not hold it, and a
+ * waiting request offers Withdraw ([onWithdraw] with its id).
  */
 @Composable
 internal fun BookingCard(
@@ -276,6 +359,7 @@ internal fun BookingCard(
     modifier: Modifier = Modifier,
     cancelEnabled: Boolean = true,
     onRateLender: (String) -> Unit = {},
+    onWithdraw: (String) -> Unit = {},
 ) {
   BookingRow(
       booking = booking,
@@ -291,6 +375,8 @@ internal fun BookingCard(
       canCancel = booking.canBeCancelled(today),
       cancelEnabled = cancelEnabled,
       onCancel = { onCancel(booking.id) },
+      canWithdraw = party == BookingParty.RENTER && booking.status == BookingStatus.REQUESTED,
+      onWithdraw = { onWithdraw(booking.id) },
       onConfirm = { action -> onConfirm(booking.id, action) },
       onDismissConfirmation = { onDismissConfirmation(booking.id) },
       reviewed = uiState.reviewedBookingIds?.let { booking.id in it },
@@ -314,6 +400,8 @@ private fun BookingRow(
     canCancel: Boolean,
     cancelEnabled: Boolean,
     onCancel: () -> Unit,
+    canWithdraw: Boolean,
+    onWithdraw: () -> Unit,
     onConfirm: (ConfirmationAction) -> Unit,
     onDismissConfirmation: () -> Unit,
     reviewed: Boolean?,
@@ -369,6 +457,17 @@ private fun BookingRow(
               Text(
                   text = stringResource(R.string.bookings_cancel),
                   color = if (cancelEnabled) AuthColors.Danger else AuthColors.TextSecondary,
+                  fontWeight = FontWeight.Bold,
+              )
+            }
+        canWithdraw ->
+            TextButton(
+                onClick = onWithdraw,
+                modifier = Modifier.testTag(BookingListScreenTags.WITHDRAW_BUTTON),
+            ) {
+              Text(
+                  text = stringResource(R.string.bookings_withdraw),
+                  color = AuthColors.Danger,
                   fontWeight = FontWeight.Bold,
               )
             }

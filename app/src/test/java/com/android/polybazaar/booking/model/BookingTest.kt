@@ -39,9 +39,9 @@ class BookingTest {
             "id",
         )
 
-    // Its last day is today: not over yet. A request can be cancelled too.
+    // Its last day is today: not over yet. A request is withdrawn or declined instead (#400).
     assertTrue(booking.canBeCancelled(today))
-    assertTrue(booking.copy(status = BookingStatus.REQUESTED).canBeCancelled(today))
+    assertFalse(booking.copy(status = BookingStatus.REQUESTED).canBeCancelled(today))
     assertFalse(booking.copy(status = BookingStatus.CANCELLED).canBeCancelled(today))
     assertFalse(booking.copy(status = BookingStatus.DECLINED).canBeCancelled(today))
     assertFalse(booking.copy(handoverNotified = true).canBeCancelled(today))

@@ -47,6 +47,9 @@ class BookingViewModelTest {
           days = setOf(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 3)),
       )
 
+  /** Only a confirmed booking is cancelled: a request is withdrawn instead (#400). */
+  private val confirmed = booking.copy(status = BookingStatus.CONFIRMED)
+
   private lateinit var repository: FakeBookingRepository
 
   @Before
@@ -422,7 +425,7 @@ class BookingViewModelTest {
         )
     val submitting =
         booking.copy(id = "b", status = BookingStatus.CONFIRMED, handoverNotified = true)
-    val cancellable = booking.copy(id = "c")
+    val cancellable = confirmed.copy(id = "c")
     repository.renterBookings = listOf(pending, submitting, cancellable)
     val viewModel = BookingViewModel(repository)
     viewModel.observeRenterBookings()
@@ -661,7 +664,7 @@ class BookingViewModelTest {
 
   @Test
   fun cancelBooking_remembersTheRefusedBookingForRetryUntilTheNextAction() = runTest {
-    repository.renterBookings = listOf(booking.copy(id = "a"))
+    repository.renterBookings = listOf(confirmed.copy(id = "a"))
     val viewModel = BookingViewModel(repository)
     viewModel.observeRenterBookings()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -726,6 +729,94 @@ class BookingViewModelTest {
   }
 
   @Test
+  fun withdrawBooking_removesTheRequestAtOnce_andPutsItBackWhenRefusedLater() = runTest {
+    val first = booking.copy(id = "first", days = setOf(LocalDate.of(2026, 12, 1)))
+    val request = booking.copy(id = "request", days = setOf(LocalDate.of(2026, 12, 5)))
+    repository.renterBookings = listOf(first, request)
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.withdrawBooking("request")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("request"), repository.withdrawnIds)
+    assertEquals(listOf(first), viewModel.uiState.value.bookings)
+
+    repository.withdrawWriteFailure!!(AppException(AppError.PERMISSION_DENIED))
+
+    assertEquals(listOf(first, request), viewModel.uiState.value.bookings)
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun withdrawBooking_ignoresABookingThatIsNotWaiting() = runTest {
+    repository.renterBookings =
+        listOf(booking.copy(id = "confirmed", status = BookingStatus.CONFIRMED))
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.withdrawBooking("confirmed")
+    viewModel.withdrawBooking("unknown")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(emptyList<String>(), repository.withdrawnIds)
+    assertEquals(1, viewModel.uiState.value.bookings.size)
+  }
+
+  @Test
+  fun withdrawBooking_thatCannotBeQueued_putsTheRequestBack_andSaysWhy() = runTest {
+    val request = booking.copy(id = "request")
+    repository.renterBookings = listOf(request)
+    repository.withdrawFailure = AppException(AppError.NETWORK)
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.withdrawBooking("request")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(request), viewModel.uiState.value.bookings)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+  }
+
+  // The rules refuse to delete a request the lender answered meanwhile. The live list then shows
+  // their answer: it is no error to retry, and the request must not come back as waiting.
+  @Test
+  fun aWithdrawalRefusedBecauseTheLenderAnswered_keepsTheAnswer_withNoError() = runTest {
+    val request = booking.copy(id = "request")
+    repository.renterBookings = listOf(request)
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.withdrawBooking("request")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val declined = request.copy(status = BookingStatus.DECLINED)
+    repository.bookingUpdates.emit(ObservedBookings(listOf(declined)))
+    testDispatcher.scheduler.advanceUntilIdle()
+    repository.withdrawWriteFailure!!(AppException(AppError.PERMISSION_DENIED))
+
+    assertEquals(listOf(declined), viewModel.uiState.value.bookings)
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun cancelBooking_ignoresARequest_whichIsWithdrawnInstead() = runTest {
+    repository.renterBookings = listOf(booking.copy(id = "request"))
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.cancelBooking("request")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(0, repository.cancellationCount)
+    assertEquals(BookingStatus.REQUESTED, viewModel.uiState.value.bookings.single().status)
+  }
+
+  @Test
   fun cancelBooking_ignoresADeclinedRequest() = runTest {
     repository.renterBookings =
         listOf(booking.copy(id = "declined", status = BookingStatus.DECLINED))
@@ -757,33 +848,8 @@ class BookingViewModelTest {
   }
 
   @Test
-  fun aCancelRefusedAfterTheRequestShowsDeclined_keepsItDeclined_withNoErrorToRetry() = runTest {
-    repository.renterBookings = listOf(booking.copy(id = "a"))
-    val viewModel = BookingViewModel(repository)
-    viewModel.observeRenterBookings()
-    testDispatcher.scheduler.runCurrent()
-    viewModel.cancelBooking("a")
-    testDispatcher.scheduler.runCurrent()
-
-    // The live update comes first: the lender declined it before the queued cancel reached the
-    // server, which then refuses the cancel.
-    repository.bookingUpdates.emit(
-        ObservedBookings(listOf(booking.copy(id = "a", status = BookingStatus.DECLINED)))
-    )
-    testDispatcher.scheduler.runCurrent()
-    repository.cancelWriteFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
-
-    val state = viewModel.uiState.value
-    assertEquals(BookingStatus.DECLINED, state.bookings.single().status)
-    assertNull(state.failedCancelId)
-    assertNull(state.error)
-    assertTrue(state.cancellingBookingIds.isEmpty())
-    viewModel.stopObservingBookings()
-  }
-
-  @Test
   fun cancelBooking_showsCancelledOnceQueuedAndPreventsDuplicates() = runTest {
-    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    repository.renterBookings = listOf(confirmed.copy(id = "booking-id"))
     repository.pendingCancel = CompletableDeferred()
     val viewModel = BookingViewModel(repository)
     viewModel.observeRenterBookings()
@@ -805,7 +871,7 @@ class BookingViewModelTest {
 
   @Test
   fun cancelBooking_restoresStatusAndExposesErrorWhenWriteIsRejectedLater() = runTest {
-    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    repository.renterBookings = listOf(confirmed.copy(id = "booking-id"))
     val viewModel = BookingViewModel(repository)
     viewModel.observeRenterBookings()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -815,7 +881,7 @@ class BookingViewModelTest {
 
     repository.cancelWriteFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
 
-    assertEquals(BookingStatus.REQUESTED, viewModel.uiState.value.bookings.single().status)
+    assertEquals(BookingStatus.CONFIRMED, viewModel.uiState.value.bookings.single().status)
     assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
     assertTrue(viewModel.uiState.value.cancellingBookingIds.isEmpty())
 
@@ -827,7 +893,7 @@ class BookingViewModelTest {
 
   @Test
   fun cancelBooking_keepsStatusWhenWriteFailsBeforeReturning() = runTest {
-    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    repository.renterBookings = listOf(confirmed.copy(id = "booking-id"))
     repository.immediateCancelWriteFailure = AppException(AppError.NETWORK)
     val viewModel = BookingViewModel(repository)
     viewModel.observeRenterBookings()
@@ -836,7 +902,7 @@ class BookingViewModelTest {
     viewModel.cancelBooking("booking-id")
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(BookingStatus.REQUESTED, viewModel.uiState.value.bookings.single().status)
+    assertEquals(BookingStatus.CONFIRMED, viewModel.uiState.value.bookings.single().status)
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
     assertTrue(viewModel.uiState.value.cancellingBookingIds.isEmpty())
   }
@@ -847,7 +913,7 @@ class BookingViewModelTest {
     val viewModelStore = ViewModelStore()
     viewModelStore.put("booking", viewModel)
     // Only a listed booking can be cancelled: the repository needs the booking itself (#399).
-    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    repository.renterBookings = listOf(confirmed.copy(id = "booking-id"))
     viewModel.observeRenterBookings()
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -890,7 +956,7 @@ class BookingViewModelTest {
   @Test
   fun cancelBooking_onlyCancelsTheMatchingBooking() = runTest {
     val other = booking.copy(id = "other-id", status = BookingStatus.CONFIRMED)
-    repository.renterBookings = listOf(booking.copy(id = "booking-id"), other)
+    repository.renterBookings = listOf(confirmed.copy(id = "booking-id"), other)
     val viewModel = BookingViewModel(repository)
     viewModel.observeRenterBookings()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -908,7 +974,7 @@ class BookingViewModelTest {
     repository.cancelFailure = AppException(AppError.PERMISSION_DENIED)
     val viewModel = BookingViewModel(repository)
     // Only a listed booking can be cancelled: the repository needs the booking itself (#399).
-    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    repository.renterBookings = listOf(confirmed.copy(id = "booking-id"))
     viewModel.observeRenterBookings()
     testDispatcher.scheduler.advanceUntilIdle()
 

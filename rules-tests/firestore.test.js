@@ -426,29 +426,39 @@ describe("listings", () => {
     test("neither party can change the agreed compensation once requested", async () => {
       // "Frozen" (#32) comes from the update rule, which only lets the status and the handover and
       // return steps change: this keeps a later change to that rule from silently undoing it. The
-      // amount rides on a cancel, the one status change a party can make alone, so the amount is
-      // the only reason for the refusal (the plain cancels at the end succeed).
+      // amount rides on a status change a party can make alone, so the amount is the only reason
+      // for the refusal (the plain changes at the end succeed): the lender's decline of a request,
+      // or either party's cancel of a confirmed booking. A renter changes a request only by
+      // withdrawing it, which deletes it (#400).
       await seed("bookings/requested", booking());
       await seed("bookings/confirmed", booking({ status: "CONFIRMED" }));
-      for (const id of ["requested", "confirmed"]) {
-        const lender = doc(verified(ALICE), `bookings/${id}`);
-        const renter = doc(verified(BOB), `bookings/${id}`);
-        await refusedBooking(`${id}: the lender raising it`, updateDoc(lender, { agreedCompensation: 1000 }));
-        await refusedBooking(
-          `${id}: the lender raising it while cancelling`,
-          updateDoc(lender, { status: "CANCELLED", agreedCompensation: 1000 }),
-        );
-        await refusedBooking(
-          `${id}: the renter lowering it while cancelling`,
-          updateDoc(renter, { status: "CANCELLED", agreedCompensation: 1 }),
-        );
-        await refusedBooking(
-          `${id}: the renter removing it while cancelling`,
-          updateDoc(renter, { status: "CANCELLED", agreedCompensation: deleteField() }),
-        );
-      }
-      await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/requested"), { status: "CANCELLED" }));
-      await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/confirmed"), { status: "CANCELLED" }));
+      const lenderRequest = doc(verified(ALICE), "bookings/requested");
+      await refusedBooking("requested: the lender raising it", updateDoc(lenderRequest, { agreedCompensation: 1000 }));
+      await refusedBooking(
+        "requested: the lender raising it while declining",
+        updateDoc(lenderRequest, { status: "DECLINED", agreedCompensation: 1000 }),
+      );
+      await refusedBooking(
+        "requested: the renter lowering it",
+        updateDoc(doc(verified(BOB), "bookings/requested"), { agreedCompensation: 1 }),
+      );
+      const lender = doc(verified(ALICE), "bookings/confirmed");
+      const renter = doc(verified(BOB), "bookings/confirmed");
+      await refusedBooking("confirmed: the lender raising it", updateDoc(lender, { agreedCompensation: 1000 }));
+      await refusedBooking(
+        "confirmed: the lender raising it while cancelling",
+        updateDoc(lender, { status: "CANCELLED", agreedCompensation: 1000 }),
+      );
+      await refusedBooking(
+        "confirmed: the renter lowering it while cancelling",
+        updateDoc(renter, { status: "CANCELLED", agreedCompensation: 1 }),
+      );
+      await refusedBooking(
+        "confirmed: the renter removing it while cancelling",
+        updateDoc(renter, { status: "CANCELLED", agreedCompensation: deleteField() }),
+      );
+      await assertSucceeds(updateDoc(lenderRequest, { status: "DECLINED" }));
+      await assertSucceeds(updateDoc(renter, { status: "CANCELLED" }));
     });
 
     test("the renter and lender must match the authenticated user and listing owner", async () => {
@@ -564,18 +574,48 @@ describe("listings", () => {
       assert.deepEqual(listed.docs.map((d) => d.id).sort(), ["b1", "b2"]);
       await assertFails(allForLender(verified(BOB), ALICE));
       await assertFails(allForLender(unverified(ALICE), ALICE));
+      // A missing booking reads as missing to a verified user, so the accept's transaction can
+      // read a request withdrawn meanwhile (#400); never to an unverified one.
+      await assertSucceeds(getDoc(doc(verified(EVE), "bookings/never-written")));
+      await assertFails(getDoc(doc(unverified(EVE), "bookings/never-written")));
     });
 
-    test("renters and lenders can cancel requested or confirmed bookings", async () => {
+    test("renters and lenders can cancel confirmed bookings, but not requests", async () => {
       await seed("bookings/renter-requested", booking());
       await seed("bookings/renter-confirmed", booking({ status: "CONFIRMED" }));
       await seed("bookings/lender-requested", booking());
       await seed("bookings/lender-confirmed", booking({ status: "CONFIRMED" }));
 
-      await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/renter-requested"), { status: "CANCELLED" }));
+      // A request is withdrawn or declined instead (#400).
+      await assertFails(updateDoc(doc(verified(BOB), "bookings/renter-requested"), { status: "CANCELLED" }));
       await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/renter-confirmed"), { status: "CANCELLED" }));
-      await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/lender-requested"), { status: "CANCELLED" }));
+      await assertFails(updateDoc(doc(verified(ALICE), "bookings/lender-requested"), { status: "CANCELLED" }));
       await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/lender-confirmed"), { status: "CANCELLED" }));
+    });
+
+    test("the renter withdraws a waiting request by deleting it", async () => {
+      await seed("bookings/requested", booking());
+
+      await assertSucceeds(deleteDoc(doc(verified(BOB), "bookings/requested")));
+      let exists = true;
+      await env.withSecurityRulesDisabled(async (context) => {
+        exists = (await getDoc(doc(context.firestore(), "bookings/requested"))).exists();
+      });
+      assert.equal(exists, false);
+    });
+
+    test("only the verified renter withdraws, and only a request still waiting", async () => {
+      await seed("bookings/requested", booking());
+      await seed("bookings/confirmed", booking({ status: "CONFIRMED" }));
+      await seed("bookings/declined", booking({ status: "DECLINED" }));
+      await seed("bookings/cancelled", booking({ status: "CANCELLED" }));
+
+      await assertFails(deleteDoc(doc(verified(ALICE), "bookings/requested")));
+      await assertFails(deleteDoc(doc(verified(EVE), "bookings/requested")));
+      await assertFails(deleteDoc(doc(unverified(BOB), "bookings/requested")));
+      await assertFails(deleteDoc(doc(verified(BOB), "bookings/confirmed")));
+      await assertFails(deleteDoc(doc(verified(BOB), "bookings/declined")));
+      await assertFails(deleteDoc(doc(verified(BOB), "bookings/cancelled")));
     });
 
     test("handover and return advance in order, by the responsible party, on legacy bookings", async () => {
@@ -640,7 +680,8 @@ describe("listings", () => {
       await assertFails(updateDoc(doc(verified(BOB), "bookings/requested"), { status: "CONFIRMED" }));
       await assertFails(updateDoc(doc(verified(BOB), "bookings/requested"), { status: "INVALID" }));
       await assertFails(updateDoc(doc(verified(ALICE), "bookings/confirmed"), { status: "REQUESTED" }));
-      await assertFails(deleteDoc(doc(verified(BOB), "bookings/requested")));
+      // The lender cannot delete a request: they decline it.
+      await assertFails(deleteDoc(doc(verified(ALICE), "bookings/requested")));
     });
 
     test("cancelling a cancelled booking changes nothing and is allowed to its renter and lender", async () => {
@@ -658,8 +699,8 @@ describe("listings", () => {
 
     test("a finished booking cannot be cancelled", async () => {
       const today = Math.floor(Date.now() / 86_400_000);
-      await seed("bookings/finished", booking({ days: [today - 5, today - 3] }));
-      await seed("bookings/ends-today", booking({ days: [today - 2, today] }));
+      await seed("bookings/finished", booking({ status: "CONFIRMED", days: [today - 5, today - 3] }));
+      await seed("bookings/ends-today", booking({ status: "CONFIRMED", days: [today - 2, today] }));
 
       await assertFails(updateDoc(doc(verified(BOB), "bookings/finished"), { status: "CANCELLED" }));
       await assertFails(updateDoc(doc(verified(ALICE), "bookings/finished"), { status: "CANCELLED" }));
@@ -667,7 +708,7 @@ describe("listings", () => {
     });
 
     test("cancellation cannot change fields other than status", async () => {
-      await seed("bookings/b1", booking());
+      await seed("bookings/b1", booking({ status: "CONFIRMED" }));
       const ref = doc(verified(BOB), "bookings/b1");
 
       await assertFails(updateDoc(ref, { status: "CANCELLED", days: [day0] }));
@@ -720,21 +761,22 @@ describe("listings", () => {
       await assertSucceeds(setDoc(doc(verified(BOB), "bookings/b5"), booking({ days: [day0 + 2] })));
     });
 
-    test("the accept still succeeds when a renter cancels an overlapping request just before it", async () => {
+    test("the accept still succeeds when a renter withdraws an overlapping request just before it", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 5)));
       await seed("bookings/b1", booking({ days: [day0, day0 + 1] }));
       await seed("bookings/b2", booking({ renterUid: EVE, days: [day0 + 1, day0 + 2] }));
       const db = verified(ALICE);
-      // The lender's app read b2 as requested; its renter cancels it before the accept is written.
-      await assertSucceeds(updateDoc(doc(verified(EVE), "bookings/b2"), { status: "CANCELLED" }));
+      // The lender's app read b2 as requested; its renter withdraws it before the accept is written.
+      await assertSucceeds(deleteDoc(doc(verified(EVE), "bookings/b2")));
 
-      // A cancelled booking cannot be declined: the app's transaction reads b2 again and leaves it.
+      // A missing request cannot be declined: the app's transaction reads b2 again and leaves it.
+      // That read must find it missing, not be refused, or the whole accept would fail.
+      const b2 = await assertSucceeds(getDoc(doc(db, "bookings/b2")));
+      assert.equal(b2.exists(), false);
       await assertFails(accept(db, "b1", [day0, day0 + 1], ["b2"]));
       await assertSucceeds(accept(db, "b1", [day0, day0 + 1]));
 
-      const status = async (id) => (await getDoc(doc(db, `bookings/${id}`))).data().status;
-      assert.equal(await status("b1"), "CONFIRMED");
-      assert.equal(await status("b2"), "CANCELLED");
+      assert.equal((await getDoc(doc(db, "bookings/b1"))).data().status, "CONFIRMED");
     });
 
     test("a request is only confirmed when the same write moves all its days to the booked ones", async () => {

@@ -299,6 +299,28 @@ class ReceivedRequestsViewModelTest {
   private val dan = booking("dan", "uid-ann", days(27..28), BookingStatus.CONFIRMED)
 
   @Test
+  fun acceptingARequestWithdrawnMeanwhile_saysSo_andReadsTheRequestsAgain() = runTest {
+    val viewModel = newViewModel()
+    // Ann withdraws her request after the lender's screen read it.
+    bookings.listingBookings = listOf(cy, bob)
+    val readsBefore = bookings.loadCount
+
+    viewModel.accept(ann)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.requestWithdrawn)
+    assertNull(state.acceptError)
+    assertEquals(listOf(bob, cy), state.requests)
+    assertEquals(readsBefore + 1, bookings.loadCount)
+
+    // Answering another request clears the notice.
+    viewModel.decline(bob)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.requestWithdrawn)
+  }
+
+  @Test
   fun decline_takesTheRequestOffTheWaitingOnes_andLeavesTheOthers() = runTest {
     val viewModel = newViewModel()
 

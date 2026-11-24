@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
 import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.BookingWithdrawnException
 import com.android.polybazaar.booking.model.overlaps
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
@@ -43,6 +44,8 @@ import kotlinx.coroutines.launch
  *   again, and by a read that no longer finds [declineErrorId] waiting: the decline was refused
  *   because the request had already ended, for example cancelled by its renter.
  * @property declineErrorId the request [declineError] is about, or null.
+ * @property requestWithdrawn true when the last accept found the request withdrawn by its renter
+ *   (#400). The requests are then read again. Cleared when the lender answers another one.
  */
 data class ReceivedRequestsUiState(
     val requests: List<Booking> = emptyList(),
@@ -56,6 +59,7 @@ data class ReceivedRequestsUiState(
     val acceptError: AppError? = null,
     val declineError: AppError? = null,
     val declineErrorId: String? = null,
+    val requestWithdrawn: Boolean = false,
 ) {
   /** Whether an accept or a decline is running, so that no other answer can start. */
   val isAnswering: Boolean
@@ -150,6 +154,7 @@ class ReceivedRequestsViewModel(
           acceptError = null,
           declineError = null,
           declineErrorId = null,
+          requestWithdrawn = false,
       )
     }
     viewModelScope.launch {
@@ -167,8 +172,15 @@ class ReceivedRequestsViewModel(
         }
       } catch (exception: Exception) {
         if (exception is CancellationException) throw exception
-        _uiState.update { it.copy(acceptError = exception.toAppError()) }
-        return@launch
+        val withdrawn =
+            generateSequence<Throwable>(exception) { it.cause }
+                .any { it is BookingWithdrawnException }
+        // A withdrawn request is no failure: the lender is told, and the requests read again.
+        _uiState.update {
+          if (withdrawn) it.copy(requestWithdrawn = true)
+          else it.copy(acceptError = exception.toAppError())
+        }
+        if (!withdrawn) return@launch
       } finally {
         // Also on cancellation, as in loadRequests.
         _uiState.update { it.copy(acceptingId = null) }
@@ -199,6 +211,7 @@ class ReceivedRequestsViewModel(
           acceptError = null,
           declineError = null,
           declineErrorId = null,
+          requestWithdrawn = false,
       )
     }
     viewModelScope.launch {
