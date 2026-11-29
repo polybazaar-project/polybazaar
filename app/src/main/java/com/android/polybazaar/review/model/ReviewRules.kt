@@ -3,6 +3,8 @@ package com.android.polybazaar.review.model
 
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
+import java.time.Duration
+import java.time.Instant
 
 /** Review rules shared by the review screen and the repository; match firestore.rules. */
 object ReviewRules {
@@ -51,4 +53,19 @@ object ReviewRules {
    */
   fun canReview(booking: Booking, uid: String): Boolean =
       isCompleted(booking) && subjectOf(booking, uid) != null
+
+  /** How long a review stays hidden when the other party has not reviewed back. */
+  val VISIBLE_AFTER: Duration = Duration.ofDays(7)
+
+  /**
+   * Whether [review] can be shown at [now]: once the other party of the booking has submitted a
+   * review too ([counterpartSubmitted]), or once [VISIBLE_AFTER] has passed since
+   * [Review.createdAt], exactly 7 days included. A [now] before [Review.createdAt] (clock skew)
+   * counts as not yet passed.
+   *
+   * The author always sees their own review; showing it to them is the caller's job, not this
+   * function's. [now] is passed in so the rule never reads the system clock.
+   */
+  fun isVisible(review: Review, counterpartSubmitted: Boolean, now: Instant): Boolean =
+      counterpartSubmitted || !now.isBefore(review.createdAt + VISIBLE_AFTER)
 }
