@@ -232,7 +232,23 @@ service cloud.firestore {
             && data.createdAt == request.time;
       }
 
-      allow read: if isVerified() && resource.data.authorUid == request.auth.uid;
+      // The other party has reviewed this booking too. The path comes from the stored review, not
+      // from the request.
+      function counterpartReviewed() {
+        return exists(/databases/$(database)/documents/reviews/$(resource.data.bookingId + '_' + resource.data.subjectUid));
+      }
+
+      // Same delay as ReviewRules.VISIBLE_AFTER in the app, counted from the server's createdAt.
+      function shownByTime() {
+        return request.time >= resource.data.createdAt + duration.value(7, 'd');
+      }
+
+      // The author can always read, and list, their own reviews (the app's authorUid == me query).
+      // Anyone else gets a review only by id, once both sides reviewed or 7 days passed. Rules are
+      // not filters, so a query of the reviews about a user (subjectUid == x) cannot pass this
+      // rule: a profile listing (#40) will need a field its query can filter on, and a change here.
+      allow read: if isVerified()
+          && (resource.data.authorUid == request.auth.uid || counterpartReviewed() || shownByTime());
       allow create: if isVerified() && validReview(request.resource.data);
       // A review is final; writing the same id again is an update, so a booking gets one review per
       // author.
