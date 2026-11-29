@@ -1090,17 +1090,16 @@ describe("listings", () => {
 
 // Alice rented Bob's item in booking b1; each of them may review the other once it is completed.
 describe("reviews", () => {
-  /** Seeds b1 as a booking whose return the lender confirmed. */
-  const completedBooking = (overrides = {}) =>
-    seed("bookings/b1", {
-      listingId: "l1",
-      renterUid: ALICE,
-      lenderUid: BOB,
-      days: [20000, 20001],
-      status: "CONFIRMED",
-      lenderReturnConfirmed: true,
-      ...overrides,
-    });
+  /** Booking b1 once the lender confirmed the return. */
+  const completed = {
+    listingId: "l1",
+    renterUid: ALICE,
+    lenderUid: BOB,
+    days: [20000, 20001],
+    status: "CONFIRMED",
+    lenderReturnConfirmed: true,
+  };
+  const completedBooking = (overrides = {}) => seed("bookings/b1", { ...completed, ...overrides });
   /** The six fields FirebaseReviewRepository writes. */
   const review = (author, subject, overrides = {}) => ({
     bookingId: "b1",
@@ -1199,6 +1198,39 @@ describe("reviews", () => {
       await assertFails(submit(unverified(ALICE), ALICE, BOB));
       await assertFails(submit(outsider(ALICE), ALICE, BOB));
       await assertFails(submit(signedOut(), ALICE, BOB));
+    });
+  });
+
+  describe("unfinished bookings", () => {
+    test("a requested booking cannot be reviewed", async () => {
+      await completedBooking({ status: "REQUESTED", lenderReturnConfirmed: false });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a cancelled booking cannot be reviewed", async () => {
+      await completedBooking({ status: "CANCELLED", lenderReturnConfirmed: false });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a confirmed booking without the return flag cannot be reviewed", async () => {
+      // Bookings confirmed before the return flag existed don't have the field at all.
+      const { lenderReturnConfirmed, ...withoutFlag } = completed;
+      await seed("bookings/b1", withoutFlag);
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a confirmed booking whose return is not confirmed cannot be reviewed", async () => {
+      await completedBooking({ lenderReturnConfirmed: false });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a cancelled booking cannot be reviewed even with the return flag set", async () => {
+      await completedBooking({ status: "CANCELLED" });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a booking that does not exist cannot be reviewed", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
     });
   });
 });
