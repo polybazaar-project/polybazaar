@@ -132,17 +132,29 @@ service cloud.firestore {
       }
 
       // Either party cancels a request, or a confirmed booking before handover. Accepting a
-      // request also cancels the other requests for its days, through this rule.
+      // request declines the other requests for its days instead, through isDecline().
       function isCancel() {
         return (resource.data.lenderUid == request.auth.uid || resource.data.renterUid == request.auth.uid)
             && request.resource.data.status == 'CANCELLED'
-            // Cancelling a cancelled booking changes nothing, so it is allowed: the renter may cancel
-            // a request while the lender's accept is cancelling it too, and the accept must not fail.
+            // Cancelling a cancelled booking changes nothing, so it is allowed: both parties may
+            // cancel the same booking at once, and the second must not fail.
             && (resource.data.status == 'CANCELLED'
                 || (resource.data.status in ['REQUESTED', 'CONFIRMED']
                     && resource.data.get('lenderHandoverConfirmed', false) == false
                     // A finished booking is history. The app stores the days earliest first, so the
                     // last one decides; it must not be before today by server time.
+                    && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000));
+      }
+
+      // The lender turns a request down (#398), alone or while accepting another request for the
+      // same days. Declining a declined booking changes nothing, so it is allowed: two answers to
+      // the same request must not make one of them fail, as with isCancel(). A finished request is
+      // history, as in isCancel(): its last day must not be before today by server time.
+      function isDecline() {
+        return resource.data.lenderUid == request.auth.uid
+            && request.resource.data.status == 'DECLINED'
+            && (resource.data.status == 'DECLINED'
+                || (resource.data.status == 'REQUESTED'
                     && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000));
       }
 
@@ -187,7 +199,7 @@ service cloud.firestore {
       allow create: if isVerified() && validBooking(request.resource.data);
       allow update: if isVerified()
           && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-              && (isCancel() || isAccept()))
+              && (isCancel() || isAccept() || isDecline()))
               || isHandoverOrReturn());
       allow delete: if false;
     }

@@ -290,6 +290,157 @@ class ReceivedRequestsViewModelTest {
     gate.complete(Unit)
   }
 
+  /** Dan's booking, already accepted, on days no request asks for: not a request to decline. */
+  private val dan = booking("dan", "uid-ann", days(27..28), BookingStatus.CONFIRMED)
+
+  @Test
+  fun decline_takesTheRequestOffTheWaitingOnes_andLeavesTheOthers() = runTest {
+    val viewModel = newViewModel()
+
+    viewModel.decline(ann)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("ann"), bookings.declinedIds)
+    val state = viewModel.uiState.value
+    assertEquals(listOf(bob, cy), state.requests)
+    assertNull(state.decliningId)
+    assertNull(state.declineError)
+    assertFalse(state.isAnswering)
+  }
+
+  @Test
+  fun aRequestThatCannotBeAccepted_canStillBeDeclined() = runTest {
+    // The 22nd, one of Bob's days, is no longer offered.
+    val listings = FakeListingRepository(listOf(drill(days(17..21) + days(23..30))))
+    val viewModel =
+        ReceivedRequestsViewModel("drill", bookings, listings, profiles, today).also {
+          testDispatcher.scheduler.advanceUntilIdle()
+        }
+    assertFalse(viewModel.uiState.value.canAccept(bob))
+
+    viewModel.decline(bob)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("bob"), bookings.declinedIds)
+    assertEquals(listOf(ann, cy), viewModel.uiState.value.requests)
+  }
+
+  @Test
+  fun aDeclineTheServerRefusesLater_readsTheRequestsAgain_andSaysWhy() = runTest {
+    val viewModel = newViewModel()
+    viewModel.decline(bob)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf(ann, cy), viewModel.uiState.value.requests)
+
+    bookings.declineWriteFailure!!(UnknownHostException("offline"))
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Still waiting on the server, so back in its place, earliest first day first.
+    assertEquals(listOf(ann, bob, cy), viewModel.uiState.value.requests)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.declineError)
+    assertEquals(2, bookings.loadCount)
+  }
+
+  @Test
+  fun aDeclineRefusedBecauseTheRenterCancelledFirst_doesNotBringTheRequestBack() = runTest {
+    val viewModel = newViewModel()
+    viewModel.decline(bob)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The renter's cancel reached the server first, so the rules refuse the decline.
+    bookings.listingBookings = listOf(ann, bob.copy(status = BookingStatus.CANCELLED), cy)
+    bookings.declineWriteFailure!!(UnknownHostException("refused"))
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(ann, cy), viewModel.uiState.value.requests)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.declineError)
+  }
+
+  @Test
+  fun aDeclineThatCannotBeQueued_putsTheRequestBack_andSaysWhy() = runTest {
+    bookings.declineFailure = UnknownHostException("offline")
+    val viewModel = newViewModel()
+
+    viewModel.decline(bob)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(ann, bob, cy), viewModel.uiState.value.requests)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.declineError)
+    assertNull(viewModel.uiState.value.decliningId)
+  }
+
+  @Test
+  fun aSuccessfulAnswer_clearsTheOtherAnswersError() = runTest {
+    bookings.declineFailure = UnknownHostException("offline")
+    val viewModel = newViewModel()
+    viewModel.decline(bob)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.declineError)
+
+    viewModel.accept(cy)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertNull(viewModel.uiState.value.declineError)
+
+    bookings.acceptFailure = UnknownHostException("offline")
+    viewModel.accept(ann)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.acceptError)
+    bookings.declineFailure = null
+    viewModel.decline(bob)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertNull(viewModel.uiState.value.acceptError)
+  }
+
+  @Test
+  fun aDeclineRefusedWhileBeingQueued_keepsTheRequestListed() = runTest {
+    bookings.immediateDeclineWriteFailure = UnknownHostException("offline")
+    val viewModel = newViewModel()
+
+    viewModel.decline(ann)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(ann, bob, cy), viewModel.uiState.value.requests)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.declineError)
+  }
+
+  @Test
+  fun decline_ignoresABookingThatIsNotWaiting() = runTest {
+    bookings.listingBookings = listOf(ann, dan)
+    val viewModel = newViewModel()
+
+    viewModel.decline(dan)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(emptyList<String>(), bookings.declinedIds)
+  }
+
+  @Test
+  fun whileADeclineIsQueued_nothingElseIsAnswered() = runTest {
+    bookings.listingBookings = listOf(ann, cy, dan)
+    val gate = CompletableDeferred<Unit>()
+    bookings.pendingDecline = gate
+    val viewModel = newViewModel()
+
+    viewModel.decline(ann)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals("ann", viewModel.uiState.value.decliningId)
+    assertTrue(viewModel.uiState.value.isAnswering)
+    // Off the list at once, before the write is even queued.
+    assertEquals(listOf(cy), viewModel.uiState.value.requests)
+    viewModel.decline(cy)
+    viewModel.accept(cy)
+    viewModel.loadRequests()
+    testDispatcher.scheduler.advanceUntilIdle()
+    gate.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("ann"), bookings.declinedIds)
+    assertEquals(emptyList<Booking>(), bookings.accepted)
+    // Only the read when opened: none while the decline was queued.
+    assertEquals(1, bookings.loadCount)
+    assertFalse(viewModel.uiState.value.isAnswering)
+  }
+
   @Test
   fun aListingReadFailure_isShownAsALoadFailure_andRetryLoads() = runTest {
     listings.failure = UnknownHostException("offline")
