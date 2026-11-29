@@ -432,8 +432,8 @@ class ListingDetailViewModelTest {
         pendingQueue.changes.value,
     )
     assertTrue(viewModel.uiState.value.isDeleted)
-    // Online, so the sync saves it at once: no "once you're back online".
-    assertFalse(viewModel.uiState.value.isDeletionQueued)
+    // Waiting for the sync, so the screen says so even online.
+    assertTrue(viewModel.uiState.value.isDeletionQueued)
   }
 
   @Test

@@ -59,8 +59,8 @@ import kotlinx.coroutines.launch
  *   when the owner tries again.
  * @property isDeleted true once the owner deleted the listing, until the screen has left (see
  *   [ListingDetailViewModel.onDeletedHandled]).
- * @property isDeletionQueued true once the owner deleted the listing offline: the delete is kept on
- *   the device and saved once back online.
+ * @property isDeletionQueued true once the owner's delete was queued rather than saved: offline, or
+ *   behind an earlier change still queued. It is saved by the sync.
  * @property pendingChange the owner's change made offline to this listing and not saved yet, or
  *   null. A pending delete disables the owner's actions.
  */
@@ -203,21 +203,21 @@ class ListingDetailViewModel(
    * Deletes the listing and its photos, for its owner, under the same conditions as [setPaused].
    * The screen asks for confirmation first. On success [ListingDetailUiState.isDeleted] tells the
    * screen to leave; on failure the listing stays shown and [ListingDetailUiState.ownerActionError]
-   * says why. Offline the delete is kept to be saved later, and
-   * [ListingDetailUiState.isDeletionQueued] is set too.
+   * says why. When it is queued (see [mustQueue]), [ListingDetailUiState.isDeletionQueued] is set
+   * too.
    */
   fun deleteListing() {
     val listingId = ownerActionTarget() ?: return
-    val isOnline = connectivityRepository.isOnline.value
+    val queued = mustQueue(listingId)
     runOwnerAction(
         save = {
-          if (mustQueue(listingId)) {
+          if (queued) {
             runCatching { pendingListingQueue.enqueueChange(listingId, delete = true) }
           } else listingRepository.deleteListing(listingId)
         },
         onSaved = {
           deleted = true
-          _uiState.update { it.copy(isDeleted = true, isDeletionQueued = !isOnline) }
+          _uiState.update { it.copy(isDeleted = true, isDeletionQueued = queued) }
         },
     )
   }
