@@ -265,8 +265,6 @@ class FilePendingListingQueueTest {
     assertFalse(File(directory, "x").exists())
   }
 
-  // Edits made offline (#484)
-
   private val stored = item.copy(listingId = "l1", imagePaths = listOf("p/0", "p/1"))
 
   private fun camera() = Uri.fromFile(cameraFile)

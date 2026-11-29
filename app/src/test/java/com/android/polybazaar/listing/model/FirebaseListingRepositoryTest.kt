@@ -1941,8 +1941,6 @@ class FirebaseListingRepositoryTest {
     assertTrue(compressedPhotos.isEmpty())
   }
 
-  // Edits made offline (#484)
-
   private fun baseService(imagePaths: List<String> = emptyList()) =
       editedService(imagePaths).copy(price = 25.0, description = "One-hour session")
 

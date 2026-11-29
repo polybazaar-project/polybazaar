@@ -74,7 +74,7 @@ import kotlinx.coroutines.launch
  *   until a Retry succeeds.
  * @property savedListing the saved listing, until the screen has handled it.
  * @property isQueued true once the listing created offline is kept as a draft to publish later, or
- *   the edit made offline is kept to save later, until the screen has handled it.
+ *   the edit made offline kept to save later, until the screen has handled it.
  * @property isEditQueued whether the edited listing has an edit made offline and not saved yet,
  *   which the form then shows instead of the listing as stored.
  * @property saveError why the last save failed, or null.
@@ -212,8 +212,7 @@ private fun formFor(listing: Listing, today: LocalDate) =
  *   suggest it as the location's name.
  * @param connectivityRepository tells whether the device is online, see
  *   [ListingFormUiState.isOnline].
- * @param pendingListingQueue keeps a listing created offline as a draft, to publish later, and an
- *   edit made offline, to save later.
+ * @param pendingListingQueue keeps a listing created offline, or an edit made offline, for later.
  * @param today the current day, to leave past available days out of an edited listing.
  */
 class ListingFormViewModel(
@@ -249,10 +248,7 @@ class ListingFormViewModel(
   /** The saved photos being downloaded, so that each is downloaded once at a time. */
   private val photosDownloading = mutableSetOf<String>()
 
-  /**
-   * The edited listing as loaded from the repository, which an edit made offline starts from. Null
-   * until loaded, and in a form restored after Android killed the app.
-   */
+  /** The edited listing as loaded, which an edit made offline starts from, or null until then. */
   private var loadedListing: Listing? = null
 
   /** The running request for the lender's position, see [locateLender]. */
@@ -527,8 +523,7 @@ class ListingFormViewModel(
 
   /**
    * Creates the listing, or saves the changes to the edited one. Offline, a new listing is kept as
-   * a draft instead, and the changes are kept to save later, see [ListingFormUiState.isQueued]:
-   * uploading them would wait for the connection.
+   * a draft instead, and an edit kept to save later, see [ListingFormUiState.isQueued].
    */
   fun save() {
     if (!_uiState.value.canSave) return
@@ -550,17 +545,7 @@ class ListingFormViewModel(
     viewModelScope.launch {
       try {
         if (!state.isOnline) {
-          if (listingId != null) {
-            // The edit is checked against the listing as loaded, unless an earlier edit kept it.
-            val base = loadedListing ?: listingRepository.getListing(listingId).getOrThrow()
-            pendingListingQueue.enqueueChange(listingId, edit = listing, base = base)
-          } else pendingListingQueue.enqueue(listingRepository.newListingId(), listing)
-          // Copied with the draft or the edit, so the camera photos are no longer needed here.
-          listing.images.forEach(photoStorage::delete)
-          updateState {
-            val form = if (state.isEditing) it else ListingFormUiState(today = today())
-            form.copy(isQueued = true, isSaving = false, isOnline = it.isOnline)
-          }
+          keepOffline(state, listing)
           return@launch
         }
         val savedListing =
@@ -568,7 +553,7 @@ class ListingFormViewModel(
             else listingRepository.createListing(listing)
         // Uploaded, so the camera photos are no longer needed on the phone.
         listing.images.forEach(photoStorage::delete)
-        if (state.isEditing) forgetQueuedEdit()
+        forgetQueuedEdit()
         // A fresh form, so coming back to it cannot create the same listing twice. An edit form
         // shows the listing as saved, its new photos now stored ones.
         updateState {
@@ -590,6 +575,21 @@ class ListingFormViewModel(
   fun clearSavedListing() = updateState { it.copy(savedListing = null) }
 
   fun clearQueued() = updateState { it.copy(isQueued = false) }
+
+  /** Keeps [listing] on the device: a new one as a draft, an edit to save later. */
+  private suspend fun keepOffline(state: ListingFormUiState, listing: Listing) {
+    if (listingId != null) {
+      // The edit is checked against the listing as loaded, unless an earlier edit kept it.
+      val base = loadedListing ?: listingRepository.getListing(listingId).getOrThrow()
+      pendingListingQueue.enqueueChange(listingId, edit = listing, base = base)
+    } else pendingListingQueue.enqueue(listingRepository.newListingId(), listing)
+    // Copied with the draft or the edit, so the camera photos are no longer needed here.
+    listing.images.forEach(photoStorage::delete)
+    updateState {
+      val form = if (state.isEditing) it else ListingFormUiState(today = today())
+      form.copy(isQueued = true, isSaving = false, isOnline = it.isOnline)
+    }
+  }
 
   /** The change made offline to the edited listing and not saved yet, or null. */
   private fun queuedChange(): PendingListingChange? =
