@@ -1233,6 +1233,46 @@ describe("reviews", () => {
       await assertFails(submit(verified(ALICE), ALICE, BOB));
     });
   });
+
+  describe("a written review", () => {
+    const REVIEW = `reviews/b1_${ALICE}`;
+    /** Reads the stored review with the rules turned off. */
+    const stored = async () => {
+      let data;
+      await env.withSecurityRulesDisabled(async (context) => {
+        data = (await getDoc(doc(context.firestore(), REVIEW))).data();
+      });
+      return data;
+    };
+
+    beforeEach(async () => {
+      await completedBooking();
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a review cannot be written a second time and the first one stays", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 1, comment: "Changed my mind." }));
+      const data = await stored();
+      assert.equal(data.rating, 4);
+      assert.equal(data.comment, "Worked fine.");
+    });
+
+    test("the author cannot change the rating or the comment", async () => {
+      const db = verified(ALICE);
+      await assertFails(updateDoc(doc(db, REVIEW), { rating: 5 }));
+      await assertFails(updateDoc(doc(db, REVIEW), { comment: "Even better." }));
+    });
+
+    test("the subject cannot change the rating", async () => {
+      await assertFails(updateDoc(doc(verified(BOB), REVIEW), { rating: 5 }));
+    });
+
+    test("neither the author nor the subject can delete a review", async () => {
+      await assertFails(deleteDoc(doc(verified(ALICE), REVIEW)));
+      await assertFails(deleteDoc(doc(verified(BOB), REVIEW)));
+      assert.notEqual(await stored(), undefined);
+    });
+  });
 });
 
 // Bob rents Alice's listing l1.
