@@ -24,6 +24,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -1084,6 +1085,121 @@ describe("listings", () => {
     await seed("listings/l1", itemListing());
     await assertFails(updateDoc(doc(verified(BOB), "listings/l1"), { paused: true }));
     await assertFails(updateDoc(doc(unverified(ALICE), "listings/l1"), { paused: true }));
+  });
+});
+
+// Alice rented Bob's item in booking b1; each of them may review the other once it is completed.
+describe("reviews", () => {
+  /** Seeds b1 as a booking whose return the lender confirmed. */
+  const completedBooking = (overrides = {}) =>
+    seed("bookings/b1", {
+      listingId: "l1",
+      renterUid: ALICE,
+      lenderUid: BOB,
+      days: [20000, 20001],
+      status: "CONFIRMED",
+      lenderReturnConfirmed: true,
+      ...overrides,
+    });
+  /** The six fields FirebaseReviewRepository writes. */
+  const review = (author, subject, overrides = {}) => ({
+    bookingId: "b1",
+    authorUid: author,
+    subjectUid: subject,
+    rating: 4,
+    comment: "Worked fine.",
+    createdAt: serverTimestamp(),
+    ...overrides,
+  });
+  /** Writes a review as its author, at the id the app uses. */
+  const submit = (db, author, subject, overrides = {}, id = `b1_${author}`) =>
+    setDoc(doc(db, `reviews/${id}`), review(author, subject, overrides));
+
+  describe("writing", () => {
+    beforeEach(() => completedBooking());
+
+    test("the renter can review the lender of a completed booking", async () => {
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the lender can review the renter of a completed booking", async () => {
+      await assertSucceeds(submit(verified(BOB), BOB, ALICE));
+    });
+
+    test("a review can have an empty comment", async () => {
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB, { comment: "" }));
+    });
+
+    test("a review can have a 500-character comment", async () => {
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB, { comment: "a".repeat(500) }));
+    });
+
+    test("a review cannot have a 501-character comment", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { comment: "a".repeat(501) }));
+    });
+
+    test("a review comment must be a string", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { comment: 5 }));
+    });
+
+    test("a review can rate 1 or 5", async () => {
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB, { rating: 1 }));
+      await assertSucceeds(submit(verified(BOB), BOB, ALICE, { rating: 5 }));
+    });
+
+    test("a review cannot rate 0 or 6", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 0 }));
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 6 }));
+    });
+
+    test("a review rating must be a whole number", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 4.5 }));
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: "5" }));
+    });
+
+    test("a review cannot miss a field", async () => {
+      const { comment, ...withoutComment } = review(ALICE, BOB);
+      await assertFails(setDoc(doc(verified(ALICE), `reviews/b1_${ALICE}`), withoutComment));
+    });
+
+    test("a review cannot have a seventh field", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { listingId: "l1" }));
+    });
+
+    test("a review cannot carry a client time as createdAt", async () => {
+      const db = verified(ALICE);
+      await assertFails(submit(db, ALICE, BOB, { createdAt: Timestamp.now() }));
+      await assertFails(submit(db, ALICE, BOB, { createdAt: Timestamp.fromMillis(Date.UTC(2026, 0, 1)) }));
+    });
+
+    test("a review id must name its booking and its author", async () => {
+      const db = verified(ALICE);
+      await assertFails(submit(db, ALICE, BOB, {}, `b1_${BOB}`));
+      await assertFails(submit(db, ALICE, BOB, {}, `b2_${ALICE}`));
+      await assertFails(submit(db, ALICE, BOB, {}, "b1"));
+    });
+
+    test("a review cannot name another author than the one signed in", async () => {
+      await assertFails(submit(verified(ALICE), BOB, ALICE, {}, `b1_${ALICE}`));
+    });
+
+    test("a party cannot review themselves or a stranger", async () => {
+      const db = verified(ALICE);
+      await assertFails(submit(db, ALICE, ALICE));
+      await assertFails(submit(db, ALICE, EVE));
+    });
+
+    test("someone who is not a party cannot review either party", async () => {
+      const db = verified(EVE);
+      await assertFails(submit(db, EVE, BOB));
+      await assertFails(submit(db, EVE, ALICE));
+    });
+
+    test("an unverified, non-EPFL or signed-out user cannot review", async () => {
+      await assertFails(submit(unverified(ALICE), ALICE, BOB));
+      await assertFails(submit(outsider(ALICE), ALICE, BOB));
+      await assertFails(submit(signedOut(), ALICE, BOB));
+    });
   });
 });
 
