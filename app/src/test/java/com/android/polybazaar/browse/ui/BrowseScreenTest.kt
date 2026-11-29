@@ -1,5 +1,5 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
-// Co-authored-by: Claude Opus 5.5
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.browse.ui
 
 import android.graphics.Bitmap
@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
+import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.browse.viewmodel.BrowseUiState
 import com.android.polybazaar.browse.viewmodel.BrowseViewModel
@@ -130,6 +131,42 @@ class BrowseScreenTest {
   fun browseHeader_displaysCorrectly() {
     composeTestRule.setContent { BrowseHeader() }
     composeTestRule.onNodeWithTag(BrowseScreenTags.HEADER).assertIsDisplayed()
+  }
+
+  @Test
+  fun browseHeader_showsWordmark() {
+    composeTestRule.setContent { BrowseHeader() }
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.WORDMARK)
+        .assertIsDisplayed()
+        .assertTextEquals("PolyBazaar")
+  }
+
+  @Test
+  fun browseHeader_showsDecorativeLogo() {
+    composeTestRule.setContent { BrowseHeader() }
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.LOGO)
+        .assertIsDisplayed()
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+  }
+
+  @Test
+  fun browseHeader_wordmarkColoursPolyInInkAndBazaarInTerracotta() {
+    composeTestRule.setContent { BrowseHeader() }
+    val text =
+        composeTestRule
+            .onNodeWithTag(BrowseScreenTags.WORDMARK)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .single()
+    val spans = text.spanStyles.filter { it.start < it.end }
+    assertEquals(2, spans.size)
+    val (poly, bazaar) = spans.sortedBy { it.start }
+    assertEquals("Poly", text.text.substring(poly.start, poly.end))
+    assertEquals(AuthColors.TextPrimary, poly.item.color)
+    assertEquals("Bazaar", text.text.substring(bazaar.start, bazaar.end))
+    assertEquals(AuthColors.Wordmark, bazaar.item.color)
   }
 
   @Test
