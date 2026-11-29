@@ -10,17 +10,21 @@ import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
 class FirebaseReviewRepositoryTest {
@@ -103,10 +107,95 @@ class FirebaseReviewRepositoryTest {
     verify(document).set(any<Map<String, Any>>())
   }
 
+  @Test
+  fun submitReviewRejectsSignedOutUserWithoutWriting() = runTest {
+    whenever(auth.currentUser).thenReturn(null)
+
+    val failure = runCatching { repository.submitReview(completed, 4, "") }.exceptionOrNull()
+
+    assertEquals(
+        FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        (failure as FirebaseFirestoreException).code,
+    )
+    verifyNoInteractions(firestore)
+  }
+
+  @Test
+  fun submitReviewRejectsABookingNotReturnedYet() = runTest {
+    assertRefusedBeforeWriting(completed.copy(lenderReturnConfirmed = false))
+  }
+
+  @Test
+  fun submitReviewRejectsACancelledBookingEvenWithTheReturnConfirmed() = runTest {
+    assertRefusedBeforeWriting(completed.copy(status = BookingStatus.CANCELLED))
+  }
+
+  @Test
+  fun submitReviewRejectsAUserWhoIsNotAParty() = runTest {
+    signIn("stranger")
+
+    assertRefusedBeforeWriting(completed)
+  }
+
+  @Test
+  fun submitReviewRejectsRatingsOutsideOneToFive() = runTest {
+    assertRefusedBeforeWriting(completed, rating = 0)
+    assertRefusedBeforeWriting(completed, rating = 6)
+  }
+
+  @Test
+  fun submitReviewRejectsACommentOverTheLimitOnceTrimmed() = runTest {
+    assertRefusedBeforeWriting(completed, comment = "  " + "a".repeat(501) + "  ")
+  }
+
+  @Test
+  fun laterWriteFailureIsLoggedAndReportedOnce() = runTest {
+    val logged = mutableListOf<Exception>()
+    val reported = mutableListOf<Exception>()
+    val repository = FirebaseReviewRepository(firestore, auth) { logged += it }
+
+    repository.submitReview(completed, rating = 4, comment = "") { reported += it }
+    val failure = IllegalStateException("Review rejected")
+    write.setException(failure)
+
+    assertSame(failure, logged.single())
+    assertSame(failure, reported.single())
+  }
+
+  @Test
+  fun confirmedWriteIsNeitherLoggedNorReported() = runTest {
+    val logged = mutableListOf<Exception>()
+    val reported = mutableListOf<Exception>()
+    val repository = FirebaseReviewRepository(firestore, auth) { logged += it }
+
+    repository.submitReview(completed, rating = 4, comment = "") { reported += it }
+    write.setResult(null)
+
+    assertTrue(logged.isEmpty())
+    assertTrue(reported.isEmpty())
+  }
+
   private fun signIn(uid: String) {
     val user = mock<FirebaseUser>()
     whenever(user.uid).thenReturn(uid)
     whenever(auth.currentUser).thenReturn(user)
+  }
+
+  /** Asserts [submitReview] throws [IllegalArgumentException] before touching Firestore. */
+  private suspend fun assertRefusedBeforeWriting(
+      booking: Booking,
+      rating: Int = 4,
+      comment: String = "",
+  ) {
+    val failure = runCatching {
+      repository.submitReview(booking, rating, comment)
+    }.exceptionOrNull()
+
+    assertTrue(
+        "Expected IllegalArgumentException, got $failure",
+        failure is IllegalArgumentException,
+    )
+    verifyNoInteractions(firestore)
   }
 
   /** The map passed to the review document's single `set`. */
