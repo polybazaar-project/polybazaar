@@ -1273,6 +1273,69 @@ describe("reviews", () => {
       assert.notEqual(await stored(), undefined);
     });
   });
+
+  // Reviews are seeded with a past createdAt, so no test waits for the 7 days to pass.
+  describe("reading", () => {
+    const DAY = 86_400_000;
+    const ALICE_REVIEW = `reviews/b1_${ALICE}`;
+    /** Seeds Alice's review of Bob, written the given number of days ago. */
+    const seedAliceReview = (daysAgo = 0) =>
+      seed(ALICE_REVIEW, review(ALICE, BOB, { createdAt: Timestamp.fromMillis(Date.now() - daysAgo * DAY) }));
+    const seedBobReview = () => seed(`reviews/b1_${BOB}`, review(BOB, ALICE, { createdAt: Timestamp.now() }));
+    const read = (db) => getDoc(doc(db, ALICE_REVIEW));
+
+    test("the author can read their review right away", async () => {
+      await seedAliceReview();
+      await assertSucceeds(read(verified(ALICE)));
+    });
+
+    test("the author can list their reviews, as the app's authorUid query does", async () => {
+      await seedAliceReview();
+      const mine = query(collection(verified(ALICE), "reviews"), where("authorUid", "==", ALICE));
+      const snapshot = await assertSucceeds(getDocs(mine));
+      assert.deepEqual(snapshot.docs.map((d) => d.id), [`b1_${ALICE}`]);
+    });
+
+    test("the subject and a third party cannot read a review before the other side reviews", async () => {
+      await seedAliceReview();
+      await assertFails(read(verified(BOB)));
+      await assertFails(read(verified(EVE)));
+    });
+
+    test("the subject and a third party can read a review once the other side reviewed", async () => {
+      await seedAliceReview();
+      await seedBobReview();
+      await assertSucceeds(read(verified(BOB)));
+      await assertSucceeds(read(verified(EVE)));
+    });
+
+    test("the subject and a third party can read a review 8 days after it was written", async () => {
+      await seedAliceReview(8);
+      await assertSucceeds(read(verified(BOB)));
+      await assertSucceeds(read(verified(EVE)));
+    });
+
+    test("the subject and a third party cannot read a review 6 days after it was written", async () => {
+      await seedAliceReview(6);
+      await assertFails(read(verified(BOB)));
+      await assertFails(read(verified(EVE)));
+    });
+
+    test("an unverified or signed-out user cannot read even a visible review", async () => {
+      await seedAliceReview(8);
+      await seedBobReview();
+      await assertFails(read(unverified(EVE)));
+      await assertFails(read(signedOut()));
+    });
+
+    test("a user cannot list the reviews about them yet, until a profile listing (#40) changes the rule", async () => {
+      // Visible by both conditions, so only the query shape is refused: rules are not filters.
+      await seedAliceReview(8);
+      await seedBobReview();
+      const aboutMe = query(collection(verified(BOB), "reviews"), where("subjectUid", "==", BOB));
+      await assertFails(getDocs(aboutMe));
+    });
+  });
 });
 
 // Bob rents Alice's listing l1.
