@@ -7,8 +7,8 @@ import org.junit.Test
 
 /**
  * Keeps ARCHITECTURE.md in step with the code: a package or a Firestore collection added without
- * describing it there, or a type it names that was renamed or removed, fails the build, so agents
- * and teammates can trust the document.
+ * describing it there, or a class or constant it names alone in backticks that was renamed or
+ * removed, fails the build, so agents and teammates can trust the document.
  */
 class ArchitectureDocTest {
 
@@ -48,18 +48,19 @@ class ArchitectureDocTest {
 
   @Test
   fun architectureDoc_namesOnlyExistingTypes() {
-    val sources =
+    val code =
         File(root, "app/src")
             .walkTopDown()
             .filter { it.extension == "kt" }
             .joinToString("\n") { it.readText() }
+            .replace(COMMENT_OR_STRING, " ")
     val types = TYPE.findAll(architecture).map { it.groupValues[1] }.distinct().toList()
     assertTrue(
         "Found no type names to check; this test's pattern is out of date",
         types.isNotEmpty(),
     )
-    val missing = types.filterNot { Regex("""\b$it\b""").containsMatchIn(sources) }
-    assertTrue("ARCHITECTURE.md names types missing from app/src: $missing", missing.isEmpty())
+    val missing = types.filterNot { Regex("""\b$it\b""").containsMatchIn(code) }
+    assertTrue("ARCHITECTURE.md names types missing from the code: $missing", missing.isEmpty())
   }
 
   private fun assertNamed(names: List<String>, kind: String) {
@@ -78,5 +79,11 @@ class ArchitectureDocTest {
 
     /** A capitalized Kotlin name alone in backticks, such as a class or an enum constant. */
     val TYPE = Regex("`([A-Z][A-Za-z0-9_]*)`")
+
+    /**
+     * A comment or a one-line string literal, so a name left only in a KDoc or a message doesn't
+     * count as existing. A string is matched before any `//` inside it.
+     */
+    val COMMENT_OR_STRING = Regex("""/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|//[^\n]*""")
   }
 }
