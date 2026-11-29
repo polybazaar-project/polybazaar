@@ -3,6 +3,8 @@ package com.android.polybazaar.review.model
 
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,7 +110,49 @@ class ReviewRulesTest {
     assertFalse(ReviewRules.canReview(notCompleted, LENDER))
   }
 
+  @Test
+  fun isVisible_counterpartSubmitted_isVisibleRightAfterCreation() {
+    assertTrue(ReviewRules.isVisible(review, counterpartSubmitted = true, now = CREATED_AT))
+  }
+
+  @Test
+  fun isVisible_notSubmitted_oneMillisecondBeforeSevenDays_isHidden() {
+    val now = CREATED_AT + ReviewRules.VISIBLE_AFTER - Duration.ofMillis(1)
+
+    assertFalse(ReviewRules.isVisible(review, counterpartSubmitted = false, now = now))
+  }
+
+  @Test
+  fun isVisible_notSubmitted_exactlySevenDays_isVisible() {
+    val now = CREATED_AT + Duration.ofDays(7)
+
+    assertTrue(ReviewRules.isVisible(review, counterpartSubmitted = false, now = now))
+  }
+
+  @Test
+  fun isVisible_notSubmitted_afterSevenDays_isVisible() {
+    val now = CREATED_AT + Duration.ofDays(30)
+
+    assertTrue(ReviewRules.isVisible(review, counterpartSubmitted = false, now = now))
+  }
+
+  @Test
+  fun isVisible_nowBeforeCreation_notSubmitted_isHidden() {
+    val now = CREATED_AT - Duration.ofMinutes(5)
+
+    assertFalse(ReviewRules.isVisible(review, counterpartSubmitted = false, now = now))
+  }
+
+  @Test
+  fun isVisible_nowBeforeCreation_counterpartSubmitted_isVisible() {
+    val now = CREATED_AT - Duration.ofMinutes(5)
+
+    assertTrue(ReviewRules.isVisible(review, counterpartSubmitted = true, now = now))
+  }
+
   private companion object {
+    val CREATED_AT: Instant = Instant.parse("2026-11-10T12:00:00Z")
+
     const val RENTER = "renter"
     const val LENDER = "lender"
     const val STRANGER = "stranger"
@@ -123,6 +167,17 @@ class ReviewRulesTest {
             days = setOf(LocalDate.of(2026, 11, 2)),
             status = status,
             lenderReturnConfirmed = returnConfirmed,
+        )
+
+    val review = review(createdAt = CREATED_AT)
+
+    fun review(createdAt: Instant) =
+        Review(
+            bookingId = "booking",
+            authorUid = RENTER,
+            subjectUid = LENDER,
+            rating = 4,
+            createdAt = createdAt,
         )
   }
 }
