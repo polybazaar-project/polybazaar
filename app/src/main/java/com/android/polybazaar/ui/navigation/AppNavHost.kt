@@ -182,8 +182,8 @@ fun AppNavHost(
 
   LaunchedEffect(Unit) { authViewModel.restoreSession() }
 
-  // Outside the NavHost, so the drafts are published whichever screen is open.
-  PublishDraftsWhenOnline(
+  // Outside the NavHost, so the outbox syncs whichever screen is open.
+  SyncListingOutboxWhenOnline(
       user = uiState.user,
       pendingListingQueue = pendingListingQueue,
       listingRepository = listingRepository,
@@ -829,14 +829,14 @@ private fun NavHostController.openNewBrowse() {
  * security rules refuse the others' listings.
  */
 @Composable
-private fun PublishDraftsWhenOnline(
+private fun SyncListingOutboxWhenOnline(
     user: User?,
     pendingListingQueue: PendingListingQueue,
     listingRepository: ListingRepository,
     connectivityRepository: ConnectivityRepository,
     showMessage: (String) -> Unit,
 ) {
-  val draftPublisher: ListingOutboxSyncViewModel =
+  val outboxSync: ListingOutboxSyncViewModel =
       viewModel(
           factory =
               viewModelFactory {
@@ -849,21 +849,21 @@ private fun PublishDraftsWhenOnline(
                 }
               }
       )
-  val publisherUid = user?.takeIf { it.isEmailVerified }?.uid
-  LaunchedEffect(publisherUid) { draftPublisher.setSignedInUser(publisherUid) }
-  val draftNotice by draftPublisher.notice.collectAsState()
+  val syncUid = user?.takeIf { it.isEmailVerified }?.uid
+  LaunchedEffect(syncUid) { outboxSync.setSignedInUser(syncUid) }
+  val syncNotice by outboxSync.notice.collectAsState()
   // Read while composing, so the text follows a configuration change such as the language.
-  val draftMessage = draftNotice?.let { draftNoticeMessage(it) }
-  LaunchedEffect(draftNotice) {
-    val message = draftMessage ?: return@LaunchedEffect
+  val syncMessage = syncNotice?.let { syncNoticeMessage(it) }
+  LaunchedEffect(syncNotice) {
+    val message = syncMessage ?: return@LaunchedEffect
     showMessage(message)
-    draftPublisher.clearNotice()
+    outboxSync.clearNotice()
   }
 }
 
 /** How many drafts and changes [notice] saved, failed or dropped, in one message. */
 @Composable
-private fun draftNoticeMessage(notice: ListingSyncNotice): String =
+private fun syncNoticeMessage(notice: ListingSyncNotice): String =
     listOf(
             R.plurals.listing_drafts_published to notice.published,
             R.plurals.listing_drafts_failed to notice.failed,

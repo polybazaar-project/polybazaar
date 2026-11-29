@@ -185,8 +185,8 @@ internal fun DeleteListingDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 }
 
 /**
- * The "Paused" pill, next to the condition badge and with its size. The Toolbox shows it on paused
- * rows too.
+ * The listing's status pill, "Paused" by default, next to the condition badge and with its size.
+ * The Toolbox shows it on paused rows too.
  *
  * @param modifier for the screen's own test tag, for example.
  * @param verticalPadding inside the pill. The Toolbox passes 0.dp so a paused row is as tall as an
@@ -194,7 +194,7 @@ internal fun DeleteListingDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
  * @param text the pill's text, for example the detail's "Waiting to sync" in the same style.
  */
 @Composable
-internal fun PausedBadge(
+internal fun ListingStatusBadge(
     modifier: Modifier = Modifier,
     verticalPadding: Dp = 7.dp,
     @StringRes text: Int = R.string.listing_detail_paused,

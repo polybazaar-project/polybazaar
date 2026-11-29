@@ -265,7 +265,7 @@ private fun ColumnScope.ListingDetail(
       Overview(listing, uiState.pendingDetails)
       // The owner's change made offline, until it is saved.
       if (uiState.isOwner && uiState.pendingChange != null) {
-        PausedBadge(
+        ListingStatusBadge(
             Modifier.testTag(ListingDetailScreenTags.SYNC_BADGE),
             text =
                 if (uiState.pendingChange.isDeleted) R.string.listing_detail_deletion_waiting
@@ -349,7 +349,7 @@ private fun Overview(listing: Listing, pending: ListingPendingDetails) {
       )
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (listing.isPaused) {
-          PausedBadge(Modifier.testTag(ListingDetailScreenTags.PAUSED_BADGE))
+          ListingStatusBadge(Modifier.testTag(ListingDetailScreenTags.PAUSED_BADGE))
         }
         pending.condition?.let { ConditionBadge(it) }
       }
