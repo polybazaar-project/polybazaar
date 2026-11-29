@@ -1321,10 +1321,11 @@ describe("reviews", () => {
       await assertFails(read(verified(EVE)));
     });
 
-    test("an unverified or signed-out user cannot read even a visible review", async () => {
+    test("an unverified, non-EPFL or signed-out user cannot read even a visible review", async () => {
       await seedAliceReview(8);
       await seedBobReview();
       await assertFails(read(unverified(EVE)));
+      await assertFails(read(outsider(EVE)));
       await assertFails(read(signedOut()));
     });
 
