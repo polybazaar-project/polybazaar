@@ -8,6 +8,9 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.util.concurrent.Executor
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 
 /** [ReviewRepository] backed by the Firestore `reviews` collection. */
 class FirebaseReviewRepository(
@@ -53,6 +56,30 @@ class FirebaseReviewRepository(
           logWriteFailure(it)
           onWriteFailure(it)
         }
+  }
+
+  override fun observeReviewedBookingIds(): Flow<Set<String>> = callbackFlow {
+    val authorUid = signedInUid("Sign in to see your reviews")
+    // No MetadataChanges.INCLUDE: a review queued offline already fires a snapshot, and only the
+    // booking ids matter here, not whether the server has confirmed them yet.
+    val registration =
+        firestore.collection(REVIEWS).whereEqualTo(AUTHOR_UID, authorUid).addSnapshotListener {
+            snapshot,
+            error ->
+          when {
+            error != null -> close(error)
+            snapshot == null -> close(IllegalStateException("Review snapshot was null"))
+            // A review without a string booking id is bad data: skip it rather than fail the
+            // flow. `as? String`, not getString, which throws when the field has another type.
+            else ->
+                trySend(
+                    snapshot.documents.mapNotNullTo(mutableSetOf()) {
+                      it.get(BOOKING_ID) as? String
+                    }
+                )
+          }
+        }
+    awaitClose { registration.remove() }
   }
 
   /** The signed-in user's uid, or an UNAUTHENTICATED failure saying [message]. */
