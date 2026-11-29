@@ -1,7 +1,7 @@
 <!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
 # Architecture
 
-How PolyBazaar is put together, for teammates and agents starting a task. It names types and paths to search for rather than linking files, and keeps to what changes rarely. Update it in the same PR as a change that makes it wrong; `ArchitectureDocTest` fails when a package or a Firestore collection is missing, or when a type named here no longer exists.
+How PolyBazaar is put together, for teammates and agents starting a task. It names types and paths to search for rather than linking files, and keeps to what changes rarely. Update it in the same PR as a change that makes it wrong; `ArchitectureDocTest` fails when a package or a Firestore collection is missing, or when a class or constant named alone in backticks is no longer in the code. Other names, such as `ListingRepository.newListingId`, and the diagram are checked only in review.
 
 ## Overview
 
@@ -52,7 +52,7 @@ flowchart LR
   f_map --> ListingRepository & LocationRepository
   f_chat --> ChatRepository & ListingRepository & ProfileRepository & ConnectivityRepository & PhotoOutbox & PhotoStorage
   f_booking --> AuthRepository & ProfileRepository & ListingRepository & BookingRepository
-  f_profile --> ProfileRepository & ListingRepository & BookingRepository
+  f_profile --> ProfileRepository & ListingRepository & BookingRepository & PendingListingQueue
 
   subgraph backends[Backends]
     auth[(Firebase Auth)]
@@ -72,7 +72,7 @@ flowchart LR
   ConnectivityRepository & LocationRepository --> android
   PlaceNameRepository --> geocoding
 
-  firestore -- new message or uploaded photo --> functions[Cloud Functions] --> fcm[(Cloud Messaging)] --> PushMessagingService
+  firestore -- new message, uploaded photo or booking change --> functions[Cloud Functions] --> fcm[(Cloud Messaging)] --> PushMessagingService
 ```
 
 ## Code map
@@ -81,12 +81,12 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 
 - **`auth/`**: sign-in, account creation, email verification and the forgot-password email. `AuthRepository` (`FirebaseAuthRepository`) owns the session and the `usernames` reservations. `AuthRules` and `isEpflEmail` validate the fields. `ViewerCache` keeps the signed-in `User` for one screen. ViewModels: `AuthViewModel` (shared by every auth screen; registers and unregisters this device for push), `ForgotPasswordViewModel`, `VerifyEmailViewModel`, `ResetPasswordViewModel`.
 - **`browse/`**: the Browse tab, the marketplace list with search and filters. `BrowseViewModel`.
-- **`listing/`**: creating, editing and showing a listing. `Listing` is sealed into `ItemListing` and `ServiceListing`. `ListingCategory` ids must match the category lists in `firestore.rules`. `ListingRules` validates the form, `ListingRepository` (`FirebaseListingRepository`) stores listings and their photos, `PhotoStorage` (`FilePhotoStorage`) keeps camera photos on the device until they are uploaded, in one folder per form (create, edit, and the conversation's composer), and `PendingListingQueue` (`FilePendingListingQueue`) keeps offline drafts. ViewModels: `ListingFormViewModel` (create and edit), `ListingDetailViewModel`, `ListingDraftPublisherViewModel`.
+- **`listing/`**: creating, editing and showing a listing. `Listing` is sealed into `ItemListing` and `ServiceListing`. `ListingCategory` ids must match the category lists in `firestore.rules`. `ListingRules` validates the form, `ListingRepository` (`FirebaseListingRepository`) stores listings and their photos, `PhotoStorage` (`FilePhotoStorage`) keeps camera photos on the device until they are uploaded, in one folder per form (create, edit, and the conversation's composer), and `PendingListingQueue` (`FilePendingListingQueue`) keeps offline drafts and the pauses and deletes made offline. ViewModels: `ListingFormViewModel` (create and edit), `ListingDetailViewModel`, `ListingOutboxSyncViewModel`.
 - **`map/`**: the Map tab. `MapViewModel` shows listings around the user's approximate location (`LocationRepository`, `FusedLocationRepository`) or a `Campus`. `PlaceNameRepository` (`GoogleGeocodingRepository`) suggests a town name for a listing located off campus. `AppNavHost` takes the map as a `MapSlot`, so tests can pass a stand-in where Google Maps can't run.
 - **`chat/`**: the inbox and conversations, with photo messages. `ChatRepository` (`FirebaseChatRepository`). A conversation is per listing and renter, with the id `conversationId(listingId, renterUid)`. `ChatRules` validates messages. `PhotoOutbox` (`FilePhotoOutbox`) keeps photos sent offline. ViewModels: `InboxViewModel`, `ConversationViewModel`, `PhotoOutboxSenderViewModel`. `photoUploadScope` runs uploads for as long as the process lives.
 - **`booking/`**: requesting days, the renter's bookings, and the requests an owner received. `BookingRepository` (`FirebaseBookingRepository`). `DateSelection.kt` holds the pure calendar logic. `ConfirmationJournal` (`SharedPreferencesConfirmationJournal`) records handover and return confirmations. ViewModels: `BookingRequestViewModel`, `BookingViewModel`, `ReceivedRequestsViewModel`.
 - **`profile/`**: the Profile tab, editing it, and other users' profiles (`LenderProfileScreen`). `ProfileRepository` (`FirebaseProfileRepository`), `ProfileRules`. ViewModels: `ProfileViewModel`, `EditProfileViewModel`, `LenderProfileViewModel`.
-- **`toolbox/`**: the owner's own listings on the Profile tab, each with a `ToolboxListingStatus` derived from its bookings. `ToolboxViewModel`.
+- **`toolbox/`**: the owner's own listings on the Profile tab, each with a `ToolboxListingStatus` derived from its bookings. `ToolboxViewModel` also shows a pause or resume still waiting in `PendingListingQueue`.
 - **`settings/`**: the settings screen, opened from the profile, where the user signs out.
 - **`notification/`**: push notifications. `PushDeviceRepository` (`FirebasePushDeviceRepository`) stores this device under the user, and `PushMessagingService` receives FCM events.
 - **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online.
@@ -100,7 +100,7 @@ Other places:
 - **`app/src/main/res/values/`**: `strings.xml` and `errors.xml` (the `AppError` messages).
 - **`firestore.rules`, `storage.rules`, `firestore.indexes.json`**: the security rules and indexes, deployed with `firebase.json`.
 - **`rules-tests/`**: tests of both rule files on the emulator (Node).
-- **`functions/`**: Cloud Functions (Node 22) that send push notifications. Setup and deploy are in the README.
+- **`functions/`**: Cloud Functions (Node 22) that send push notifications for new messages and photos, and for booking requests, accepts and cancellations. Setup and deploy are in the README.
 - **`.github/`**: CI workflows (`ci.yml` for the app, `rules.yml`, `functions.yml`), the PR template and the team skills.
 - **`.githooks/`**: a pre-commit hook that runs `ktfmtCheck`.
 
@@ -116,7 +116,7 @@ Other places:
 
 There is no dependency injection framework. `MainActivity` constructs the implementations and `AuthViewModel`, and passes them to `AppNavHost` as interfaces; `AppNavHost` only builds the conversation's `FilePhotoStorage` itself. Some objects live for the whole process, because ViewModels outlive a rotated activity and must share them: `ConnectivityRepository`, `PhotoOutbox` and `PendingListingQueue` in `MainActivity`'s companion, `ConfirmationJournal` in `PolyBazaarApplication`, and the top-level `photoUploadScope`.
 
-`AppNavHost` is the navigation graph. Each `composable(Routes.X)` builds the ViewModel of its screen with `viewModelFactory { initializer { ... } }` from the repositories it was given. `Routes` holds the route strings and the functions that encode their arguments. It starts on a loading route until the saved session is checked, then sends the user to Browse, to email verification or to sign-in. Browse, Map, Create listing, Inbox and Profile share the bottom bar. Two background composables in `AppNavHost`, `PublishDraftsWhenOnline` and `SendQueuedPhotosWhenOnline`, host `ListingDraftPublisherViewModel` and `PhotoOutboxSenderViewModel` for a verified user.
+`AppNavHost` is the navigation graph. Each `composable(Routes.X)` builds the ViewModel of its screen with `viewModelFactory { initializer { ... } }` from the repositories it was given. `Routes` holds the route strings and the functions that encode their arguments. It starts on a loading route until the saved session is checked, then sends the user to Browse, to email verification or to sign-in. Browse, Map, Create listing, Inbox and Profile share the bottom bar. Two background composables in `AppNavHost`, `SyncListingOutboxWhenOnline` and `SendQueuedPhotosWhenOnline`, host `ListingOutboxSyncViewModel` and `PhotoOutboxSenderViewModel` for a verified user.
 
 SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHost` is the function most likely to exceed it: put new navigation logic in small functions next to it.
 
@@ -143,11 +143,11 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 ## Offline
 
 - **Firestore** keeps its default on-device cache: reads come from the cache when offline, and writes are queued and sent when the connection returns. Booking requests, cancellations and confirmations, and text messages, are queued without waiting for the server, and a later refusal arrives through an `onWriteFailure` callback. Accepting a booking and sending a photo wait for the server. `ObservedListing.NotCached` marks a listing the cache doesn't have, because the cache alone can't tell that it was deleted.
-- **Listing drafts:** a listing created offline goes to `PendingListingQueue`, with copies of its photos, under an id from `ListingRepository.newListingId`. `ListingDraftPublisherViewModel` publishes it under that same id once online, so a retry can't duplicate it.
+- **Listing outbox:** a listing created offline goes to `PendingListingQueue` as a draft, with copies of its photos, under an id from `ListingRepository.newListingId`. A pause, resume or delete made offline goes there too, as one `PendingListingChange` per listing: a later pause or resume wins, and a delete replaces everything. Once online, `ListingOutboxSyncViewModel` publishes each draft under its id, so a retry can't duplicate it, and saves each change, dropping one whose listing was deleted elsewhere.
 - **Chat photos:** a photo sent offline waits in `PhotoOutbox` and `PhotoOutboxSenderViewModel` sends it once online. Online, the message is written first with its photo pending, then uploaded in `photoUploadScope`, so leaving the conversation doesn't cancel the upload.
 - **Booking confirmations:** `ConfirmationJournal` records each handover or return confirmation until the server has it, so one made offline is recovered after the app closes, or reported as `CONFIRMATION_NOT_SAVED`.
 - **Signed-in user:** `ViewerCache` reads the user once per screen, because every `AuthRepository.getCurrentUser` call also writes the profile document. A user whose session check fails offline stays signed in.
-- **Connectivity:** `ConnectivityRepository.isOnline` lets the listing form say a listing will be saved as a draft, and starts the background senders.
+- **Connectivity:** `ConnectivityRepository.isOnline` decides when the listing form saves a draft and the listing detail queues a change, and starts the background senders.
 
 ## Errors
 
@@ -183,6 +183,7 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 - The security rules are tested on the emulator in `rules-tests/`, and the Storage rules accept only images up to 10 MB (#157).
 - The signed-in user lookup, `ViewerCache`, is shared by the listing detail and the booking request (#359).
 - Listing drafts made offline are published under the id they got on the device (#411, #428, #429).
+- Pauses and deletes made offline are kept beside the drafts, merged into one change per listing (#482).
 - Chat photos sent offline are kept in an outbox and sent when back online (#431, #432).
 - Booking confirmations are recovered after the app closes, through `ConfirmationJournal` (#448).
 - Push notifications target Firebase installation ids, not registration tokens (#458).
