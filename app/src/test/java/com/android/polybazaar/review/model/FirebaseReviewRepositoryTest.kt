@@ -8,10 +8,21 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.QuerySnapshot
 import java.time.LocalDate
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -23,15 +34,20 @@ import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FirebaseReviewRepositoryTest {
   private val firestore = mock<FirebaseFirestore>()
   private val auth = mock<FirebaseAuth>()
   private val collection = mock<CollectionReference>()
   private val document = mock<DocumentReference>()
+  private val myReviews = mock<Query>()
+  private val registration = mock<ListenerRegistration>()
+  private val listener = argumentCaptor<EventListener<QuerySnapshot>>()
   // Never completed unless a test does it: the server has not confirmed the write yet.
   private val write = TaskCompletionSource<Void>()
   private val repository = FirebaseReviewRepository(firestore, auth)
@@ -54,6 +70,8 @@ class FirebaseReviewRepositoryTest {
     whenever(firestore.collection("reviews")).thenReturn(collection)
     whenever(collection.document(any())).thenReturn(document)
     whenever(document.set(any<Map<String, Any>>())).thenReturn(write.task)
+    whenever(collection.whereEqualTo("authorUid", "renter")).thenReturn(myReviews)
+    whenever(myReviews.addSnapshotListener(listener.capture())).thenReturn(registration)
   }
 
   @Test
@@ -175,6 +193,94 @@ class FirebaseReviewRepositoryTest {
     assertTrue(reported.isEmpty())
   }
 
+  @Test
+  fun observeReviewedBookingIdsListensToTheSignedInAuthorsReviews() = runTest {
+    val job = launch { repository.observeReviewedBookingIds().collect {} }
+    runCurrent()
+
+    verify(firestore).collection("reviews")
+    verify(collection).whereEqualTo("authorUid", "renter")
+    verify(myReviews).addSnapshotListener(any<EventListener<QuerySnapshot>>())
+    job.cancel()
+  }
+
+  @Test
+  fun observeReviewedBookingIdsDropsAReviewTheServerRejected() = runTest {
+    val emitted = async { repository.observeReviewedBookingIds().take(2).toList() }
+    runCurrent()
+
+    listener.firstValue.onEvent(snapshotOf(review("booking"), review("other")), null)
+    runCurrent()
+    // The rejected write of "other" is dropped from the local cache, so the next snapshot lacks it.
+    listener.firstValue.onEvent(snapshotOf(review("booking")), null)
+
+    assertEquals(listOf(setOf("booking", "other"), setOf("booking")), emitted.await())
+  }
+
+  @Test
+  fun observeReviewedBookingIdsSkipsReviewsWithoutAStringBookingId() = runTest {
+    val emitted = async { repository.observeReviewedBookingIds().first() }
+    runCurrent()
+
+    listener.firstValue.onEvent(snapshotOf(review("booking"), review(null), review(42L)), null)
+
+    assertEquals(setOf("booking"), emitted.await())
+  }
+
+  @Test
+  fun observeReviewedBookingIdsFailsWithTheListenerError() = runTest {
+    val error =
+        FirebaseFirestoreException(
+            "Permission denied",
+            FirebaseFirestoreException.Code.PERMISSION_DENIED,
+        )
+    val failure = async {
+      runCatching { repository.observeReviewedBookingIds().first() }.exceptionOrNull()
+    }
+    runCurrent()
+
+    listener.firstValue.onEvent(null, error)
+
+    assertSame(error, failure.await())
+  }
+
+  @Test
+  fun observeReviewedBookingIdsFailsOnANullSnapshot() = runTest {
+    val failure = async {
+      runCatching { repository.observeReviewedBookingIds().first() }.exceptionOrNull()
+    }
+    runCurrent()
+
+    listener.firstValue.onEvent(null, null)
+
+    assertTrue(failure.await() is IllegalStateException)
+  }
+
+  @Test
+  fun observeReviewedBookingIdsRemovesTheListenerWhenCollectionStops() = runTest {
+    val job = launch { repository.observeReviewedBookingIds().collect {} }
+    runCurrent()
+    verify(registration, never()).remove()
+
+    job.cancel()
+    runCurrent()
+
+    verify(registration).remove()
+  }
+
+  @Test
+  fun observeReviewedBookingIdsRejectsSignedOutUser() = runTest {
+    whenever(auth.currentUser).thenReturn(null)
+
+    val failure = runCatching { repository.observeReviewedBookingIds().first() }.exceptionOrNull()
+
+    assertEquals(
+        FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        (failure as FirebaseFirestoreException).code,
+    )
+    verifyNoInteractions(firestore)
+  }
+
   private fun signIn(uid: String) {
     val user = mock<FirebaseUser>()
     whenever(user.uid).thenReturn(uid)
@@ -189,7 +295,8 @@ class FirebaseReviewRepositoryTest {
   ) {
     val failure = runCatching {
       repository.submitReview(booking, rating, comment)
-    }.exceptionOrNull()
+    }
+        .exceptionOrNull()
 
     assertTrue(
         "Expected IllegalArgumentException, got $failure",
@@ -203,5 +310,18 @@ class FirebaseReviewRepositoryTest {
     val data = argumentCaptor<Any>()
     verify(document).set(data.capture())
     return data.firstValue as Map<*, *>
+  }
+
+  /** A stored review whose `bookingId` field holds [bookingId]: null when missing. */
+  private fun review(bookingId: Any?): DocumentSnapshot {
+    val document = mock<DocumentSnapshot>()
+    whenever(document.get("bookingId")).thenReturn(bookingId)
+    return document
+  }
+
+  private fun snapshotOf(vararg reviews: DocumentSnapshot): QuerySnapshot {
+    val snapshot = mock<QuerySnapshot>()
+    whenever(snapshot.documents).thenReturn(reviews.toList())
+    return snapshot
   }
 }
