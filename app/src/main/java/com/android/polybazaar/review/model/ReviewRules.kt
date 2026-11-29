@@ -1,0 +1,54 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
+package com.android.polybazaar.review.model
+
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
+
+/** Review rules shared by the review screen and the repository; match firestore.rules. */
+object ReviewRules {
+  const val MIN_RATING = 1
+  const val MAX_RATING = 5
+  const val MAX_COMMENT_LENGTH = 500
+
+  /** Whether [rating] is a whole number of stars from [MIN_RATING] to [MAX_RATING]. */
+  fun isValidRating(rating: Int): Boolean = rating in MIN_RATING..MAX_RATING
+
+  /**
+   * The length [MAX_COMMENT_LENGTH] applies to: the trimmed comment, as saved, in UTF-16 units.
+   *
+   * UTF-16 units on purpose, as [String.length] counts them and as the security rules' `size()`
+   * does, so an emoji counts as 2. Counting code points would let the app accept comments the rules
+   * refuse.
+   */
+  fun countedLength(comment: String): Int = comment.trim().length
+
+  /** Whether [comment] fits in [MAX_COMMENT_LENGTH]; an empty comment is fine, it is optional. */
+  fun isValidComment(comment: String): Boolean = countedLength(comment) <= MAX_COMMENT_LENGTH
+
+  /**
+   * Whether [booking] is completed: confirmed, and the lender confirmed the item came back, the
+   * last step of the handover and return. A cancelled booking is never completed.
+   */
+  fun isCompleted(booking: Booking): Boolean =
+      booking.status == BookingStatus.CONFIRMED && booking.lenderReturnConfirmed
+
+  /**
+   * The uid of the party [authorUid] reviews in [booking]: the lender for the renter, the renter
+   * for the lender, or null when [authorUid] is neither.
+   */
+  fun subjectOf(booking: Booking, authorUid: String): String? =
+      when (authorUid) {
+        booking.renterUid -> booking.lenderUid
+        booking.lenderUid -> booking.renterUid
+        else -> null
+      }
+
+  /**
+   * Whether [uid] may review [booking]: the booking is completed and [uid] is one of its parties.
+   *
+   * "Once per booking" is not checked here: the repository's fixed review id and the security rules
+   * make a second review of the same booking by the same author impossible.
+   */
+  fun canReview(booking: Booking, uid: String): Boolean =
+      isCompleted(booking) && subjectOf(booking, uid) != null
+}
