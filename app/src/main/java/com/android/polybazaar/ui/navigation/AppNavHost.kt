@@ -668,7 +668,13 @@ fun AppNavHost(
                   key = "toolbox_$uid",
                   factory =
                       viewModelFactory {
-                        initializer { ToolboxViewModel(listingRepository, bookingRepository) }
+                        initializer {
+                          ToolboxViewModel(
+                              listingRepository,
+                              bookingRepository,
+                              pendingListingQueue.changes,
+                          )
+                        }
                       },
               )
           // Switching tabs keeps this ViewModel, so a listing published since it loaded needs a
