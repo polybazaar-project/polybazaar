@@ -98,8 +98,14 @@ export async function notifyBookingChange(
   if (notice == null) return;
   if (notice.recipientUid == null) {
     // authId is the writer's uid by a community report, not by Firebase's docs: if it is not,
-    // every cancel ends here.
-    logger.warn("Booking cancelled by neither party", { bookingId, authType: writer.authType });
+    // every cancel ends here. Its length tells what it is without logging it: a uid has 28
+    // characters, an API key 39, and a service account is a longer email.
+    logger.warn("Booking cancelled by neither party", {
+      bookingId,
+      authType: writer.authType,
+      hasAuthId: writer.authId != null,
+      authIdLength: writer.authId?.length ?? 0,
+    });
     return;
   }
 
