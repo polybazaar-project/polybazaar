@@ -184,15 +184,15 @@ class ListingDetailViewModel(
    * resumes it. Only for its owner, once the listing is loaded, and not while the listing is being
    * read again or another owner action is being saved. On failure the listing keeps its state and
    * [ListingDetailUiState.ownerActionError] says why. Offline it is kept to be saved later, and
-   * shown at once.
+   * shown at once (see [mustQueue]).
    */
   fun setPaused(paused: Boolean) {
     val listingId = ownerActionTarget() ?: return
     runOwnerAction(
         save = {
-          if (connectivityRepository.isOnline.value) {
-            listingRepository.setPaused(listingId, paused).forgettingPendingChange()
-          } else runCatching { pendingListingQueue.enqueueChange(listingId, paused = paused) }
+          if (mustQueue(listingId)) {
+            runCatching { pendingListingQueue.enqueueChange(listingId, paused = paused) }
+          } else listingRepository.setPaused(listingId, paused)
         },
         // Shown from the answer rather than read again: Firestore saved exactly this change.
         onSaved = { _uiState.update { it.copy(listing = it.listing?.withPaused(paused)) } },
@@ -211,8 +211,9 @@ class ListingDetailViewModel(
     val isOnline = connectivityRepository.isOnline.value
     runOwnerAction(
         save = {
-          if (isOnline) listingRepository.deleteListing(listingId).forgettingPendingChange()
-          else runCatching { pendingListingQueue.enqueueChange(listingId, delete = true) }
+          if (mustQueue(listingId)) {
+            runCatching { pendingListingQueue.enqueueChange(listingId, delete = true) }
+          } else listingRepository.deleteListing(listingId)
         },
         onSaved = {
           deleted = true
@@ -231,13 +232,13 @@ class ListingDetailViewModel(
   }
 
   /**
-   * This result, after forgetting the change queued offline for the listing once the owner's write
-   * succeeded online: applied later, it would undo this write or report the listing as deleted
-   * elsewhere.
+   * Whether the owner's change to [listingId] must be queued rather than written now: offline, and
+   * also online while an earlier change to it is still queued. The sync then saves both in order,
+   * merged into one. Written now, the sync could save the earlier one after it and undo it.
    */
-  private suspend fun Result<Unit>.forgettingPendingChange(): Result<Unit> = onSuccess {
-    _uiState.value.pendingChange?.let { pendingListingQueue.removeChange(it) }
-  }
+  private fun mustQueue(listingId: String): Boolean =
+      !connectivityRepository.isOnline.value ||
+          pendingListingQueue.changes.value.any { it.listingId == listingId }
 
   /** The id of the listing an owner action may change now, or null when none may start. */
   private fun ownerActionTarget(): String? {

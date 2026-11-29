@@ -410,18 +410,30 @@ class ListingDetailViewModelTest {
   }
 
   @Test
-  fun onlineResumeOrDelete_forgetsTheKeptPause() {
+  fun onlineResumeOrDelete_behindAKeptPause_isQueuedAfterIt() {
     runBlocking { pendingQueue.enqueueChange("drill", paused = true) }
     val viewModel = ownerViewModel()
+
+    // Written now, the sync could save the kept pause after it and undo it.
     viewModel.setPaused(false)
     testDispatcher.scheduler.advanceUntilIdle()
-    assertTrue(pendingQueue.changes.value.isEmpty())
+    assertTrue(listings.pauseCalls.isEmpty())
+    assertEquals(
+        listOf(PendingListingChange("drill", lender.uid, paused = false)),
+        pendingQueue.changes.value,
+    )
+    assertEquals(false, viewModel.uiState.value.listing?.isPaused)
 
-    runBlocking { pendingQueue.enqueueChange("drill", paused = true) }
     viewModel.deleteListing()
     testDispatcher.scheduler.advanceUntilIdle()
-    assertTrue(pendingQueue.changes.value.isEmpty())
-    assertEquals(listOf("drill"), listings.deletedListingIds)
+    assertTrue(listings.deletedListingIds.isEmpty())
+    assertEquals(
+        listOf(PendingListingChange("drill", lender.uid, isDeleted = true)),
+        pendingQueue.changes.value,
+    )
+    assertTrue(viewModel.uiState.value.isDeleted)
+    // Online, so the sync saves it at once: no "once you're back online".
+    assertFalse(viewModel.uiState.value.isDeletionQueued)
   }
 
   @Test

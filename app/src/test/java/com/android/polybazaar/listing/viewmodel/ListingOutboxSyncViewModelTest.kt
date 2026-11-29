@@ -519,6 +519,25 @@ class ListingOutboxSyncViewModelTest {
     assertEquals(ListingSyncNotice(0, 0, changesSaved = 2), viewModel.notice.value)
   }
 
+  @Test
+  fun changeReplacedWhileItIsSaved_isSavedAfterIt_inOrder() = runTest {
+    queue.enqueueChange("drill", paused = true)
+    val gate = CompletableDeferred<Unit>()
+    fake.gate = gate
+    val viewModel = publisher()
+    runCurrent()
+    assertEquals(listOf("drill"), listings.changeAttempts)
+
+    // The owner resumes while the pause is being saved: the detail screen queues the resume.
+    queue.enqueueChange("drill", paused = false)
+    gate.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(listOf("drill" to true, "drill" to false), fake.pauseCalls)
+    assertTrue(queue.changes.value.isEmpty())
+    assertEquals(ListingSyncNotice(0, 0, changesSaved = 1), viewModel.notice.value)
+  }
+
   /**
    * Records every [publishListing] attempt, failing those whose id is in [failingIds], never
    * answering those whose id is in [hangingIds], and otherwise answering as [fake] does. Records
