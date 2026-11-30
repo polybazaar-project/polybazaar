@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -31,6 +32,13 @@ import kotlinx.coroutines.launch
  *   ([ReviewRules.canReview]): it is not completed, or they are not one of its parties.
  * @property alreadyReviewed true when the signed-in user has already reviewed [booking], a review
  *   still queued offline included.
+ * @property subjectName the username of the party reviewed, or null until loaded or when it could
+ *   not be: the screen shows the header without it.
+ * @property subjectPhoto the profile photo of the party reviewed, or null without one, until loaded
+ *   or when it could not be downloaded: the screen shows a placeholder. Compared by reference in
+ *   [equals], as a [ByteArray] is.
+ * @property listingTitle the title of the booked listing, or null until loaded or when it could not
+ *   be. The booked days are in [booking].
  */
 data class WriteReviewUiState(
     val booking: Booking? = null,
@@ -38,6 +46,9 @@ data class WriteReviewUiState(
     val error: AppError? = null,
     val isNotReviewable: Boolean = false,
     val alreadyReviewed: Boolean = false,
+    val subjectName: String? = null,
+    val subjectPhoto: ByteArray? = null,
+    val listingTitle: String? = null,
 )
 
 /**
@@ -58,6 +69,11 @@ class WriteReviewViewModel(
 
   /** The signed-in user once read, kept for the rest of the screen's life. */
   private val viewerCache = ViewerCache(authRepository)
+
+  /**
+   * Whether [loadHeader] has run, so that a Retry of the booking does not load the header again.
+   */
+  private var headerRequested = false
 
   init {
     load()
@@ -86,11 +102,12 @@ class WriteReviewViewModel(
           _uiState.update { it.copy(error = AppError.NOT_FOUND) }
           return@launch
         }
-        _uiState.update {
-          it.copy(
-              booking = booking,
-              isNotReviewable = !ReviewRules.canReview(booking, viewer.uid),
-          )
+        val reviewable = ReviewRules.canReview(booking, viewer.uid)
+        _uiState.update { it.copy(booking = booking, isNotReviewable = !reviewable) }
+        val subjectUid = ReviewRules.subjectOf(booking, viewer.uid)
+        if (reviewable && subjectUid != null && !headerRequested) {
+          headerRequested = true
+          loadHeader(booking, subjectUid)
         }
       } catch (exception: Exception) {
         // Cancellation means the screen was closed: it is not an error to show.
@@ -102,6 +119,33 @@ class WriteReviewViewModel(
       }
     }
   }
+
+  /**
+   * Loads who and what is reviewed: [subjectUid]'s username and photo, and the listing's title.
+   * Each piece that fails stays null without an error: the header is not needed to send.
+   */
+  private fun loadHeader(booking: Booking, subjectUid: String) {
+    viewModelScope.launch {
+      val subject = orNull { profileRepository.observeProfile(subjectUid).first() }
+      _uiState.update { it.copy(subjectName = subject?.username) }
+      val photoPath = subject?.photoPath ?: return@launch
+      val photo = orNull { profileRepository.loadProfilePhoto(photoPath) }
+      _uiState.update { it.copy(subjectPhoto = photo) }
+    }
+    viewModelScope.launch {
+      val listing = orNull { listingRepository.getListing(booking.listingId).getOrNull() }
+      _uiState.update { it.copy(listingTitle = listing?.title) }
+    }
+  }
+
+  /** The result of [block], or null when it fails; cancellation still cancels. */
+  private suspend fun <T> orNull(block: suspend () -> T): T? =
+      try {
+        block()
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        null
+      }
 
   private fun observeReviewed() {
     viewModelScope.launch {
