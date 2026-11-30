@@ -418,4 +418,13 @@
     <string name="received_requests_decline_title">Decline this request?</string>
     <string name="received_requests_keep_request">Keep request</string>
     <string name="received_requests_decline_text">Decline the request of %1$s for %2$s? They will see it as declined.</string>
+
+    <!-- Review screen (#441) -->
+    <string name="review_title">Rate %1$s</string>
+    <string name="review_rate_lender">Rate lender</string>
+    <string name="review_rate_renter">Rate renter</string>
+    <string name="review_booking_days">%1$s · Booking completed</string>
+    <string name="review_retry">Retry</string>
+    <string name="review_not_reviewable">This booking can’t be reviewed.</string>
+    <string name="review_already_reviewed">You already reviewed this booking.</string>
 </resources>
