@@ -9,12 +9,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.core.os.bundleOf
 import com.android.polybazaar.MainActivity
 import com.android.polybazaar.R
 
@@ -80,7 +80,7 @@ class PushNotifier(
         .setPublicVersion(public)
         .setAutoCancel(true)
         .setContentIntent(tapIntent(notification))
-        .addExtras(bundleOf(RECIPIENT_UID to notification.recipientUid))
+        .addExtras(Bundle().apply { putString(RECIPIENT_UID, notification.recipientUid) })
         .build()
   }
 
