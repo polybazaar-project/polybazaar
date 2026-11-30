@@ -458,14 +458,9 @@ fun AppNavHost(
                             ?.let(showMessage)
                         navController.popBackStack()
                       },
-                      // The viewer messages the owner as the renter. Single top, so a double tap
-                      // does not stack two conversation screens.
+                      // The viewer messages the owner as the renter.
                       onMessageLender = {
-                        uiState.user?.uid?.let { uid ->
-                          navController.navigate(Routes.conversation(listingId, uid)) {
-                            launchSingleTop = true
-                          }
-                        }
+                        uiState.user?.uid?.let { navController.openConversation(listingId, it) }
                       },
                       // Only a renter sees "Choose dates"; the owner has "Edit listing" there.
                       onChooseDates = {
@@ -620,6 +615,14 @@ fun AppNavHost(
           ConversationScreen(
               viewModel = conversationViewModel,
               onBack = { navController.popBackStack() },
+              // Both single top, so a double tap opens one screen. Both stay above the
+              // conversation, so its draft and photos are kept for when the user comes back.
+              onOpenProfile = {
+                navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
+              },
+              onOpenListing = {
+                navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
+              },
           )
         }
         composable(Routes.MAP) {
@@ -829,6 +832,18 @@ private fun NavHostController.navigateFromAuth(user: User) {
     popUpTo(Routes.SIGN_IN) { inclusive = true }
     launchSingleTop = true
   }
+}
+
+/**
+ * Opens the conversation of the renter [renterUid] about [listingId]. When that conversation is
+ * already on the back stack, goes back down to it instead, so it keeps its draft rather than a
+ * second one opening without it. Single top, so a double tap does not stack two conversation
+ * screens.
+ */
+private fun NavHostController.openConversation(listingId: String, renterUid: String) {
+  val route = Routes.conversation(listingId, renterUid)
+  // A route with its arguments filled in only matches the entry with those same arguments.
+  if (!popBackStack(route, inclusive = false)) navigate(route) { launchSingleTop = true }
 }
 
 private fun NavHostController.navigateToTab(route: String) {
