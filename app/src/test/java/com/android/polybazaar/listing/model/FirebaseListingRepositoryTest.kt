@@ -25,6 +25,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageReference
 import com.google.firebase.storage.UploadTask
@@ -1947,20 +1948,50 @@ class FirebaseListingRepositoryTest {
   @Test
   fun applyQueuedEdit_ofAListingStillAsItsBase_savesTheEdit_whateverItsPauseState() = runTest {
     givenServerListing(storedService(listOf(path(0))) + ("paused" to true))
-    givenStoredListing(storedService(listOf(path(0))) + ("paused" to true))
-    whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    val transaction = givenTransactionReads(storedService(listOf(path(0))) + ("paused" to true))
 
     val result =
         repository.applyQueuedEdit(baseService(listOf(path(0))), editedService(listOf(path(0))))
 
     assertTrue(result.isSuccess)
     val written = argumentCaptor<Map<String, Any>>()
-    inOrder(firestore, document) {
+    inOrder(firestore, document, transaction) {
       verify(firestore).waitForPendingWrites()
       verify(document).get(Source.SERVER)
-      verify(document).update(written.capture())
+      // Checked again in the transaction that writes it.
+      verify(transaction).get(document)
+      verify(transaction).update(eq(document), written.capture())
     }
     assertEquals("Two-hour session", written.firstValue["description"])
+    verify(document, never()).update(any<Map<String, Any>>())
+  }
+
+  @Test
+  fun applyQueuedEdit_ofAListingChangedBetweenItsCheckAndItsWrite_failsWithoutWriting() = runTest {
+    givenServerListing(storedService(listOf(path(0))))
+    givenImageSlots()
+    // Another device edits the listing after the check, before the write.
+    val transaction =
+        givenTransactionReads(storedService(listOf(path(0))) + ("title" to "Physics tutoring"))
+    val edit = editedService(listOf(path(0)), listOf(Uri.parse("content://images/0")))
+
+    val result = repository.applyQueuedEdit(baseService(listOf(path(0))), edit)
+
+    assertEquals(AppError.CHANGED_ELSEWHERE, result.exceptionOrNull()?.toAppError())
+    verify(transaction, never()).update(any<DocumentReference>(), any<Map<String, Any>>())
+    verify(document, never()).update(any<Map<String, Any>>())
+    // The photo uploaded for the edit is not left behind.
+    verify(imageAt(1)).delete()
+  }
+
+  @Test
+  fun applyQueuedEdit_thatChangedNothing_succeedsWithoutWriting() = runTest {
+    givenServerListing(storedService(listOf(path(0))))
+    val unchanged = baseService(listOf(path(0)))
+
+    assertTrue(repository.applyQueuedEdit(unchanged, unchanged).isSuccess)
+    verify(firestore, never()).runTransaction(any<Transaction.Function<Any>>())
+    verify(document, never()).update(any<Map<String, Any>>())
   }
 
   @Test
@@ -2000,6 +2031,21 @@ class FirebaseListingRepositoryTest {
     whenever(snapshot.exists()).thenReturn(fields != null)
     whenever(firestore.waitForPendingWrites()).thenReturn(Tasks.forResult(null))
     whenever(document.get(Source.SERVER)).thenReturn(Tasks.forResult(snapshot))
+  }
+
+  /**
+   * Makes a transaction read [fields] at [document], or nothing when null, and returns it; its
+   * writes succeed.
+   */
+  private fun givenTransactionReads(fields: Map<String, Any>?): Transaction {
+    val snapshot = listingDocument(listingId, fields.orEmpty())
+    whenever(snapshot.exists()).thenReturn(fields != null)
+    val transaction = mock<Transaction>()
+    whenever(transaction.get(document)).thenReturn(snapshot)
+    whenever(firestore.runTransaction(any<Transaction.Function<Any>>())).thenAnswer {
+      Tasks.forResult(it.getArgument<Transaction.Function<Any>>(0).apply(transaction))
+    }
+    return transaction
   }
 
   private fun path(index: Int) = "listings/$uid/$listingId/images/$index"

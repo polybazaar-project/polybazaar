@@ -96,9 +96,24 @@ class FirebaseListingRepository(
     ListingRules.errorFor(listing)?.let { throw IllegalArgumentException(it) }
     val document = firestore.collection(LISTINGS_COLLECTION).document(listingId)
 
+    return update(listing, ownerUid, document, document.get().await())
+  }
+
+  /**
+   * Saves [listing] over [document], whose stored version is [stored]. With [expected], the write
+   * is made only if the listing, as written, is still [expected] at that moment: checked and
+   * written in one transaction, so a change made elsewhere meanwhile is never overwritten.
+   */
+  private suspend fun update(
+      listing: Listing,
+      ownerUid: String,
+      document: DocumentReference,
+      stored: DocumentSnapshot,
+      expected: Map<String, Any>? = null,
+  ): Listing {
+    val listingId = document.id
     // The stored version says which photos exist, rather than trusting the caller. Checked here
     // too, although the rules check it, so nothing is uploaded for an update that would be refused.
-    val stored = document.get().await()
     if (!stored.exists()) throw notFound(listingId)
     if (stored.get("ownerUid") != ownerUid) {
       throw FirebaseFirestoreException(
@@ -130,7 +145,23 @@ class FirebaseListingRepository(
         uploadThenSave(listing.images, newPaths, keepOnFailure = removedSlots.toSet()) {
           // update(), not set(): a listing deleted meanwhile is not recreated, and a pause made
           // meanwhile on another device is not overwritten.
-          document.update(listing.toFirestoreEdit(ownerUid, imagePaths)).await()
+          val fields = listing.toFirestoreEdit(ownerUid, imagePaths)
+          if (expected == null) {
+            document.update(fields).await()
+          } else {
+            val written =
+                firestore
+                    .runTransaction { transaction ->
+                      val current = transaction.get(document)
+                      // The photo slots above were picked from the expected version, so they are
+                      // only right while it is still the one stored.
+                      (current.writtenData(ownerUid) == expected).also {
+                        if (it) transaction.update(document, fields)
+                      }
+                    }
+                    .await()
+            if (!written) throw AppException(AppError.CHANGED_ELSEWHERE)
+          }
           listing.saved(listingId, imagePaths, ownerUid, storedPaused)
         }
     // Only once the listing no longer points to them; a photo left behind is only wasted space.
@@ -142,23 +173,25 @@ class FirebaseListingRepository(
       attempt<Unit> {
         val ownerUid = auth.currentUser?.uid ?: throw unauthenticated()
         val listingId = edit.listingId ?: throw IllegalArgumentException("The edit has no id")
+        ListingRules.errorFor(edit)?.let { throw IllegalArgumentException(it) }
         // An update cut short in an earlier session must reach the server before the check below,
         // like in publishListing.
         firestore.waitForPendingWrites().await()
-        val stored =
-            firestore.collection(LISTINGS_COLLECTION).document(listingId).get(Source.SERVER).await()
+        val document = firestore.collection(LISTINGS_COLLECTION).document(listingId)
+        val stored = document.get(Source.SERVER).await()
         val storedPaths = stored.imagePaths()
-        // Compared as written, which leaves out the pause state, ignored here.
-        val storedData =
-            stored.takeIf { it.exists() }?.toListing()?.toFirestoreData(ownerUid, storedPaths)
-                ?: throw notFound(listingId)
+        val storedData = stored.writtenData(ownerUid) ?: throw notFound(listingId)
+        // Checked first: an edit that changed nothing is also its own base, and must not be written
+        // a second time.
         val alreadySaved =
             storedPaths.size == edit.imagePaths.size + edit.images.size &&
                 storedPaths.take(edit.imagePaths.size) == edit.imagePaths &&
                 storedData == edit.toFirestoreData(ownerUid, storedPaths)
+        val baseData = base.toFirestoreData(ownerUid, base.imagePaths)
         when {
-          storedData == base.toFirestoreData(ownerUid, base.imagePaths) -> updateListing(edit)
-          !alreadySaved -> throw AppException(AppError.CHANGED_ELSEWHERE)
+          alreadySaved -> Unit
+          storedData == baseData -> update(edit, ownerUid, document, stored, expected = baseData)
+          else -> throw AppException(AppError.CHANGED_ELSEWHERE)
         }
       }
 
@@ -381,6 +414,13 @@ class FirebaseListingRepository(
     if (availableDates.isEmpty()) put(AVAILABLE_DATES, FieldValue.delete())
     if (location == null) put(LOCATION, FieldValue.delete())
   }
+
+  /** The listing as written, without its pause state, or null when it does not exist. */
+  private fun DocumentSnapshot.writtenData(ownerUid: String): Map<String, Any>? = takeIf {
+    it.exists()
+  }
+      ?.toListing()
+      ?.toFirestoreData(ownerUid, imagePaths())
 
   private fun DocumentSnapshot.imagePaths(): List<String> =
       (get("imagePaths") as? List<*>).orEmpty().filterIsInstance<String>()
