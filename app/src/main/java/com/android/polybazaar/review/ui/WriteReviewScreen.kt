@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -405,7 +406,13 @@ private fun RatingSection(
  */
 @Composable
 private fun Star(value: Int, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-  val description = stringResource(R.string.review_star, value, ReviewRules.MAX_RATING)
+  val description =
+      pluralStringResource(
+          R.plurals.review_star,
+          ReviewRules.MAX_RATING,
+          value,
+          ReviewRules.MAX_RATING,
+      )
   Box(
       modifier =
           Modifier.size(48.dp)
@@ -490,7 +497,12 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
     )
     if (state.isCommentTooLong) {
       Text(
-          text = stringResource(R.string.review_comment_too_long, ReviewRules.MAX_COMMENT_LENGTH),
+          text =
+              pluralStringResource(
+                  R.plurals.review_comment_too_long,
+                  ReviewRules.MAX_COMMENT_LENGTH,
+                  ReviewRules.MAX_COMMENT_LENGTH,
+              ),
           color = AuthColors.Danger,
           fontSize = 12.sp,
           lineHeight = 17.sp,

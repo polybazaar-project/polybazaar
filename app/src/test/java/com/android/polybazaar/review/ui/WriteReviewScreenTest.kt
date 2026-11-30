@@ -291,7 +291,11 @@ class WriteReviewScreenTest {
         )
     node(WriteReviewScreenTags.COMMENT_TOO_LONG)
         .assertTextEquals(
-            context.getString(R.string.review_comment_too_long, ReviewRules.MAX_COMMENT_LENGTH)
+            context.resources.getQuantityString(
+                R.plurals.review_comment_too_long,
+                ReviewRules.MAX_COMMENT_LENGTH,
+                ReviewRules.MAX_COMMENT_LENGTH,
+            )
         )
     node(WriteReviewScreenTags.SEND_BUTTON).assertIsNotEnabled()
   }
@@ -454,7 +458,12 @@ class WriteReviewScreenTest {
     for (value in ReviewRules.MIN_RATING..ReviewRules.MAX_RATING) {
       star(value)
           .assertContentDescriptionEquals(
-              context.getString(R.string.review_star, value, ReviewRules.MAX_RATING)
+              context.resources.getQuantityString(
+                  R.plurals.review_star,
+                  ReviewRules.MAX_RATING,
+                  value,
+                  ReviewRules.MAX_RATING,
+              )
           )
           .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
     }

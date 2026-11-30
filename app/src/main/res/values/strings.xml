@@ -434,11 +434,17 @@
     <string name="review_rating_good">Good</string>
     <string name="review_rating_very_good">Very good</string>
     <string name="review_rating_excellent">Excellent</string>
-    <string name="review_star">%1$d out of %2$d stars</string>
+    <plurals name="review_star">
+        <item quantity="one">%1$d out of %2$d star</item>
+        <item quantity="other">%1$d out of %2$d stars</item>
+    </plurals>
     <string name="review_comment_label">Comment (optional)</string>
     <string name="review_comment_placeholder">Tell others how it went (optional)</string>
     <string name="review_comment_counter">%1$d / %2$d</string>
-    <string name="review_comment_too_long">Keep your comment to %1$d characters or fewer.</string>
+    <plurals name="review_comment_too_long">
+        <item quantity="one">Keep your comment to %d character or fewer.</item>
+        <item quantity="other">Keep your comment to %d characters or fewer.</item>
+    </plurals>
     <string name="review_visibility">Visible after you both review, or after 7 days.</string>
     <string name="review_once_per_booking">One review per completed booking. Sent reviews can’t be edited.</string>
     <string name="review_send">Send review</string>
