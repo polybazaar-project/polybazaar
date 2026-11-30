@@ -96,24 +96,31 @@ class CreateListingScreenTest {
    * Shows the screen driven by a real [ListingFormViewModel], so typing in the form goes through
    * it. The listing it creates can be read from [repository].
    */
+  private fun createViewModel(
+      repository: RecordingListingRepository = RecordingListingRepository(),
+      connectivity: FakeConnectivityRepository = FakeConnectivityRepository(),
+      queue: FakePendingListingQueue = FakePendingListingQueue(),
+      today: () -> LocalDate = LocalDate::now,
+  ) =
+      ListingFormViewModel(
+          null,
+          repository,
+          createStorage(),
+          SavedStateHandle(),
+          FakeLocationRepository(),
+          FakePlaceNameRepository(),
+          connectivity,
+          queue,
+          today,
+      )
+
   private fun setContent(
       repository: RecordingListingRepository = RecordingListingRepository(),
       registry: FakePickerRegistry = FakePickerRegistry(),
       onListingCreated: (Listing) -> Unit = {},
       today: () -> LocalDate = LocalDate::now,
   ): ListingFormViewModel {
-    val viewModel =
-        ListingFormViewModel(
-            null,
-            repository,
-            createStorage(),
-            SavedStateHandle(),
-            FakeLocationRepository(),
-            FakePlaceNameRepository(),
-            FakeConnectivityRepository(),
-            FakePendingListingQueue(),
-            today,
-        )
+    val viewModel = createViewModel(repository = repository, today = today)
     setContentWithRegistry(registry) {
       CreateListingScreen(listingViewModel = viewModel, onListingCreated = onListingCreated)
     }
@@ -398,17 +405,7 @@ class CreateListingScreenTest {
 
   @Test
   fun refundHelpDialog_staysOpenAcrossRecreation() {
-    val viewModel =
-        ListingFormViewModel(
-            null,
-            RecordingListingRepository(),
-            createStorage(),
-            SavedStateHandle(),
-            FakeLocationRepository(),
-            FakePlaceNameRepository(),
-            FakeConnectivityRepository(),
-            FakePendingListingQueue(),
-        )
+    val viewModel = createViewModel()
     val owner =
         object : ActivityResultRegistryOwner {
           override val activityResultRegistry = FakePickerRegistry()
@@ -992,17 +989,7 @@ class CreateListingScreenTest {
   fun createdListing_isHandledOnlyOnceAcrossRecreation() {
     val registry = FakePickerRegistry()
     registry.results.add(pickedPhotos(1..2))
-    val viewModel =
-        ListingFormViewModel(
-            null,
-            RecordingListingRepository(),
-            createStorage(),
-            SavedStateHandle(),
-            FakeLocationRepository(),
-            FakePlaceNameRepository(),
-            FakeConnectivityRepository(),
-            FakePendingListingQueue(),
-        )
+    val viewModel = createViewModel()
     var createdCount = 0
     val owner =
         object : ActivityResultRegistryOwner {
@@ -1033,15 +1020,10 @@ class CreateListingScreenTest {
     val repository = RecordingListingRepository()
     val queue = FakePendingListingQueue()
     val viewModel =
-        ListingFormViewModel(
-            null,
-            repository,
-            createStorage(),
-            SavedStateHandle(),
-            FakeLocationRepository(),
-            FakePlaceNameRepository(),
-            FakeConnectivityRepository(online = false),
-            queue,
+        createViewModel(
+            repository = repository,
+            connectivity = FakeConnectivityRepository(online = false),
+            queue = queue,
         )
     var queuedCount = 0
     var createdCount = 0
