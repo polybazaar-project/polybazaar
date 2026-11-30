@@ -37,8 +37,11 @@ sealed interface MapCentre {
    *
    * @property current the campus picked earlier this session, which the chooser shows as selected
    *   and goes back to on Cancel, or null when there is none.
+   * @property locationError why the location couldn't be read, for the chooser to say (#377), or
+   *   null when the renter refused it or asked to change campus.
    */
-  data class NeedsChoice(val current: Campus? = null) : MapCentre
+  data class NeedsChoice(val current: Campus? = null, val locationError: AppError? = null) :
+      MapCentre
 }
 
 /**
@@ -142,8 +145,9 @@ class MapViewModel(
         }
 
   /** Where to centre without the renter's location: their campus if picked, else ask for one. */
-  private fun campusOrChoice(): MapCentre =
-      chosenCampus?.let { MapCentre.OnCampus(it) } ?: MapCentre.NeedsChoice()
+  private fun campusOrChoice(locationError: AppError? = null): MapCentre =
+      chosenCampus?.let { MapCentre.OnCampus(it) }
+          ?: MapCentre.NeedsChoice(locationError = locationError)
 
   /**
    * Called by the screen with the location permission's answer, also when it was already granted.
@@ -163,9 +167,10 @@ class MapViewModel(
       locationRepository
           .currentLocation()
           .onSuccess { coordinates -> showIfStillLocating(MapCentre.Located(coordinates)) }
-          // A location that can't be read is expected (turned off, offline), so it is not logged:
-          // the renter just gets their campus, or picks one.
-          .onFailure { showIfStillLocating(campusOrChoice()) }
+          // A location that can't be read is expected (turned off, offline): the renter gets their
+          // campus, or picks one and is told why (#377). The repository wraps every failure, so
+          // nothing reaches the UNKNOWN log here.
+          .onFailure { showIfStillLocating(campusOrChoice(it.toAppError())) }
     }
   }
 
