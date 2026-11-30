@@ -5,16 +5,21 @@ import { recipientOf } from "./payload.js";
 const REQUESTED = "REQUESTED";
 const CONFIRMED = "CONFIRMED";
 const CANCELLED = "CANCELLED";
+const DECLINED = "DECLINED";
 
 // `before` is null for a new booking, which the rules only allow as a request. A booking names its
 // parties as a conversation does, so a cancel goes to the one who did not write it, and to no one
-// (`recipientUid` null) when `writerUid` is neither. Handover and return steps keep the status, so
-// they send nothing.
+// (`recipientUid` null) when `writerUid` is neither. A decline goes to the renter, whether the
+// lender declined the request alone or by accepting another one for the same days. Handover and
+// return steps keep the status, so they send nothing.
 export function bookingNotice(before, after, writerUid) {
   if (before == null) return { type: "booking_requested", recipientUid: after.lenderUid };
   if (before.status === after.status) return null;
   if (before.status === REQUESTED && after.status === CONFIRMED) {
     return { type: "booking_confirmed", recipientUid: after.renterUid };
+  }
+  if (before.status === REQUESTED && after.status === DECLINED) {
+    return { type: "booking_declined", recipientUid: after.renterUid };
   }
   if (after.status === CANCELLED) {
     return {

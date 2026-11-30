@@ -43,6 +43,7 @@ class BookingTest {
     assertTrue(booking.canBeCancelled(today))
     assertTrue(booking.copy(status = BookingStatus.REQUESTED).canBeCancelled(today))
     assertFalse(booking.copy(status = BookingStatus.CANCELLED).canBeCancelled(today))
+    assertFalse(booking.copy(status = BookingStatus.DECLINED).canBeCancelled(today))
     assertFalse(booking.copy(handoverNotified = true).canBeCancelled(today))
     assertFalse(booking.canBeCancelled(today.plusDays(1)))
   }

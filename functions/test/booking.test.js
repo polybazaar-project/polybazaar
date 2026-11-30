@@ -15,6 +15,7 @@ const requested = {
 };
 const confirmed = { ...requested, status: "CONFIRMED" };
 const cancelled = { ...requested, status: "CANCELLED" };
+const declined = { ...requested, status: "DECLINED" };
 
 describe("bookingNotice", () => {
   test("a request notifies the lender", () => {
@@ -39,7 +40,7 @@ describe("bookingNotice", () => {
     });
   });
 
-  test("a lender's decline notifies the renter of a cancelled request", () => {
+  test("a lender cancelling a request notifies the renter", () => {
     assert.deepEqual(bookingNotice(requested, cancelled, LENDER), {
       type: "booking_cancelled",
       recipientUid: RENTER,
@@ -63,15 +64,25 @@ describe("bookingNotice", () => {
     });
   });
 
-  test("a request cancelled by accepting another notifies its renter", () => {
-    // The lender's accept cancels the overlapping requests in the same batch, as the lender.
-    const overlapping = { ...requested, renterUid: "other-renter-uid", days: [20501] };
-    const after = { ...overlapping, status: "CANCELLED" };
-    assert.deepEqual(bookingNotice(overlapping, after, LENDER), {
-      type: "booking_cancelled",
-      recipientUid: "other-renter-uid",
-      wasRequest: true,
+  test("a lender's decline notifies the renter", () => {
+    assert.deepEqual(bookingNotice(requested, declined, LENDER), {
+      type: "booking_declined",
+      recipientUid: RENTER,
     });
+  });
+
+  test("a request declined by accepting another notifies its renter", () => {
+    // The lender's accept declines the overlapping requests in the same transaction, as the lender.
+    const overlapping = { ...requested, renterUid: "other-renter-uid", days: [20501] };
+    const after = { ...overlapping, status: "DECLINED" };
+    assert.deepEqual(bookingNotice(overlapping, after, LENDER), {
+      type: "booking_declined",
+      recipientUid: "other-renter-uid",
+    });
+  });
+
+  test("declining a booking already declined sends nothing", () => {
+    assert.equal(bookingNotice(declined, declined, LENDER), null);
   });
 
   test("a handover or return step sends nothing", () => {
@@ -135,6 +146,17 @@ describe("bookingPayload", () => {
     });
   });
 
+  test("a decline carries the booking and its listing", () => {
+    const data = payload(declined, bookingNotice(requested, declined, LENDER));
+    assert.deepEqual(data, {
+      type: "booking_declined",
+      recipientUid: RENTER,
+      bookingId: "booking-1",
+      listingId: "listing-1",
+      listingTitle: "Bike",
+    });
+  });
+
   test("a cancel says whether it was a request, and who the renter is", () => {
     const data = payload(cancelled, bookingNotice(requested, cancelled, RENTER));
     assert.deepEqual(data, {
@@ -156,6 +178,7 @@ describe("bookingPayload", () => {
       bookingNotice(null, requested),
       bookingNotice(requested, confirmed, LENDER),
       bookingNotice(requested, cancelled, LENDER),
+      bookingNotice(requested, declined, LENDER),
     ];
     for (const notice of notices) {
       const data = payload(cancelled, notice, { listingTitle: undefined, renterName: undefined });

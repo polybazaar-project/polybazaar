@@ -20,9 +20,12 @@ import kotlinx.coroutines.flow.onEach
  * [getBookingsForListing] returns the [listingBookings] of that listing. Like
  * [getBookingsForRenter], it is counted in [loadCount], waits for [pendingLoad] when set and fails
  * with [loadFailure] when set. [acceptBooking] changes [listingBookings] as the real repository
- * does: the booking is confirmed and the other requests sharing a day with it cancelled. It waits
+ * does: the booking is confirmed and the other requests sharing a day with it declined. It waits
  * for [acceptGate] when set and fails with [acceptFailure] when set, leaving [listingBookings]
- * unchanged.
+ * unchanged. [declineBooking] records the id in [declinedIds] and declines that booking in
+ * [listingBookings]: it waits for [pendingDecline], throws [declineFailure], reports
+ * [immediateDeclineWriteFailure] at once instead, or keeps its callback in [declineWriteFailure]
+ * for a test to report a later rejection, which first undoes the decline in [listingBookings].
  *
  * [getBookingsForLender] returns [lenderBookings], or throws [lenderLoadFailure], after
  * [pendingLenderLoad]; it has its own fields so that a screen loading both kinds of bookings can
@@ -50,6 +53,11 @@ class FakeBookingRepository : BookingRepository {
   var pendingCancel: CompletableDeferred<Unit>? = null
   var cancelWriteFailure: ((Exception) -> Unit)? = null
   var immediateCancelWriteFailure: Exception? = null
+  val declinedIds = mutableListOf<String>()
+  var pendingDecline: CompletableDeferred<Unit>? = null
+  var declineWriteFailure: ((Exception) -> Unit)? = null
+  var immediateDeclineWriteFailure: Exception? = null
+  var declineFailure: Exception? = null
   val handoverNotifications = mutableListOf<String>()
   val handoverConfirmations = mutableListOf<String>()
   val returnNotifications = mutableListOf<String>()
@@ -98,7 +106,7 @@ class FakeBookingRepository : BookingRepository {
         it.id == booking.id -> it.copy(status = BookingStatus.CONFIRMED)
         it.status == BookingStatus.REQUESTED &&
             it.listingId == booking.listingId &&
-            it.overlaps(booking) -> it.copy(status = BookingStatus.CANCELLED)
+            it.overlaps(booking) -> it.copy(status = BookingStatus.DECLINED)
         else -> it
       }
     }
@@ -127,6 +135,30 @@ class FakeBookingRepository : BookingRepository {
     pendingCancel?.await()
     immediateCancelWriteFailure?.let(onWriteFailure)
     cancelFailure?.let { throw it }
+  }
+
+  override suspend fun declineBooking(id: String, onWriteFailure: (Exception) -> Unit) {
+    declinedIds += id
+    val previous = listingBookings.firstOrNull { it.id == id }?.status
+    // As Firestore does when the server refuses a queued write, the local decline is undone
+    // first, unless the booking changed since.
+    declineWriteFailure = { exception ->
+      listingBookings = listingBookings.map {
+        if (it.id == id && it.status == BookingStatus.DECLINED && previous != null) {
+          it.copy(status = previous)
+        } else it
+      }
+      onWriteFailure(exception)
+    }
+    pendingDecline?.await()
+    declineFailure?.let { throw it }
+    immediateDeclineWriteFailure?.let {
+      onWriteFailure(it)
+      return
+    }
+    listingBookings = listingBookings.map {
+      if (it.id == id) it.copy(status = BookingStatus.DECLINED) else it
+    }
   }
 
   override suspend fun notifyHandover(id: String, onWriteFailure: (Exception) -> Unit) {

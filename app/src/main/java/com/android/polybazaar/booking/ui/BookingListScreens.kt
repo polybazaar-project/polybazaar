@@ -43,6 +43,7 @@ import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.canBeCancelled
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
+import com.android.polybazaar.booking.model.isEnded
 import com.android.polybazaar.booking.viewmodel.BookingParty
 import com.android.polybazaar.booking.viewmodel.BookingUiState
 import com.android.polybazaar.booking.viewmodel.BookingViewModel
@@ -322,9 +323,7 @@ private fun BookingRow(
         )
         Text(
             text = stringResource(booking.status.labelRes),
-            color =
-                if (booking.status == BookingStatus.CANCELLED) AuthColors.Danger
-                else AuthColors.TextSecondary,
+            color = if (booking.status.isEnded) AuthColors.Danger else AuthColors.TextSecondary,
             fontSize = 13.sp,
             modifier = Modifier.testTag(BookingListScreenTags.STATUS),
         )
@@ -520,6 +519,7 @@ private val BookingStatus.labelRes: Int
         BookingStatus.REQUESTED -> R.string.bookings_status_requested
         BookingStatus.CONFIRMED -> R.string.bookings_status_confirmed
         BookingStatus.CANCELLED -> R.string.bookings_status_cancelled
+        BookingStatus.DECLINED -> R.string.bookings_status_declined
       }
 
 /** Three bookings, one being cancelled, for the IDE preview. */
