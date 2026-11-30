@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,6 +56,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -97,6 +99,7 @@ import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.chat.model.ChatMessage
 import com.android.polybazaar.chat.model.ChatRules
 import com.android.polybazaar.chat.model.Conversation
+import com.android.polybazaar.chat.model.QueuedPhoto
 import com.android.polybazaar.chat.viewmodel.ConversationListingStatus
 import com.android.polybazaar.chat.viewmodel.ConversationUiState
 import com.android.polybazaar.chat.viewmodel.ConversationViewModel
@@ -126,6 +129,7 @@ object ConversationScreenTags {
   const val SCREEN = "conversation_screen"
   const val BACK_BUTTON = "conversation_back_button"
   const val LISTING_TITLE = "conversation_listing_title"
+  const val OTHER_USER = "conversation_other_user"
   const val OTHER_USERNAME = "conversation_other_username"
   const val OTHER_AVATAR = "conversation_other_avatar"
   const val LISTING_SUMMARY = "conversation_listing_summary"
@@ -175,6 +179,12 @@ object ConversationScreenTags {
 
   /** Tag of Remove on the failed photo with message ID [id]. */
   fun discardPhoto(id: String) = "conversation_discard_photo_$id"
+
+  /** Tag of the bubble of the photo with message ID [id] kept to be sent once back online. */
+  fun queuedPhoto(id: String) = "conversation_queued_photo_$id"
+
+  /** Tag of Remove on the queued photo with message ID [id]. */
+  fun removeQueuedPhoto(id: String) = "conversation_remove_queued_photo_$id"
 }
 
 /** What the screen shows between the header and the composer, decided by [conversationBody]. */
@@ -264,9 +274,16 @@ private val TimeFormat = DateTimeFormatter.ofPattern("HH:mm")
  * Conversation screen: shows what [viewModel] loads, and passes it what the user types and taps.
  *
  * @param onBack called when the user taps the back button.
+ * @param onOpenProfile called with the other participant's uid when the user taps them.
+ * @param onOpenListing called with the listing's ID when the user taps its card.
  */
 @Composable
-fun ConversationScreen(viewModel: ConversationViewModel, onBack: () -> Unit) {
+fun ConversationScreen(
+    viewModel: ConversationViewModel,
+    onBack: () -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onOpenListing: (String) -> Unit,
+) {
   // Collected without dispatching, as on the listing forms: a text field that lags behind its input
   // can jump its cursor or drop characters.
   val uiState by viewModel.uiState.collectAsState(context = Dispatchers.Main.immediate)
@@ -290,6 +307,8 @@ fun ConversationScreen(viewModel: ConversationViewModel, onBack: () -> Unit) {
   ConversationContent(
       uiState = uiState,
       onBack = onBack,
+      onOpenProfile = onOpenProfile,
+      onOpenListing = onOpenListing,
       onDraftChange = viewModel::onDraftChange,
       onSend = viewModel::send,
       onRetry = viewModel::retry,
@@ -304,6 +323,7 @@ fun ConversationScreen(viewModel: ConversationViewModel, onBack: () -> Unit) {
       onLoadPhoto = viewModel::loadPhoto,
       onRetryPhoto = viewModel::retryPhoto,
       onDiscardPhoto = viewModel::discardPhoto,
+      onRemoveQueuedPhoto = viewModel::removeQueuedPhoto,
   )
   if (camera.showPermissionExplanation) {
     CameraPermissionDialog(onDismiss = camera::dismissPermissionExplanation)
@@ -318,6 +338,10 @@ fun ConversationScreen(viewModel: ConversationViewModel, onBack: () -> Unit) {
  * closes for good when the listing is deleted. Send is enabled when it is open and
  * [ConversationUiState.canSend] is true.
  *
+ * @param onOpenProfile called with the other participant's uid when the user taps the header, once
+ *   their profile has loaded.
+ * @param onOpenListing called with the listing's ID when the user taps its card, unless the listing
+ *   is deleted.
  * @param onDraftChange called with the new text when the user edits the draft.
  * @param onSend called when the user taps Send.
  * @param onRetry called when the user taps Retry after a load failed.
@@ -331,6 +355,8 @@ fun ConversationScreen(viewModel: ConversationViewModel, onBack: () -> Unit) {
  *   user taps a photo that failed to load.
  * @param onRetryPhoto called with the message ID of a failed photo when the user taps Retry.
  * @param onDiscardPhoto called with the message ID of a failed photo when the user taps Remove.
+ * @param onRemoveQueuedPhoto called with the message ID of a queued photo, waiting for a connection
+ *   or failed, when the user taps Remove.
  * @param zone time zone of the message times and days.
  * @param now the current time, which the day dividers count "Today" and "Yesterday" from.
  */
@@ -338,6 +364,8 @@ fun ConversationScreen(viewModel: ConversationViewModel, onBack: () -> Unit) {
 fun ConversationContent(
     uiState: ConversationUiState,
     onBack: () -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
+    onOpenListing: (String) -> Unit = {},
     onDraftChange: (String) -> Unit = {},
     onSend: () -> Unit = {},
     onRetry: () -> Unit = {},
@@ -348,6 +376,7 @@ fun ConversationContent(
     onLoadPhoto: (String) -> Unit = {},
     onRetryPhoto: (String) -> Unit = {},
     onDiscardPhoto: (String) -> Unit = {},
+    onRemoveQueuedPhoto: (String) -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
     now: Instant = Instant.now(),
 ) {
@@ -375,10 +404,17 @@ fun ConversationContent(
         otherUserPhoto = rememberPhoto(uiState.otherUserPhoto),
         isRenter = uiState.isRenter,
         onBack = onBack,
+        onOpenProfile = onOpenProfile,
     )
     val listingPhoto = rememberPhoto(uiState.listingPhoto)
+    // A deleted listing is kept in the state, but its detail no longer exists.
+    val openListing =
+        uiState.listing
+            ?.listingId
+            ?.takeIf { !deleted }
+            ?.let { listingId -> { onOpenListing(listingId) } }
     uiState.listingStatus?.let {
-      ListingSummary(uiState = uiState, status = it, photo = listingPhoto)
+      ListingSummary(uiState = uiState, status = it, photo = listingPhoto, onOpen = openListing)
     }
     HorizontalDivider(color = AuthColors.Outline)
     uiState.listingStatus?.let { ListingNotice(it, uiState.firstMessageBlockedByPause) }
@@ -399,7 +435,8 @@ fun ConversationContent(
                 zone = zone,
                 today = now.atZone(zone).toLocalDate(),
                 onRetry = onRetry,
-                photoActions = PhotoActions(onLoadPhoto, onRetryPhoto, onDiscardPhoto),
+                photoActions =
+                    PhotoActions(onLoadPhoto, onRetryPhoto, onDiscardPhoto, onRemoveQueuedPhoto),
             )
       }
     }
@@ -428,7 +465,8 @@ fun ConversationContent(
 
 /**
  * Back, the listing's title with the other participant's username and role under it, then their
- * photo.
+ * photo. Everything after Back is one button that opens the other participant's profile, once it
+ * has loaded.
  */
 @Composable
 private fun Header(
@@ -437,9 +475,11 @@ private fun Header(
     otherUserPhoto: ImageBitmap?,
     isRenter: Boolean,
     onBack: () -> Unit,
+    onOpenProfile: (String) -> Unit,
 ) {
+  val openProfileLabel = stringResource(R.string.conversation_open_profile)
   Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = PageMargin, vertical = 8.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = PageMargin),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -447,44 +487,69 @@ private fun Header(
         onClick = onBack,
         modifier = Modifier.testTag(ConversationScreenTags.BACK_BUTTON),
     )
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(
+        modifier =
+            Modifier.weight(1f)
+                .then(
+                    if (otherUser == null) Modifier
+                    else
+                        Modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = openProfileLabel,
+                            onClick = { onOpenProfile(otherUser.uid) },
+                        )
+                )
+                // Inside the button, so the header's height is all touch target.
+                .padding(vertical = 8.dp)
+                .testTag(ConversationScreenTags.OTHER_USER),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      HeaderTitles(listingTitle = listingTitle, otherUser = otherUser, isRenter = isRenter)
+      // Decorative: the username next to it says who it is.
+      Image(
+          painter =
+              otherUserPhoto?.let { BitmapPainter(it) }
+                  ?: painterResource(R.drawable.default_profile_photo),
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          modifier =
+              Modifier.size(38.dp).clip(CircleShape).testTag(ConversationScreenTags.OTHER_AVATAR),
+      )
+    }
+  }
+}
+
+/** The listing's title, with the other participant's username and role under it once known. */
+@Composable
+private fun RowScope.HeaderTitles(listingTitle: String?, otherUser: User?, isRenter: Boolean) {
+  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(
+        text = listingTitle.orEmpty(),
+        color = AuthColors.TextPrimary,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag(ConversationScreenTags.LISTING_TITLE),
+    )
+    otherUser?.let {
+      val role =
+          if (isRenter) R.string.conversation_role_lender else R.string.conversation_role_renter
       Text(
-          text = listingTitle.orEmpty(),
-          color = AuthColors.TextPrimary,
-          fontSize = 16.sp,
-          fontWeight = FontWeight.Bold,
+          text =
+              stringResource(
+                  R.string.conversation_other_username,
+                  it.username,
+                  stringResource(role),
+              ),
+          color = AuthColors.TextSecondary,
+          fontSize = 12.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.testTag(ConversationScreenTags.LISTING_TITLE),
+          modifier = Modifier.testTag(ConversationScreenTags.OTHER_USERNAME),
       )
-      otherUser?.let {
-        val role =
-            if (isRenter) R.string.conversation_role_lender else R.string.conversation_role_renter
-        Text(
-            text =
-                stringResource(
-                    R.string.conversation_other_username,
-                    it.username,
-                    stringResource(role),
-                ),
-            color = AuthColors.TextSecondary,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag(ConversationScreenTags.OTHER_USERNAME),
-        )
-      }
     }
-    // Decorative: the username next to it says who it is.
-    Image(
-        painter =
-            otherUserPhoto?.let { BitmapPainter(it) }
-                ?: painterResource(R.drawable.default_profile_photo),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier =
-            Modifier.size(38.dp).clip(CircleShape).testTag(ConversationScreenTags.OTHER_AVATAR),
-    )
   }
 }
 
@@ -492,13 +557,17 @@ private fun Header(
  * The listing the conversation is about: its photo, its lender, its price and place, and whether it
  * is a rental or a service, paused or deleted. Without the listing, as when it was deleted before
  * the screen opened, only the lender and the status show.
+ *
+ * @param onOpen called when the user taps the card, which is a button only when this is not null.
  */
 @Composable
 private fun ListingSummary(
     uiState: ConversationUiState,
     status: ConversationListingStatus,
     photo: ImageBitmap?,
+    onOpen: (() -> Unit)?,
 ) {
+  val openLabel = stringResource(R.string.open_listing)
   val listing = uiState.listing
   // The other participant is the lender when the signed-in user is the renter.
   val lender =
@@ -526,6 +595,18 @@ private fun ListingSummary(
               .padding(start = PageMargin, end = PageMargin, top = 4.dp, bottom = 12.dp)
               .background(AuthColors.CardBackground, shape)
               .border(1.dp, AuthColors.Outline, shape)
+              // After the border, so it keeps the ripple inside the rounded corners without
+              // cutting the border's edge.
+              .clip(shape)
+              .then(
+                  if (onOpen == null) Modifier
+                  else
+                      Modifier.clickable(
+                          role = Role.Button,
+                          onClickLabel = openLabel,
+                          onClick = onOpen,
+                      )
+              )
               .padding(10.dp)
               // One TalkBack item for the whole card.
               .semantics(mergeDescendants = true) {}
@@ -802,15 +883,19 @@ private class PhotoActions(
     val load: (path: String) -> Unit,
     val retry: (messageId: String) -> Unit,
     val discard: (messageId: String) -> Unit,
+    val removeQueued: (messageId: String) -> Unit,
 )
 
 /** Key of [pending]'s item, prefixed: once sent, a photo's message arrives with the same ID. */
 private fun pendingPhotoKey(pending: PendingPhoto) = "pending_${pending.messageId}"
 
+/** Key of [queued]'s item, prefixed like [pendingPhotoKey]. */
+private fun queuedPhotoKey(queued: QueuedPhoto) = "queued_${queued.messageId}"
+
 /**
  * The messages, oldest at the top, under the day they were sent on, then the photos being sent,
- * with the load error and Retry above them when a reload failed, and a hint over the bottom while a
- * message has arrived below the view.
+ * then those waiting for a connection, with the load error and Retry above them when a reload
+ * failed, and a hint over the bottom while a message has arrived below the view.
  */
 @Composable
 private fun MessageList(
@@ -822,19 +907,27 @@ private fun MessageList(
 ) {
   val messages = uiState.shownMessages
   val pendingPhotos = uiState.pendingPhotos
+  val queuedPhotos = uiState.queuedPhotos
   val items = remember(messages, zone) { conversationItems(messages, zone).asReversed() }
   val newest = messages.lastOrNull()
   val pendingIds = pendingPhotos.map { it.messageId }
   // Item 0, at the bottom of the reversed list: a day's divider sits above its messages.
-  val bottomKey = pendingPhotos.lastOrNull()?.let(::pendingPhotoKey) ?: newest?.id
+  val bottomKey =
+      queuedPhotos.lastOrNull()?.let(::queuedPhotoKey)
+          ?: pendingPhotos.lastOrNull()?.let(::pendingPhotoKey)
+          ?: newest?.id
   val listState = rememberLazyListState()
   val scope = rememberCoroutineScope()
   // Decoded above the list: a bubble that scrolls out of view and back shows its photo at once.
   val decodedPhotos = rememberDecodedPhotos(uiState.messagePhotos)
   // What the list showed at the last change, and whether a message is waiting below the view.
-  // Saved across recreation, as the list's position is; the ids in an ArrayList, which it can save.
+  // Saved across recreation, as the list's position is. The ids are an immutable list, replaced at
+  // each change: listSaver stores it as a list Android can save, and gives it back as a List.
   var previousNewestId by rememberSaveable { mutableStateOf<String?>(null) }
-  var previousPendingIds by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+  var previousPendingIds by
+      rememberSaveable(stateSaver = listSaver(save = { it }, restore = { it })) {
+        mutableStateOf(emptyList<String>())
+      }
   var previousBottomKey by rememberSaveable { mutableStateOf<String?>(null) }
   var newestUnseen by rememberSaveable { mutableStateOf(false) }
   // The list keeps its place by key, so an arrival lands below the view unless this follows it.
@@ -854,7 +947,7 @@ private fun MessageList(
         )
     val previousBottom = previousBottomKey
     previousNewestId = newest?.id
-    previousPendingIds = ArrayList(pendingIds)
+    previousPendingIds = pendingIds
     previousBottomKey = bottomKey
     when (change) {
       MessageListChange.FOLLOW -> listState.requestScrollToItem(0)
@@ -873,7 +966,11 @@ private fun MessageList(
   // scroll is cut short leaves it up. Looked up by key, which holds whether or not the new message
   // is laid out yet.
   val endKeys by
-      rememberUpdatedState(setOfNotNull(newest?.id) + pendingPhotos.map(::pendingPhotoKey))
+      rememberUpdatedState(
+          setOfNotNull(newest?.id) +
+              pendingPhotos.map(::pendingPhotoKey) +
+              queuedPhotos.map(::queuedPhotoKey)
+      )
   LaunchedEffect(listState) {
     snapshotFlow {
       if (!newestUnseen) return@snapshotFlow false
@@ -898,6 +995,12 @@ private fun MessageList(
           reverseLayout = true,
           verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        items(queuedPhotos.asReversed(), key = ::queuedPhotoKey) { queued ->
+          QueuedPhotoBubble(
+              queued = queued,
+              onRemove = { photoActions.removeQueued(queued.messageId) },
+          )
+        }
         items(pendingPhotos.asReversed(), key = ::pendingPhotoKey) { pending ->
           PendingPhotoBubble(
               pending = pending,
@@ -1258,49 +1361,17 @@ private fun PhotoLoadError(onRetry: (() -> Unit)?, modifier: Modifier) {
  */
 @Composable
 private fun PendingPhotoBubble(pending: PendingPhoto, onRetry: () -> Unit, onDiscard: () -> Unit) {
-  val description = stringResource(R.string.conversation_photo)
   val uploading = pending.status == PendingPhotoStatus.UPLOADING
-  Bubble(
-      isMine = true,
+  FadedPhotoBubble(
       tag = ConversationScreenTags.pendingPhoto(pending.messageId),
-      fixedWidth = true,
+      photo = pending.photo,
+      caption = pending.caption,
+      sending = uploading,
   ) {
-    Box(contentAlignment = Alignment.Center) {
-      // The placeholder shows when the photo on the device can no longer be read.
-      PhotoOrPlaceholder(
-          photo = rememberLocalPhoto(pending.photo),
-          description = description,
-          modifier =
-              Modifier.fillMaxWidth()
-                  .height(BubblePhotoHeight)
-                  .clip(RoundedCornerShape(10.dp))
-                  .alpha(0.6f),
-      )
-      if (uploading) {
-        CircularProgressIndicator(
-            color = AuthColors.CardBackground,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(24.dp),
-        )
-      }
-    }
-    pending.caption?.let {
-      Text(text = it, color = AuthColors.TextPrimary, fontSize = 14.sp, lineHeight = 19.sp)
-    }
     if (uploading) {
       BubbleFooter(text = stringResource(R.string.conversation_photo_sending))
     } else {
-      Text(
-          text =
-              stringResource(
-                  R.string.conversation_photo_not_sent,
-                  (pending.error ?: AppError.UNKNOWN).message(),
-              ),
-          color = AuthColors.Danger,
-          fontSize = 12.sp,
-          // Announced when it fails: TalkBack's focus is elsewhere, on Send or the field.
-          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-      )
+      NotSent(pending.error)
       Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(
             onClick = onRetry,
@@ -1312,17 +1383,113 @@ private fun PendingPhotoBubble(pending: PendingPhoto, onRetry: () -> Unit, onDis
               fontWeight = FontWeight.SemiBold,
           )
         }
-        TextButton(
+        RemovePhotoButton(
             onClick = onDiscard,
-            modifier = Modifier.testTag(ConversationScreenTags.discardPhoto(pending.messageId)),
-        ) {
-          Text(
-              text = stringResource(R.string.conversation_photo_remove),
-              color = AuthColors.TextSecondary,
-          )
-        }
+            tag = ConversationScreenTags.discardPhoto(pending.messageId),
+        )
       }
     }
+  }
+}
+
+/**
+ * A photo the user sent offline, kept on the device to be sent once back online, as their own
+ * bubble like [PendingPhotoBubble]: waiting for a connection with Remove; with a spinner while it
+ * is sent; or with why it failed and Remove only, as a retry would fail again.
+ */
+@Composable
+private fun QueuedPhotoBubble(queued: QueuedPhoto, onRemove: () -> Unit) {
+  FadedPhotoBubble(
+      tag = ConversationScreenTags.queuedPhoto(queued.messageId),
+      photo = queued.photo,
+      caption = queued.caption,
+      sending = queued.sending,
+  ) {
+    when {
+      queued.sending -> BubbleFooter(text = stringResource(R.string.conversation_photo_sending))
+      queued.error != null -> NotSent(queued.error)
+      else ->
+          Text(
+              text = stringResource(R.string.conversation_photo_waiting),
+              color = AuthColors.TextSecondary,
+              fontSize = 12.sp,
+              // Announced when it starts waiting: TalkBack's focus is elsewhere, on Send say.
+              modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          )
+    }
+    if (!queued.sending) {
+      RemovePhotoButton(
+          onClick = onRemove,
+          tag = ConversationScreenTags.removeQueuedPhoto(queued.messageId),
+      )
+    }
+  }
+}
+
+/**
+ * My bubble with [photo], read from the device and faded as it is not in the conversation yet, with
+ * a spinner over it while [sending], then its [caption] and [status].
+ */
+@Composable
+private fun FadedPhotoBubble(
+    tag: String,
+    photo: Uri,
+    caption: String?,
+    sending: Boolean,
+    status: @Composable ColumnScope.() -> Unit,
+) {
+  val description = stringResource(R.string.conversation_photo)
+  Bubble(isMine = true, tag = tag, fixedWidth = true) {
+    Box(contentAlignment = Alignment.Center) {
+      // The placeholder shows when the photo on the device can no longer be read.
+      PhotoOrPlaceholder(
+          photo = rememberLocalPhoto(photo),
+          description = description,
+          modifier =
+              Modifier.fillMaxWidth()
+                  .height(BubblePhotoHeight)
+                  .clip(RoundedCornerShape(10.dp))
+                  .alpha(0.6f),
+      )
+      if (sending) {
+        CircularProgressIndicator(
+            color = AuthColors.CardBackground,
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(24.dp),
+        )
+      }
+    }
+    caption?.let {
+      Text(text = it, color = AuthColors.TextPrimary, fontSize = 14.sp, lineHeight = 19.sp)
+    }
+    status()
+  }
+}
+
+/** "Not sent." and why, [error], in a photo's bubble. */
+@Composable
+private fun NotSent(error: AppError?) {
+  Text(
+      text =
+          stringResource(
+              R.string.conversation_photo_not_sent,
+              (error ?: AppError.UNKNOWN).message(),
+          ),
+      color = AuthColors.Danger,
+      fontSize = 12.sp,
+      // Announced when it fails: TalkBack's focus is elsewhere, on Send or the field.
+      modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+  )
+}
+
+/** Remove, on a photo of mine that is not sent. */
+@Composable
+private fun RemovePhotoButton(onClick: () -> Unit, tag: String) {
+  TextButton(onClick = onClick, modifier = Modifier.testTag(tag)) {
+    Text(
+        text = stringResource(R.string.conversation_photo_remove),
+        color = AuthColors.TextSecondary,
+    )
   }
 }
 
@@ -1718,8 +1885,58 @@ internal fun ConversationPhotosPreview() {
                           photo = "file:///preview/photo_3.jpg".toUri(),
                           caption = "And the shelf I mean",
                           status = PendingPhotoStatus.FAILED,
-                          error = AppError.NETWORK,
+                          error = AppError.PERMISSION_DENIED,
                       )
+                  ),
+              isLoading = false,
+          ),
+      zone = ZoneOffset.UTC,
+  )
+}
+
+/**
+ * Two of my photos sent offline: one that failed once back online, and one waiting for a
+ * connection.
+ */
+@Preview(showBackground = true, widthDp = 412, heightDp = 917)
+@Composable
+internal fun ConversationQueuedPhotosPreview() {
+  val start = Instant.parse("2026-05-04T09:12:00Z")
+  ConversationContent(
+      uiState =
+          ConversationUiState(
+              myUid = "renter",
+              messages =
+                  listOf(ChatMessage("1", "renter", "Could you send a photo of the drill?", start)),
+              conversation =
+                  Conversation(
+                      listingId = "drill",
+                      listingTitle = "Bosch drill set",
+                      renterUid = "renter",
+                      lenderUid = "lender",
+                      lastMessageAt = start,
+                  ),
+              listingTitle = "Bosch drill set",
+              listingStatus = ConversationListingStatus.ACTIVE,
+              otherUser = User(uid = "lender", email = "", username = "james"),
+              canAttachPhoto = true,
+              queuedPhotos =
+                  listOf(
+                      QueuedPhoto(
+                          messageId = "4",
+                          conversationId = "drill_renter",
+                          senderUid = "renter",
+                          photo = "file:///preview/photo_4.jpg".toUri(),
+                          caption = "The bits I have",
+                          error = AppError.PERMISSION_DENIED,
+                      ),
+                      QueuedPhoto(
+                          messageId = "5",
+                          conversationId = "drill_renter",
+                          senderUid = "renter",
+                          photo = "file:///preview/photo_5.jpg".toUri(),
+                          caption = null,
+                      ),
                   ),
               isLoading = false,
           ),

@@ -28,7 +28,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -67,6 +66,7 @@ import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
 import com.android.polybazaar.booking.ui.BookingListScreenTags
 import com.android.polybazaar.booking.ui.BookingRequestScreenTags
+import com.android.polybazaar.booking.ui.ReceivedRequestsScreenTags
 import com.android.polybazaar.browse.ui.BrowseScreenTags
 import com.android.polybazaar.chat.model.ChatMessage
 import com.android.polybazaar.chat.model.Conversation
@@ -1028,6 +1028,76 @@ class AppNavHostTest {
   }
 
   @Test
+  fun listingDetail_ownerDeletesOffline_isToldItWaits_andTheDeleteIsSavedOnceOnline() {
+    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
+    assertOnListingDetail("Bosch drill set")
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.OWNER_MENU_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.DELETE_ITEM).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.DELETE_CONFIRM).performClick()
+
+    composeTestRule.onNodeWithTag(ProfileScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_deletion_queued))
+        .assertIsDisplayed()
+    assertTrue(listingRepository.deletedListingIds.isEmpty())
+
+    connectivity.isOnline.value = true
+
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithText("Your change made offline was saved.")
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    assertEquals(listOf("drill"), listingRepository.deletedListingIds)
+    assertTrue(pendingQueue.changes.value.isEmpty())
+  }
+
+  @Test
+  fun editListingOffline_isToldItWaits_andAnEditChangedElsewhereIsDroppedOnceOnline() {
+    val drill = gracesDrill.copy(ownerUid = user.uid)
+    listingRepository.myListings = listOf(drill)
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.EDIT_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).performTextClearance()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .performTextInput("Makita drill")
+    composeTestRule
+        .onNodeWithTag(EditListingScreenTags.SAVE_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    assertOnListingDetail("Makita drill")
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_edit_saved_offline))
+        .assertIsDisplayed()
+
+    // Changed on another device meanwhile: the edit must not overwrite it.
+    listingRepository.myListings = listOf(drill.copy(title = "Bosch drill, new bits"))
+    connectivity.isOnline.value = true
+
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithText(
+              "A change made offline wasn’t saved because the listing was changed elsewhere."
+          )
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    assertTrue(listingRepository.updatedListings.isEmpty())
+    assertTrue(pendingQueue.changes.value.isEmpty())
+  }
+
+  @Test
   fun listingDetail_ownerPausesAndResumes_andTheToolboxShowsIt() {
     listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
     setContent(FakeAuthRepository(currentUser = user))
@@ -1061,6 +1131,32 @@ class AppNavHostTest {
         .onNodeWithTag(ToolboxCardTags.PAUSED_BADGE, useUnmergedTree = true)
         .assertDoesNotExist()
     assertEquals(listOf("drill" to true, "drill" to false), listingRepository.pauseCalls)
+  }
+
+  @Test
+  fun listingDetail_ownerOpensTheBookingRequests_andComesBack() {
+    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    bookingRepository.listingBookings =
+        listOf(
+            Booking(
+                listingId = "drill",
+                renterUid = "uid-grace",
+                lenderUid = user.uid,
+                days = setOf(LocalDate.now().plusDays(10)),
+                id = "b1",
+            )
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
+    assertOnListingDetail("Bosch drill set")
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON).performClick()
+
+    assertCurrentRoute(Routes.RECEIVED_REQUESTS, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.request("b1")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.BACK_BUTTON).performClick()
+    assertOnListingDetail("Bosch drill set")
   }
 
   @Test
@@ -1194,7 +1290,10 @@ class AppNavHostTest {
    */
   private fun assertOnConversation(title: String, listingId: String, renterUid: String) {
     composeTestRule.onNodeWithTag(ConversationScreenTags.SCREEN).assertIsDisplayed()
-    composeTestRule.onNodeWithTag(ConversationScreenTags.LISTING_TITLE).assertTextEquals(title)
+    // Merged into the button that opens the other user's profile.
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.LISTING_TITLE, useUnmergedTree = true)
+        .assertTextEquals(title)
     assertCurrentRoute(Routes.CONVERSATION, Routes.LISTING_ID, listingId)
     assertCurrentRoute(Routes.CONVERSATION, Routes.RENTER_UID, renterUid)
   }
@@ -1224,6 +1323,97 @@ class AppNavHostTest {
 
     assertOnListingDetail("Bosch drill set")
     assertCurrentRoute(Routes.LISTING_DETAIL, Routes.LISTING_ID, "drill")
+  }
+
+  @Test
+  fun conversationHeader_opensTheOtherUsersProfile_andBackReturnsToTheConversation() {
+    listingRepository.allListings = listOf(gracesDrill)
+    // The fake gives every uid the same profile: here Grace's, who lends the drill.
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    setContent(FakeAuthRepository(currentUser = user))
+    messageTheLender("Bosch drill set")
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.OTHER_USER).performClick()
+
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.LENDER_PROFILE, Routes.LENDER_UID, "uid-grace")
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.BACK_BUTTON).performClick()
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+  }
+
+  @Test
+  fun conversationListing_openedFromItsDetail_keepsTheDraft_forWhenBackReturnsToIt() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+    messageTheLender("Bosch drill set")
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is it free on Saturday?")
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.LISTING_SUMMARY).performClick()
+
+    assertOnListingDetail("Bosch drill set")
+    assertEquals(Routes.CONVERSATION, navController.previousBackStackEntry?.destination?.route)
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is it free on Saturday?"))
+  }
+
+  @Test
+  fun listingDetailMessage_openedFromItsConversation_returnsToIt_withItsDraft() {
+    listingRepository.allListings = listOf(gracesDrill)
+    chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
+    setContent(FakeAuthRepository(currentUser = user))
+    openFromInbox(gracesDrillRentedByAda)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is it free on Saturday?")
+    composeTestRule.onNodeWithTag(ConversationScreenTags.LISTING_SUMMARY).performClick()
+    assertOnListingDetail("Bosch drill set")
+
+    composeTestRule
+        .onNodeWithTag(ListingDetailScreenTags.MESSAGE_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    // The same conversation, not a second one stacked on the detail.
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    assertEquals(Routes.INBOX, navController.previousBackStackEntry?.destination?.route)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is it free on Saturday?"))
+  }
+
+  @Test
+  fun listingDetailMessage_reachedThroughTheLendersProfile_returnsToTheConversation() {
+    listingRepository.allListings = listOf(gracesDrill)
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
+    setContent(FakeAuthRepository(currentUser = user))
+    openFromInbox(gracesDrillRentedByAda)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is it free on Saturday?")
+    composeTestRule.onNodeWithTag(ConversationScreenTags.OTHER_USER).performClick()
+    composeTestRule
+        .onNodeWithTag(LenderProfileScreenTags.listing("drill"))
+        .performScrollTo()
+        .performClick()
+    assertOnListingDetail("Bosch drill set")
+
+    composeTestRule
+        .onNodeWithTag(ListingDetailScreenTags.MESSAGE_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    // Back down past the detail and the profile, not a second copy stacked on them.
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    assertEquals(Routes.INBOX, navController.previousBackStackEntry?.destination?.route)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is it free on Saturday?"))
   }
 
   @Test
@@ -1282,39 +1472,6 @@ class AppNavHostTest {
     assertBottomBarHidden()
     composeTestRule.onNodeWithTag(BookingListScreenTags.BACK_BUTTON).performClick()
     composeTestRule.onNodeWithTag(ProfileScreenTags.SCREEN).assertIsDisplayed()
-  }
-
-  @Test
-  fun listingOwner_bookingRequestsOpensBookingsForThatListing() {
-    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
-    bookingRepository.listingBookings =
-        listOf(
-            Booking(
-                listingId = "drill",
-                renterUid = "uid-renter",
-                lenderUid = user.uid,
-                days = setOf(LocalDate.of(2026, 11, 13)),
-                id = "booking",
-            )
-        )
-    setContent(FakeAuthRepository(currentUser = user))
-    openProfile()
-    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
-    assertOnListingDetail("Bosch drill set")
-
-    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON).performClick()
-
-    composeTestRule.waitUntil {
-      composeTestRule
-          .onAllNodesWithTag(BookingListScreenTags.STATUS)
-          .fetchSemanticsNodes()
-          .isNotEmpty()
-    }
-    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
-    assertCurrentRoute(Routes.LENDER_BOOKINGS, Routes.LISTING_ID, "drill")
-    assertBottomBarHidden()
-    composeTestRule.onNodeWithTag(BookingListScreenTags.BACK_BUTTON).performClick()
-    assertOnListingDetail("Bosch drill set")
   }
 
   @Test
@@ -2179,6 +2336,21 @@ class AppNavHostTest {
         .onNodeWithTag(InboxScreenTags.row(gracesDrillRentedByAda.id))
         .assertIsDisplayed()
     assertEquals(Routes.INBOX, navController.currentBackStackEntry?.destination?.route)
+  }
+
+  @Test
+  fun conversationListing_opensItsDetail_andBackReturnsToTheConversation() {
+    listingRepository.allListings = listOf(gracesDrill)
+    chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
+    setContent(FakeAuthRepository(currentUser = user))
+    openFromInbox(gracesDrillRentedByAda)
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.LISTING_SUMMARY).performClick()
+
+    assertOnListingDetail("Bosch drill set")
+    assertCurrentRoute(Routes.LISTING_DETAIL, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
   }
 
   @Test

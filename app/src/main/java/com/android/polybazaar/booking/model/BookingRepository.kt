@@ -52,6 +52,16 @@ interface BookingRepository {
   suspend fun cancelBooking(id: String, onWriteFailure: (Exception) -> Unit = {})
 
   /**
+   * Queues the lender's decline of a request on one of their listings, without waiting for server
+   * confirmation; offline, the write stays queued until the connection returns. The request becomes
+   * [BookingStatus.DECLINED]. If the server later rejects it, for example because the request was
+   * answered or withdrawn meanwhile, the failure reaches [onWriteFailure].
+   *
+   * @param onWriteFailure receives a write failure that arrives after local queuing.
+   */
+  suspend fun declineBooking(id: String, onWriteFailure: (Exception) -> Unit = {})
+
+  /**
    * Queues one confirmation without waiting for server acknowledgement. Only confirmed bookings can
    * advance: the lender notifies handover, the renter confirms it, the renter notifies return, and
    * the lender confirms it. Rejections are reported through [onWriteFailure].
@@ -71,14 +81,15 @@ interface BookingRepository {
   suspend fun dismissConfirmationFailure(id: String)
 
   /**
-   * Accepts [booking], a request on one of the signed-in lender's listings, in a single write: it
-   * becomes [BookingStatus.CONFIRMED], its days are taken off the listing's available days so no
-   * one can request them again, and every other request on the listing that asks for one of those
-   * days becomes [BookingStatus.CANCELLED]. Requests for other days stay as they are.
+   * Accepts [booking], a request on one of the signed-in lender's listings, in a single
+   * transaction: it becomes [BookingStatus.CONFIRMED], its days are taken off the listing's
+   * available days so no one can request them again, and every other request on the listing that
+   * asks for one of those days and is still waiting becomes [BookingStatus.DECLINED]. Requests for
+   * other days, and those answered or cancelled meanwhile, stay as they are.
    *
-   * Fails when nobody is signed in, or when Firestore cannot answer or refuses the write: for
-   * example when [booking] was already answered, or one of its days was taken by another request
-   * accepted first.
+   * Needs a connection. Fails when nobody is signed in, or when Firestore cannot answer or refuses
+   * the write: for example when [booking] was already answered, or one of its days was taken by
+   * another request accepted first.
    */
   suspend fun acceptBooking(booking: Booking)
 }
