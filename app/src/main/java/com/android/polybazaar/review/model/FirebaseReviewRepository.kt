@@ -28,6 +28,11 @@ class FirebaseReviewRepository(
       onWriteFailure: (Exception) -> Unit,
   ) {
     val authorUid = signedInUid("Sign in to review a booking")
+    // The booking id becomes part of the document id: a blank one (a booking not read from
+    // Firestore) would share one document for every such review, and a `/` would make it a path.
+    require(booking.id.isNotBlank() && '/' !in booking.id) {
+      "A review needs the id of a stored booking"
+    }
     require(ReviewRules.canReview(booking, authorUid)) {
       "Only a party of a completed booking can review it"
     }

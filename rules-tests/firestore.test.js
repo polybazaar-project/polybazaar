@@ -617,16 +617,16 @@ describe("listings", () => {
       await assertFails(updateDoc(ref, { status: "CANCELLED", extra: true }));
     });
 
-    /** Accepting as the app does: confirm, take the days off the listing, cancel the overlapping. */
-    function accept(db, bookingId, bookedDays, cancelledIds = []) {
+    /** Accepting as the app does: confirm, take the days off the listing, decline the overlapping. */
+    function accept(db, bookingId, bookedDays, declinedIds = []) {
       const batch = writeBatch(db);
       batch.update(doc(db, `bookings/${bookingId}`), { status: "CONFIRMED" });
-      cancelledIds.forEach((id) => batch.update(doc(db, `bookings/${id}`), { status: "CANCELLED" }));
+      declinedIds.forEach((id) => batch.update(doc(db, `bookings/${id}`), { status: "DECLINED" }));
       batch.update(doc(db, "listings/l1"), { availableDates: arrayRemove(...bookedDays) });
       return batch.commit();
     }
 
-    test("the lender accepts a request and cancels the requests that share its days", async () => {
+    test("the lender accepts a request and declines the requests that share its days", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 5)));
       await seed("bookings/b1", booking({ days: [day0, day0 + 1] }));
       await seed("bookings/b2", booking({ renterUid: EVE, days: [day0 + 1, day0 + 2] }));
@@ -637,7 +637,7 @@ describe("listings", () => {
 
       const status = async (id) => (await getDoc(doc(db, `bookings/${id}`))).data().status;
       assert.equal(await status("b1"), "CONFIRMED");
-      assert.equal(await status("b2"), "CANCELLED");
+      assert.equal(await status("b2"), "DECLINED");
       assert.equal(await status("b3"), "REQUESTED");
       const listing = (await getDoc(doc(db, "listings/l1"))).data();
       assert.deepEqual(listing.availableDates, days(day0 + 2, day0 + 5));
@@ -654,7 +654,9 @@ describe("listings", () => {
       // The lender's app read b2 as requested; its renter cancels it before the accept is written.
       await assertSucceeds(updateDoc(doc(verified(EVE), "bookings/b2"), { status: "CANCELLED" }));
 
-      await assertSucceeds(accept(db, "b1", [day0, day0 + 1], ["b2"]));
+      // A cancelled booking cannot be declined: the app's transaction reads b2 again and leaves it.
+      await assertFails(accept(db, "b1", [day0, day0 + 1], ["b2"]));
+      await assertSucceeds(accept(db, "b1", [day0, day0 + 1]));
 
       const status = async (id) => (await getDoc(doc(db, `bookings/${id}`))).data().status;
       assert.equal(await status("b1"), "CONFIRMED");
@@ -693,6 +695,62 @@ describe("listings", () => {
       await assertFails(accept(verified(ALICE), "confirmed", [day0 + 3]));
       await assertFails(accept(verified(ALICE), "cancelled", [day0 + 4]));
       await assertSucceeds(accept(verified(ALICE), "b1", [day0]));
+    });
+
+    test("the lender declines a waiting request, changing nothing else", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 5)));
+      await seed("bookings/b1", booking());
+      const db = verified(ALICE);
+
+      await assertFails(updateDoc(doc(db, "bookings/b1"), { status: "DECLINED", days: [day0] }));
+      await assertSucceeds(updateDoc(doc(db, "bookings/b1"), { status: "DECLINED" }));
+
+      assert.equal((await getDoc(doc(db, "bookings/b1"))).data().status, "DECLINED");
+      // The listing keeps its days: a declined request never took them.
+      const listing = (await getDoc(doc(db, "listings/l1"))).data();
+      assert.deepEqual(listing.availableDates, days(day0, day0 + 5));
+    });
+
+    test("only the verified lender declines, and only a request still waiting", async () => {
+      await seed("bookings/requested", booking());
+      await seed("bookings/confirmed", booking({ status: "CONFIRMED" }));
+      await seed("bookings/cancelled", booking({ status: "CANCELLED" }));
+      const decline = (db, id) => updateDoc(doc(db, `bookings/${id}`), { status: "DECLINED" });
+
+      await assertFails(decline(verified(BOB), "requested"));
+      await assertFails(decline(verified(EVE), "requested"));
+      await assertFails(decline(unverified(ALICE), "requested"));
+      await assertFails(decline(verified(ALICE), "confirmed"));
+      await assertFails(decline(verified(ALICE), "cancelled"));
+      await assertSucceeds(decline(verified(ALICE), "requested"));
+    });
+
+    test("a finished request cannot be declined", async () => {
+      const today = Math.floor(Date.now() / 86_400_000);
+      await seed("bookings/finished", booking({ days: [today - 5, today - 3] }));
+      await seed("bookings/ends-today", booking({ days: [today - 2, today] }));
+      const decline = (id) => updateDoc(doc(verified(ALICE), `bookings/${id}`), { status: "DECLINED" });
+
+      await assertFails(decline("finished"));
+      await assertSucceeds(decline("ends-today"));
+    });
+
+    test("declining a declined request changes nothing and is allowed to its lender", async () => {
+      await seed("bookings/declined", booking({ status: "DECLINED" }));
+
+      await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/declined"), { status: "DECLINED" }));
+      await assertFails(updateDoc(doc(verified(BOB), "bookings/declined"), { status: "DECLINED" }));
+    });
+
+    test("a declined request cannot be cancelled, accepted or asked again", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 5)));
+      await seed("bookings/declined", booking({ status: "DECLINED", days: [day0] }));
+      const declined = (db) => doc(db, "bookings/declined");
+
+      await assertFails(updateDoc(declined(verified(BOB)), { status: "CANCELLED" }));
+      await assertFails(updateDoc(declined(verified(ALICE)), { status: "CANCELLED" }));
+      await assertFails(updateDoc(declined(verified(BOB)), { status: "REQUESTED" }));
+      await assertFails(accept(verified(ALICE), "declined", [day0]));
     });
   });
 

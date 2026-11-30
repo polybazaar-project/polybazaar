@@ -61,6 +61,13 @@ class ReviewRulesTest {
   }
 
   @Test
+  fun isValidComment_acceptsAnEmojiThatEndsExactlyAtTheLimit() {
+    val twoUnderMax = "a".repeat(ReviewRules.MAX_COMMENT_LENGTH - 2)
+
+    assertTrue(ReviewRules.isValidComment(twoUnderMax + "😀"))
+  }
+
+  @Test
   fun isCompleted_confirmedAndReturnConfirmed_isTrue() {
     assertTrue(ReviewRules.isCompleted(completedBooking))
   }

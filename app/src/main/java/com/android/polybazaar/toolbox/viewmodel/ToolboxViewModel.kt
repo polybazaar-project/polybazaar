@@ -11,6 +11,8 @@ import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.listing.model.PendingListingChange
+import com.android.polybazaar.listing.model.withPaused
 import com.android.polybazaar.toolbox.model.ToolboxListingStatus
 import com.android.polybazaar.toolbox.model.toolboxListingStatus
 import java.time.LocalDate
@@ -60,17 +62,39 @@ data class ToolboxUiState(
 
 /**
  * Loads the signed-in user's listings for the Toolbox, with the bookings that give their status.
+ *
+ * @param pendingChanges the user's changes made offline and not saved yet. A pending pause or
+ *   resume is shown on its listing; a pending delete is not shown yet (#42).
  */
 class ToolboxViewModel(
     private val listingRepository: ListingRepository,
     private val bookingRepository: BookingRepository,
+    private val pendingChanges: StateFlow<List<PendingListingChange>> =
+        MutableStateFlow(emptyList()),
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ToolboxUiState())
   val uiState: StateFlow<ToolboxUiState> = _uiState.asStateFlow()
 
+  /** The listings as last loaded, before [pendingChanges] are shown on them. */
+  private var loadedListings: List<Listing> = emptyList()
+
+  /** Set when a change was saved during a load, which may have read its listing before it. */
+  private var reloadAfterLoad = false
+
   init {
     loadListings()
+    viewModelScope.launch {
+      var previous = emptyList<PendingListingChange>()
+      pendingChanges.collect { changes ->
+        _uiState.update { it.copy(listings = loadedListings.withChanges(changes)) }
+        // Saved or dropped: the listing as Firestore now has it replaces the one shown.
+        if (previous.any { old -> changes.none { it.listingId == old.listingId } }) {
+          if (_uiState.value.isLoading) reloadAfterLoad = true else loadListings()
+        }
+        previous = changes
+      }
+    }
   }
 
   /** Shows only the listings of [type], or all of them when [type] is null. */
@@ -95,7 +119,10 @@ class ToolboxViewModel(
       try {
         listingRepository
             .getMyListings()
-            .onSuccess { listings -> _uiState.update { it.copy(listings = listings) } }
+            .onSuccess { listings ->
+              loadedListings = listings
+              _uiState.update { it.copy(listings = listings.withChanges(pendingChanges.value)) }
+            }
             .onFailure { exception ->
               // Cancellation means the Toolbox was closed: it is not an error to show.
               if (exception is CancellationException) throw exception
@@ -107,8 +134,19 @@ class ToolboxViewModel(
         // Also on cancellation, otherwise the guard above would block every later load.
         _uiState.update { it.copy(isLoading = false) }
       }
+      if (reloadAfterLoad) {
+        reloadAfterLoad = false
+        loadListings()
+      }
     }
   }
+
+  /** These listings with the user's pause or resume made offline, until it is saved. */
+  private fun List<Listing>.withChanges(changes: List<PendingListingChange>): List<Listing> =
+      map { listing ->
+        val paused = changes.find { it.listingId == listing.listingId }?.paused
+        if (paused != null) listing.withPaused(paused) else listing
+      }
 
   /**
    * The user's bookings as a lender, or null when they cannot be read. The failure is logged, as

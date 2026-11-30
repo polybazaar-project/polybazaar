@@ -74,12 +74,20 @@ object ReceivedRequestsScreenTags {
   const val CANCEL_DIALOG_TEXT = "received_requests_cancel_dialog_text"
   const val CANCEL_CONFIRM = "received_requests_cancel_confirm"
   const val CANCEL_KEEP = "received_requests_cancel_keep"
+  const val DECLINE_ERROR = "received_requests_decline_error"
+  const val DECLINE_DIALOG = "received_requests_decline_dialog"
+  const val DECLINE_DIALOG_TEXT = "received_requests_decline_dialog_text"
+  const val DECLINE_CONFIRM = "received_requests_decline_confirm"
+  const val DECLINE_KEEP = "received_requests_decline_keep"
 
   /** The card of the waiting request with this id. */
   fun request(id: String) = "received_requests_request_$id"
 
   /** The "Accept" button of the waiting request with this id. */
   fun acceptButton(id: String) = "received_requests_accept_$id"
+
+  /** The "Decline" button of the waiting request with this id. */
+  fun declineButton(id: String) = "received_requests_decline_$id"
 
   /** Why the waiting request with this id has no "Accept" button. */
   fun unavailable(id: String) = "received_requests_unavailable_$id"
@@ -92,6 +100,8 @@ object ReceivedRequestsScreenTags {
  * What the screen can do; every action does nothing by default.
  *
  * @property onRetry reads the waiting requests again.
+ * @property onAccept accepts this waiting request, once the lender confirmed it.
+ * @property onDecline declines this waiting request, once the lender confirmed it.
  * @property onRetryBookings restarts the live updates of the accepted bookings.
  * @property onCancel cancels the accepted booking with this id, once the lender confirmed it, or
  *   again after the cancellation failed.
@@ -102,6 +112,7 @@ class ReceivedRequestsActions(
     val onBack: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onAccept: (Booking) -> Unit = {},
+    val onDecline: (Booking) -> Unit = {},
     val onRetryBookings: () -> Unit = {},
     val onCancel: (String) -> Unit = {},
     val onConfirm: (String, ConfirmationAction) -> Unit = { _, _ -> },
@@ -110,10 +121,10 @@ class ReceivedRequestsActions(
 
 /**
  * The screen where the owner of the listing [listingId] answers the requests renters made on it and
- * follows the ones they accepted. [viewModel] reads the waiting requests and accepts them;
- * accepting asks for confirmation first, saying how many other requests for the same days it
- * cancels. [bookingsViewModel] keeps the accepted bookings up to date while the screen is shown,
- * with their handover and return steps and Cancel, which also asks for confirmation.
+ * follows the ones they accepted. [viewModel] reads the waiting requests and accepts or declines
+ * them; both ask for confirmation first, and accepting says how many other requests for the same
+ * days it declines. [bookingsViewModel] keeps the accepted bookings up to date while the screen is
+ * shown, with their handover and return steps and Cancel, which also asks for confirmation.
  */
 @Composable
 fun ReceivedRequestsScreen(
@@ -136,6 +147,7 @@ fun ReceivedRequestsScreen(
               onBack = onBack,
               onRetry = viewModel::loadRequests,
               onAccept = viewModel::accept,
+              onDecline = viewModel::decline,
               onRetryBookings = { bookingsViewModel.observeListingBookings(listingId) },
               onCancel = bookingsViewModel::cancelBooking,
               onConfirm = bookingsViewModel::confirmBooking,
@@ -200,13 +212,16 @@ private fun RequestLists(
     today: LocalDate,
 ) {
   val accepted = bookings.acceptedBookings(today)
-  // The ids of the request and the booking waiting for confirmation. Saveable, so the dialogs
+  // The ids of the requests and the booking waiting for confirmation. Saveable, so the dialogs
   // survive a rotation.
   var confirmingId by rememberSaveable { mutableStateOf<String?>(null) }
+  var decliningId by rememberSaveable { mutableStateOf<String?>(null) }
   var cancellingId by rememberSaveable { mutableStateOf<String?>(null) }
-  // One answer at a time: no accept while a cancellation is being queued, and no cancellation,
-  // nor its Retry, while an accept runs or another cancellation is being queued.
-  val answering = uiState.acceptingId != null || bookings.cancellingBookingIds.isNotEmpty()
+  // One answer at a time: no accept or decline while a cancellation is being queued, and no
+  // cancellation, nor its Retry, while an accept or a decline runs or another cancellation is being
+  // queued.
+  val answering = uiState.isAnswering || bookings.cancellingBookingIds.isNotEmpty()
+  val canAnswer = !answering && !uiState.isLoading
   Column(
       modifier =
           Modifier.fillMaxSize()
@@ -227,6 +242,15 @@ private fun RequestLists(
           fontSize = 13.sp,
           lineHeight = 18.sp,
           modifier = Modifier.testTag(ReceivedRequestsScreenTags.ACCEPT_ERROR),
+      )
+    }
+    uiState.declineError?.let {
+      Text(
+          text = it.message(),
+          color = AuthColors.Danger,
+          fontSize = 13.sp,
+          lineHeight = 18.sp,
+          modifier = Modifier.testTag(ReceivedRequestsScreenTags.DECLINE_ERROR),
       )
     }
     // Not while the accepted bookings are still being read, or could not be.
@@ -251,18 +275,10 @@ private fun RequestLists(
             renterName = uiState.renterNames[request.renterUid],
             tag = ReceivedRequestsScreenTags.request(request.id),
         ) {
-          // No Accept when one of its days is no longer offered: the rules would refuse it.
-          if (uiState.canAccept(request)) {
-            AuthPrimaryButton(
-                text = stringResource(R.string.received_requests_accept),
-                onClick = { confirmingId = request.id },
-                enabled = !answering && !uiState.isLoading,
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .height(44.dp)
-                        .testTag(ReceivedRequestsScreenTags.acceptButton(request.id)),
-            )
-          } else {
+          // No Accept when one of its days is no longer offered: the rules would refuse it. The
+          // lender can still decline it, so that the renter hears back.
+          val canAccept = uiState.canAccept(request)
+          if (!canAccept) {
             Text(
                 text = stringResource(R.string.received_requests_unavailable),
                 color = AuthColors.TextSecondary,
@@ -270,6 +286,35 @@ private fun RequestLists(
                 lineHeight = 17.sp,
                 modifier = Modifier.testTag(ReceivedRequestsScreenTags.unavailable(request.id)),
             )
+          }
+          Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            if (canAccept) {
+              AuthPrimaryButton(
+                  text = stringResource(R.string.received_requests_accept),
+                  onClick = { confirmingId = request.id },
+                  enabled = canAnswer,
+                  modifier =
+                      Modifier.weight(1f)
+                          .height(44.dp)
+                          .testTag(ReceivedRequestsScreenTags.acceptButton(request.id)),
+              )
+            }
+            TextButton(
+                onClick = { decliningId = request.id },
+                enabled = canAnswer,
+                modifier = Modifier.testTag(ReceivedRequestsScreenTags.declineButton(request.id)),
+            ) {
+              Text(
+                  text = stringResource(R.string.received_requests_decline),
+                  color = if (canAnswer) AuthColors.Danger else AuthColors.TextSecondary,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.SemiBold,
+              )
+            }
           }
         }
       }
@@ -312,6 +357,19 @@ private fun RequestLists(
           actions.onAccept(confirming)
         },
         onDismiss = { confirmingId = null },
+    )
+  }
+  // As above: the request may have been answered meanwhile.
+  val declining = uiState.requests.find { it.id == decliningId }
+  if (declining != null) {
+    DeclineDialog(
+        renterName = uiState.renterNames[declining.renterUid],
+        days = formatRuns(groupIntoRuns(declining.days)),
+        onConfirm = {
+          decliningId = null
+          actions.onDecline(declining)
+        },
+        onDismiss = { decliningId = null },
     )
   }
   // Closes if the booking can no longer be cancelled, e.g. once the renter cancelled it.
@@ -387,7 +445,7 @@ private fun RequestCard(
 }
 
 /**
- * Asks the lender to confirm the accept, which cannot be undone and cancels the [conflicts] other
+ * Asks the lender to confirm the accept, which cannot be undone and declines the [conflicts] other
  * requests for the same days.
  */
 @Composable
@@ -404,7 +462,7 @@ private fun AcceptDialog(
     if (conflicts > 0) {
       append(" ")
       append(
-          pluralStringResource(R.plurals.received_requests_confirm_cancels, conflicts, conflicts)
+          pluralStringResource(R.plurals.received_requests_confirm_declines, conflicts, conflicts)
       )
     }
   }
@@ -421,6 +479,33 @@ private fun AcceptDialog(
       confirmLabel = stringResource(R.string.received_requests_accept),
       confirmColor = AuthColors.Accent,
       dismissLabel = stringResource(R.string.received_requests_cancel),
+      onConfirm = onConfirm,
+      onDismiss = onDismiss,
+  )
+}
+
+/** Asks the lender to confirm declining the request of [renterName] for [days]. */
+@Composable
+private fun DeclineDialog(
+    renterName: String?,
+    days: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+  val renter = renterName ?: stringResource(R.string.received_requests_unknown_renter)
+  ConfirmDialog(
+      tags =
+          DialogTags(
+              dialog = ReceivedRequestsScreenTags.DECLINE_DIALOG,
+              text = ReceivedRequestsScreenTags.DECLINE_DIALOG_TEXT,
+              confirm = ReceivedRequestsScreenTags.DECLINE_CONFIRM,
+              dismiss = ReceivedRequestsScreenTags.DECLINE_KEEP,
+          ),
+      title = stringResource(R.string.received_requests_decline_title),
+      text = stringResource(R.string.received_requests_decline_text, renter, days),
+      confirmLabel = stringResource(R.string.received_requests_decline),
+      confirmColor = AuthColors.Danger,
+      dismissLabel = stringResource(R.string.received_requests_keep_request),
       onConfirm = onConfirm,
       onDismiss = onDismiss,
   )

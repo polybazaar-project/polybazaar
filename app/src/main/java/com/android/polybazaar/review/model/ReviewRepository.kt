@@ -17,7 +17,8 @@ interface ReviewRepository {
    * @param comment optional; saved trimmed, at most [ReviewRules.MAX_COMMENT_LENGTH] long.
    * @param onWriteFailure receives a write failure that arrives after local queuing.
    * @throws IllegalArgumentException when the signed-in user can't review [booking] (not completed,
-   *   or not one of its parties), or the rating or comment is invalid.
+   *   or not one of its parties), [booking]'s id is blank or contains `/`, or the rating or comment
+   *   is invalid.
    * @throws com.google.firebase.firestore.FirebaseFirestoreException UNAUTHENTICATED when nobody is
    *   signed in.
    */

@@ -156,6 +156,17 @@ class FirebaseReviewRepositoryTest {
   }
 
   @Test
+  fun submitReviewRejectsABookingWithoutAnId() = runTest {
+    assertRefusedBeforeWriting(completed.copy(id = ""))
+    assertRefusedBeforeWriting(completed.copy(id = "  "))
+  }
+
+  @Test
+  fun submitReviewRejectsABookingIdWithASlash() = runTest {
+    assertRefusedBeforeWriting(completed.copy(id = "booking/1"))
+  }
+
+  @Test
   fun submitReviewRejectsRatingsOutsideOneToFive() = runTest {
     assertRefusedBeforeWriting(completed, rating = 0)
     assertRefusedBeforeWriting(completed, rating = 6)
