@@ -2,29 +2,47 @@
 package com.android.polybazaar.review.ui
 
 import android.content.Context
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
+import com.android.polybazaar.auth.model.AuthRepository
+import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.listing.model.FakeListingRepository
+import com.android.polybazaar.listing.model.ItemListing
+import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.profile.model.FakeProfileRepository
+import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.viewmodel.WriteReviewUiState
+import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
 
 @RunWith(AndroidJUnit4::class)
 class WriteReviewScreenTest {
@@ -307,5 +325,115 @@ class WriteReviewScreenTest {
         .assertTextEquals(context.getString(R.string.review_visibility))
     node(WriteReviewScreenTags.ONCE_PER_BOOKING)
         .assertTextEquals(context.getString(R.string.review_once_per_booking))
+  }
+
+  // Sending, a failed send, and sent
+
+  @Test
+  fun whileSending_theButtonSpins_andTheInputsAreDisabled() {
+    setContent(loaded.copy(rating = 4, comment = "Great drill", isSending = true))
+
+    node(WriteReviewScreenTags.SEND_BUTTON)
+        .assertTextEquals(context.getString(R.string.review_sending))
+        .assertIsNotEnabled()
+    node(WriteReviewScreenTags.SENDING_INDICATOR).assertExists()
+    (1..5).forEach { star(it).assertIsNotEnabled() }
+    node(WriteReviewScreenTags.COMMENT_FIELD).assertIsNotEnabled()
+  }
+
+  @Test
+  fun aFailedSend_saysSo_keepsTheComment_andTryAgainSendsAgain() {
+    var sends = 0
+    setContent(
+        loaded.copy(rating = 4, comment = "Great drill", error = AppError.NETWORK),
+        onSend = { sends++ },
+    )
+
+    node(WriteReviewScreenTags.SEND_ERROR)
+        .assertTextEquals(context.getString(R.string.review_send_error))
+    node(WriteReviewScreenTags.COMMENT_FIELD).assertTextContains("Great drill")
+    (1..4).forEach { star(it).assertIsSelected() }
+    node(WriteReviewScreenTags.SEND_BUTTON)
+        .assertTextEquals(context.getString(R.string.review_try_again))
+        .performClick()
+    assertEquals(1, sends)
+  }
+
+  @Test
+  fun onceSent_showsTheConfirmation_withoutAButton_andTheStarsAreLocked() {
+    setContent(loaded.copy(rating = 4, comment = "Great drill", isSent = true))
+
+    node(WriteReviewScreenTags.SENT_CARD)
+        .assert(hasAnyDescendant(hasText(context.getString(R.string.review_sent_title))))
+        .assert(hasAnyDescendant(hasText(context.getString(R.string.review_sent_message))))
+    node(WriteReviewScreenTags.SEND_BUTTON).assertDoesNotExist()
+    node(WriteReviewScreenTags.VISIBILITY).assertDoesNotExist()
+    node(WriteReviewScreenTags.ONCE_PER_BOOKING)
+        .assertTextEquals(context.getString(R.string.review_sent_once_per_booking))
+    node(WriteReviewScreenTags.COMMENT_FIELD).assertTextContains("Great drill")
+    (1..5).forEach { star(it).assertIsNotEnabled() }
+  }
+
+  @Test
+  fun onceSent_withoutAName_theSnackbarNamesTheOtherPerson() {
+    setContent(loaded.copy(subjectName = null, rating = 4, isSent = true))
+
+    composeTestRule
+        .onAllNodesWithText(context.getString(R.string.review_sent_snackbar_unnamed))
+        .assertCountEquals(1)
+  }
+
+  // Through the real ViewModel
+
+  private val renter = User(uid = "renter", email = "renter@epfl.ch", username = "Rita")
+  private val lender = User(uid = "lender", email = "lender@epfl.ch", username = "Leo")
+
+  @Test
+  fun sendingAReview_submitsItOnce_andAnnouncesItOnce_alsoAfterARotation() {
+    val reviews = FakeReviewRepository()
+    val bookings = FakeBookingRepository().apply { renterBookings = listOf(booking) }
+    val auth: AuthRepository = mock { onBlocking { getCurrentUser() } doReturn renter }
+    val drill =
+        ItemListing(
+            category = ListingCategory.ITEM_TOOLS,
+            price = 8.0,
+            title = "Bosch drill set",
+            description = "With bits",
+            refundValue = 120.0,
+            maxRentalDays = 3,
+            listingId = "drill",
+            ownerUid = "lender",
+        )
+    val viewModel =
+        WriteReviewViewModel(
+            bookingId = booking.id,
+            reviewRepository = reviews,
+            bookingRepository = bookings,
+            authRepository = auth,
+            profileRepository = FakeProfileRepository(mapOf(lender.uid to lender)),
+            listingRepository = FakeListingRepository(allListings = listOf(drill)),
+        )
+    val restoration = StateRestorationTester(composeTestRule)
+    restoration.setContent {
+      WriteReviewScreen(viewModel = viewModel, reviewingLender = true, onBack = {})
+    }
+    val announcement = context.getString(R.string.review_sent_snackbar, "Leo")
+
+    star(5).performClick()
+    node(WriteReviewScreenTags.COMMENT_FIELD).performTextInput("Great drill")
+    node(WriteReviewScreenTags.SEND_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(
+        listOf(FakeReviewRepository.Submitted(booking, 5, "Great drill")),
+        reviews.submitted,
+    )
+    composeTestRule.onAllNodesWithText(announcement).assertCountEquals(1)
+    node(WriteReviewScreenTags.SENT_CARD).assertExists()
+
+    restoration.emulateSavedInstanceStateRestore()
+
+    node(WriteReviewScreenTags.SENT_CARD).assertExists()
+    composeTestRule.onAllNodesWithText(announcement).assertCountEquals(0)
   }
 }
