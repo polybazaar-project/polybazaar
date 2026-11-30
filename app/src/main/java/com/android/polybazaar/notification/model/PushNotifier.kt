@@ -7,12 +7,14 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.os.bundleOf
 import com.android.polybazaar.MainActivity
 import com.android.polybazaar.R
 
@@ -21,15 +23,27 @@ import com.android.polybazaar.R
  * by the next one about the same thing.
  *
  * @param currentUid the signed-in user's uid, or null when signed out.
+ * @param openConversationId the conversation on screen, whose messages need no notification.
  */
-class PushNotifier(private val context: Context, private val currentUid: () -> String?) {
+class PushNotifier(
+    private val context: Context,
+    private val currentUid: () -> String?,
+    private val openConversationId: () -> String? = { OpenConversation.id },
+) {
   private val manager = NotificationManagerCompat.from(context)
 
   /**
-   * Posts [notification], unless it is for another user or the user has not allowed notifications.
+   * Posts [notification], unless it is for another user, it is a message in the conversation on
+   * screen, or the user has not allowed notifications.
    */
   fun show(notification: PushNotification) {
     if (notification.recipientUid != currentUid()) return
+    if (
+        notification is PushNotification.Message &&
+            notification.conversationId == openConversationId()
+    ) {
+      return
+    }
     if (
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -65,7 +79,8 @@ class PushNotifier(private val context: Context, private val currentUid: () -> S
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setPublicVersion(public)
         .setAutoCancel(true)
-        .setContentIntent(openApp())
+        .setContentIntent(tapIntent(notification))
+        .addExtras(bundleOf(RECIPIENT_UID to notification.recipientUid))
         .build()
   }
 
@@ -158,19 +173,29 @@ class PushNotifier(private val context: Context, private val currentUid: () -> S
       notification.listingTitle.ifBlank { context.getString(R.string.notification_a_listing) }
 
   /**
-   * Opens the app as its launcher icon does: a running app comes back as the user left it, and a
-   * closed one starts on its first screen.
+   * Opens `MainActivity` with the notification's [NotificationTap]. A running `MainActivity`
+   * receives it in `onNewIntent`, after the activities above it, such as the camera, are closed;
+   * without CLEAR_TOP a second `MainActivity` would open on top of them. The tag in the intent's
+   * data makes each notification's intent distinct, so that posting one does not overwrite another
+   * one's extras.
    */
-  private fun openApp(): PendingIntent =
-      PendingIntent.getActivity(
-          context,
-          0,
-          Intent(context, MainActivity::class.java)
-              .setAction(Intent.ACTION_MAIN)
-              .addCategory(Intent.CATEGORY_LAUNCHER)
-              .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-          PendingIntent.FLAG_IMMUTABLE,
-      )
+  private fun tapIntent(notification: PushNotification): PendingIntent {
+    val intent =
+        NotificationTap(notification.recipientUid, notification.target)
+            .putInto(Intent(context, MainActivity::class.java))
+            .setData(Uri.fromParts(TAP_SCHEME, notification.tag, null))
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+    return PendingIntent.getActivity(
+        context,
+        0,
+        intent,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+  }
 
   companion object {
     const val MESSAGES_CHANNEL = "messages"
@@ -178,6 +203,11 @@ class PushNotifier(private val context: Context, private val currentUid: () -> S
 
     /** The tag tells notifications apart, so they all share this id. */
     private const val NOTIFICATION_ID = 1
+
+    private const val TAP_SCHEME = "polybazaar-notification"
+
+    /** The notification's extra that names its recipient, so it can be cleared at sign-out. */
+    private const val RECIPIENT_UID = "com.android.polybazaar.notification.RECIPIENT_UID"
 
     /**
      * Creates both channels. It runs at app start, so the user can mute either one in the system's
@@ -202,6 +232,24 @@ class PushNotifier(private val context: Context, private val currentUid: () -> S
                       .build(),
               )
           )
+    }
+
+    /** Removes the notification of the conversation [conversationId], once the user sees it. */
+    fun cancelConversation(context: Context, conversationId: String) {
+      NotificationManagerCompat.from(context)
+          .cancel(PushNotification.messageTag(conversationId), NOTIFICATION_ID)
+    }
+
+    /**
+     * Removes the push notifications for anyone but [uid], or all of them when [uid] is null, so
+     * that the next person on this device cannot read a signed-out user's messages.
+     */
+    fun cancelAllBut(context: Context, uid: String?) {
+      val manager = NotificationManagerCompat.from(context)
+      for (active in manager.activeNotifications) {
+        val recipient = active.notification.extras.getString(RECIPIENT_UID) ?: continue
+        if (recipient != uid) manager.cancel(active.tag, active.id)
+      }
     }
   }
 }
