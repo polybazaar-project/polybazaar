@@ -249,7 +249,8 @@ class WriteReviewViewModel(
           .observeReviewedBookingIds()
           // Ignored on failure: the screen still lets the user send, and the repository's fixed
           // review id and the security rules refuse a second review of the same booking anyway.
-          .catch {}
+          // toAppError() still logs unrecognised failures.
+          .catch { exception -> exception.toAppError() }
           .collect { ids -> _uiState.update { it.copy(alreadyReviewed = bookingId in ids) } }
     }
   }
