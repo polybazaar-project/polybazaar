@@ -2,6 +2,7 @@
 package com.android.polybazaar.listing.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ListingLocationTest {
@@ -46,10 +47,7 @@ class ListingLocationTest {
 
     assertEquals(90.0, edges.latitude, 0.0)
     assertEquals(-180.0, edges.longitude, 0.0)
-    assertEquals(
-        true,
-        ListingRules.isValidLocation(ListingLocation(89.999, 179.999, "N").approximate()),
-    )
+    assertTrue(ListingRules.isValidLocation(ListingLocation(89.999, 179.999, "N").approximate()))
   }
 
   @Test

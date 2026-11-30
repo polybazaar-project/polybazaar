@@ -30,8 +30,9 @@ data class ListingLocation(val latitude: Double, val longitude: Double, val name
 
   companion object {
     /**
-     * Grid cells per degree: 0.02°, about 2.2 km north-south and 1.5 km east-west around Lausanne,
-     * the "about 2 km" the app tells users. firestore.rules checks the same grid.
+     * Grid cells per degree: 0.02°, about 2.2 km north-south and 1.5 km east-west around Lausanne:
+     * the "about 2 km" the app will tell users (#478). firestore.rules will check the same grid
+     * (#477), so the two must change together.
      */
     const val APPROXIMATE_STEPS_PER_DEGREE = 50
 

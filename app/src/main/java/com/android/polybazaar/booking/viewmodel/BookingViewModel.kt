@@ -9,6 +9,7 @@ import com.android.polybazaar.booking.model.BookingRepository
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.ObservedBookings
+import com.android.polybazaar.booking.model.isEnded
 import com.android.polybazaar.booking.model.isRecorded
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
@@ -198,12 +199,11 @@ class BookingViewModel(
       observed: ObservedBookings,
       bookings: List<Booking>,
   ): BookingUiState {
+    // Cancelled by the other party, declined by the lender or handed over meanwhile: there is
+    // nothing left to retry.
     val cancellationObsolete =
         failedCancelId != null &&
-            bookings.any {
-              it.id == failedCancelId &&
-                  (it.status == BookingStatus.CANCELLED || it.handoverNotified)
-            }
+            bookings.any { it.id == failedCancelId && (it.status.isEnded || it.handoverNotified) }
     return copy(
         bookings = bookings,
         pendingBookingIds = observed.pendingIds,
@@ -326,9 +326,8 @@ class BookingViewModel(
    */
   fun cancelBooking(id: String) {
     val previousStatus = _uiState.value.bookings.firstOrNull { it.id == id }?.status
-    if (id in _uiState.value.cancellingBookingIds || previousStatus == BookingStatus.CANCELLED) {
-      return
-    }
+    // A cancelled or declined booking is over: there is nothing left to cancel.
+    if (id in _uiState.value.cancellingBookingIds || previousStatus?.isEnded == true) return
     _uiState.update {
       it.copy(
           cancellingBookingIds = it.cancellingBookingIds + id,
@@ -342,12 +341,20 @@ class BookingViewModel(
         bookingRepository.cancelBooking(id) { exception ->
           rejected = true
           _uiState.update {
-            it.copy(
-                bookings = it.bookings.withStatus(id, previousStatus),
-                cancellingBookingIds = it.cancellingBookingIds - id,
-                failedCancelId = id,
-                error = exception.toAppError(),
-            )
+            // The rules refuse to cancel a declined request. Once a live update has shown it
+            // declined, the refusal is no error to retry, and the request must not come back.
+            if (
+                it.bookings.any { kept -> kept.id == id && kept.status == BookingStatus.DECLINED }
+            ) {
+              it.copy(cancellingBookingIds = it.cancellingBookingIds - id)
+            } else {
+              it.copy(
+                  bookings = it.bookings.withStatus(id, previousStatus),
+                  cancellingBookingIds = it.cancellingBookingIds - id,
+                  failedCancelId = id,
+                  error = exception.toAppError(),
+              )
+            }
           }
         }
         if (!rejected) {
