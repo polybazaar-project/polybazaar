@@ -80,7 +80,7 @@ class PushNotifier(
         .setPublicVersion(public)
         .setAutoCancel(true)
         .setContentIntent(tapIntent(notification))
-        .addExtras(Bundle().apply { putString(RECIPIENT_UID, notification.recipientUid) })
+        .addExtras(Bundle().apply { putString(POSTED_FOR_UID, notification.recipientUid) })
         .build()
   }
 
@@ -207,7 +207,7 @@ class PushNotifier(
     private const val TAP_SCHEME = "polybazaar-notification"
 
     /** The notification's extra that names its recipient, so it can be cleared at sign-out. */
-    private const val RECIPIENT_UID = "com.android.polybazaar.notification.RECIPIENT_UID"
+    private const val POSTED_FOR_UID = "com.android.polybazaar.notification.POSTED_FOR_UID"
 
     /**
      * Creates both channels. It runs at app start, so the user can mute either one in the system's
@@ -247,7 +247,7 @@ class PushNotifier(
     fun cancelAllBut(context: Context, uid: String?) {
       val manager = NotificationManagerCompat.from(context)
       for (active in manager.activeNotifications) {
-        val recipient = active.notification.extras.getString(RECIPIENT_UID) ?: continue
+        val recipient = active.notification.extras.getString(POSTED_FOR_UID) ?: continue
         if (recipient != uid) manager.cancel(active.tag, active.id)
       }
     }
