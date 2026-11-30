@@ -132,6 +132,7 @@ SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHo
 | `bookings` | booking requests and their confirmations | `FirebaseBookingRepository` |
 | `conversations` | one per listing and renter, with the inbox preview and read times | `FirebaseChatRepository` |
 | `messages` (under `conversations/{id}`) | text and photo messages | `FirebaseChatRepository` |
+| `reviews` | one rating and comment per booking and author, final once written; others see it once both parties reviewed or after 7 days | `FirebaseReviewRepository` |
 
 | Storage path | Holds | Written by |
 |---|---|---|
