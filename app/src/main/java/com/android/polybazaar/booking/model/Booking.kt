@@ -10,6 +10,9 @@ enum class BookingStatus {
   REQUESTED,
   CONFIRMED,
   CANCELLED,
+
+  /** The lender turned the request down, or accepted another one for the same days (#398). */
+  DECLINED,
 }
 
 enum class ConfirmationAction {
@@ -61,6 +64,13 @@ fun Booking.overlaps(other: Booking): Boolean = days.any { it in other.days }
 /** Whether every day is before [today]: the booking is history and stays as it is. */
 fun Booking.isFinished(today: LocalDate): Boolean = days.all { it.isBefore(today) }
 
-/** Whether the booking can still be cancelled on [today]: not cancelled, handed over, or over. */
+/**
+ * Whether the booking can still be cancelled on [today]: a request or a confirmed booking, not yet
+ * handed over or over. A cancelled or declined one is already ended.
+ */
 fun Booking.canBeCancelled(today: LocalDate): Boolean =
-    status != BookingStatus.CANCELLED && !handoverNotified && !isFinished(today)
+    !status.isEnded && !handoverNotified && !isFinished(today)
+
+/** Whether a booking with this status will not happen: cancelled, or declined by the lender. */
+val BookingStatus.isEnded: Boolean
+  get() = this == BookingStatus.CANCELLED || this == BookingStatus.DECLINED
