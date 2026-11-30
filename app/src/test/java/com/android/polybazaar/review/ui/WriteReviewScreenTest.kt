@@ -2,8 +2,13 @@
 package com.android.polybazaar.review.ui
 
 import android.content.Context
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -11,6 +16,8 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -19,6 +26,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
@@ -435,5 +443,36 @@ class WriteReviewScreenTest {
 
     node(WriteReviewScreenTags.SENT_CARD).assertExists()
     composeTestRule.onAllNodesWithText(announcement).assertCountEquals(0)
+  }
+
+  // TalkBack
+
+  @Test
+  fun eachStar_isReadAsItsValueOutOfFive_asAButton() {
+    setContent(loaded)
+
+    for (value in ReviewRules.MIN_RATING..ReviewRules.MAX_RATING) {
+      star(value)
+          .assertContentDescriptionEquals(
+              context.getString(R.string.review_star, value, ReviewRules.MAX_RATING)
+          )
+          .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+    }
+  }
+
+  @Test
+  fun eachStar_isA48dpTouchTarget() {
+    setContent(loaded)
+
+    for (value in ReviewRules.MIN_RATING..ReviewRules.MAX_RATING) {
+      star(value).assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+    }
+  }
+
+  @Test
+  fun theSendButton_isAtLeast48dpHigh() {
+    setContent(loaded.copy(rating = 4))
+
+    node(WriteReviewScreenTags.SEND_BUTTON).assertHeightIsAtLeast(48.dp)
   }
 }
