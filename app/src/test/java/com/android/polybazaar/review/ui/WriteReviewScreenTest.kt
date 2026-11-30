@@ -3,16 +3,22 @@ package com.android.polybazaar.review.ui
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.viewmodel.WriteReviewUiState
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -52,6 +58,9 @@ class WriteReviewScreenTest {
       reviewingLender: Boolean = true,
       onBack: () -> Unit = {},
       onRetry: () -> Unit = {},
+      onRatingChange: (Int) -> Unit = {},
+      onCommentChange: (String) -> Unit = {},
+      onSend: () -> Unit = {},
   ) {
     composeTestRule.setContent {
       WriteReviewContent(
@@ -59,11 +68,16 @@ class WriteReviewScreenTest {
           reviewingLender = reviewingLender,
           onBack = onBack,
           onRetry = onRetry,
+          onRatingChange = onRatingChange,
+          onCommentChange = onCommentChange,
+          onSend = onSend,
       )
     }
   }
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag)
+
+  private fun star(value: Int) = node(WriteReviewScreenTags.star(value))
 
   /** Asserts that none of the form is shown, only what stands in its place. */
   private fun assertNoForm() {
@@ -186,5 +200,112 @@ class WriteReviewScreenTest {
 
     node(WriteReviewScreenTags.ALREADY_REVIEWED).assertDoesNotExist()
     node(WriteReviewScreenTags.SENT_CARD).assertIsDisplayed()
+  }
+
+  // The stars
+
+  @Test
+  fun tappingAStar_choosesThatRating() {
+    val ratings = mutableListOf<Int>()
+    setContent(loaded, onRatingChange = { ratings += it })
+
+    star(4).performClick()
+
+    assertEquals(listOf(4), ratings)
+  }
+
+  @Test
+  fun withFourStars_theFirstFourAreSelected_andTheWordIsVeryGood() {
+    setContent(loaded.copy(rating = 4))
+
+    (1..4).forEach { star(it).assertIsSelected() }
+    star(5).assertIsNotSelected()
+    node(WriteReviewScreenTags.RATING_LABEL)
+        .assertTextEquals(context.getString(R.string.review_rating_very_good))
+  }
+
+  @Test
+  fun withoutARating_noStarIsSelected_andItAsksToTap() {
+    setContent(loaded)
+
+    (1..5).forEach { star(it).assertIsNotSelected() }
+    node(WriteReviewScreenTags.RATING_LABEL)
+        .assertTextEquals(context.getString(R.string.review_rating_none))
+  }
+
+  // The comment
+
+  @Test
+  fun typing_changesTheComment() {
+    val comments = mutableListOf<String>()
+    setContent(loaded, onCommentChange = { comments += it })
+
+    node(WriteReviewScreenTags.COMMENT_FIELD).performTextInput("Great drill")
+
+    assertEquals(listOf("Great drill"), comments)
+  }
+
+  @Test
+  fun theCounter_countsTheTrimmedComment() {
+    setContent(loaded.copy(comment = "  " + "a".repeat(126) + "\n "))
+
+    node(WriteReviewScreenTags.COMMENT_COUNTER)
+        .assertTextEquals(
+            context.getString(R.string.review_comment_counter, 126, ReviewRules.MAX_COMMENT_LENGTH)
+        )
+  }
+
+  @Test
+  fun aCommentOverTheLimit_saysSo_andCannotBeSent() {
+    setContent(loaded.copy(rating = 4, comment = "a".repeat(ReviewRules.MAX_COMMENT_LENGTH + 1)))
+
+    node(WriteReviewScreenTags.COMMENT_COUNTER)
+        .assertTextEquals(
+            context.getString(R.string.review_comment_counter, 501, ReviewRules.MAX_COMMENT_LENGTH)
+        )
+    node(WriteReviewScreenTags.COMMENT_TOO_LONG)
+        .assertTextEquals(
+            context.getString(R.string.review_comment_too_long, ReviewRules.MAX_COMMENT_LENGTH)
+        )
+    node(WriteReviewScreenTags.SEND_BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
+  fun aCommentAtTheLimit_canBeSent() {
+    setContent(loaded.copy(rating = 4, comment = "a".repeat(ReviewRules.MAX_COMMENT_LENGTH)))
+
+    node(WriteReviewScreenTags.COMMENT_TOO_LONG).assertDoesNotExist()
+    node(WriteReviewScreenTags.SEND_BUTTON).assertIsEnabled()
+  }
+
+  // Send
+
+  @Test
+  fun withoutARating_sendIsDisabled() {
+    setContent(loaded.copy(comment = "Great drill"))
+
+    node(WriteReviewScreenTags.SEND_BUTTON)
+        .assertTextEquals(context.getString(R.string.review_send))
+        .assertIsNotEnabled()
+  }
+
+  @Test
+  fun withARating_sendSendsOnce() {
+    var sends = 0
+    setContent(loaded.copy(rating = 4), onSend = { sends++ })
+
+    node(WriteReviewScreenTags.SEND_BUTTON).assertIsEnabled().performClick()
+
+    assertEquals(1, sends)
+  }
+
+  @Test
+  fun theFooter_saysWhenTheReviewIsShown_andThatItIsFinal() {
+    setContent(loaded)
+
+    node(WriteReviewScreenTags.VISIBILITY)
+        .assertTextEquals(context.getString(R.string.review_visibility))
+    node(WriteReviewScreenTags.ONCE_PER_BOOKING)
+        .assertTextEquals(context.getString(R.string.review_once_per_booking))
   }
 }
