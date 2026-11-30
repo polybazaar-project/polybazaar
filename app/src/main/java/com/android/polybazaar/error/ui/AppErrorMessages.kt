@@ -26,6 +26,7 @@ val AppError.messageRes: Int
         AppError.INVALID_LINK -> R.string.error_invalid_link
         AppError.CONFIRMATION_NOT_SAVED -> R.string.booking_confirmation_not_saved
         AppError.CHANGED_ELSEWHERE -> R.string.error_changed_elsewhere
+        AppError.LOCATION_UNAVAILABLE -> R.string.error_location_unavailable
         AppError.UNKNOWN -> R.string.error_unknown
       }
 
