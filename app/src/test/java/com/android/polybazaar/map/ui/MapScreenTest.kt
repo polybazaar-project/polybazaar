@@ -80,6 +80,44 @@ class MapScreenTest {
 
   // ---- Camera ----
 
+  // ---- Marker spread (#523) ----
+
+  /** Equirectangular distance in metres: accurate enough over a few hundred metres. */
+  private fun metresBetween(a: Coordinates, b: Coordinates): Double {
+    val x = Math.toRadians(b.longitude - a.longitude) * kotlin.math.cos(Math.toRadians(a.latitude))
+    val y = Math.toRadians(b.latitude - a.latitude)
+    return 6_371_000.0 * kotlin.math.sqrt(x * x + y * y)
+  }
+
+  private fun atEpflCell(id: String) = drill.copy(id = id, coordinates = Coordinates(46.52, 6.56))
+
+  @Test
+  fun markerPosition_staysBetween40And150MetresFromTheStoredPoint() {
+    for (id in (1..200).map { "listing-$it" }) {
+      val distance = metresBetween(Coordinates(46.52, 6.56), markerPosition(atEpflCell(id)))
+      assertTrue("$id is $distance m away", distance in 39.0..151.0)
+    }
+  }
+
+  @Test
+  fun markerPosition_isTheSameOnEveryLoad() {
+    assertEquals(markerPosition(atEpflCell("drill")), markerPosition(atEpflCell("drill")))
+  }
+
+  @Test
+  fun markerPosition_separatesListingsThatShareAPoint() {
+    // Ten listings snapped to the same EPFL grid point: each drawn on its own spot.
+    val positions = (1..10).map { markerPosition(atEpflCell("listing-$it")) }
+
+    assertEquals(10, positions.toSet().size)
+    for (i in positions.indices) {
+      for (j in i + 1 until positions.size) {
+        // Far enough apart to tap one rather than the other.
+        assertTrue(metresBetween(positions[i], positions[j]) > 5.0)
+      }
+    }
+  }
+
   @Test
   fun camera_isCloseOnTheRenter() {
     val renter = Coordinates(46.52, 6.57)
