@@ -184,3 +184,10 @@ data class ItemListing(
           isPaused = isPaused,
       )
 }
+
+/**
+ * The listings shown to [uid] when browsing, on the list and on the map (#393): everyone's but
+ * their own. Paused listings are already left out by the query. One rule for both screens, so they
+ * can't disagree, for example once blocked users are hidden too.
+ */
+fun List<Listing>.visibleTo(uid: String?): List<Listing> = filter { it.ownerUid != uid }

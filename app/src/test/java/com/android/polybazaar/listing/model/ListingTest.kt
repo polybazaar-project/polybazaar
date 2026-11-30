@@ -171,4 +171,30 @@ class ListingTest {
     assertEquals(null, details.returnTerms)
     assertEquals(null, details.cancellationPolicy)
   }
+
+  // ---- What browsing shows (#393) ----
+
+  private fun owned(id: String, ownerUid: String?) =
+      ItemListing(
+          ListingCategory.ITEM_TOOLS,
+          8.0,
+          "Drill",
+          "With bits",
+          listingId = id,
+          ownerUid = ownerUid,
+      )
+
+  @Test
+  fun visibleTo_leavesOutOnlyTheUsersOwnListings() {
+    val listings = listOf(owned("mine", "ada"), owned("grace", "grace"), owned("old", null))
+
+    assertEquals(listOf("grace", "old"), listings.visibleTo("ada").map { it.listingId })
+  }
+
+  @Test
+  fun visibleTo_withoutAUser_showsEverything() {
+    val listings = listOf(owned("a", "ada"), owned("g", "grace"))
+
+    assertEquals(listings, listings.visibleTo(null))
+  }
 }
