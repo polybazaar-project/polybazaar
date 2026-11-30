@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -301,5 +302,120 @@ class WriteReviewViewModelTest {
     assertFalse(state.alreadyReviewed)
     assertNull(state.error)
     assertEquals(completedBooking(), state.booking)
+  }
+
+  // Who and what is reviewed
+
+  @Test
+  fun asTheRenter_theHeaderShowsTheLender_andTheListing() {
+    bookings.renterBookings = listOf(completedBooking())
+
+    val state = viewModel().uiState.value
+
+    assertEquals("Leo", state.subjectName)
+    assertNotNull(state.subjectPhoto)
+    assertEquals("Bosch drill set", state.listingTitle)
+    assertEquals(mapOf(lender.uid to 1), profiles.lookups)
+    assertEquals(mapOf("photos/leo" to 1), profiles.photoLoads)
+  }
+
+  @Test
+  fun asTheLender_theHeaderShowsTheRenter() {
+    bookings.lenderBookings = listOf(completedBooking())
+
+    val state = viewModel(viewer = lender).uiState.value
+
+    assertEquals("Rita", state.subjectName)
+    assertNotNull(state.subjectPhoto)
+    assertEquals("Bosch drill set", state.listingTitle)
+    assertEquals(mapOf(renter.uid to 1), profiles.lookups)
+    assertEquals(mapOf("photos/rita" to 1), profiles.photoLoads)
+  }
+
+  @Test
+  fun aSubjectWithoutPhoto_loadsNoPhoto() {
+    profiles.users = mapOf(lender.uid to lender.copy(photoPath = null))
+    bookings.renterBookings = listOf(completedBooking())
+
+    val state = viewModel().uiState.value
+
+    assertEquals("Leo", state.subjectName)
+    assertNull(state.subjectPhoto)
+    assertTrue(profiles.photoLoads.isEmpty())
+  }
+
+  @Test
+  fun aFailingProfile_leavesNameAndPhotoEmpty_withoutError_andSendingStillPossible() {
+    profiles.failingUids += lender.uid
+    bookings.renterBookings = listOf(completedBooking())
+    val viewModel = viewModel()
+
+    viewModel.setRating(4)
+
+    val state = viewModel.uiState.value
+    assertNull(state.subjectName)
+    assertNull(state.subjectPhoto)
+    assertTrue(profiles.photoLoads.isEmpty())
+    assertEquals("Bosch drill set", state.listingTitle)
+    assertNull(state.error)
+    assertTrue(state.canSend)
+  }
+
+  @Test
+  fun aFailingPhoto_leavesOnlyThePhotoEmpty_withoutError() {
+    profiles.failingPhotoPaths += "photos/leo"
+    bookings.renterBookings = listOf(completedBooking())
+
+    val state = viewModel().uiState.value
+
+    assertEquals("Leo", state.subjectName)
+    assertNull(state.subjectPhoto)
+    assertNull(state.error)
+  }
+
+  @Test
+  fun aMissingListing_leavesTheTitleEmpty_withoutError_andSendingStillPossible() {
+    listings.allListings = emptyList()
+    bookings.renterBookings = listOf(completedBooking())
+    val viewModel = viewModel()
+
+    viewModel.setRating(4)
+
+    val state = viewModel.uiState.value
+    assertNull(state.listingTitle)
+    assertEquals("Leo", state.subjectName)
+    assertNull(state.error)
+    assertTrue(state.canSend)
+  }
+
+  @Test
+  fun aBookingThatCannotBeReviewed_loadsNoHeader() {
+    bookings.renterBookings = listOf(completedBooking().copy(status = BookingStatus.CANCELLED))
+
+    val state = viewModel().uiState.value
+
+    assertNull(state.subjectName)
+    assertNull(state.listingTitle)
+    assertTrue(profiles.lookups.isEmpty())
+    assertEquals(0, listings.getListingCalls)
+  }
+
+  @Test
+  fun loadingAgain_doesNotLoadTheHeaderTwice() {
+    bookings.renterBookings = listOf(completedBooking())
+    bookings.loadFailure = UnknownHostException()
+    val viewModel = viewModel()
+    assertTrue(profiles.lookups.isEmpty())
+
+    bookings.loadFailure = null
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals("Leo", viewModel.uiState.value.subjectName)
+    assertEquals(mapOf(lender.uid to 1), profiles.lookups)
+    assertEquals(mapOf("photos/leo" to 1), profiles.photoLoads)
+    assertEquals(1, listings.getListingCalls)
   }
 }
