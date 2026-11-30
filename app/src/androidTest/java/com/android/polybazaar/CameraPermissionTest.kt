@@ -1,4 +1,4 @@
-// Co-authored-by: Claude Code (Claude Sonnet 5.5)
+// Co-authored-by: Claude Code (Claude Sonnet 5.5, Claude Opus 5.5)
 // Co-authored-by: GitHub Copilot coding agent
 package com.android.polybazaar
 
@@ -17,6 +17,7 @@ import io.github.kakaocup.compose.node.element.ComposeScreen.Companion.onCompose
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -24,6 +25,8 @@ import org.junit.runner.RunWith
 class CameraPermissionTest : PolyBazaarTestCase() {
   private companion object {
     const val DIALOG_TIMEOUT_MS = 60_000L
+    /** Taps on "Take photo" before giving up on the permission dialog (#525). */
+    const val TAP_ATTEMPTS = 3
     const val CAMERA_TIMEOUT_MS = 15_000L
     const val MAX_BACK_PRESSES = 3
     const val HIERARCHY_DUMP_LIMIT = 3_000
@@ -41,9 +44,17 @@ class CameraPermissionTest : PolyBazaarTestCase() {
   // Kaspresso's isDialogVisible only looks for an "Allow" button, which the camera dialog of
   // recent Android versions replaces with "While using the app". The permission-controller ids
   // below are the ones of Android 31+, checked on the API 34 image CI runs.
-  private fun awaitPermissionDialogButton(buttonId: String) {
+  //
+  // On the CI emulator a tap on "Take photo" was sometimes lost and the dialog never came, even
+  // after 60 s (#525): a dialog missing after a third of the wait means a lost tap, so it is tapped
+  // again; one that is only slow still has the whole wait across the attempts.
+  private fun tapTakePhotoUntilPermissionDialog(buttonId: String) {
     val button = By.res("com.android.permissioncontroller", buttonId)
-    assertTrue(device.uiDevice.wait(Until.hasObject(button), DIALOG_TIMEOUT_MS))
+    repeat(TAP_ATTEMPTS) {
+      onComposeScreen<CreateListingPage>(composeTestRule) { takePhoto.performClick() }
+      if (device.uiDevice.wait(Until.hasObject(button), DIALOG_TIMEOUT_MS / TAP_ATTEMPTS)) return
+    }
+    fail("No permission dialog after $TAP_ATTEMPTS taps on Take photo. ${foregroundDiagnostics()}")
   }
 
   private fun foregroundDiagnostics(): String {
@@ -71,8 +82,7 @@ class CameraPermissionTest : PolyBazaarTestCase() {
         onComposeScreen<CreateListingPage>(composeTestRule) { assertIsDisplayed() }
       }
       step("Deny the camera permission") {
-        onComposeScreen<CreateListingPage>(composeTestRule) { takePhoto.performClick() }
-        awaitPermissionDialogButton("permission_deny_button")
+        tapTakePhotoUntilPermissionDialog("permission_deny_button")
         device.permissions.denyViaDialog()
         assertFalse(cameraGranted())
       }
@@ -85,8 +95,7 @@ class CameraPermissionTest : PolyBazaarTestCase() {
         }
       }
       step("Allow the camera permission") {
-        onComposeScreen<CreateListingPage>(composeTestRule) { takePhoto.performClick() }
-        awaitPermissionDialogButton("permission_allow_foreground_only_button")
+        tapTakePhotoUntilPermissionDialog("permission_allow_foreground_only_button")
         device.permissions.allowViaDialog(Permissions.Button.ALLOW_FOREGROUND)
         assertTrue(cameraGranted())
       }
