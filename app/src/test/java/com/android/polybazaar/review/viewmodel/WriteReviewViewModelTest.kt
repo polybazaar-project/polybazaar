@@ -418,4 +418,138 @@ class WriteReviewViewModelTest {
     assertEquals(mapOf("photos/leo" to 1), profiles.photoLoads)
     assertEquals(1, listings.getListingCalls)
   }
+
+  // Rating and comment
+
+  /** The ViewModel with a completed booking of the renter loaded. */
+  private fun reviewableViewModel(): WriteReviewViewModel {
+    bookings.renterBookings = listOf(completedBooking())
+    return viewModel()
+  }
+
+  @Test
+  fun setRating_outsideOneToFive_isIgnored() {
+    val viewModel = reviewableViewModel()
+
+    viewModel.setRating(0)
+    viewModel.setRating(6)
+    viewModel.setRating(-1)
+
+    assertEquals(0, viewModel.uiState.value.rating)
+  }
+
+  @Test
+  fun setRating_acceptsOneAndFive_andReplacesTheRating() {
+    val viewModel = reviewableViewModel()
+
+    viewModel.setRating(1)
+    assertEquals(1, viewModel.uiState.value.rating)
+
+    viewModel.setRating(5)
+    assertEquals(5, viewModel.uiState.value.rating)
+  }
+
+  @Test
+  fun setRating_outsideOneToFive_keepsTheRatingChosen() {
+    val viewModel = reviewableViewModel()
+    viewModel.setRating(3)
+
+    viewModel.setRating(6)
+
+    assertEquals(3, viewModel.uiState.value.rating)
+  }
+
+  @Test
+  fun setComment_keepsTheTextAsTyped_withSpacesAndOverTheLimit() {
+    val viewModel = reviewableViewModel()
+    val typed = "  Great drill \n" + "a".repeat(600)
+
+    viewModel.setComment(typed)
+
+    assertEquals(typed, viewModel.uiState.value.comment)
+  }
+
+  @Test
+  fun commentLength_countsTheTrimmedComment() {
+    val viewModel = reviewableViewModel()
+
+    viewModel.setComment("  Great drill \n")
+
+    assertEquals(11, viewModel.uiState.value.commentLength)
+  }
+
+  @Test
+  fun aCommentOf500_isNotTooLong_evenWithSpacesAround() {
+    val viewModel = reviewableViewModel()
+
+    viewModel.setComment("  " + "a".repeat(500) + "  ")
+
+    assertEquals(500, viewModel.uiState.value.commentLength)
+    assertFalse(viewModel.uiState.value.isCommentTooLong)
+  }
+
+  @Test
+  fun aCommentOf501_isTooLong_andDisablesSend() {
+    val viewModel = reviewableViewModel()
+    viewModel.setRating(4)
+
+    viewModel.setComment("a".repeat(501))
+
+    assertEquals(501, viewModel.uiState.value.commentLength)
+    assertTrue(viewModel.uiState.value.isCommentTooLong)
+    assertFalse(viewModel.uiState.value.canSend)
+  }
+
+  @Test
+  fun canSend_withARatingAndAnEmptyComment() {
+    val viewModel = reviewableViewModel()
+
+    viewModel.setRating(4)
+
+    assertEquals("", viewModel.uiState.value.comment)
+    assertTrue(viewModel.uiState.value.canSend)
+  }
+
+  @Test
+  fun canSend_isFalse_withoutARating() {
+    val viewModel = reviewableViewModel()
+
+    viewModel.setComment("Great drill")
+
+    assertFalse(viewModel.uiState.value.canSend)
+  }
+
+  @Test
+  fun canSend_isFalse_whileTheBookingIsLoading() {
+    bookings.renterBookings = listOf(completedBooking())
+    bookings.pendingLoad = CompletableDeferred()
+    val viewModel = viewModel()
+
+    viewModel.setRating(4)
+
+    assertNull(viewModel.uiState.value.booking)
+    assertFalse(viewModel.uiState.value.canSend)
+  }
+
+  @Test
+  fun canSend_isFalse_whenTheBookingIsNotReviewable() {
+    bookings.renterBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+    val viewModel = viewModel()
+
+    viewModel.setRating(4)
+
+    assertTrue(viewModel.uiState.value.isNotReviewable)
+    assertFalse(viewModel.uiState.value.canSend)
+  }
+
+  @Test
+  fun canSend_isFalse_whenAlreadyReviewed() {
+    reviews.reviewedBookingIds.value = setOf("b1")
+    val viewModel = reviewableViewModel()
+
+    viewModel.setRating(4)
+
+    assertTrue(viewModel.uiState.value.alreadyReviewed)
+    assertFalse(viewModel.uiState.value.canSend)
+  }
 }
