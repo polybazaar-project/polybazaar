@@ -22,7 +22,6 @@ import com.android.polybazaar.listing.model.ListingRules.MAX_PHOTOS
 import com.android.polybazaar.listing.model.ListingRules.MAX_TITLE_LENGTH
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.ObservedListing
-import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.PhotoStorage
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.TakenPhoto
@@ -1920,18 +1919,36 @@ class ListingFormViewModelTest {
   }
 
   @Test
-  fun edit_savedOnline_replacesTheQueuedEdit_andKeepsItsPause() = runTest {
+  fun edit_savedOnline_behindAQueuedChange_isQueuedAfterIt_keepingItsPause() = runTest {
     queueEdit("Queued", paused = true)
     val editViewModel = editForm()
-    repository.result = storedItem.copy(title = "Queued")
+    editViewModel.updateTitle("Final drill")
 
     editViewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals("Queued", repository.updatedListings.single().title)
-    assertEquals(
-        listOf(PendingListingChange("l1", "owner", paused = true)),
-        pendingQueue.changes.value,
-    )
+    // Written now, the sync could save the queued edit after it and undo it.
+    assertTrue(repository.updatedListings.isEmpty())
+    val change = pendingQueue.changes.value.single()
+    assertEquals("Final drill", change.edit?.title)
+    assertEquals(storedItem, change.base)
+    assertEquals(true, change.paused)
+    assertTrue(editViewModel.uiState.value.isQueued)
+  }
+
+  @Test
+  fun edit_savedOnline_behindAQueuedPause_isQueuedWithIt() = runTest {
+    pendingQueue.enqueueChange("l1", paused = true)
+    val editViewModel = editForm()
+    editViewModel.updateTitle("Final drill")
+
+    editViewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(repository.updatedListings.isEmpty())
+    val change = pendingQueue.changes.value.single()
+    assertEquals("Final drill", change.edit?.title)
+    assertEquals(storedItem, change.base)
+    assertEquals(true, change.paused)
   }
 }
