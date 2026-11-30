@@ -1,7 +1,8 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.toolbox.model
 
 import com.android.polybazaar.booking.model.Booking
-import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.isEnded
 import com.android.polybazaar.listing.model.Listing
 import java.time.LocalDate
 
@@ -34,7 +35,7 @@ fun toolboxListingStatus(
 ): ToolboxListingStatus {
   if (listing.isPaused) return ToolboxListingStatus.Paused
   val bookedToday = bookings.any {
-    it.listingId == listing.listingId && it.status != BookingStatus.CANCELLED && today in it.days
+    it.listingId == listing.listingId && !it.status.isEnded && today in it.days
   }
   return if (bookedToday) ToolboxListingStatus.BookedToday else ToolboxListingStatus.Available
 }
