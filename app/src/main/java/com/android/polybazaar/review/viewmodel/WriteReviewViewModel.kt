@@ -13,6 +13,7 @@ import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.review.model.ReviewRepository
 import com.android.polybazaar.review.model.ReviewRules
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +28,8 @@ import kotlinx.coroutines.launch
  *
  * @property booking the booking to review, or null until it is loaded.
  * @property isLoading true while the booking is being loaded.
- * @property error why the booking could not be loaded, or null. The screen offers Retry.
+ * @property error why the booking could not be loaded or the review sent, or null. After a failed
+ *   load the screen offers Retry; after a failed send, Send is enabled again.
  * @property isNotReviewable true when [booking] is loaded but the signed-in user may not review it
  *   ([ReviewRules.canReview]): it is not completed, or they are not one of its parties.
  * @property alreadyReviewed true when the signed-in user has already reviewed [booking], a review
@@ -85,8 +87,9 @@ data class WriteReviewUiState(
 }
 
 /**
- * Loads the booking [bookingId] for its signed-in party to review the other one. Works the same for
- * the renter and the lender: it always reviews the other party of the booking.
+ * Loads the booking [bookingId] for its signed-in party to review the other one, and sends their
+ * review. Works the same for the renter and the lender: it always reviews the other party of the
+ * booking.
  */
 class WriteReviewViewModel(
     private val bookingId: String,
@@ -168,6 +171,49 @@ class WriteReviewViewModel(
    */
   fun setComment(text: String) {
     _uiState.update { if (it.isSending || it.isSent) it else it.copy(comment = text) }
+  }
+
+  /**
+   * Sends the review: [WriteReviewUiState.rating] and [WriteReviewUiState.comment] as typed.
+   * Ignored unless [WriteReviewUiState.canSend], so a double tap sends once. The repository returns
+   * as soon as the review is queued, so a review sent offline counts as sent. If the server rejects
+   * it later, the review is no longer sent and [WriteReviewUiState.error] says why.
+   */
+  fun send() {
+    val state = _uiState.value
+    val booking = state.booking
+    if (!state.canSend || booking == null) return
+    _uiState.update { it.copy(isSending = true, error = null) }
+    // Set by a rejection that arrives before submitReview returns, so it is not shown as sent.
+    val rejected = AtomicBoolean(false)
+    viewModelScope.launch {
+      try {
+        reviewRepository.submitReview(
+            booking,
+            state.rating,
+            state.comment,
+            onWriteFailure = { exception ->
+              // May run on another thread, and after the screen is closed: only the thread-safe
+              // state update, which does nothing harmful once nobody observes it.
+              rejected.set(true)
+              _uiState.update { it.copy(isSent = false, error = exception.toAppError()) }
+            },
+        )
+        // Checked inside update: a rejection landing meanwhile makes it retry and see the flag.
+        _uiState.update { if (rejected.get()) it else it.copy(isSent = true) }
+      } catch (exception: Exception) {
+        // Cancellation means the screen was closed: it is not an error to show.
+        if (exception is CancellationException) throw exception
+        _uiState.update { it.copy(error = exception.toAppError()) }
+      } finally {
+        _uiState.update { it.copy(isSending = false) }
+      }
+    }
+  }
+
+  /** Dismisses [WriteReviewUiState.error] once the screen has shown it. */
+  fun clearError() {
+    _uiState.update { it.copy(error = null) }
   }
 
   /**
