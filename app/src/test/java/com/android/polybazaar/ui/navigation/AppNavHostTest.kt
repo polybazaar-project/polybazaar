@@ -4,6 +4,9 @@
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 package com.android.polybazaar.ui.navigation
 
+import android.Manifest
+import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -100,6 +103,9 @@ import com.android.polybazaar.map.ui.MapLocationTags
 import com.android.polybazaar.map.ui.MapScreenTags
 import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapUiState
+import com.android.polybazaar.notification.model.OpenConversation
+import com.android.polybazaar.notification.model.PushNotification
+import com.android.polybazaar.notification.model.PushNotifier
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.LenderProfileScreenTags
@@ -117,6 +123,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -125,6 +132,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -1325,6 +1333,52 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
     assertNull(navController.previousBackStackEntry)
+  }
+
+  /** [OpenConversation] outlives a test, so a failing one must not leave its conversation open. */
+  @After
+  fun closeOpenConversation() {
+    OpenConversation.id?.let(OpenConversation::close)
+  }
+
+  @Test
+  fun conversation_isMarkedOpenUntilTheUserLeavesIt() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+
+    messageTheLender("Bosch drill set")
+    composeTestRule.waitForIdle()
+    assertEquals("drill_uid-ada", OpenConversation.id)
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+    assertNull(OpenConversation.id)
+  }
+
+  @Test
+  fun signOut_clearsTheUsersNotifications() {
+    val application = ApplicationProvider.getApplicationContext<Application>()
+    shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+    val manager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    PushNotifier(application, { user.uid }, { null })
+        .show(
+            PushNotification.Message(
+                recipientUid = user.uid,
+                listingId = "drill",
+                renterUid = user.uid,
+                senderName = "Grace",
+                listingTitle = "Bosch drill set",
+                preview = "Saturday works",
+            )
+        )
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(1, manager.activeNotifications.size)
+
+    viewModel.signOut()
+    composeTestRule.waitForIdle()
+
+    assertEquals(0, manager.activeNotifications.size)
   }
 
   /** Opens the only listing Browse shows, titled [title], and taps "Choose dates" on its detail. */
