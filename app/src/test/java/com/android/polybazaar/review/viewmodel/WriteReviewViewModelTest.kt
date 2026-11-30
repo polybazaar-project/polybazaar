@@ -1,6 +1,10 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.review.viewmodel
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.NoSessionException
 import com.android.polybazaar.auth.model.User
@@ -8,6 +12,7 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
@@ -551,5 +556,319 @@ class WriteReviewViewModelTest {
 
     assertTrue(viewModel.uiState.value.alreadyReviewed)
     assertFalse(viewModel.uiState.value.canSend)
+  }
+
+  // Sending
+
+  /** A reviewable ViewModel with [rating] stars and [comment] typed, ready to send. */
+  private fun readyToSend(
+      rating: Int = 4,
+      comment: String = "  Great drill  ",
+  ): WriteReviewViewModel {
+    val viewModel = reviewableViewModel()
+    viewModel.setRating(rating)
+    viewModel.setComment(comment)
+    return viewModel
+  }
+
+  /** Clears [viewModel] like leaving the screen does, cancelling its coroutines. */
+  private fun close(viewModel: WriteReviewViewModel) {
+    val store = ViewModelStore()
+    ViewModelProvider.create(store, viewModelFactory { initializer { viewModel } })[
+            WriteReviewViewModel::class]
+    store.clear()
+  }
+
+  @Test
+  fun send_submitsTheBookingRatingAndCommentAsTyped_thenIsSent() {
+    val viewModel = readyToSend()
+
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(
+        listOf(FakeReviewRepository.Submitted(completedBooking(), 4, "  Great drill  ")),
+        reviews.submitted,
+    )
+    val state = viewModel.uiState.value
+    assertTrue(state.isSent)
+    assertFalse(state.isSending)
+    assertFalse(state.canSend)
+    assertNull(state.error)
+  }
+
+  @Test
+  fun isSending_whileTheRepositoryHoldsTheReview() {
+    reviews.pendingSubmit = CompletableDeferred()
+    val viewModel = readyToSend()
+
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.isSending)
+    assertFalse(viewModel.uiState.value.isSent)
+    assertFalse(viewModel.uiState.value.canSend)
+
+    reviews.pendingSubmit?.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.isSending)
+    assertTrue(viewModel.uiState.value.isSent)
+  }
+
+  @Test
+  fun aDoubleTap_sendsOnce() {
+    val viewModel = readyToSend()
+
+    viewModel.send()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(1, reviews.submitCount)
+  }
+
+  @Test
+  fun send_whileTheFirstSendIsHeld_isIgnored() {
+    reviews.pendingSubmit = CompletableDeferred()
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.send()
+    reviews.pendingSubmit?.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(1, reviews.submitCount)
+    assertTrue(viewModel.uiState.value.isSent)
+  }
+
+  @Test
+  fun send_afterItIsSent_isIgnored() {
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(1, reviews.submitCount)
+  }
+
+  @Test
+  fun send_withoutARating_isIgnored() {
+    val viewModel = reviewableViewModel()
+
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(0, reviews.submitCount)
+    assertFalse(viewModel.uiState.value.isSent)
+  }
+
+  @Test
+  fun send_whileTheBookingIsLoading_isIgnored() {
+    bookings.renterBookings = listOf(completedBooking())
+    bookings.pendingLoad = CompletableDeferred()
+    val viewModel = viewModel()
+    viewModel.setRating(4)
+
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(0, reviews.submitCount)
+  }
+
+  @Test
+  fun aSendThatThrows_showsTheError_andIsNotSent() {
+    // As when the user signed out between loading and sending.
+    reviews.submitFailure = AppException(AppError.UNAUTHENTICATED)
+    val viewModel = readyToSend()
+
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(AppError.UNAUTHENTICATED, state.error)
+    assertFalse(state.isSent)
+    assertFalse(state.isSending)
+    assertTrue(state.canSend)
+  }
+
+  @Test
+  fun afterAFailedSend_clearErrorThenSendAgain_sendsTheReview() {
+    reviews.submitFailure = AppException(AppError.UNAUTHENTICATED)
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.clearError()
+    assertNull(viewModel.uiState.value.error)
+    reviews.submitFailure = null
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(2, reviews.submitCount)
+    assertTrue(viewModel.uiState.value.isSent)
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun sendingAgain_clearsThePreviousError() {
+    reviews.submitFailure = AppException(AppError.UNAUTHENTICATED)
+    reviews.pendingSubmit = CompletableDeferred()
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    reviews.submitFailure = null
+    viewModel.send()
+    testDispatcher.scheduler.runCurrent()
+
+    assertNull(viewModel.uiState.value.error)
+    assertTrue(viewModel.uiState.value.isSending)
+  }
+
+  @Test
+  fun aLateRejection_showsTheError_andIsNoLongerSent() {
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    reviews.writeFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
+
+    val state = viewModel.uiState.value
+    assertEquals(AppError.PERMISSION_DENIED, state.error)
+    assertFalse(state.isSent)
+    assertFalse(state.isSending)
+  }
+
+  @Test
+  fun aLateRejection_thenTheIdLeavingTheReviewedSet_letsTheUserSendAgain() {
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.alreadyReviewed)
+
+    reviews.writeFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
+    reviews.reviewedBookingIds.value = emptySet()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.alreadyReviewed)
+    assertEquals(4, state.rating)
+    assertTrue(state.canSend)
+  }
+
+  @Test
+  fun aRejectionBeforeTheSendReturns_isNeverShownAsSent() {
+    reviews.pendingSubmit = CompletableDeferred()
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    reviews.writeFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
+    reviews.pendingSubmit?.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.isSent)
+    assertFalse(state.isSending)
+    assertEquals(AppError.PERMISSION_DENIED, state.error)
+  }
+
+  @Test
+  fun theReviewAppearingInTheReviewedSet_keepsItSent() {
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The fake adds the id on a successful submit, like the queued write showing up.
+    assertEquals(setOf("b1"), reviews.reviewedBookingIds.value)
+    assertTrue(viewModel.uiState.value.alreadyReviewed)
+    assertTrue(viewModel.uiState.value.isSent)
+  }
+
+  @Test
+  fun afterSending_ratingAndCommentAreIgnored() {
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.setRating(1)
+    viewModel.setComment("Changed")
+
+    assertEquals(4, viewModel.uiState.value.rating)
+    assertEquals("  Great drill  ", viewModel.uiState.value.comment)
+  }
+
+  @Test
+  fun whileSending_ratingAndCommentAreIgnored() {
+    reviews.pendingSubmit = CompletableDeferred()
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.setRating(1)
+    viewModel.setComment("Changed")
+
+    assertEquals(4, viewModel.uiState.value.rating)
+    assertEquals("  Great drill  ", viewModel.uiState.value.comment)
+  }
+
+  // Leaving the screen
+
+  @Test
+  fun leavingWhileSending_isNotAnError() {
+    reviews.pendingSubmit = CompletableDeferred()
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    close(viewModel)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isSent)
+    assertFalse(viewModel.uiState.value.isSending)
+  }
+
+  @Test
+  fun aRejectionAfterLeaving_onlyUpdatesTheState() {
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+    close(viewModel)
+
+    reviews.writeFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
+
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
+    assertEquals(1, reviews.submitCount)
+  }
+
+  @Test
+  fun leavingWhileLoading_isNotAnError() {
+    bookings.renterBookings = listOf(completedBooking())
+    bookings.pendingLoad = CompletableDeferred()
+    val viewModel = viewModel()
+
+    close(viewModel)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertNull(viewModel.uiState.value.booking)
+  }
+
+  @Test
+  fun leavingWhileTheHeaderLoads_isNotAnError() {
+    profiles.gate = CompletableDeferred()
+    listings.gate = CompletableDeferred()
+    val viewModel = reviewableViewModel()
+
+    close(viewModel)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.subjectName)
+    assertNull(viewModel.uiState.value.listingTitle)
   }
 }
