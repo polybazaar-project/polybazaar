@@ -11,12 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -28,12 +32,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -42,12 +52,14 @@ import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthColors
+import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.viewmodel.WriteReviewUiState
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import java.time.LocalDate
@@ -66,6 +78,16 @@ object WriteReviewScreenTags {
   const val RETRY_BUTTON = "write_review_retry_button"
   const val NOT_REVIEWABLE = "write_review_not_reviewable"
   const val ALREADY_REVIEWED = "write_review_already_reviewed"
+  const val RATING_LABEL = "write_review_rating_label"
+  const val COMMENT_FIELD = "write_review_comment_field"
+  const val COMMENT_COUNTER = "write_review_comment_counter"
+  const val COMMENT_TOO_LONG = "write_review_comment_too_long"
+  const val VISIBILITY = "write_review_visibility"
+  const val ONCE_PER_BOOKING = "write_review_once_per_booking"
+  const val SEND_BUTTON = "write_review_send_button"
+
+  /** The star giving [value] stars, from [ReviewRules.MIN_RATING] to [ReviewRules.MAX_RATING]. */
+  fun star(value: Int): String = "write_review_star_$value"
 }
 
 /**
@@ -88,6 +110,9 @@ fun WriteReviewScreen(
       reviewingLender = reviewingLender,
       onBack = onBack,
       onRetry = viewModel::load,
+      onRatingChange = viewModel::setRating,
+      onCommentChange = viewModel::setComment,
+      onSend = viewModel::send,
   )
 }
 
@@ -97,7 +122,7 @@ private val PageMargin = 18.dp
 /**
  * The review screen for [state]: a spinner or an error with Retry until the booking is loaded, a
  * message when it can't or no longer needs to be reviewed, otherwise the person and booking
- * reviewed.
+ * reviewed, the stars, the comment and "Send review".
  */
 @Composable
 fun WriteReviewContent(
@@ -105,6 +130,9 @@ fun WriteReviewContent(
     reviewingLender: Boolean,
     onBack: () -> Unit = {},
     onRetry: () -> Unit = {},
+    onRatingChange: (Int) -> Unit = {},
+    onCommentChange: (String) -> Unit = {},
+    onSend: () -> Unit = {},
 ) {
   Column(
       modifier =
@@ -129,7 +157,15 @@ fun WriteReviewContent(
               text = stringResource(R.string.review_already_reviewed),
               tag = WriteReviewScreenTags.ALREADY_REVIEWED,
           )
-      else -> ReviewForm(state, state.booking, reviewingLender)
+      else ->
+          ReviewForm(
+              state = state,
+              booking = state.booking,
+              reviewingLender = reviewingLender,
+              onRatingChange = onRatingChange,
+              onCommentChange = onCommentChange,
+              onSend = onSend,
+          )
     }
   }
 }
@@ -168,17 +204,203 @@ private fun Header(subjectName: String?, reviewingLender: Boolean, onBack: () ->
   }
 }
 
-/** The form to review [booking]. */
+/**
+ * The form to review [booking]. The card, stars and comment scroll; the footer with "Send review"
+ * stays at the bottom, above the keyboard while the comment is typed.
+ */
 @Composable
-private fun ReviewForm(state: WriteReviewUiState, booking: Booking, reviewingLender: Boolean) {
+private fun ReviewForm(
+    state: WriteReviewUiState,
+    booking: Booking,
+    reviewingLender: Boolean,
+    onRatingChange: (Int) -> Unit,
+    onCommentChange: (String) -> Unit,
+    onSend: () -> Unit,
+) {
+  Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier =
+            Modifier.weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(start = PageMargin, end = PageMargin, top = 10.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+      BookingCard(state, booking, reviewingLender)
+      RatingSection(rating = state.rating, onRatingChange = onRatingChange)
+      CommentSection(state = state, onCommentChange = onCommentChange)
+    }
+    Footer(canSend = state.canSend, onSend = onSend)
+  }
+}
+
+/** The word for each number of stars, from 1 to [ReviewRules.MAX_RATING]. */
+private val RatingWords =
+    listOf(
+        R.string.review_rating_poor,
+        R.string.review_rating_fair,
+        R.string.review_rating_good,
+        R.string.review_rating_very_good,
+        R.string.review_rating_excellent,
+    )
+
+/** "Your rating *", the five stars, and the word for [rating] or "Tap to rate". */
+@Composable
+private fun RatingSection(rating: Int, onRatingChange: (Int) -> Unit) {
+  Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    SectionLabel(stringResource(R.string.review_rating_label))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+      for (value in ReviewRules.MIN_RATING..ReviewRules.MAX_RATING) {
+        Star(value = value, selected = value <= rating, onClick = { onRatingChange(value) })
+      }
+    }
+    val word = RatingWords.getOrNull(rating - 1)
+    Text(
+        text = stringResource(word ?: R.string.review_rating_none),
+        color = if (word != null) AuthColors.Accent else AuthColors.TextSecondary,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = if (word != null) FontWeight.SemiBold else FontWeight.Normal,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().testTag(WriteReviewScreenTags.RATING_LABEL),
+    )
+  }
+}
+
+/**
+ * The star giving [value] stars: a 48dp touch target, filled when [selected]. TalkBack reads "4 out
+ * of 5 stars" and whether it is selected.
+ */
+@Composable
+private fun Star(value: Int, selected: Boolean, onClick: () -> Unit) {
+  val description = stringResource(R.string.review_star, value, ReviewRules.MAX_RATING)
+  Box(
+      modifier =
+          Modifier.size(48.dp)
+              .selectable(selected = selected, role = Role.Button, onClick = onClick)
+              .semantics { contentDescription = description }
+              .testTag(WriteReviewScreenTags.star(value)),
+      contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+        painter = painterResource(R.drawable.ic_star),
+        contentDescription = null,
+        tint = if (selected) AuthColors.Accent else AuthColors.Outline,
+        modifier = Modifier.size(32.dp),
+    )
+  }
+}
+
+/**
+ * "Comment (optional)", the multi-line field, the counter under it, and the limit in red when the
+ * comment is too long.
+ */
+@Composable
+private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) -> Unit) {
+  val label = stringResource(R.string.review_comment_label)
+  val shape = RoundedCornerShape(14.dp)
+  val textStyle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+  Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    SectionLabel(label)
+    BasicTextField(
+        value = state.comment,
+        onValueChange = onCommentChange,
+        textStyle = textStyle.copy(color = AuthColors.TextPrimary),
+        cursorBrush = SolidColor(AuthColors.Accent),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        modifier =
+            Modifier.fillMaxWidth()
+                // TalkBack reads the label: the text above is not part of the field.
+                .semantics { contentDescription = label }
+                .testTag(WriteReviewScreenTags.COMMENT_FIELD),
+        decorationBox = { innerTextField ->
+          Box(
+              modifier =
+                  Modifier.fillMaxWidth()
+                      .heightIn(min = 144.dp)
+                      .background(AuthColors.CardBackground, shape)
+                      .border(1.dp, AuthColors.Outline, shape)
+                      .padding(14.dp)
+          ) {
+            if (state.comment.isEmpty()) {
+              Text(
+                  text = stringResource(R.string.review_comment_placeholder),
+                  style = textStyle.copy(color = AuthColors.TextSecondary),
+              )
+            }
+            innerTextField()
+          }
+        },
+    )
+    val color = if (state.isCommentTooLong) AuthColors.Danger else AuthColors.TextSecondary
+    Text(
+        text =
+            stringResource(
+                R.string.review_comment_counter,
+                state.commentLength,
+                ReviewRules.MAX_COMMENT_LENGTH,
+            ),
+        color = color,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        textAlign = TextAlign.End,
+        modifier = Modifier.fillMaxWidth().testTag(WriteReviewScreenTags.COMMENT_COUNTER),
+    )
+    if (state.isCommentTooLong) {
+      Text(
+          text = stringResource(R.string.review_comment_too_long, ReviewRules.MAX_COMMENT_LENGTH),
+          color = AuthColors.Danger,
+          fontSize = 12.sp,
+          lineHeight = 17.sp,
+          modifier = Modifier.testTag(WriteReviewScreenTags.COMMENT_TOO_LONG),
+      )
+    }
+  }
+}
+
+/** A 13sp semi-bold label above a part of the form. */
+@Composable
+private fun SectionLabel(text: String) {
+  Text(
+      text = text,
+      color = AuthColors.TextPrimary,
+      fontSize = 13.sp,
+      lineHeight = 18.sp,
+      fontWeight = FontWeight.SemiBold,
+  )
+}
+
+/** When the review is shown and that it can't be edited, then "Send review". */
+@Composable
+private fun Footer(canSend: Boolean, onSend: () -> Unit) {
   Column(
       modifier =
-          Modifier.fillMaxSize()
-              .verticalScroll(rememberScrollState())
-              .padding(start = PageMargin, end = PageMargin, top = 10.dp, bottom = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(20.dp),
+          Modifier.fillMaxWidth()
+              .padding(start = PageMargin, end = PageMargin, top = 12.dp, bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    BookingCard(state, booking, reviewingLender)
+    SecondaryLine(
+        text = stringResource(R.string.review_visibility),
+        tag = WriteReviewScreenTags.VISIBILITY,
+    )
+    SecondaryLine(
+        text = stringResource(R.string.review_once_per_booking),
+        tag = WriteReviewScreenTags.ONCE_PER_BOOKING,
+    )
+    AuthPrimaryButton(
+        text = stringResource(R.string.review_send),
+        onClick = onSend,
+        enabled = canSend,
+        modifier = Modifier.fillMaxWidth().height(52.dp).testTag(WriteReviewScreenTags.SEND_BUTTON),
+    )
   }
 }
 
@@ -367,6 +589,38 @@ private fun WriteReviewEmptyPreview() {
               subjectName = "James Richard",
               listingTitle = "Bosch drill set",
           ),
+      reviewingLender = true,
+  )
+}
+
+/** The comment of the Figma frames, 126 characters long. */
+private const val PreviewComment =
+    "James was friendly and easy to reach. The drill worked well, and pickup and return were " +
+        "smooth. Really good rental experience."
+
+/** The loaded booking, the same with four stars and a comment. */
+private val PreviewFilled =
+    WriteReviewUiState(
+        booking = PreviewBooking,
+        subjectName = "James Richard",
+        listingTitle = "Bosch drill set",
+        rating = 4,
+        comment = PreviewComment,
+    )
+
+/** Four stars and a comment: "Send review" is enabled. */
+@Preview(showBackground = true, widthDp = 412, heightDp = 917)
+@Composable
+private fun WriteReviewFilledPreview() {
+  WriteReviewContent(state = PreviewFilled, reviewingLender = true)
+}
+
+/** A comment of 512 characters: the counter and the limit in red, "Send review" disabled. */
+@Preview(showBackground = true, widthDp = 412, heightDp = 917)
+@Composable
+private fun WriteReviewTooLongPreview() {
+  WriteReviewContent(
+      state = PreviewFilled.copy(comment = PreviewComment.repeat(5).take(512)),
       reviewingLender = true,
   )
 }
