@@ -10,7 +10,9 @@ import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.ServiceListing
+import com.android.polybazaar.listing.model.withPaused
 import com.android.polybazaar.toolbox.model.ToolboxListingStatus
 import java.net.UnknownHostException
 import java.time.LocalDate
@@ -18,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -392,5 +395,60 @@ class ToolboxViewModelTest {
         ToolboxListingStatus.BookedToday,
         viewModel.uiState.value.statusOf(myListings[0], today),
     )
+  }
+
+  private val pendingChanges = MutableStateFlow<List<PendingListingChange>>(emptyList())
+
+  private fun pausedDrill() = PendingListingChange("drill", "lender", paused = true)
+
+  @Test
+  fun keptPause_isShownOnItsListingOnly_andAKeptDeleteIsNot() {
+    pendingChanges.value =
+        listOf(pausedDrill(), PendingListingChange("math", "lender", isDeleted = true))
+
+    val state = ToolboxViewModel(repository, bookings, pendingChanges).uiState.value
+
+    assertEquals(listOf(true, false), state.listings.map { it.isPaused })
+    assertEquals(ToolboxListingStatus.Paused, state.statusOf(state.listings[0], today))
+  }
+
+  @Test
+  fun pauseKeptAfterTheLoad_isShownAtOnce_withoutReading() {
+    val viewModel = ToolboxViewModel(repository, bookings, pendingChanges)
+
+    pendingChanges.value = listOf(pausedDrill())
+
+    assertEquals(true, viewModel.uiState.value.listings[0].isPaused)
+    assertEquals(1, repository.getMyListingsCalls)
+  }
+
+  @Test
+  fun savedPause_readsTheListingsAgain() {
+    pendingChanges.value = listOf(pausedDrill())
+    val viewModel = ToolboxViewModel(repository, bookings, pendingChanges)
+
+    // Saved by the sync: Firestore now has it paused, the listings read earlier do not.
+    repository.myListings = listOf(myListings[0].withPaused(true), myListings[1])
+    pendingChanges.value = emptyList()
+
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(true, viewModel.uiState.value.listings[0].isPaused)
+  }
+
+  @Test
+  fun pauseSavedDuringALoad_readsTheListingsAgainAfterIt() {
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    pendingChanges.value = listOf(pausedDrill())
+    val viewModel = ToolboxViewModel(repository, bookings, pendingChanges)
+
+    pendingChanges.value = emptyList()
+    assertEquals(1, repository.getMyListingsCalls)
+
+    repository.myListings = listOf(myListings[0].withPaused(true), myListings[1])
+    gate.complete(Unit)
+
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(true, viewModel.uiState.value.listings[0].isPaused)
   }
 }

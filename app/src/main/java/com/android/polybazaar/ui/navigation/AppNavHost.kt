@@ -91,10 +91,10 @@ import com.android.polybazaar.listing.ui.CreateListingScreen
 import com.android.polybazaar.listing.ui.EditListingScreen
 import com.android.polybazaar.listing.ui.ListingDetailActions
 import com.android.polybazaar.listing.ui.ListingDetailScreen
-import com.android.polybazaar.listing.viewmodel.DraftPublishNotice
 import com.android.polybazaar.listing.viewmodel.ListingDetailViewModel
-import com.android.polybazaar.listing.viewmodel.ListingDraftPublisherViewModel
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
+import com.android.polybazaar.listing.viewmodel.ListingOutboxSyncViewModel
+import com.android.polybazaar.listing.viewmodel.ListingSyncNotice
 import com.android.polybazaar.map.model.LocationRepository
 import com.android.polybazaar.map.model.PlaceNameRepository
 import com.android.polybazaar.map.ui.GoogleListingsMap
@@ -184,8 +184,8 @@ fun AppNavHost(
 
   LaunchedEffect(Unit) { authViewModel.restoreSession() }
 
-  // Outside the NavHost, so the drafts are published whichever screen is open.
-  PublishDraftsWhenOnline(
+  // Outside the NavHost, so the outbox syncs whichever screen is open.
+  SyncListingOutboxWhenOnline(
       user = uiState.user,
       pendingListingQueue = pendingListingQueue,
       listingRepository = listingRepository,
@@ -419,10 +419,13 @@ fun AppNavHost(
                               listingRepository = listingRepository,
                               profileRepository = profileRepository,
                               authRepository = authRepository,
+                              pendingListingQueue = pendingListingQueue,
+                              connectivityRepository = connectivityRepository,
                           )
                         }
                       }
               )
+          val deletionQueuedMessage = stringResource(R.string.listing_deletion_queued)
           // The listing is read once, so coming back to it, for example after editing it, loads
           // it again. On opening, the ViewModel ignores this call while its first load runs.
           LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { detailViewModel.loadListing() }
@@ -443,15 +446,16 @@ fun AppNavHost(
                           launchSingleTop = true
                         }
                       },
-                      onDeleted = { navController.popBackStack() },
-                      // The viewer messages the owner as the renter. Single top, so a double tap
-                      // does not stack two conversation screens.
+                      onDeleted = {
+                        // Deleted offline: the delete is saved once back online.
+                        deletionQueuedMessage
+                            .takeIf { detailViewModel.uiState.value.isDeletionQueued }
+                            ?.let(showMessage)
+                        navController.popBackStack()
+                      },
+                      // The viewer messages the owner as the renter.
                       onMessageLender = {
-                        uiState.user?.uid?.let { uid ->
-                          navController.navigate(Routes.conversation(listingId, uid)) {
-                            launchSingleTop = true
-                          }
-                        }
+                        uiState.user?.uid?.let { navController.openConversation(listingId, it) }
                       },
                       // Only a renter sees "Choose dates"; the owner has "Edit listing" there.
                       onChooseDates = {
@@ -606,6 +610,14 @@ fun AppNavHost(
           ConversationScreen(
               viewModel = conversationViewModel,
               onBack = { navController.popBackStack() },
+              // Both single top, so a double tap opens one screen. Both stay above the
+              // conversation, so its draft and photos are kept for when the user comes back.
+              onOpenProfile = {
+                navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
+              },
+              onOpenListing = {
+                navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
+              },
           )
         }
         composable(Routes.MAP) {
@@ -675,7 +687,13 @@ fun AppNavHost(
                   key = "toolbox_$uid",
                   factory =
                       viewModelFactory {
-                        initializer { ToolboxViewModel(listingRepository, bookingRepository) }
+                        initializer {
+                          ToolboxViewModel(
+                              listingRepository,
+                              bookingRepository,
+                              pendingListingQueue.changes,
+                          )
+                        }
                       },
               )
           // Switching tabs keeps this ViewModel, so a listing published since it loaded needs a
@@ -811,6 +829,18 @@ private fun NavHostController.navigateFromAuth(user: User) {
   }
 }
 
+/**
+ * Opens the conversation of the renter [renterUid] about [listingId]. When that conversation is
+ * already on the back stack, goes back down to it instead, so it keeps its draft rather than a
+ * second one opening without it. Single top, so a double tap does not stack two conversation
+ * screens.
+ */
+private fun NavHostController.openConversation(listingId: String, renterUid: String) {
+  val route = Routes.conversation(listingId, renterUid)
+  // A route with its arguments filled in only matches the entry with those same arguments.
+  if (!popBackStack(route, inclusive = false)) navigate(route) { launchSingleTop = true }
+}
+
 private fun NavHostController.navigateToTab(route: String) {
   if (currentBackStackEntry?.destination?.route == route) return
   navigate(route) {
@@ -832,24 +862,24 @@ private fun NavHostController.openNewBrowse() {
 }
 
 /**
- * Publishes [user]'s listing drafts kept offline whenever the device is online, and tells the
- * outcome with [showMessage]. Only a verified user publishes: the security rules refuse the others'
- * listings.
+ * Publishes [user]'s listing drafts, and saves their listing changes, kept offline whenever the
+ * device is online, and tells the outcome with [showMessage]. Only a verified user publishes: the
+ * security rules refuse the others' listings.
  */
 @Composable
-private fun PublishDraftsWhenOnline(
+private fun SyncListingOutboxWhenOnline(
     user: User?,
     pendingListingQueue: PendingListingQueue,
     listingRepository: ListingRepository,
     connectivityRepository: ConnectivityRepository,
     showMessage: (String) -> Unit,
 ) {
-  val draftPublisher: ListingDraftPublisherViewModel =
+  val outboxSync: ListingOutboxSyncViewModel =
       viewModel(
           factory =
               viewModelFactory {
                 initializer {
-                  ListingDraftPublisherViewModel(
+                  ListingOutboxSyncViewModel(
                       pendingListingQueue,
                       listingRepository,
                       connectivityRepository,
@@ -857,33 +887,30 @@ private fun PublishDraftsWhenOnline(
                 }
               }
       )
-  val publisherUid = user?.takeIf { it.isEmailVerified }?.uid
-  LaunchedEffect(publisherUid) { draftPublisher.setSignedInUser(publisherUid) }
-  val draftNotice by draftPublisher.notice.collectAsState()
+  val syncUid = user?.takeIf { it.isEmailVerified }?.uid
+  LaunchedEffect(syncUid) { outboxSync.setSignedInUser(syncUid) }
+  val syncNotice by outboxSync.notice.collectAsState()
   // Read while composing, so the text follows a configuration change such as the language.
-  val draftMessage = draftNotice?.let { draftNoticeMessage(it) }
-  LaunchedEffect(draftNotice) {
-    val message = draftMessage ?: return@LaunchedEffect
+  val syncMessage = syncNotice?.let { syncNoticeMessage(it) }
+  LaunchedEffect(syncNotice) {
+    val message = syncMessage ?: return@LaunchedEffect
     showMessage(message)
-    draftPublisher.clearNotice()
+    outboxSync.clearNotice()
   }
 }
 
-/** How many drafts [notice] published and how many failed, in one message. */
+/** How many drafts and changes [notice] saved, failed or dropped, in one message. */
 @Composable
-private fun draftNoticeMessage(notice: DraftPublishNotice): String =
-    listOfNotNull(
-            if (notice.published > 0) {
-              pluralStringResource(
-                  R.plurals.listing_drafts_published,
-                  notice.published,
-                  notice.published,
-              )
-            } else null,
-            if (notice.failed > 0) {
-              pluralStringResource(R.plurals.listing_drafts_failed, notice.failed, notice.failed)
-            } else null,
+private fun syncNoticeMessage(notice: ListingSyncNotice): String =
+    listOf(
+            R.plurals.listing_drafts_published to notice.published,
+            R.plurals.listing_drafts_failed to notice.failed,
+            R.plurals.listing_changes_saved to notice.changesSaved,
+            R.plurals.listing_changes_failed to notice.changesFailed,
+            R.plurals.listing_changes_dropped to notice.changesDropped,
         )
+        .filter { (_, count) -> count > 0 }
+        .map { (plural, count) -> pluralStringResource(plural, count, count) }
         .joinToString(" ")
 
 /**
