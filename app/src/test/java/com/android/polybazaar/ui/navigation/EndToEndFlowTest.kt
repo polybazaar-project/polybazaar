@@ -43,6 +43,7 @@ import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.ProfileScreenTags
+import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.testing.InMemoryBackend
 import org.junit.Assert.assertEquals
@@ -91,6 +92,7 @@ class EndToEndFlowTest {
           editPhotoStorage = editPhotoStorage,
           chatRepository = FakeChatRepository(),
           bookingRepository = FakeBookingRepository(),
+          reviewRepository = FakeReviewRepository(),
           locationRepository = FakeLocationRepository(),
           placeNameRepository = FakePlaceNameRepository(),
           listingsMap = { _, _ -> },

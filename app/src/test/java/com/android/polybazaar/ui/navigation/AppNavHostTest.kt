@@ -107,6 +107,7 @@ import com.android.polybazaar.profile.ui.ProfileScreenTags
 import com.android.polybazaar.profile.ui.photoPicker
 import com.android.polybazaar.profile.ui.redPhoto
 import com.android.polybazaar.profile.ui.waitForAvatar
+import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import java.net.UnknownHostException
@@ -151,6 +152,7 @@ class AppNavHostTest {
   private val chatRepository = FakeChatRepository()
   private val photoOutbox = FakePhotoOutbox(senderUid = user.uid)
   private val bookingRepository = FakeBookingRepository()
+  private val reviewRepository = FakeReviewRepository()
   private val locationRepository = FakeLocationRepository()
   private val connectivity = FakeConnectivityRepository()
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
@@ -208,6 +210,7 @@ class AppNavHostTest {
             editPhotoStorage = editPhotoStorage,
             chatRepository = chatRepository,
             bookingRepository = bookingRepository,
+            reviewRepository = reviewRepository,
             locationRepository = locationRepository,
             placeNameRepository = FakePlaceNameRepository(),
             listingsMap = mapStandIn,
@@ -256,6 +259,7 @@ class AppNavHostTest {
             editPhotoStorage = editPhotoStorage,
             chatRepository = chatRepository,
             bookingRepository = bookingRepository,
+            reviewRepository = reviewRepository,
             locationRepository = locationRepository,
             placeNameRepository = FakePlaceNameRepository(),
             listingsMap = mapStandIn,
@@ -859,6 +863,7 @@ class AppNavHostTest {
           editPhotoStorage = editPhotoStorage,
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
+          reviewRepository = reviewRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
@@ -1929,6 +1934,7 @@ class AppNavHostTest {
           editPhotoStorage = editPhotoStorage,
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
+          reviewRepository = reviewRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
@@ -2011,6 +2017,7 @@ class AppNavHostTest {
           editPhotoStorage = editPhotoStorage,
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
+          reviewRepository = reviewRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),

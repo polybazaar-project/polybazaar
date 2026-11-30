@@ -109,6 +109,9 @@ import com.android.polybazaar.profile.ui.ProfileContent
 import com.android.polybazaar.profile.viewmodel.EditProfileViewModel
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
 import com.android.polybazaar.profile.viewmodel.ProfileViewModel
+import com.android.polybazaar.review.model.ReviewRepository
+import com.android.polybazaar.review.ui.WriteReviewScreen
+import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
@@ -135,6 +138,7 @@ object AppNavHostTags {
  * @param chatRepository gives the Conversations screen the signed-in user's conversations.
  * @param bookingRepository sends the booking requests made from a listing's "Choose dates", and
  *   gives a listing's owner the requests on it to accept.
+ * @param reviewRepository sends the renter's review of a completed booking's lender.
  * @param listingsMap draws the Map tab's map: the Google map, or a stand-in in tests, where Google
  *   Maps can't run.
  * @param photoStorage keeps the photos of the listing being created.
@@ -159,6 +163,7 @@ fun AppNavHost(
     editPhotoStorage: PhotoStorage,
     chatRepository: ChatRepository,
     bookingRepository: BookingRepository,
+    reviewRepository: ReviewRepository,
     locationRepository: LocationRepository,
     placeNameRepository: PlaceNameRepository,
     connectivityRepository: ConnectivityRepository,
@@ -516,6 +521,21 @@ fun AppNavHost(
               )
           RenterBookingsScreen(
               viewModel = bookingViewModel,
+              onBack = dropUnlessResumed { navController.popBackStack() },
+          )
+        }
+        composable(
+            route = Routes.WRITE_REVIEW,
+            arguments = listOf(navArgument(Routes.BOOKING_ID) { type = NavType.StringType }),
+        ) { entry ->
+          val bookingId = entry.arguments?.getString(Routes.BOOKING_ID) ?: return@composable
+          WriteReviewDestination(
+              bookingId = bookingId,
+              reviewRepository = reviewRepository,
+              bookingRepository = bookingRepository,
+              authRepository = authRepository,
+              profileRepository = profileRepository,
+              listingRepository = listingRepository,
               onBack = dropUnlessResumed { navController.popBackStack() },
           )
         }
@@ -941,6 +961,40 @@ private fun SendQueuedPhotosWhenOnline(
       )
   val senderUid = user?.takeIf { it.isEmailVerified }?.uid
   LaunchedEffect(senderUid) { photoSender.setSignedInUser(senderUid) }
+}
+
+/**
+ * The review screen of the booking [bookingId], opened by its renter from "My bookings": the renter
+ * always reviews the lender here.
+ */
+@Composable
+private fun WriteReviewDestination(
+    bookingId: String,
+    reviewRepository: ReviewRepository,
+    bookingRepository: BookingRepository,
+    authRepository: AuthRepository,
+    profileRepository: ProfileRepository,
+    listingRepository: ListingRepository,
+    onBack: () -> Unit,
+) {
+  val viewModel: WriteReviewViewModel =
+      viewModel(
+          key = bookingId,
+          factory =
+              viewModelFactory {
+                initializer {
+                  WriteReviewViewModel(
+                      bookingId = bookingId,
+                      reviewRepository = reviewRepository,
+                      bookingRepository = bookingRepository,
+                      authRepository = authRepository,
+                      profileRepository = profileRepository,
+                      listingRepository = listingRepository,
+                  )
+                }
+              },
+      )
+  WriteReviewScreen(viewModel = viewModel, reviewingLender = true, onBack = onBack)
 }
 
 @Composable
