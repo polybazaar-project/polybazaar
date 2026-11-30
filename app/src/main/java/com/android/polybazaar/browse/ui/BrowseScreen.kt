@@ -23,14 +23,25 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,22 +51,32 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthColors
+import com.android.polybazaar.auth.ui.AuthPrimaryButton
+import com.android.polybazaar.auth.ui.AuthSecondaryButton
+import com.android.polybazaar.browse.viewmodel.BrowseFilters
 import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.browse.viewmodel.BrowseUiState
 import com.android.polybazaar.browse.viewmodel.BrowseViewModel
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.model.ListingRules
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.listing.model.formatChf
+import com.android.polybazaar.listing.ui.FormField
+import com.android.polybazaar.listing.ui.FormTextField
 import com.android.polybazaar.photo.rememberPhoto
+import kotlinx.coroutines.launch
 
 object BrowseScreenTags {
   const val SCREEN = "browse_screen"
@@ -66,6 +87,17 @@ object BrowseScreenTags {
   const val TYPE_ITEMS = "browse_type_items"
   const val TYPE_SERVICES = "browse_type_services"
   const val CATEGORY_SELECTOR = "browse_category_selector"
+  const val FILTER_BUTTON = "browse_filter_button"
+  const val FILTER_BADGE = "browse_filter_badge"
+  const val FILTER_SHEET = "browse_filter_sheet"
+  const val MAX_PRICE_FIELD = "browse_max_price_field"
+  const val MAX_PRICE_ERROR = "browse_max_price_error"
+  const val FILTER_APPLY = "browse_filter_apply"
+  const val FILTER_CLEAR = "browse_filter_clear"
+  const val ACTIVE_FILTERS = "browse_active_filters"
+  const val MAX_PRICE_PILL = "browse_max_price_pill"
+  const val NO_MATCH = "browse_no_match"
+  const val CLEAR_FILTERS_BUTTON = "browse_clear_filters_button"
   const val LISTING_CARD = "browse_listing_card"
   const val LISTING_PHOTO = "browse_listing_photo"
   const val LOADING_INDICATOR = "browse_loading_indicator"
@@ -87,12 +119,16 @@ fun BrowseScreen(viewModel: BrowseViewModel, onOpenListing: (String) -> Unit = {
       onCategorySelected = viewModel::selectCategory,
       onRetry = viewModel::loadListings,
       onOpenListing = onOpenListing,
+      onMaxPriceChange = viewModel::setMaxPrice,
+      onClearFilters = viewModel::clearFilters,
   )
 }
 
 /**
  * @param onTypeSelected called with the type the user picks, or null for All.
  * @param onOpenListing called with a listing's id when the user taps its card.
+ * @param onMaxPriceChange called with the max price per day the user sets, or null to remove it.
+ * @param onClearFilters called when the user asks to turn every filter off.
  */
 @Composable
 fun BrowseContent(
@@ -102,7 +138,10 @@ fun BrowseContent(
     onCategorySelected: (ListingCategory) -> Unit,
     onRetry: () -> Unit,
     onOpenListing: (String) -> Unit = {},
+    onMaxPriceChange: (Double?) -> Unit = {},
+    onClearFilters: () -> Unit = {},
 ) {
+  var showFilters by rememberSaveable { mutableStateOf(false) }
   // Only the search field stays pinned: the full heading would leave the listings no room on a
   // short window, such as a phone in landscape.
   LazyColumn(
@@ -113,13 +152,23 @@ fun BrowseContent(
     item { BrowseHeader() }
     stickyHeader {
       // Opaque, with its own margin, so listings pass cleanly behind the pinned field.
-      Box(
+      Row(
           modifier =
               Modifier.fillMaxWidth()
                   .background(AuthColors.Background)
-                  .padding(vertical = SEARCH_PINNED_MARGIN)
+                  .padding(horizontal = 24.dp, vertical = SEARCH_PINNED_MARGIN),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
       ) {
-        SearchField(query = uiState.filters.query, onQueryChange = onQueryChange)
+        SearchField(
+            query = uiState.filters.query,
+            onQueryChange = onQueryChange,
+            modifier = Modifier.weight(1f),
+        )
+        FilterButton(
+            activeCount = uiState.filters.panelFilterCount,
+            onClick = { showFilters = true },
+        )
       }
     }
     item {
@@ -129,6 +178,7 @@ fun BrowseContent(
           selectedCategory = uiState.filters.category,
           onCategorySelected = onCategorySelected,
       )
+      ActiveFilters(filters = uiState.filters, onRemoveMaxPrice = { onMaxPriceChange(null) })
       Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -160,6 +210,7 @@ fun BrowseContent(
           )
         }
       }
+      if (uiState.isEmptyBecauseOfFilters) NoMatch(onClearFilters = onClearFilters)
     }
     itemsIndexed(uiState.filteredListings, key = { _, listing -> listing.id }) { index, listing ->
       Box(
@@ -173,6 +224,13 @@ fun BrowseContent(
         )
       }
     }
+  }
+  if (showFilters) {
+    BrowseFilterSheet(
+        maxPrice = uiState.filters.maxPrice,
+        onApply = onMaxPriceChange,
+        onDismiss = { showFilters = false },
+    )
   }
 }
 
@@ -230,12 +288,16 @@ internal fun BrowseHeader() {
 }
 
 @Composable
-internal fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+internal fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
   val shape = RoundedCornerShape(20.dp)
   Row(
       modifier =
-          Modifier.fillMaxWidth()
-              .padding(horizontal = 24.dp)
+          modifier
+              .fillMaxWidth()
               .height(66.dp)
               .background(AuthColors.CardBackground, shape)
               .border(1.dp, AuthColors.Outline, shape)
@@ -261,6 +323,224 @@ internal fun SearchField(query: String, onQueryChange: (String) -> Unit) {
           innerTextField()
         },
     )
+  }
+}
+
+/**
+ * The button next to the search field that opens the filter panel. While [activeCount] filters of
+ * the panel are on, it is highlighted and a badge shows how many.
+ */
+@Composable
+internal fun FilterButton(activeCount: Int, onClick: () -> Unit) {
+  val shape = RoundedCornerShape(20.dp)
+  val isActive = activeCount > 0
+  val label =
+      if (isActive) stringResource(R.string.browse_filters_button_count, activeCount)
+      else stringResource(R.string.browse_filters_button)
+  Box(
+      modifier =
+          Modifier.size(66.dp)
+              .clip(shape)
+              .background(
+                  if (isActive) AuthColors.SelectedBackground else AuthColors.CardBackground
+              )
+              .border(1.dp, if (isActive) AuthColors.Accent else AuthColors.Outline, shape)
+              .clickable(role = Role.Button, onClick = onClick)
+              .testTag(BrowseScreenTags.FILTER_BUTTON),
+      contentAlignment = Alignment.Center,
+  ) {
+    // The label says how many filters are on, so TalkBack reads the count once.
+    Icon(
+        painter = painterResource(R.drawable.ic_filter),
+        contentDescription = label,
+        tint = if (isActive) AuthColors.Accent else AuthColors.TextPrimary,
+        modifier = Modifier.size(26.dp),
+    )
+    if (isActive) {
+      Box(
+          modifier =
+              Modifier.align(Alignment.TopEnd)
+                  .padding(8.dp)
+                  .size(20.dp)
+                  .background(AuthColors.Accent, CircleShape)
+                  .testTag(BrowseScreenTags.FILTER_BADGE),
+          contentAlignment = Alignment.Center,
+      ) {
+        Text(
+            text = activeCount.toString(),
+            color = AuthColors.CardBackground,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+      }
+    }
+  }
+}
+
+/** A pill per filter of the panel that is on, which removes that filter when tapped. */
+@Composable
+internal fun ActiveFilters(filters: BrowseFilters, onRemoveMaxPrice: () -> Unit) {
+  val maxPrice = filters.maxPrice ?: return
+  Row(
+      modifier =
+          Modifier.fillMaxWidth()
+              .padding(horizontal = 24.dp)
+              .testTag(BrowseScreenTags.ACTIVE_FILTERS),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    FilterPill(
+        text = stringResource(R.string.browse_max_price_pill, formatChf(maxPrice)),
+        onRemove = onRemoveMaxPrice,
+        modifier = Modifier.testTag(BrowseScreenTags.MAX_PRICE_PILL),
+    )
+  }
+}
+
+@Composable
+private fun FilterPill(text: String, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+  val shape = RoundedCornerShape(24.dp)
+  Row(
+      modifier =
+          modifier
+              .clip(shape)
+              .background(AuthColors.SelectedBackground)
+              .border(1.dp, AuthColors.Accent, shape)
+              .clickable(
+                  role = Role.Button,
+                  onClickLabel = stringResource(R.string.browse_remove_filter),
+                  onClick = onRemove,
+              )
+              .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(text = text, color = AuthColors.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Spacer(modifier = Modifier.width(6.dp))
+    // Decorative: the click label says the pill removes its filter.
+    Icon(
+        painter = painterResource(R.drawable.ic_close),
+        contentDescription = null,
+        tint = AuthColors.Accent,
+        modifier = Modifier.size(16.dp),
+    )
+  }
+}
+
+/** Says that the filters hide every listing, with a button to turn them all off. */
+@Composable
+internal fun NoMatch(onClearFilters: () -> Unit) {
+  Column(
+      modifier =
+          Modifier.fillMaxWidth()
+              .padding(horizontal = 24.dp, vertical = 24.dp)
+              .testTag(BrowseScreenTags.NO_MATCH),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Text(
+        text = stringResource(R.string.browse_no_match),
+        color = AuthColors.TextSecondary,
+        fontSize = 16.sp,
+    )
+    AuthSecondaryButton(
+        text = stringResource(R.string.browse_clear_filters),
+        onClick = onClearFilters,
+        modifier = Modifier.testTag(BrowseScreenTags.CLEAR_FILTERS_BUTTON),
+    )
+  }
+}
+
+/**
+ * The filter panel, sliding up from the bottom. [onApply] gets the max price the user set, or null
+ * for none; the sheet then slides away and [onDismiss] is called for the caller to stop showing it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BrowseFilterSheet(
+    maxPrice: Double?,
+    onApply: (Double?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val scope = rememberCoroutineScope()
+  // A second tap while the sheet slides away must not dismiss twice.
+  var isClosing by remember { mutableStateOf(false) }
+  ModalBottomSheet(
+      onDismissRequest = onDismiss,
+      sheetState = sheetState,
+      containerColor = AuthColors.CardBackground,
+  ) {
+    BrowseFilterSheetContent(
+        maxPrice = maxPrice,
+        onApply = { price ->
+          onApply(price)
+          if (!isClosing) {
+            isClosing = true
+            scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+          }
+        },
+    )
+  }
+}
+
+/**
+ * What the filter panel holds: the max price field, "Clear" and "Show results". The typed amount
+ * only filters the listings once "Show results" is tapped; an empty field means any price.
+ */
+@Composable
+internal fun BrowseFilterSheetContent(maxPrice: Double?, onApply: (Double?) -> Unit) {
+  var input by rememberSaveable {
+    mutableStateOf(maxPrice?.let(ListingRules::formatAmountInput).orEmpty())
+  }
+  val parsed = ListingRules.parsePrice(input)
+  val isValid = input.isBlank() || parsed != null
+  Column(
+      modifier =
+          Modifier.fillMaxWidth()
+              // On a small or sideways screen the sheet is taller than the screen.
+              .verticalScroll(rememberScrollState())
+              .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+              .testTag(BrowseScreenTags.FILTER_SHEET),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    Text(
+        text = stringResource(R.string.browse_filters_title),
+        color = AuthColors.TextPrimary,
+        fontSize = 22.sp,
+        fontWeight = FontWeight.Bold,
+    )
+    FormField(label = stringResource(R.string.browse_max_price_label)) {
+      FormTextField(
+          value = input,
+          // Same keystrokes as the listing form's price field: digits and up to two decimals.
+          onValueChange = { if (ListingRules.isValidPriceInput(it)) input = it },
+          placeholder = stringResource(R.string.browse_max_price_placeholder),
+          tag = BrowseScreenTags.MAX_PRICE_FIELD,
+          keyboardType = KeyboardType.Decimal,
+          prefix = "CHF",
+      )
+    }
+    if (!isValid) {
+      Text(
+          text = stringResource(R.string.browse_max_price_error),
+          color = AuthColors.Danger,
+          fontSize = 12.sp,
+          modifier = Modifier.testTag(BrowseScreenTags.MAX_PRICE_ERROR),
+      )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      AuthSecondaryButton(
+          text = stringResource(R.string.browse_filters_clear),
+          onClick = { onApply(null) },
+          modifier = Modifier.weight(1f).height(48.dp).testTag(BrowseScreenTags.FILTER_CLEAR),
+      )
+      AuthPrimaryButton(
+          text = stringResource(R.string.browse_filters_apply),
+          onClick = { onApply(parsed) },
+          enabled = isValid,
+          modifier = Modifier.weight(1f).height(48.dp).testTag(BrowseScreenTags.FILTER_APPLY),
+      )
+    }
   }
 }
 
@@ -479,13 +759,13 @@ internal fun BrowseScreenPreview() {
                           id = "drill",
                           title = "Bosch drill set",
                           category = ListingCategory.ITEM_TOOLS,
-                          price = "CHF 8",
+                          pricePerDay = 8.0,
                       ),
                       BrowseListing(
                           id = "projector",
                           title = "Mini projector",
                           category = ListingCategory.ITEM_ELECTRONICS,
-                          price = "CHF 12",
+                          pricePerDay = 12.0,
                       ),
                   ),
           ),

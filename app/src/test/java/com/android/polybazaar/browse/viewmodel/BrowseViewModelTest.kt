@@ -39,13 +39,13 @@ class BrowseViewModelTest {
               id = "drill",
               title = "Bosch drill set",
               category = ListingCategory.ITEM_TOOLS,
-              price = "CHF 8",
+              pricePerDay = 8.0,
           ),
           BrowseListing(
               id = "projector",
               title = "Mini projector",
               category = ListingCategory.ITEM_ELECTRONICS,
-              price = "CHF 12",
+              pricePerDay = 12.0,
           ),
       )
 
@@ -155,7 +155,7 @@ class BrowseViewModelTest {
             id = "drill",
             title = "Bosch drill set",
             category = ListingCategory.ITEM_TOOLS,
-            price = "CHF 8",
+            pricePerDay = 8.0,
         ),
         item.toBrowseListing(),
     )
@@ -164,7 +164,7 @@ class BrowseViewModelTest {
             id = "math",
             title = "Math tutoring",
             category = ListingCategory.SERVICE_TUTORING,
-            price = "CHF 25",
+            pricePerDay = 25.0,
         ),
         service.toBrowseListing(),
     )
@@ -393,7 +393,7 @@ class BrowseViewModelTest {
             id = "novel",
             title = "Novel",
             category = ListingCategory.ITEM_BOOKS,
-            price = "CHF 3",
+            pricePerDay = 3.0,
         )
     assertEquals(listings + novel, viewModel.uiState.value.listings)
     assertEquals(
@@ -732,5 +732,118 @@ class BrowseViewModelTest {
 
     assertEquals(ListingType.SERVICE, viewModel.uiState.value.filters.type)
     assertEquals(listOf("math", "odd-job"), viewModel.shownIds())
+  }
+
+  @Test
+  fun setMaxPrice_showsOnlyListingsAtOrBelowIt() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid)
+
+    viewModel.setMaxPrice(9.0)
+
+    // The odd job costs exactly 9 and stays; the 25 CHF tutoring goes.
+    assertEquals(listOf("drill", "odd-item", "odd-job"), viewModel.shownIds())
+  }
+
+  @Test
+  fun setMaxPrice_alwaysShowsFreeListings() {
+    repository.allListings =
+        listOf(
+            ItemListing(ListingCategory.ITEM_BOOKS, 0.0, "Free novel", "", listingId = "novel"),
+            ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "", listingId = "drill"),
+        )
+    val viewModel = BrowseViewModel(repository, currentUid)
+
+    viewModel.setMaxPrice(0.01)
+
+    assertEquals(listOf("novel"), viewModel.shownIds())
+  }
+
+  @Test
+  fun setMaxPrice_null_showsEveryPriceAgain() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid)
+
+    viewModel.setMaxPrice(5.0)
+    viewModel.setMaxPrice(null)
+
+    assertNull(viewModel.uiState.value.filters.maxPrice)
+    assertEquals(listOf("drill", "odd-item", "math", "odd-job"), viewModel.shownIds())
+  }
+
+  @Test
+  fun maxPrice_appliesTogetherWithQueryTypeAndCategory() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid)
+
+    viewModel.setMaxPrice(10.0)
+    viewModel.selectType(ListingType.SERVICE)
+    assertEquals(listOf("odd-job"), viewModel.shownIds())
+
+    viewModel.selectType(ListingType.ITEM)
+    viewModel.updateQuery("odd")
+    assertEquals(listOf("odd-item"), viewModel.shownIds())
+
+    viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
+    assertEquals(emptyList<String>(), viewModel.shownIds())
+  }
+
+  @Test
+  fun loadListings_keepsTheMaxPrice() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid)
+    viewModel.setMaxPrice(5.0)
+
+    viewModel.loadListings()
+
+    assertEquals(5.0, viewModel.uiState.value.filters.maxPrice)
+    assertEquals(listOf("odd-item"), viewModel.shownIds())
+  }
+
+  @Test
+  fun panelFilterCount_countsOnlyTheMaxPrice() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid)
+    viewModel.updateQuery("odd")
+    viewModel.selectType(ListingType.ITEM)
+    viewModel.selectCategory(ListingCategory.ITEM_OTHER)
+    assertEquals(0, viewModel.uiState.value.filters.panelFilterCount)
+
+    viewModel.setMaxPrice(5.0)
+
+    assertEquals(1, viewModel.uiState.value.filters.panelFilterCount)
+  }
+
+  @Test
+  fun isEmptyBecauseOfFilters_onlyWhenTheFiltersHideEveryListing() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid)
+    assertFalse(viewModel.uiState.value.isEmptyBecauseOfFilters)
+
+    viewModel.setMaxPrice(1.0)
+    assertTrue(viewModel.uiState.value.isEmptyBecauseOfFilters)
+
+    // Without any listing there is nothing for the filters to hide.
+    assertFalse(BrowseUiState(filters = BrowseFilters(maxPrice = 1.0)).isEmptyBecauseOfFilters)
+  }
+
+  @Test
+  fun clearFilters_turnsEveryFilterOff() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid)
+    viewModel.updateQuery("odd")
+    viewModel.selectType(ListingType.SERVICE)
+    viewModel.selectCategory(ListingCategory.SERVICE_OTHER)
+    viewModel.setMaxPrice(1.0)
+
+    viewModel.clearFilters()
+
+    assertEquals(BrowseFilters(), viewModel.uiState.value.filters)
+    assertEquals(listOf("drill", "odd-item", "math", "odd-job"), viewModel.shownIds())
+  }
+
+  @Test
+  fun browseListing_formatsItsPricePerDay() {
+    assertEquals("CHF 8.50", listings[0].copy(pricePerDay = 8.5).price)
   }
 }

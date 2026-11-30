@@ -15,11 +15,13 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -28,11 +30,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
+import com.android.polybazaar.browse.viewmodel.BrowseFilters
 import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.browse.viewmodel.BrowseUiState
 import com.android.polybazaar.browse.viewmodel.BrowseViewModel
@@ -263,8 +267,7 @@ class BrowseScreenTest {
 
   @Test
   fun listingCard_displaysAllInfo() {
-    val listing =
-        BrowseListing("id1", "Test Item", ListingCategory.ITEM_TOOLS, "100 m away", "CHF 15")
+    val listing = BrowseListing("id1", "Test Item", ListingCategory.ITEM_TOOLS, "100 m away", 15.0)
     composeTestRule.setContent { ListingCard(listing) }
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.LISTING_CARD).assertIsDisplayed()
@@ -463,7 +466,7 @@ class BrowseScreenTest {
           id = "drill",
           title = "Bosch drill set",
           category = ListingCategory.ITEM_TOOLS,
-          price = "CHF 8",
+          pricePerDay = 8.0,
       )
 
   private fun showManyListingsScrolledToTheLast() {
@@ -539,7 +542,7 @@ class BrowseScreenTest {
             "Test Item",
             ListingCategory.ITEM_TOOLS,
             null,
-            "CHF 15",
+            15.0,
             "listings/id1/0",
         )
     composeTestRule.setContent { ListingCard(listing, photo = jpeg()) }
@@ -561,7 +564,7 @@ class BrowseScreenTest {
             "Test Item",
             ListingCategory.ITEM_TOOLS,
             null,
-            "CHF 15",
+            15.0,
             "listings/id1/0",
         )
     composeTestRule.setContent { ListingCard(listing) }
@@ -698,6 +701,204 @@ class BrowseScreenTest {
     composeTestRule.onNodeWithText("item_other listing").assertDoesNotExist()
     categoryChip(ListingCategory.SERVICE_OTHER).assertIsSelected()
     categoryChip(ListingCategory.ITEM_OTHER).assertIsNotSelected()
+  }
+
+  // Max price filter: the drill costs 8, the projector 12 and the hammer 5.
+
+  private fun showSampleListings(): BrowseViewModel {
+    val viewModel = BrowseViewModel(FakeListingRepository(sampleListings), currentUid)
+    composeTestRule.setContent { BrowseScreen(viewModel = viewModel) }
+    return viewModel
+  }
+
+  private fun openFilters() {
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+  }
+
+  /** Opens the filter panel, types [amount] as the max price and taps "Show results". */
+  private fun applyMaxPrice(amount: String) {
+    openFilters()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.MAX_PRICE_FIELD).performTextInput(amount)
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_APPLY).performClick()
+    composeTestRule.waitForIdle()
+  }
+
+  /** Asserts that of the sample listings, exactly those titled [titles] are shown. */
+  private fun assertShown(vararg titles: String) {
+    sampleListings
+        .map { it.title }
+        .forEach { title ->
+          if (title in titles) composeTestRule.onNodeWithText(title).assertIsDisplayed()
+          else composeTestRule.onNodeWithText(title).assertDoesNotExist()
+        }
+  }
+
+  @Test
+  fun filterButton_opensThePanel() {
+    showSampleListings()
+
+    openFilters()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_SHEET).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.MAX_PRICE_FIELD).assertIsDisplayed()
+  }
+
+  @Test
+  fun maxPrice_showsOnlyListingsAtOrBelowIt_andClosesThePanel() {
+    showSampleListings()
+
+    applyMaxPrice("8")
+
+    assertShown("Bosch drill set", "Claw hammer")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_SHEET).assertDoesNotExist()
+  }
+
+  @Test
+  fun maxPrice_showsARemovablePill() {
+    showSampleListings()
+
+    applyMaxPrice("8.5")
+
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.MAX_PRICE_PILL)
+        .assertIsDisplayed()
+        .assert(hasText("≤ CHF 8.50"))
+        .assert(hasClickLabel(string(R.string.browse_remove_filter)))
+  }
+
+  @Test
+  fun filterButton_showsHowManyFiltersAreOn() {
+    showSampleListings()
+    val button = composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_BUTTON)
+    button.assert(hasContentDescription("Filters"))
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.FILTER_BADGE, useUnmergedTree = true)
+        .assertDoesNotExist()
+
+    applyMaxPrice("8")
+
+    // TalkBack reads the count from the label, not from the badge a second time.
+    button.assert(hasContentDescription("Filters, 1 on")).assert(!hasText("1"))
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.FILTER_BADGE, useUnmergedTree = true)
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun thePill_removesTheMaxPrice() {
+    val viewModel = showSampleListings()
+    applyMaxPrice("8")
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.MAX_PRICE_PILL).performClick()
+
+    assertEquals(null, viewModel.uiState.value.filters.maxPrice)
+    assertShown("Bosch drill set", "Mini projector", "Claw hammer")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.ACTIVE_FILTERS).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.FILTER_BADGE, useUnmergedTree = true)
+        .assertDoesNotExist()
+  }
+
+  @Test
+  fun clearInThePanel_removesTheMaxPriceAndClosesIt() {
+    val viewModel = showSampleListings()
+    applyMaxPrice("8")
+    openFilters()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_CLEAR).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(null, viewModel.uiState.value.filters.maxPrice)
+    assertShown("Bosch drill set", "Mini projector", "Claw hammer")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_SHEET).assertDoesNotExist()
+  }
+
+  @Test
+  fun emptiedFieldAndShowResults_removesTheMaxPrice() {
+    val viewModel = showSampleListings()
+    applyMaxPrice("8")
+    openFilters()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.MAX_PRICE_FIELD).performTextClearance()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_APPLY).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(null, viewModel.uiState.value.filters.maxPrice)
+    assertShown("Bosch drill set", "Mini projector", "Claw hammer")
+  }
+
+  @Test
+  fun thePanel_opensWithTheMaxPriceSet() {
+    showSampleListings()
+    applyMaxPrice("8.5")
+
+    openFilters()
+
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.MAX_PRICE_FIELD)
+        .assert(hasText("8.5", substring = true))
+  }
+
+  @Test
+  fun anAmountOutOfRange_isRefused() {
+    val viewModel = showSampleListings()
+    openFilters()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.MAX_PRICE_FIELD).performTextInput("0")
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.MAX_PRICE_ERROR).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_APPLY).assertIsNotEnabled()
+    assertEquals(null, viewModel.uiState.value.filters.maxPrice)
+  }
+
+  @Test
+  fun anAmountWithAComma_canBeApplied() {
+    val viewModel = showSampleListings()
+
+    applyMaxPrice("12,5")
+
+    assertEquals(12.5, viewModel.uiState.value.filters.maxPrice)
+  }
+
+  @Test
+  fun maxPrice_combinesWithSearchAndCategory() {
+    showSampleListings()
+    applyMaxPrice("10")
+    assertShown("Bosch drill set", "Claw hammer")
+
+    clickCategory("Tools")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("hammer")
+
+    assertShown("Claw hammer")
+  }
+
+  @Test
+  fun noMatch_offersToClearEveryFilter() {
+    val viewModel = showSampleListings()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.NO_MATCH).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("projector")
+    clickCategory("Electronics")
+
+    applyMaxPrice("5")
+
+    assertShown()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.NO_MATCH).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CLEAR_FILTERS_BUTTON).performClick()
+
+    assertEquals(BrowseFilters(), viewModel.uiState.value.filters)
+    assertShown("Bosch drill set", "Mini projector", "Claw hammer")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.NO_MATCH).assertDoesNotExist()
+  }
+
+  @Test
+  fun noListingsAtAll_doesNotBlameTheFilters() {
+    val viewModel = BrowseViewModel(FakeListingRepository(emptyList()), currentUid)
+    composeTestRule.setContent { BrowseScreen(viewModel = viewModel) }
+
+    applyMaxPrice("5")
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.NO_MATCH).assertDoesNotExist()
   }
 }
 
