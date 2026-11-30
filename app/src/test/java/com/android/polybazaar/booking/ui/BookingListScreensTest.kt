@@ -543,6 +543,14 @@ class BookingListScreensTest {
   }
 
   @Test
+  fun declinedRequest_saysDeclined_withoutCancel() {
+    show(BookingUiState(bookings = listOf(booking("a", BookingStatus.DECLINED))))
+
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(BookingListScreenTags.STATUS).assertTextEquals("Declined")
+  }
+
+  @Test
   fun loadingAndErrorStates_areShown() {
     show(BookingUiState(isLoadingBookings = true))
     composeTestRule.onNodeWithTag(BookingListScreenTags.LOADING_INDICATOR).assertIsDisplayed()
