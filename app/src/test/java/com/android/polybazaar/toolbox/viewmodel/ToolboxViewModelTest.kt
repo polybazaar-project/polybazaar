@@ -413,6 +413,22 @@ class ToolboxViewModelTest {
   }
 
   @Test
+  fun keptEdit_isShownOnItsListing_withItsPause() {
+    val stored = (myListings[0] as ItemListing).copy(ownerUid = "lender", imagePaths = listOf("a"))
+    repository.myListings = listOf(stored, myListings[1])
+    val edit = stored.copy(title = "Cordless drill", ownerUid = null)
+    pendingChanges.value =
+        listOf(PendingListingChange("drill", "lender", paused = true, edit = edit, base = stored))
+
+    val shown = ToolboxViewModel(repository, bookings, pendingChanges).uiState.value.listings
+
+    assertEquals(
+        listOf(stored.copy(title = "Cordless drill", isPaused = true), myListings[1]),
+        shown,
+    )
+  }
+
+  @Test
   fun pauseKeptAfterTheLoad_isShownAtOnce_withoutReading() {
     val viewModel = ToolboxViewModel(repository, bookings, pendingChanges)
 

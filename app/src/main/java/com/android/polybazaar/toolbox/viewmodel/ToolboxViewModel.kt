@@ -63,7 +63,7 @@ data class ToolboxUiState(
 /**
  * Loads the signed-in user's listings for the Toolbox, with the bookings that give their status.
  *
- * @param pendingChanges the user's changes made offline and not saved yet. A pending pause or
+ * @param pendingChanges the user's changes made offline and not saved yet. A pending edit, pause or
  *   resume is shown on its listing; a pending delete is not shown yet (#42).
  */
 class ToolboxViewModel(
@@ -141,11 +141,19 @@ class ToolboxViewModel(
     }
   }
 
-  /** These listings with the user's pause or resume made offline, until it is saved. */
+  /**
+   * These listings with the user's edit, pause or resume made offline, until it is saved, as the
+   * listing detail shows them. The edit's new photos are not shown until saved.
+   */
   private fun List<Listing>.withChanges(changes: List<PendingListingChange>): List<Listing> =
       map { listing ->
-        val paused = changes.find { it.listingId == listing.listingId }?.paused
-        if (paused != null) listing.withPaused(paused) else listing
+        val change = changes.find { it.listingId == listing.listingId } ?: return@map listing
+        val paused = change.paused ?: listing.isPaused
+        val edit = change.edit?.takeIf { change.ownerUid == listing.ownerUid }
+        val listingId = listing.listingId
+        if (edit != null && listingId != null) {
+          edit.saved(listingId, edit.imagePaths, change.ownerUid, paused)
+        } else listing.withPaused(paused)
       }
 
   /**
