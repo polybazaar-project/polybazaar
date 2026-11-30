@@ -144,7 +144,7 @@ class WriteReviewViewModelTest {
   fun loading_findsTheBookingAmongTheLendersBookings_whenNotARentersOne() {
     val booking = completedBooking()
     bookings.renterBookings = listOf(completedBooking(id = "other"))
-    bookings.lenderBookings = listOf(booking)
+    bookings.lenderBookings = listOf(completedBooking(id = "other lent"), booking)
 
     val state = viewModel(viewer = lender).uiState.value
 
@@ -785,6 +785,25 @@ class WriteReviewViewModelTest {
     assertEquals(setOf("b1"), reviews.reviewedBookingIds.value)
     assertTrue(viewModel.uiState.value.alreadyReviewed)
     assertTrue(viewModel.uiState.value.isSent)
+  }
+
+  @Test
+  fun aSentReview_whoseIdLeavesTheReviewedSet_staysSent_andIsNotSentAgain() {
+    // The id can leave the set before the rejection callback says why, or not at all.
+    val viewModel = readyToSend()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    reviews.reviewedBookingIds.value = emptySet()
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.alreadyReviewed)
+    assertTrue(state.isSent)
+    assertFalse(state.canSend)
+    assertEquals(1, reviews.submitCount)
   }
 
   @Test
