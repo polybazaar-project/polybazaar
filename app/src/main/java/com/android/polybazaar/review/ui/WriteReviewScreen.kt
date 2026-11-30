@@ -22,16 +22,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
@@ -57,6 +68,7 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
+import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.photo.rememberPhoto
 import com.android.polybazaar.review.model.ReviewRules
@@ -85,6 +97,10 @@ object WriteReviewScreenTags {
   const val VISIBILITY = "write_review_visibility"
   const val ONCE_PER_BOOKING = "write_review_once_per_booking"
   const val SEND_BUTTON = "write_review_send_button"
+  const val SENDING_INDICATOR = "write_review_sending_indicator"
+  const val SEND_ERROR = "write_review_send_error"
+  const val SENT_CARD = "write_review_sent_card"
+  const val SENT_SNACKBAR = "write_review_sent_snackbar"
 
   /** The star giving [value] stars, from [ReviewRules.MIN_RATING] to [ReviewRules.MAX_RATING]. */
   fun star(value: Int): String = "write_review_star_$value"
@@ -134,13 +150,65 @@ fun WriteReviewContent(
     onCommentChange: (String) -> Unit = {},
     onSend: () -> Unit = {},
 ) {
-  Column(
+  val snackbarHostState = remember { SnackbarHostState() }
+  SentSnackbar(state.isSent, state.subjectName, snackbarHostState)
+  Box(
       modifier =
           Modifier.fillMaxSize()
               .background(AuthColors.Background)
               .safeDrawingPadding()
               .testTag(WriteReviewScreenTags.SCREEN)
   ) {
+    Body(state, reviewingLender, onBack, onRetry, onRatingChange, onCommentChange, onSend)
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier =
+            Modifier.align(Alignment.BottomCenter)
+                .padding(horizontal = PageMargin, vertical = 12.dp),
+    ) {
+      Snackbar(
+          snackbarData = it,
+          shape = RoundedCornerShape(14.dp),
+          containerColor = AuthColors.TextPrimary,
+          contentColor = Color.White,
+          modifier = Modifier.testTag(WriteReviewScreenTags.SENT_SNACKBAR),
+      )
+    }
+  }
+}
+
+/**
+ * Shows once, when the review turns sent, that the other person sees it later. Not again for the
+ * same send when the screen is recreated (rotation); again if a rejected review is sent anew.
+ */
+@Composable
+private fun SentSnackbar(isSent: Boolean, subjectName: String?, hostState: SnackbarHostState) {
+  var announced by rememberSaveable { mutableStateOf(false) }
+  val message =
+      subjectName?.let { stringResource(R.string.review_sent_snackbar, it) }
+          ?: stringResource(R.string.review_sent_snackbar_unnamed)
+  LaunchedEffect(isSent) {
+    if (!isSent) {
+      announced = false
+    } else if (!announced) {
+      announced = true
+      hostState.showSnackbar(message)
+    }
+  }
+}
+
+/** The header, then the form or what stands in its place. */
+@Composable
+private fun Body(
+    state: WriteReviewUiState,
+    reviewingLender: Boolean,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onRatingChange: (Int) -> Unit,
+    onCommentChange: (String) -> Unit,
+    onSend: () -> Unit,
+) {
+  Column(modifier = Modifier.fillMaxSize()) {
     Header(state.subjectName, reviewingLender, onBack)
     val error = state.error
     when {
@@ -226,10 +294,52 @@ private fun ReviewForm(
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
       BookingCard(state, booking, reviewingLender)
-      RatingSection(rating = state.rating, onRatingChange = onRatingChange)
+      RatingSection(
+          rating = state.rating,
+          isSent = state.isSent,
+          enabled = !state.isSending && !state.isSent,
+          onRatingChange = onRatingChange,
+      )
       CommentSection(state = state, onCommentChange = onCommentChange)
+      if (state.isSent) SentCard()
     }
-    Footer(canSend = state.canSend, onSend = onSend)
+    Footer(state = state, onSend = onSend)
+  }
+}
+
+/** "Review sent" with a check, once the review is sent. */
+@Composable
+private fun SentCard() {
+  Row(
+      modifier =
+          Modifier.fillMaxWidth()
+              .background(AuthColors.AccentContainer, RoundedCornerShape(16.dp))
+              .padding(14.dp)
+              .testTag(WriteReviewScreenTags.SENT_CARD),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(
+        painter = painterResource(R.drawable.ic_check_circle),
+        contentDescription = null,
+        tint = AuthColors.Accent,
+        modifier = Modifier.size(24.dp),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text(
+          text = stringResource(R.string.review_sent_title),
+          color = AuthColors.TextPrimary,
+          fontSize = 15.sp,
+          lineHeight = 21.sp,
+          fontWeight = FontWeight.SemiBold,
+      )
+      Text(
+          text = stringResource(R.string.review_sent_message),
+          color = AuthColors.TextSecondary,
+          fontSize = 12.sp,
+          lineHeight = 17.sp,
+      )
+    }
   }
 }
 
@@ -243,20 +353,37 @@ private val RatingWords =
         R.string.review_rating_excellent,
     )
 
-/** "Your rating *", the five stars, and the word for [rating] or "Tap to rate". */
+/**
+ * "Your rating *", the five stars, and the word for [rating] or "Tap to rate". Once [isSent], the
+ * label loses its "*", as nothing is left to fill in.
+ */
 @Composable
-private fun RatingSection(rating: Int, onRatingChange: (Int) -> Unit) {
+private fun RatingSection(
+    rating: Int,
+    isSent: Boolean,
+    enabled: Boolean,
+    onRatingChange: (Int) -> Unit,
+) {
   Column(
       modifier = Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    SectionLabel(stringResource(R.string.review_rating_label))
+    SectionLabel(
+        stringResource(
+            if (isSent) R.string.review_rating_label_sent else R.string.review_rating_label
+        )
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
       for (value in ReviewRules.MIN_RATING..ReviewRules.MAX_RATING) {
-        Star(value = value, selected = value <= rating, onClick = { onRatingChange(value) })
+        Star(
+            value = value,
+            selected = value <= rating,
+            enabled = enabled,
+            onClick = { onRatingChange(value) },
+        )
       }
     }
     val word = RatingWords.getOrNull(rating - 1)
@@ -277,12 +404,17 @@ private fun RatingSection(rating: Int, onRatingChange: (Int) -> Unit) {
  * of 5 stars" and whether it is selected.
  */
 @Composable
-private fun Star(value: Int, selected: Boolean, onClick: () -> Unit) {
+private fun Star(value: Int, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
   val description = stringResource(R.string.review_star, value, ReviewRules.MAX_RATING)
   Box(
       modifier =
           Modifier.size(48.dp)
-              .selectable(selected = selected, role = Role.Button, onClick = onClick)
+              .selectable(
+                  selected = selected,
+                  enabled = enabled,
+                  role = Role.Button,
+                  onClick = onClick,
+              )
               .semantics { contentDescription = description }
               .testTag(WriteReviewScreenTags.star(value)),
       contentAlignment = Alignment.Center,
@@ -298,7 +430,7 @@ private fun Star(value: Int, selected: Boolean, onClick: () -> Unit) {
 
 /**
  * "Comment (optional)", the multi-line field, the counter under it, and the limit in red when the
- * comment is too long.
+ * comment is too long. The field is disabled while sending and read-only once sent.
  */
 @Composable
 private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) -> Unit) {
@@ -313,6 +445,8 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
     BasicTextField(
         value = state.comment,
         onValueChange = onCommentChange,
+        enabled = !state.isSending,
+        readOnly = state.isSent,
         textStyle = textStyle.copy(color = AuthColors.TextPrimary),
         cursorBrush = SolidColor(AuthColors.Accent),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -378,15 +512,37 @@ private fun SectionLabel(text: String) {
   )
 }
 
-/** When the review is shown and that it can't be edited, then "Send review". */
+/**
+ * Why sending failed if it did, when the review is shown and that it can't be edited, then "Send
+ * review" ("Sending…" while sending, "Try again" after a failure). Once sent, only that it can't be
+ * edited.
+ */
 @Composable
-private fun Footer(canSend: Boolean, onSend: () -> Unit) {
+private fun Footer(state: WriteReviewUiState, onSend: () -> Unit) {
   Column(
       modifier =
           Modifier.fillMaxWidth()
               .padding(start = PageMargin, end = PageMargin, top = 12.dp, bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
+    if (state.isSent) {
+      SecondaryLine(
+          text = stringResource(R.string.review_sent_once_per_booking),
+          tag = WriteReviewScreenTags.ONCE_PER_BOOKING,
+      )
+      return@Column
+    }
+    // The form is only shown with a booking, so an error here is a failed send.
+    val sendFailed = state.error != null
+    if (sendFailed) {
+      Text(
+          text = stringResource(R.string.review_send_error),
+          color = AuthColors.Danger,
+          fontSize = 13.sp,
+          lineHeight = 18.sp,
+          modifier = Modifier.testTag(WriteReviewScreenTags.SEND_ERROR),
+      )
+    }
     SecondaryLine(
         text = stringResource(R.string.review_visibility),
         tag = WriteReviewScreenTags.VISIBILITY,
@@ -395,11 +551,47 @@ private fun Footer(canSend: Boolean, onSend: () -> Unit) {
         text = stringResource(R.string.review_once_per_booking),
         tag = WriteReviewScreenTags.ONCE_PER_BOOKING,
     )
-    AuthPrimaryButton(
-        text = stringResource(R.string.review_send),
-        onClick = onSend,
-        enabled = canSend,
-        modifier = Modifier.fillMaxWidth().height(52.dp).testTag(WriteReviewScreenTags.SEND_BUTTON),
+    val buttonModifier =
+        Modifier.fillMaxWidth().height(52.dp).testTag(WriteReviewScreenTags.SEND_BUTTON)
+    if (state.isSending) {
+      SendingButton(buttonModifier)
+    } else {
+      AuthPrimaryButton(
+          text =
+              stringResource(if (sendFailed) R.string.review_try_again else R.string.review_send),
+          onClick = onSend,
+          enabled = state.canSend,
+          modifier = buttonModifier,
+      )
+    }
+  }
+}
+
+/** The disabled "Send review" button while sending: a small spinner and "Sending…". */
+@Composable
+private fun SendingButton(modifier: Modifier) {
+  // The colours of a disabled AuthPrimaryButton, which only takes a text.
+  Button(
+      onClick = {},
+      enabled = false,
+      modifier = modifier,
+      shape = RoundedCornerShape(20.dp),
+      colors =
+          ButtonDefaults.buttonColors(
+              disabledContainerColor = AuthColors.Accent.copy(alpha = 0.5f),
+              disabledContentColor = Color.White,
+          ),
+  ) {
+    CircularProgressIndicator(
+        color = Color.White,
+        strokeWidth = 2.dp,
+        modifier = Modifier.size(16.dp).testTag(WriteReviewScreenTags.SENDING_INDICATOR),
+    )
+    Text(
+        text = stringResource(R.string.review_sending),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 10.dp),
     )
   }
 }
@@ -623,4 +815,25 @@ private fun WriteReviewTooLongPreview() {
       state = PreviewFilled.copy(comment = PreviewComment.repeat(5).take(512)),
       reviewingLender = true,
   )
+}
+
+/** While sending: the inputs disabled, the button with a spinner. */
+@Preview(showBackground = true, widthDp = 412, heightDp = 917)
+@Composable
+private fun WriteReviewSendingPreview() {
+  WriteReviewContent(state = PreviewFilled.copy(isSending = true), reviewingLender = true)
+}
+
+/** After a failed send: the reason in red and "Try again". */
+@Preview(showBackground = true, widthDp = 412, heightDp = 917)
+@Composable
+private fun WriteReviewErrorPreview() {
+  WriteReviewContent(state = PreviewFilled.copy(error = AppError.NETWORK), reviewingLender = true)
+}
+
+/** Once sent: read-only, the confirmation card, no button. */
+@Preview(showBackground = true, widthDp = 412, heightDp = 917)
+@Composable
+private fun WriteReviewSentPreview() {
+  WriteReviewContent(state = PreviewFilled.copy(isSent = true), reviewingLender = true)
 }

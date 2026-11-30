@@ -442,4 +442,13 @@
     <string name="review_visibility">Visible after you both review, or after 7 days.</string>
     <string name="review_once_per_booking">One review per completed booking. Sent reviews can’t be edited.</string>
     <string name="review_send">Send review</string>
+    <string name="review_sending">Sending…</string>
+    <string name="review_try_again">Try again</string>
+    <string name="review_send_error">Couldn’t send your review. Please try again.</string>
+    <string name="review_rating_label_sent">Your rating</string>
+    <string name="review_sent_title">Review sent</string>
+    <string name="review_sent_message">Thanks for sharing your experience.</string>
+    <string name="review_sent_once_per_booking">One review per booking. Sent reviews can’t be edited.</string>
+    <string name="review_sent_snackbar">Review sent. %1$s will see it once they’ve reviewed you, or in 7 days.</string>
+    <string name="review_sent_snackbar_unnamed">Review sent. The other person will see it once they’ve reviewed you, or in 7 days.</string>
 </resources>
