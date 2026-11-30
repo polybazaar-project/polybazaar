@@ -14,6 +14,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -197,5 +198,181 @@ class FilePendingListingQueueTest {
     }
     assertFalse(outside.exists())
     assertTrue(queue.pending.value.isEmpty())
+  }
+
+  @Test
+  fun changes_areMergedPerListing_andSurviveTheAppBeingClosed() = runTest {
+    val queue = newQueue()
+    queue.enqueueChange("paused", paused = true)
+    queue.enqueueChange("resumed", paused = true)
+    queue.enqueueChange("resumed", paused = false)
+    // A change without a pause keeps the one kept before.
+    queue.enqueueChange("resumed")
+    queue.enqueueChange("deleted", paused = true)
+    queue.enqueueChange("deleted", delete = true)
+
+    val expected =
+        listOf(
+            PendingListingChange("deleted", "uid-ada", isDeleted = true),
+            PendingListingChange("paused", "uid-ada", paused = true),
+            PendingListingChange("resumed", "uid-ada", paused = false),
+        )
+    assertEquals(expected, queue.changes.value.sortedBy { it.listingId })
+    // Folders holding only a change are kept on loading, and read back as they were.
+    val reloaded = newQueue()
+    assertEquals(expected, reloaded.changes.value.sortedBy { it.listingId })
+    assertTrue(reloaded.pending.value.isEmpty())
+  }
+
+  @Test
+  fun removeChange_skipsAReplacedChange_andKeepsADraftOfTheSameId() = runTest {
+    val queue = newQueue()
+    queue.enqueue("item1", service)
+    queue.enqueueChange("item1", paused = true)
+    val replaced = queue.changes.value.single()
+    queue.enqueueChange("item1", delete = true)
+    queue.enqueueChange("solo", paused = true)
+    queue.enqueue("solo", service)
+    queue.remove("solo")
+    assertTrue(File(directory, "solo/change.json").isFile)
+
+    queue.removeChange(replaced)
+    assertEquals(
+        listOf(true, false),
+        queue.changes.value.sortedBy { it.listingId }.map { it.isDeleted },
+    )
+
+    queue.changes.value.forEach { queue.removeChange(it) }
+
+    assertTrue(queue.changes.value.isEmpty())
+    assertFalse(File(directory, "item1/change.json").exists())
+    assertFalse(File(directory, "solo").exists())
+    val reloaded = newQueue()
+    assertTrue(reloaded.changes.value.isEmpty())
+    assertEquals(listOf("item1"), reloaded.pending.value.map { it.id })
+  }
+
+  @Test
+  fun unreadableChanges_areSkipped_andNobodySignedInKeepsNoChange() = runTest {
+    newQueue().enqueueChange("good", paused = true)
+    newQueue().enqueueChange("corrupt", delete = true)
+    File(directory, "corrupt/change.json").writeText("{ not json")
+
+    assertEquals(listOf("good"), newQueue().changes.value.map { it.listingId })
+
+    val error = runCatching { newQueue(uid = null).enqueueChange("x", paused = true) }
+    assertEquals(AppError.UNAUTHENTICATED, (error.exceptionOrNull() as AppException).error)
+    assertFalse(File(directory, "x").exists())
+  }
+
+  private val stored = item.copy(listingId = "l1", imagePaths = listOf("p/0", "p/1"))
+
+  private fun camera() = Uri.fromFile(cameraFile)
+
+  /** Keeps an edit of [id] adding [photos] to [stored], made from [base]. */
+  private suspend fun FilePendingListingQueue.edit(
+      id: String,
+      vararg photos: Uri,
+      base: Listing = stored,
+  ) = enqueueChange(id, edit = stored.copy(images = photos.toList()), base = base)
+
+  private fun changePhotos(id: String) =
+      File(directory, id).listFiles().orEmpty().filter { it.name.startsWith("change_photo_") }
+
+  @Test
+  fun edit_keepsCopiesOfItsNewPhotos_withItsBase_andSurvivesTheAppBeingClosed() = runTest {
+    val queue = newQueue()
+    val edit = stored.copy(imagePaths = listOf("p/1"), images = listOf(galleryPhoto, camera()))
+
+    queue.enqueueChange("l1", paused = true, edit = edit, base = stored)
+    // The change must not depend on the camera file, which the form deletes.
+    cameraFile.delete()
+
+    val change = queue.changes.value.single()
+    val photos = change.edit!!.images
+    assertEquals(changePhotos("l1").map(Uri::fromFile).toSet(), photos.toSet())
+    assertArrayEquals(galleryBytes, File(photos[0].path!!).readBytes())
+    assertArrayEquals(byteArrayOf(9, 8), File(photos[1].path!!).readBytes())
+    assertEquals(
+        PendingListingChange("l1", "uid-ada", true, false, edit.copy(images = photos), stored),
+        change,
+    )
+    assertEquals(listOf(change), newQueue().changes.value)
+  }
+
+  @Test
+  fun editingAgain_keepsTheFirstBase_reusesKeptPhotos_andDeletesTheRemovedOnes() = runTest {
+    val queue = newQueue()
+    queue.edit("l1", galleryPhoto, camera())
+    val (removed, kept) = queue.changes.value.single().edit!!.images
+
+    queue.edit("l1", kept, camera(), base = stored.copy(title = "Saved meanwhile"))
+
+    val change = queue.changes.value.single()
+    assertEquals(stored, change.base)
+    assertEquals(kept, change.edit!!.images[0])
+    assertArrayEquals(byteArrayOf(9, 8), File(change.edit!!.images[1].path!!).readBytes())
+    assertFalse(File(removed.path!!).exists())
+    assertEquals(2, changePhotos("l1").size)
+    assertEquals(listOf(change), newQueue().changes.value)
+  }
+
+  @Test
+  fun deleteAfterAnEdit_dropsItsPhotos_andRemovingAnEditDeletesThem() = runTest {
+    val queue = newQueue()
+    queue.edit("l1", galleryPhoto)
+    queue.enqueueChange("l1", delete = true)
+    queue.edit("l2", camera())
+
+    val deleted = PendingListingChange("l1", "uid-ada", isDeleted = true)
+    assertEquals(deleted, queue.changes.value.first())
+    assertEquals(listOf("change.json"), File(directory, "l1").list()!!.toList())
+    queue.removeChange(queue.changes.value.last())
+    assertFalse(File(directory, "l2").exists())
+    assertEquals(listOf(deleted), newQueue().changes.value)
+  }
+
+  @Test
+  fun editWhosePhotoCannotBeCopied_keepsTheEarlierChangeAndOnlyItsPhotos() = runTest {
+    val queue = newQueue()
+    queue.edit("l1", galleryPhoto)
+    val earlier = queue.changes.value.single()
+    val missing = Uri.fromFile(File(context.filesDir, "missing.jpg"))
+
+    val error = runCatching { queue.edit("l1", camera(), missing) }.exceptionOrNull()
+
+    assertTrue(error is FileNotFoundException)
+    assertEquals(listOf(earlier), queue.changes.value)
+    assertEquals(earlier.edit!!.images.map { File(it.path!!) }, changePhotos("l1"))
+    assertEquals(listOf(earlier), newQueue().changes.value)
+  }
+
+  @Test
+  fun loading_deletesUnusedChangePhotos_andSkipsAPhotoNamedOutsideTheFolder() = runTest {
+    newQueue().edit("l1", galleryPhoto)
+    val kept = changePhotos("l1").single()
+    // Left behind by the app being killed while replacing the change.
+    val leftover = File(directory, "l1/change_photo_left.jpg").apply { writeBytes(byteArrayOf(1)) }
+    newQueue().edit("escape", camera())
+    val file = File(directory, "escape/change.json")
+    val json = JSONObject(file.readText())
+    json.getJSONObject("edit").put("photos", JSONArray(listOf("../l1/${kept.name}")))
+    file.writeText(json.toString())
+
+    assertEquals(listOf("l1"), newQueue().changes.value.map { it.listingId })
+    assertFalse(leftover.exists())
+    assertEquals(listOf(kept), changePhotos("l1"))
+  }
+
+  @Test
+  fun removingADraft_keepsThePhotosOfAnEditToTheSameId() = runTest {
+    val queue = newQueue()
+    queue.edit("l1", camera())
+    queue.enqueue("l1", service)
+
+    queue.remove("l1")
+
+    assertEquals(1, changePhotos("l1").size)
+    assertEquals(queue.changes.value, newQueue().changes.value)
   }
 }

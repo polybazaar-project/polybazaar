@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.listing.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,9 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -184,17 +187,54 @@ internal fun DeleteListingDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 }
 
 /**
- * The "Paused" pill, next to the condition badge and with its size. The Toolbox shows it on paused
- * rows too.
+ * Opens the requests renters made on the listing, where the owner accepts the ones they want.
+ * Styled like the renter's "Message lender".
+ */
+@Composable
+internal fun BookingRequestsButton(onClick: () -> Unit) {
+  OutlinedButton(
+      onClick = onClick,
+      modifier = Modifier.fillMaxWidth().testTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON),
+      shape = RoundedCornerShape(10.dp),
+      border = BorderStroke(1.dp, AuthColors.Outline),
+      colors =
+          ButtonDefaults.outlinedButtonColors(
+              containerColor = AuthColors.CardBackground,
+              contentColor = AuthColors.Accent,
+          ),
+  ) {
+    // Decorative: the text says what the button does.
+    Icon(
+        painter = painterResource(R.drawable.ic_calendar),
+        contentDescription = null,
+        modifier = Modifier.size(17.dp),
+    )
+    Text(
+        text = stringResource(R.string.listing_detail_booking_requests),
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 8.dp),
+    )
+  }
+}
+
+/**
+ * The listing's status pill, "Paused" by default, next to the condition badge and with its size.
+ * The Toolbox shows it on paused rows too.
  *
  * @param modifier for the screen's own test tag, for example.
  * @param verticalPadding inside the pill. The Toolbox passes 0.dp so a paused row is as tall as an
  *   active one: the badge's line is then as tall as the title's.
+ * @param text the pill's text, for example the detail's "Waiting to sync" in the same style.
  */
 @Composable
-internal fun PausedBadge(modifier: Modifier = Modifier, verticalPadding: Dp = 7.dp) {
+internal fun ListingStatusBadge(
+    modifier: Modifier = Modifier,
+    verticalPadding: Dp = 7.dp,
+    @StringRes text: Int = R.string.listing_detail_paused,
+) {
   Text(
-      text = stringResource(R.string.listing_detail_paused).uppercase(),
+      text = stringResource(text).uppercase(),
       color = PausedBadgeText,
       fontSize = 11.sp,
       fontWeight = FontWeight.SemiBold,

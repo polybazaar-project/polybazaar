@@ -47,7 +47,7 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.formatChf
-import com.android.polybazaar.listing.ui.PausedBadge
+import com.android.polybazaar.listing.ui.ListingStatusBadge
 import com.android.polybazaar.toolbox.model.ToolboxListingStatus
 import com.android.polybazaar.toolbox.viewmodel.ToolboxUiState
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
@@ -327,7 +327,7 @@ private fun ToolboxListingRow(
 private fun StatusBadge(status: ToolboxListingStatus) {
   when (status) {
     ToolboxListingStatus.Paused ->
-        PausedBadge(Modifier.testTag(ToolboxCardTags.PAUSED_BADGE), verticalPadding = 0.dp)
+        ListingStatusBadge(Modifier.testTag(ToolboxCardTags.PAUSED_BADGE), verticalPadding = 0.dp)
     ToolboxListingStatus.Available ->
         StatusPill(
             text = stringResource(R.string.toolbox_status_available),
@@ -343,7 +343,7 @@ private fun StatusBadge(status: ToolboxListingStatus) {
   }
 }
 
-/** A pill shaped like [PausedBadge], in the colours of its status. */
+/** A pill shaped like [ListingStatusBadge], in the colours of its status. */
 @Composable
 private fun StatusPill(text: String, textColor: Color, background: Color) {
   Text(
