@@ -10,6 +10,7 @@ import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.profile.model.FakeProfileRepository
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.net.UnknownHostException
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
@@ -45,6 +46,10 @@ class ReceivedRequestsViewModelTest {
   ) = Booking(listingId, renter, "lender", days, status, id)
 
   // Bob's request shares the 21st with Ann's; Cy's asks for other days.
+  /** How the server refuses a queued write that the rules reject. */
+  private fun refused() =
+      FirebaseFirestoreException("refused", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+
   private val ann = booking("ann", "uid-ann", days(20..21))
   private val bob = booking("bob", "uid-bob", days(21..22))
   private val cy = booking("cy", "uid-cy", days(25..26))
@@ -332,28 +337,82 @@ class ReceivedRequestsViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
     assertEquals(listOf(ann, cy), viewModel.uiState.value.requests)
 
-    bookings.declineWriteFailure!!(UnknownHostException("offline"))
+    bookings.declineWriteFailure!!(refused())
     testDispatcher.scheduler.advanceUntilIdle()
 
     // Still waiting on the server, so back in its place, earliest first day first.
     assertEquals(listOf(ann, bob, cy), viewModel.uiState.value.requests)
-    assertEquals(AppError.NETWORK, viewModel.uiState.value.declineError)
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.declineError)
     assertEquals(2, bookings.loadCount)
   }
 
   @Test
-  fun aDeclineRefusedBecauseTheRenterCancelledFirst_doesNotBringTheRequestBack() = runTest {
+  fun aDeclineRefusedBecauseTheRenterCancelledFirst_doesNotBringTheRequestBack_norAnError() =
+      runTest {
+        val viewModel = newViewModel()
+        viewModel.decline(bob)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // The renter's cancel reached the server first, so the rules refuse the decline.
+        bookings.listingBookings = listOf(ann, bob.copy(status = BookingStatus.CANCELLED), cy)
+        bookings.declineWriteFailure!!(refused())
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // The request ended anyway, which is what the lender wanted.
+        assertEquals(listOf(ann, cy), viewModel.uiState.value.requests)
+        assertNull(viewModel.uiState.value.declineError)
+        assertNull(viewModel.uiState.value.declineErrorId)
+      }
+
+  @Test
+  fun aDeclineError_isClearedByARetry_onceItsRequestHasEnded() = runTest {
     val viewModel = newViewModel()
     viewModel.decline(bob)
     testDispatcher.scheduler.advanceUntilIdle()
+    bookings.declineWriteFailure!!(refused())
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.declineError)
 
-    // The renter's cancel reached the server first, so the rules refuse the decline.
+    // Still waiting: a Retry keeps the error.
+    viewModel.loadRequests()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.declineError)
+
+    // The renter cancelled since.
     bookings.listingBookings = listOf(ann, bob.copy(status = BookingStatus.CANCELLED), cy)
-    bookings.declineWriteFailure!!(UnknownHostException("refused"))
+    viewModel.loadRequests()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf(ann, cy), viewModel.uiState.value.requests)
+    assertNull(viewModel.uiState.value.declineError)
+  }
+
+  @Test
+  fun aReadStartedBeforeTheRefusal_doesNotClearItsError() = runTest {
+    val viewModel = newViewModel()
+    viewModel.decline(bob)
+    testDispatcher.scheduler.advanceUntilIdle()
+    val firstRead = CompletableDeferred<Unit>()
+    bookings.pendingLoad = firstRead
+    viewModel.loadRequests()
     testDispatcher.scheduler.advanceUntilIdle()
 
+    bookings.declineWriteFailure!!(refused())
+    // The read in flight still returns the decline, and the next one waits.
+    bookings.listingBookings = listOf(ann, bob.copy(status = BookingStatus.DECLINED), cy)
+    val secondRead = CompletableDeferred<Unit>()
+    bookings.pendingLoad = secondRead
+    firstRead.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
     assertEquals(listOf(ann, cy), viewModel.uiState.value.requests)
-    assertEquals(AppError.NETWORK, viewModel.uiState.value.declineError)
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.declineError)
+
+    // The read after the refusal finds the request waiting again.
+    bookings.listingBookings = listOf(ann, bob, cy)
+    secondRead.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf(ann, bob, cy), viewModel.uiState.value.requests)
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.declineError)
+    assertEquals(3, bookings.loadCount)
   }
 
   @Test
@@ -393,14 +452,14 @@ class ReceivedRequestsViewModelTest {
 
   @Test
   fun aDeclineRefusedWhileBeingQueued_keepsTheRequestListed() = runTest {
-    bookings.immediateDeclineWriteFailure = UnknownHostException("offline")
+    bookings.immediateDeclineWriteFailure = refused()
     val viewModel = newViewModel()
 
     viewModel.decline(ann)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(listOf(ann, bob, cy), viewModel.uiState.value.requests)
-    assertEquals(AppError.NETWORK, viewModel.uiState.value.declineError)
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.declineError)
   }
 
   @Test
