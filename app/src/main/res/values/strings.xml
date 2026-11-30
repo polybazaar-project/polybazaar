@@ -60,6 +60,11 @@
         <item quantity="one">A change made offline wasn’t saved because the listing was deleted elsewhere.</item>
         <item quantity="other">%d changes made offline weren’t saved because their listings were deleted elsewhere.</item>
     </plurals>
+    <plurals name="listing_changes_conflicted">
+        <item quantity="one">A change made offline wasn’t saved because the listing was changed elsewhere.</item>
+        <item quantity="other">%d changes made offline weren’t saved because their listings were changed elsewhere.</item>
+    </plurals>
+    <string name="listing_edit_saved_offline">Saved on your phone. Your changes will be saved once they sync.</string>
 
     <!-- Listing detail screen -->
     <string name="listing_detail_retry">Retry</string>
@@ -115,6 +120,7 @@
     <string name="conversation_summary_you">You</string>
     <string name="conversation_summary_spoken_lender">Listing by %1$s</string>
     <string name="conversation_summary_spoken_mine">Your listing</string>
+    <string name="conversation_open_profile">Open profile</string>
     <string name="conversation_status_rental">Rental</string>
     <string name="conversation_status_service">Service</string>
     <string name="conversation_status_paused">Paused</string>
@@ -382,6 +388,7 @@
     <string name="booking_pending_sync_help">Saved on this device. Waiting to sync.</string>
     <string name="booking_saving_confirmation">Saving…</string>
     <string name="booking_saving_confirmation_help">Saving your confirmation on this device.</string>
+    <string name="bookings_status_declined">Declined</string>
 
     <!-- Booking requests received by a lender -->
     <string name="listing_detail_booking_requests">Booking requests</string>
@@ -403,8 +410,12 @@
     <string name="received_requests_keep">Keep booking</string>
     <string name="received_requests_confirm_title">Accept this request?</string>
     <string name="received_requests_confirm_text">%1$s gets %2$s. No one else can request these days.</string>
-    <plurals name="received_requests_confirm_cancels">
-        <item quantity="one">%1$d other request for these days will be cancelled.</item>
-        <item quantity="other">%1$d other requests for these days will be cancelled.</item>
+    <plurals name="received_requests_confirm_declines">
+        <item quantity="one">%1$d other request for these days will be declined.</item>
+        <item quantity="other">%1$d other requests for these days will be declined.</item>
     </plurals>
+    <string name="received_requests_decline">Decline</string>
+    <string name="received_requests_decline_title">Decline this request?</string>
+    <string name="received_requests_keep_request">Keep request</string>
+    <string name="received_requests_decline_text">Decline the request of %1$s for %2$s? They will see it as declined.</string>
 </resources>
