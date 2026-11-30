@@ -830,21 +830,15 @@ private fun NavHostController.navigateFromAuth(user: User) {
 }
 
 /**
- * Opens the conversation of the renter [renterUid] about [listingId]. When that conversation is the
- * screen under this one, goes back to it instead, so it keeps its draft rather than a second one
- * opening without it. Single top, so a double tap does not stack two conversation screens.
+ * Opens the conversation of the renter [renterUid] about [listingId]. When that conversation is
+ * already on the back stack, goes back down to it instead, so it keeps its draft rather than a
+ * second one opening without it. Single top, so a double tap does not stack two conversation
+ * screens.
  */
 private fun NavHostController.openConversation(listingId: String, renterUid: String) {
-  val previous = previousBackStackEntry
-  if (
-      previous?.destination?.route == Routes.CONVERSATION &&
-          previous.arguments?.getString(Routes.LISTING_ID) == listingId &&
-          previous.arguments?.getString(Routes.RENTER_UID) == renterUid
-  ) {
-    popBackStack()
-  } else {
-    navigate(Routes.conversation(listingId, renterUid)) { launchSingleTop = true }
-  }
+  val route = Routes.conversation(listingId, renterUid)
+  // A route with its arguments filled in only matches the entry with those same arguments.
+  if (!popBackStack(route, inclusive = false)) navigate(route) { launchSingleTop = true }
 }
 
 private fun NavHostController.navigateToTab(route: String) {

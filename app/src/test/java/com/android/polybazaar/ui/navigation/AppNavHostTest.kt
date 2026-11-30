@@ -1366,6 +1366,36 @@ class AppNavHostTest {
   }
 
   @Test
+  fun listingDetailMessage_reachedThroughTheLendersProfile_returnsToTheConversation() {
+    listingRepository.allListings = listOf(gracesDrill)
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
+    setContent(FakeAuthRepository(currentUser = user))
+    openFromInbox(gracesDrillRentedByAda)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is it free on Saturday?")
+    composeTestRule.onNodeWithTag(ConversationScreenTags.OTHER_USER).performClick()
+    composeTestRule
+        .onNodeWithTag(LenderProfileScreenTags.listing("drill"))
+        .performScrollTo()
+        .performClick()
+    assertOnListingDetail("Bosch drill set")
+
+    composeTestRule
+        .onNodeWithTag(ListingDetailScreenTags.MESSAGE_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    // Back down past the detail and the profile, not a second copy stacked on them.
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    assertEquals(Routes.INBOX, navController.previousBackStackEntry?.destination?.route)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is it free on Saturday?"))
+  }
+
+  @Test
   fun conversationRoute_keepsAListingIdWithReservedCharacters() {
     listingRepository.allListings = listOf(gracesDrill.copy(listingId = "a/b?c d"))
     giveMessageTo("a/b?c d_uid-ada")
