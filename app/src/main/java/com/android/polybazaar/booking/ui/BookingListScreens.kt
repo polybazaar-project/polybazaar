@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -20,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,7 +31,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -52,6 +56,7 @@ import com.android.polybazaar.booking.viewmodel.ConfirmationStage
 import com.android.polybazaar.booking.viewmodel.confirmationAction
 import com.android.polybazaar.booking.viewmodel.confirmationStage
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.review.model.ReviewRules
 import java.time.LocalDate
 
 object BookingListScreenTags {
@@ -73,11 +78,20 @@ object BookingListScreenTags {
   const val CONFIRMATION_ERROR = "booking_confirmation_error"
   const val CONFIRMATION_RETRY = "booking_confirmation_retry"
   const val CONFIRMATION_DISMISS = "booking_confirmation_dismiss"
+  const val RATE_LENDER = "booking_list_rate_lender"
+  const val REVIEW_SENT = "booking_list_review_sent"
 }
 
-/** The renter's own bookings, loaded by [viewModel], each cancellable while still active. */
+/**
+ * The renter's own bookings, loaded by [viewModel], each cancellable while still active. A
+ * completed booking not reviewed yet offers "Rate lender", which calls [onRateLender] with its id.
+ */
 @Composable
-fun RenterBookingsScreen(viewModel: BookingViewModel, onBack: () -> Unit) {
+fun RenterBookingsScreen(
+    viewModel: BookingViewModel,
+    onBack: () -> Unit,
+    onRateLender: (String) -> Unit = {},
+) {
   val uiState by viewModel.uiState.collectAsState()
   DisposableEffect(viewModel) {
     viewModel.observeRenterBookings()
@@ -91,6 +105,7 @@ fun RenterBookingsScreen(viewModel: BookingViewModel, onBack: () -> Unit) {
       onCancel = viewModel::cancelBooking,
       onConfirm = viewModel::confirmBooking,
       onDismissConfirmation = viewModel::dismissConfirmationFailure,
+      onRateLender = onRateLender,
   )
 }
 
@@ -99,7 +114,8 @@ fun RenterBookingsScreen(viewModel: BookingViewModel, onBack: () -> Unit) {
  * listing. A cancelled booking stays listed as cancelled; a booking whose cancellation is being
  * queued shows "Cancelling…". An error from a cancellation the server rejected shows above the
  * list, which keeps the restored booking; its Retry cancels that booking again instead of
- * reloading. A booking whose days are all before [today] is history and cannot be cancelled.
+ * reloading. A booking whose days are all before [today] is history and cannot be cancelled. A
+ * completed booking shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed.
  */
 @Composable
 fun BookingListContent(
@@ -111,6 +127,7 @@ fun BookingListContent(
     today: LocalDate = LocalDate.now(),
     onConfirm: (String, ConfirmationAction) -> Unit = { _, _ -> },
     onDismissConfirmation: (String) -> Unit = {},
+    onRateLender: (String) -> Unit = {},
 ) {
   Column(
       modifier =
@@ -169,6 +186,7 @@ fun BookingListContent(
                   onCancel = onCancel,
                   onConfirm = onConfirm,
                   onDismissConfirmation = onDismissConfirmation,
+                  onRateLender = onRateLender,
               )
             }
           }
@@ -242,7 +260,8 @@ private fun ErrorRow(
  * active (not cancelled, not handed over, not over by [today]), and for a confirmed booking the
  * handover and return step with the action that is [party]'s turn. A confirmation recovered as
  * failed after the app closed can be dismissed with [onDismissConfirmation]. Cancel is disabled
- * unless [cancelEnabled].
+ * unless [cancelEnabled]. For the renter, a completed booking offers "Rate lender" ([onRateLender]
+ * with its id) until it is in [BookingUiState.reviewedBookingIds].
  */
 @Composable
 internal fun BookingCard(
@@ -256,6 +275,7 @@ internal fun BookingCard(
     onDismissConfirmation: (String) -> Unit,
     modifier: Modifier = Modifier,
     cancelEnabled: Boolean = true,
+    onRateLender: (String) -> Unit = {},
 ) {
   BookingRow(
       booking = booking,
@@ -273,6 +293,8 @@ internal fun BookingCard(
       onCancel = { onCancel(booking.id) },
       onConfirm = { action -> onConfirm(booking.id, action) },
       onDismissConfirmation = { onDismissConfirmation(booking.id) },
+      reviewed = booking.id in uiState.reviewedBookingIds,
+      onRateLender = { onRateLender(booking.id) },
       modifier = modifier,
   )
 }
@@ -294,6 +316,8 @@ private fun BookingRow(
     onCancel: () -> Unit,
     onConfirm: (ConfirmationAction) -> Unit,
     onDismissConfirmation: () -> Unit,
+    reviewed: Boolean,
+    onRateLender: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
   Column(
@@ -361,6 +385,8 @@ private fun BookingRow(
           isLoadingBookings,
           failure,
           onConfirm,
+          reviewed,
+          onRateLender,
       )
     } else if (failure != null) {
       Text(
@@ -389,6 +415,8 @@ private fun ConfirmationContent(
     isLoadingBookings: Boolean,
     failure: ConfirmationFailure?,
     onConfirm: (ConfirmationAction) -> Unit,
+    reviewed: Boolean,
+    onRateLender: () -> Unit,
 ) {
   val lender = party == BookingParty.LENDER
   val stage = booking.confirmationStage
@@ -511,6 +539,66 @@ private fun ConfirmationContent(
       Text(stringResource(if (failure?.action == action) R.string.booking_request_retry else label))
     }
   }
+  // Only the renter rates here; the lender's "Rate renter" is another task (#39).
+  if (!lender && ReviewRules.isCompleted(booking)) {
+    ReviewEntry(
+        reviewed = reviewed,
+        showRateLender = !observationUnavailable && !isLoadingBookings,
+        onRateLender = onRateLender,
+    )
+  }
+}
+
+/**
+ * Under a completed booking: "Review sent" once [reviewed], else "Rate lender" (calling
+ * [onRateLender]) while [showRateLender].
+ */
+@Composable
+private fun ReviewEntry(reviewed: Boolean, showRateLender: Boolean, onRateLender: () -> Unit) {
+  if (reviewed) {
+    // Merged, so TalkBack reads "Review sent" and its help as one sentence.
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(top = 12.dp)
+                .semantics(mergeDescendants = true) {}
+                .testTag(BookingListScreenTags.REVIEW_SENT),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(
+          painter = painterResource(R.drawable.ic_check_circle),
+          contentDescription = null,
+          tint = AuthColors.Accent,
+          modifier = Modifier.size(20.dp),
+      )
+      Column {
+        Text(
+            text = stringResource(R.string.review_sent_title),
+            color = AuthColors.TextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+        )
+        Text(
+            text = stringResource(R.string.bookings_review_sent_help),
+            color = AuthColors.TextSecondary,
+            fontSize = 12.sp,
+        )
+      }
+    }
+  } else if (showRateLender) {
+    Button(
+        onClick = onRateLender,
+        colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Accent),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(top = 12.dp)
+                .heightIn(min = 48.dp)
+                .testTag(BookingListScreenTags.RATE_LENDER),
+    ) {
+      Text(stringResource(R.string.review_rate_lender))
+    }
+  }
 }
 
 private val BookingStatus.labelRes: Int
@@ -522,20 +610,43 @@ private val BookingStatus.labelRes: Int
         BookingStatus.DECLINED -> R.string.bookings_status_declined
       }
 
-/** Three bookings, one being cancelled, for the IDE preview. */
+/**
+ * Five bookings for the IDE preview: one being cancelled, and two completed, one reviewed and one
+ * not.
+ */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
 private fun BookingListContentPreview() {
   fun day(d: Int) = LocalDate.of(2026, 11, d)
+  fun completed(id: String, day: LocalDate) =
+      Booking(
+          "l",
+          "renter",
+          "lender",
+          setOf(day),
+          BookingStatus.CONFIRMED,
+          id = id,
+          handoverNotified = true,
+          renterHandoverConfirmed = true,
+          returnNotified = true,
+          lenderReturnConfirmed = true,
+      )
   val bookings =
       listOf(
           Booking("l", "renter", "lender", setOf(day(13), day(14), day(15)), id = "a"),
           Booking("l", "renter", "lender", setOf(day(28)), BookingStatus.CONFIRMED, id = "b"),
           Booking("l", "renter", "lender", setOf(day(2)), BookingStatus.CANCELLED, id = "c"),
+          completed(id = "d", day = day(5)),
+          completed(id = "e", day = day(6)),
       )
   BookingListContent(
       title = "My bookings",
-      uiState = BookingUiState(bookings = bookings, cancellingBookingIds = setOf("a")),
+      uiState =
+          BookingUiState(
+              bookings = bookings,
+              cancellingBookingIds = setOf("a"),
+              reviewedBookingIds = setOf("e"),
+          ),
       onBack = {},
       onRetry = {},
       onCancel = {},

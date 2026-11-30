@@ -510,18 +510,31 @@ fun AppNavHost(
               onBack = dropUnlessResumed { navController.popBackStack() },
           )
         }
-        composable(Routes.RENTER_BOOKINGS) {
+        composable(Routes.RENTER_BOOKINGS) { entry ->
           val bookingViewModel: BookingViewModel =
               viewModel(
                   key = "renter_bookings",
                   factory =
                       viewModelFactory {
-                        initializer { BookingViewModel(bookingRepository, listingRepository) }
+                        initializer {
+                          BookingViewModel(
+                              bookingRepository,
+                              listingRepository,
+                              reviewRepository = reviewRepository,
+                          )
+                        }
                       },
               )
           RenterBookingsScreen(
               viewModel = bookingViewModel,
               onBack = dropUnlessResumed { navController.popBackStack() },
+              // Like dropUnlessResumed, which takes no argument: a second tap while the list
+              // leaves opens no second review screen.
+              onRateLender = { bookingId ->
+                if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                  navController.navigate(Routes.writeReview(bookingId)) { launchSingleTop = true }
+                }
+              },
           )
         }
         composable(

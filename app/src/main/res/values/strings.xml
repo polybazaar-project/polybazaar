@@ -349,6 +349,7 @@
     <string name="renter_bookings_title">My bookings</string>
     <string name="bookings_empty">No bookings yet.</string>
     <string name="bookings_cancel">Cancel</string>
+    <string name="bookings_review_sent_help">Sent reviews can’t be edited.</string>
     <string name="bookings_cancelling">Cancelling…</string>
     <string name="bookings_status_requested">Requested</string>
     <string name="bookings_status_confirmed">Confirmed</string>
