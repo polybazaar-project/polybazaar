@@ -39,6 +39,13 @@ import kotlinx.coroutines.launch
  *   [equals], as a [ByteArray] is.
  * @property listingTitle the title of the booked listing, or null until loaded or when it could not
  *   be. The booked days are in [booking].
+ * @property rating the number of stars chosen, from [ReviewRules.MIN_RATING] to
+ *   [ReviewRules.MAX_RATING], or 0 while none is chosen.
+ * @property comment the comment as typed, not trimmed nor cut: a comment over the limit stays, so
+ *   the screen can show how much too long it is ([isCommentTooLong]).
+ * @property isSending true while the review is being handed to the repository.
+ * @property isSent true once the review is queued, also offline. It goes back to false if the
+ *   server rejects it later.
  */
 data class WriteReviewUiState(
     val booking: Booking? = null,
@@ -49,7 +56,33 @@ data class WriteReviewUiState(
     val subjectName: String? = null,
     val subjectPhoto: ByteArray? = null,
     val listingTitle: String? = null,
-)
+    val rating: Int = 0,
+    val comment: String = "",
+    val isSending: Boolean = false,
+    val isSent: Boolean = false,
+) {
+  /** The length of [comment] that counts against [ReviewRules.MAX_COMMENT_LENGTH]. */
+  val commentLength: Int
+    get() = ReviewRules.countedLength(comment)
+
+  /** Whether [comment] is over [ReviewRules.MAX_COMMENT_LENGTH]; sending is then disabled. */
+  val isCommentTooLong: Boolean
+    get() = !ReviewRules.isValidComment(comment)
+
+  /**
+   * Whether Send is enabled: [booking] is loaded and may be reviewed, it is not [alreadyReviewed],
+   * a valid [rating] is chosen, [comment] fits, and the review is not being or already sent.
+   */
+  val canSend: Boolean
+    get() =
+        booking != null &&
+            !isNotReviewable &&
+            !alreadyReviewed &&
+            ReviewRules.isValidRating(rating) &&
+            !isCommentTooLong &&
+            !isSending &&
+            !isSent
+}
 
 /**
  * Loads the booking [bookingId] for its signed-in party to review the other one. Works the same for
@@ -118,6 +151,23 @@ class WriteReviewViewModel(
         _uiState.update { it.copy(isLoading = false) }
       }
     }
+  }
+
+  /**
+   * Chooses [rating] stars. Ignored outside [ReviewRules.MIN_RATING]..[ReviewRules.MAX_RATING], and
+   * once the review is being or has been sent.
+   */
+  fun setRating(rating: Int) {
+    if (!ReviewRules.isValidRating(rating)) return
+    _uiState.update { if (it.isSending || it.isSent) it else it.copy(rating = rating) }
+  }
+
+  /**
+   * Replaces the comment by [text], kept as typed. Ignored once the review is being or has been
+   * sent.
+   */
+  fun setComment(text: String) {
+    _uiState.update { if (it.isSending || it.isSent) it else it.copy(comment = text) }
   }
 
   /**
