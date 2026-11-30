@@ -1070,6 +1070,9 @@ class ListingFormViewModelTest {
     override suspend fun setPaused(listingId: String, paused: Boolean): Result<Unit> =
         error("Not used here")
 
+    override suspend fun applyQueuedEdit(base: Listing, edit: Listing): Result<Unit> =
+        error("Not used here")
+
     /** The bytes of each image path [loadListingImage] answers; any other path fails. */
     var images: Map<String, ByteArray> = emptyMap()
     var imageFailure: Exception? = null
@@ -1856,19 +1859,96 @@ class ListingFormViewModelTest {
   }
 
   @Test
-  fun edit_offline_isStillSavedThroughTheRepository() = runTest {
+  fun edit_offline_isQueuedAgainstTheLoadedListingInsteadOfSaved() = runTest {
     val editViewModel = editForm()
     connectivity.isOnline.value = false
     testDispatcher.scheduler.advanceUntilIdle()
     editViewModel.updatePrice("15")
-    repository.result = storedItem.copy(price = 15.0)
 
     editViewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(15.0, repository.updatedListings.single().price, 0.0)
-    assertTrue(pendingQueue.pending.value.isEmpty())
-    assertFalse(editViewModel.uiState.value.isQueued)
-    assertEquals(storedItem.copy(price = 15.0), editViewModel.uiState.value.savedListing)
+    assertTrue(repository.updatedListings.isEmpty())
+    val change = pendingQueue.changes.value.single()
+    assertEquals(15.0, change.edit!!.price, 0.0)
+    assertEquals(storedItem, change.base)
+    assertTrue(editViewModel.uiState.value.isQueued)
+  }
+
+  private suspend fun queueEdit(title: String, paused: Boolean? = null) =
+      pendingQueue.enqueueChange(
+          "l1",
+          paused,
+          edit = storedItem.copy(title = title),
+          base = storedItem,
+      )
+
+  @Test
+  fun edit_opensFromTheOwnersQueuedEdit_andSavingOfflineQueuesTheNewVersion() = runTest {
+    queueEdit("Queued drill")
+    connectivity.isOnline.value = false
+    val editViewModel = editForm()
+    assertEquals("Queued drill", editViewModel.uiState.value.title)
+    assertTrue(editViewModel.uiState.value.isEditQueued)
+
+    editViewModel.updateTitle("Final drill")
+    editViewModel.addPhotos(uris(1))
+    editViewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val change = pendingQueue.changes.value.single()
+    // The form leaves the owner out, as for an edit saved online.
+    assertEquals(
+        storedItem.copy(title = "Final drill", images = uris(1), ownerUid = null),
+        change.edit,
+    )
+    assertEquals(storedItem, change.base)
+    assertEquals(uris(1), photoStorage.deleted)
+    assertEquals("Final drill", editViewModel.uiState.value.title)
+  }
+
+  @Test
+  fun edit_ignoresAnotherAccountsQueuedEdit() = runTest {
+    pendingQueue.ownerUid = "someone-else"
+    queueEdit("Queued drill")
+
+    val state = editForm().uiState.value
+
+    assertEquals(storedItem.title, state.title)
+    assertFalse(state.isEditQueued)
+  }
+
+  @Test
+  fun edit_savedOnline_behindAQueuedChange_isQueuedAfterIt_keepingItsPause() = runTest {
+    queueEdit("Queued", paused = true)
+    val editViewModel = editForm()
+    editViewModel.updateTitle("Final drill")
+
+    editViewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Written now, the sync could save the queued edit after it and undo it.
+    assertTrue(repository.updatedListings.isEmpty())
+    val change = pendingQueue.changes.value.single()
+    assertEquals("Final drill", change.edit?.title)
+    assertEquals(storedItem, change.base)
+    assertEquals(true, change.paused)
+    assertTrue(editViewModel.uiState.value.isQueued)
+  }
+
+  @Test
+  fun edit_savedOnline_behindAQueuedPause_isQueuedWithIt() = runTest {
+    pendingQueue.enqueueChange("l1", paused = true)
+    val editViewModel = editForm()
+    editViewModel.updateTitle("Final drill")
+
+    editViewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(repository.updatedListings.isEmpty())
+    val change = pendingQueue.changes.value.single()
+    assertEquals("Final drill", change.edit?.title)
+    assertEquals(storedItem, change.base)
+    assertEquals(true, change.paused)
   }
 }
