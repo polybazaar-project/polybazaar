@@ -29,6 +29,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -684,6 +685,8 @@ class BookingViewModelTest {
         listOf(
             original.copy(handoverNotified = true),
             original.copy(status = BookingStatus.CANCELLED),
+            // The lender declined the request first, which the rules then refuse to cancel.
+            original.copy(status = BookingStatus.DECLINED),
         )) {
       repository.renterBookings = listOf(original, other)
       repository.cancelFailure = AppException(AppError.PERMISSION_DENIED)
@@ -719,6 +722,46 @@ class BookingViewModelTest {
 
     assertFalse(viewModel.uiState.value.isLoadingBookings)
     assertEquals(AppError.NETWORK, viewModel.uiState.value.observationError)
+  }
+
+  @Test
+  fun cancelBooking_ignoresADeclinedRequest() = runTest {
+    repository.renterBookings =
+        listOf(booking.copy(id = "declined", status = BookingStatus.DECLINED))
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.cancelBooking("declined")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(0, repository.cancellationCount)
+    assertEquals(BookingStatus.DECLINED, viewModel.uiState.value.bookings.single().status)
+  }
+
+  @Test
+  fun aCancelRefusedAfterTheRequestShowsDeclined_keepsItDeclined_withNoErrorToRetry() = runTest {
+    repository.renterBookings = listOf(booking.copy(id = "a"))
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.runCurrent()
+    viewModel.cancelBooking("a")
+    testDispatcher.scheduler.runCurrent()
+
+    // The live update comes first: the lender declined it before the queued cancel reached the
+    // server, which then refuses the cancel.
+    repository.bookingUpdates.emit(
+        ObservedBookings(listOf(booking.copy(id = "a", status = BookingStatus.DECLINED)))
+    )
+    testDispatcher.scheduler.runCurrent()
+    repository.cancelWriteFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
+
+    val state = viewModel.uiState.value
+    assertEquals(BookingStatus.DECLINED, state.bookings.single().status)
+    assertNull(state.failedCancelId)
+    assertNull(state.error)
+    assertTrue(state.cancellingBookingIds.isEmpty())
+    viewModel.stopObservingBookings()
   }
 
   @Test

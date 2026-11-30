@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.toolbox.model
 
 import com.android.polybazaar.booking.model.Booking
@@ -84,6 +85,14 @@ class ToolboxListingStatusTest {
             booking(today, status = BookingStatus.CANCELLED),
             booking(today.plusDays(1), status = BookingStatus.CANCELLED),
         ),
+    )
+  }
+
+  @Test
+  fun declinedRequests_areIgnored() {
+    assertEquals(
+        ToolboxListingStatus.Available,
+        status(booking(today, status = BookingStatus.DECLINED)),
     )
   }
 
