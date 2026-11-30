@@ -382,6 +382,7 @@
     <string name="booking_pending_sync_help">Saved on this device. Waiting to sync.</string>
     <string name="booking_saving_confirmation">Saving…</string>
     <string name="booking_saving_confirmation_help">Saving your confirmation on this device.</string>
+    <string name="bookings_status_declined">Declined</string>
 
     <!-- Booking requests received by a lender -->
     <string name="listing_detail_booking_requests">Booking requests</string>
@@ -403,8 +404,12 @@
     <string name="received_requests_keep">Keep booking</string>
     <string name="received_requests_confirm_title">Accept this request?</string>
     <string name="received_requests_confirm_text">%1$s gets %2$s. No one else can request these days.</string>
-    <plurals name="received_requests_confirm_cancels">
-        <item quantity="one">%1$d other request for these days will be cancelled.</item>
-        <item quantity="other">%1$d other requests for these days will be cancelled.</item>
+    <plurals name="received_requests_confirm_declines">
+        <item quantity="one">%1$d other request for these days will be declined.</item>
+        <item quantity="other">%1$d other requests for these days will be declined.</item>
     </plurals>
+    <string name="received_requests_decline">Decline</string>
+    <string name="received_requests_decline_title">Decline this request?</string>
+    <string name="received_requests_keep_request">Keep request</string>
+    <string name="received_requests_decline_text">Decline the request of %1$s for %2$s? They will see it as declined.</string>
 </resources>

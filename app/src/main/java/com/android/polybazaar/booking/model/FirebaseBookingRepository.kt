@@ -207,14 +207,26 @@ class FirebaseBookingRepository(
 
   override suspend fun cancelBooking(id: String, onWriteFailure: (Exception) -> Unit) {
     signedInUid("Sign in to cancel a booking")
-    firestore
-        .collection(BOOKINGS)
-        .document(id)
-        .update(STATUS, BookingStatus.CANCELLED.name)
-        .addOnFailureListener(Executor { it.run() }) {
-          logWriteFailure(it)
-          onWriteFailure(it)
-        }
+    queueStatus(id, BookingStatus.CANCELLED, onWriteFailure)
+  }
+
+  override suspend fun declineBooking(id: String, onWriteFailure: (Exception) -> Unit) {
+    signedInUid("Sign in to decline a request")
+    queueStatus(id, BookingStatus.DECLINED, onWriteFailure)
+  }
+
+  /** Queues [status] on the booking [id], reporting a later rejection to [onWriteFailure]. */
+  private fun queueStatus(
+      id: String,
+      status: BookingStatus,
+      onWriteFailure: (Exception) -> Unit,
+  ) {
+    firestore.collection(BOOKINGS).document(id).update(STATUS, status.name).addOnFailureListener(
+        Executor { it.run() }
+    ) {
+      logWriteFailure(it)
+      onWriteFailure(it)
+    }
   }
 
   override suspend fun notifyHandover(id: String, onWriteFailure: (Exception) -> Unit) =
@@ -299,9 +311,9 @@ class FirebaseBookingRepository(
     require(booking.status == BookingStatus.REQUESTED) { "Only a request can be accepted" }
     require(booking.id.isNotEmpty()) { "Only a stored booking can be accepted" }
     // Read again rather than taken from the screen: a request sent since it loaded must be
-    // cancelled too. One sent between this read and the write stays requested; the rules then
+    // declined too. One sent between this read and the write stays requested; the rules then
     // refuse to accept it, since its days are no longer offered. A finished request is history:
-    // the rules refuse to cancel it, which would refuse the whole accept, so it is left as it is.
+    // the rules refuse to decline it, which would refuse the whole accept, so it is left as it is.
     val today = today()
     val overlapping =
         getBookingsForListing(booking.listingId).filter {
@@ -311,18 +323,28 @@ class FirebaseBookingRepository(
               !it.isFinished(today)
         }
     val bookings = firestore.collection(BOOKINGS)
-    val batch = firestore.batch()
-    batch.update(bookings.document(booking.id), STATUS, BookingStatus.CONFIRMED.name)
-    overlapping.forEach {
-      batch.update(bookings.document(it.id), STATUS, BookingStatus.CANCELLED.name)
-    }
-    // The rules only confirm a booking whose days this same write takes off the listing.
-    batch.update(
-        firestore.collection(LISTINGS).document(booking.listingId),
-        AVAILABLE_DATES,
-        FieldValue.arrayRemove(*booking.days.map { it.toEpochDay() }.toTypedArray()),
-    )
-    batch.commit().await()
+    firestore
+        .runTransaction { transaction ->
+          // Each one is read again in the transaction, and only declined while still waiting: its
+          // renter may have cancelled it since, and declining a cancelled booking would make the
+          // rules refuse the whole accept. All reads come before the writes.
+          val stillWaiting = overlapping.filter {
+            transaction.get(bookings.document(it.id)).getString(STATUS) ==
+                BookingStatus.REQUESTED.name
+          }
+          transaction.update(bookings.document(booking.id), STATUS, BookingStatus.CONFIRMED.name)
+          stillWaiting.forEach {
+            transaction.update(bookings.document(it.id), STATUS, BookingStatus.DECLINED.name)
+          }
+          // The rules only confirm a booking whose days this same write takes off the listing.
+          transaction.update(
+              firestore.collection(LISTINGS).document(booking.listingId),
+              AVAILABLE_DATES,
+              FieldValue.arrayRemove(*booking.days.map { it.toEpochDay() }.toTypedArray()),
+          )
+          null
+        }
+        .await()
   }
 
   /** The signed-in user's uid, or an UNAUTHENTICATED failure saying [message]. */
