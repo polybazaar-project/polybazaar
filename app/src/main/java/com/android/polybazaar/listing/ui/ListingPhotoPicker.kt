@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.content.ContentResolver
@@ -39,6 +40,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -202,9 +205,14 @@ internal fun PhotoPicker(
   val photoCount = storedPhotos.size + photos.size
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-      FieldLabel(text = "Photos", modifier = Modifier.weight(1f))
+      FieldLabel(
+          text = stringResource(R.string.listing_photos_label),
+          modifier = Modifier.weight(1f),
+      )
       Text(
-          text = if (photoCount == 0) "A clear photo works best" else "$photoCount/$MAX_PHOTOS",
+          text =
+              if (photoCount == 0) stringResource(R.string.listing_photos_empty_help)
+              else stringResource(R.string.common_count_format, photoCount, MAX_PHOTOS),
           color = AuthColors.TextSecondary,
           fontSize = 11.sp,
       )
@@ -212,8 +220,8 @@ internal fun PhotoPicker(
     if (photoCount == 0) {
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         EmptyPhotoOption(
-            title = "Take photo",
-            subtitle = "Show its real condition",
+            title = stringResource(R.string.listing_photo_take),
+            subtitle = stringResource(R.string.listing_photo_take_help),
             icon = R.drawable.ic_camera,
             onClick = onTakePhoto,
             enabled = enabled,
@@ -221,8 +229,8 @@ internal fun PhotoPicker(
             modifier = Modifier.weight(1f),
         )
         EmptyPhotoOption(
-            title = "Gallery",
-            subtitle = "Up to $MAX_PHOTOS photos",
+            title = stringResource(R.string.listing_photo_gallery),
+            subtitle = pluralStringResource(R.plurals.listing_photo_limit, MAX_PHOTOS, MAX_PHOTOS),
             icon = R.drawable.ic_image,
             onClick = onAddPhotos,
             enabled = enabled,
@@ -259,14 +267,14 @@ internal fun PhotoPicker(
         }
         if (photoCount < MAX_PHOTOS) {
           AddPhotoTile(
-              text = "Camera",
+              text = stringResource(R.string.listing_photo_camera),
               icon = R.drawable.ic_camera,
               onClick = onTakePhoto,
               enabled = enabled,
               tag = CreateListingScreenTags.TAKE_PHOTO,
           )
           AddPhotoTile(
-              text = "Gallery",
+              text = stringResource(R.string.listing_photo_gallery),
               icon = R.drawable.ic_image,
               onClick = onAddPhotos,
               enabled = enabled,
@@ -277,8 +285,10 @@ internal fun PhotoPicker(
       if (photos.isNotEmpty()) {
         Text(
             text =
-                if (storedPhotos.isEmpty()) "Tap a photo to retake it"
-                else "Tap a new photo to retake it",
+                stringResource(
+                    if (storedPhotos.isEmpty()) R.string.listing_photo_retake_help
+                    else R.string.listing_photo_retake_new_help
+                ),
             color = AuthColors.TextSecondary,
             fontSize = 11.sp,
         )
@@ -339,12 +349,14 @@ private fun PhotoThumbnail(
     tag: String,
     removeTag: String,
 ) {
+  val retakeLabel = stringResource(R.string.listing_photo_retake, number)
+  val removeLabel = stringResource(R.string.listing_photo_remove, number)
   val retake =
       if (onRetake == null) Modifier
       else
           Modifier.clickable(
               enabled = enabled,
-              onClickLabel = "Retake photo $number",
+              onClickLabel = retakeLabel,
               role = Role.Button,
               onClick = onRetake,
           )
@@ -360,7 +372,7 @@ private fun PhotoThumbnail(
     if (preview != null) {
       Image(
           bitmap = preview,
-          contentDescription = "Photo $number",
+          contentDescription = stringResource(R.string.listing_photo_number, number),
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize(),
       )
@@ -373,11 +385,15 @@ private fun PhotoThumbnail(
                 .clip(CircleShape)
                 .background(AuthColors.CardBackground)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onRemove)
-                .semantics { contentDescription = "Remove photo $number" }
+                .semantics { contentDescription = removeLabel }
                 .testTag(removeTag),
         contentAlignment = Alignment.Center,
     ) {
-      Text(text = "×", color = AuthColors.TextPrimary, fontSize = 14.sp)
+      Text(
+          text = stringResource(R.string.listing_photo_remove_symbol),
+          color = AuthColors.TextPrimary,
+          fontSize = 14.sp,
+      )
     }
   }
 }

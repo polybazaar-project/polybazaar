@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2)
 // Co-authored-by: Copilot GPT-5.6 Terra
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.Manifest
@@ -59,8 +60,11 @@ import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingRules.MAX_PHOTOS
+import com.android.polybazaar.listing.model.ListingRules.MAX_PRICE
+import com.android.polybazaar.listing.model.ListingRules.MAX_REFUND_VALUE
 import com.android.polybazaar.listing.model.ObservedListing
 import com.android.polybazaar.listing.model.ServiceListing
+import com.android.polybazaar.listing.model.formatAmountLimit
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
 import com.android.polybazaar.map.model.FakeLocationRepository
@@ -91,6 +95,15 @@ class CreateListingScreenTest {
   @get:Rule val composeTestRule = createComposeRule()
 
   private val context = ApplicationProvider.getApplicationContext<Context>()
+
+  @Test
+  fun photoLimitUsesSingularAndPluralForms() {
+    val configuration = android.content.res.Configuration(context.resources.configuration)
+    configuration.setLocale(java.util.Locale.ENGLISH)
+    val resources = context.createConfigurationContext(configuration).resources
+    assertEquals("Up to 1 photo", resources.getQuantityString(R.plurals.listing_photo_limit, 1, 1))
+    assertEquals("Up to 2 photos", resources.getQuantityString(R.plurals.listing_photo_limit, 2, 2))
+  }
 
   /**
    * Shows the screen driven by a real [ListingFormViewModel], so typing in the form goes through
@@ -142,7 +155,7 @@ class CreateListingScreenTest {
   }
 
   private fun category(displayName: String) =
-      ListingCategory.entries.single { it.displayName == displayName }
+      ListingCategory.entries.single { context.getString(it.displayNameRes) == displayName }
 
   @Test
   fun itemIsSelectedByDefault_andShowsItemFields() {
@@ -152,8 +165,14 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TYPE_ITEM).assertIsSelected()
     node(CreateListingScreenTags.PHOTO_PICKER).assertIsDisplayed()
     node(CreateListingScreenTags.REFUND_FIELD).assertIsDisplayed()
-    node(CreateListingScreenTags.PRICE_LABEL).assertTextContains("PRICE PER DAY")
-    composeTestRule.onNodeWithText("e.g. Bosch drill set").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_refund_label).uppercase())
+        .assertExists()
+    node(CreateListingScreenTags.PRICE_LABEL)
+        .assertTextContains(context.getString(R.string.listing_price_per_day).uppercase())
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_item_title_placeholder))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.ERROR_MESSAGE).assertDoesNotExist()
   }
 
@@ -166,8 +185,11 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TYPE_SERVICE).assertIsSelected()
     node(CreateListingScreenTags.PHOTO_PICKER).assertIsDisplayed()
     node(CreateListingScreenTags.REFUND_FIELD).assertDoesNotExist()
-    node(CreateListingScreenTags.PRICE_LABEL).assertTextContains("PRICE PER HOUR")
-    composeTestRule.onNodeWithText("e.g. Gardening help").assertIsDisplayed()
+    node(CreateListingScreenTags.PRICE_LABEL)
+        .assertTextContains(context.getString(R.string.listing_price_per_hour).uppercase())
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_service_title_placeholder))
+        .assertIsDisplayed()
   }
 
   @Test
@@ -209,7 +231,8 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.TYPE_SERVICE).performClick()
 
-    node(CreateListingScreenTags.CATEGORY_FIELD).assertTextContains("Choose category")
+    node(CreateListingScreenTags.CATEGORY_FIELD)
+        .assertTextContains(context.getString(R.string.listing_category_choose))
     node(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
   }
 
@@ -269,7 +292,12 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.PRICE_ERROR)
         .assertIsDisplayed()
-        .assertTextEquals("Enter a price between CHF 0 and CHF 10,000")
+        .assertTextEquals(
+            context.getString(
+                R.string.listing_price_range_error,
+                formatAmountLimit(MAX_PRICE, context.resources.configuration.locales[0]),
+            )
+        )
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsNotEnabled()
   }
 
@@ -309,7 +337,12 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.REFUND_ERROR)
         .performScrollTo()
-        .assertTextEquals("Enter a refund value between CHF 0 and CHF 100,000")
+        .assertTextEquals(
+            context.getString(
+                R.string.listing_refund_range_error,
+                formatAmountLimit(MAX_REFUND_VALUE, context.resources.configuration.locales[0]),
+            )
+        )
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsNotEnabled()
   }
 
@@ -426,14 +459,18 @@ class CreateListingScreenTest {
   @Test
   fun titleAndDescription_showCounters() {
     setContent()
-    node(CreateListingScreenTags.TITLE_COUNTER).assertTextEquals("0/80")
-    node(CreateListingScreenTags.DESCRIPTION_COUNTER).assertTextEquals("0/1000")
+    node(CreateListingScreenTags.TITLE_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 0, 80))
+    node(CreateListingScreenTags.DESCRIPTION_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 0, 1000))
 
     node(CreateListingScreenTags.TITLE_FIELD).performTextInput("Drill")
     node(CreateListingScreenTags.DESCRIPTION_FIELD).performTextInput("a".repeat(42))
 
-    node(CreateListingScreenTags.TITLE_COUNTER).assertTextEquals("5/80")
-    node(CreateListingScreenTags.DESCRIPTION_COUNTER).assertTextEquals("42/1000")
+    node(CreateListingScreenTags.TITLE_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 5, 80))
+    node(CreateListingScreenTags.DESCRIPTION_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 42, 1000))
   }
 
   @Test
@@ -443,8 +480,10 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TITLE_FIELD).performTextInput("   Drill")
     node(CreateListingScreenTags.DESCRIPTION_FIELD).performTextInput("  Works well")
 
-    node(CreateListingScreenTags.TITLE_COUNTER).assertTextEquals("5/80")
-    node(CreateListingScreenTags.DESCRIPTION_COUNTER).assertTextEquals("10/1000")
+    node(CreateListingScreenTags.TITLE_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 5, 80))
+    node(CreateListingScreenTags.DESCRIPTION_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 10, 1000))
   }
 
   @Test
@@ -454,8 +493,10 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TITLE_FIELD).performTextInput("t".repeat(100))
     node(CreateListingScreenTags.DESCRIPTION_FIELD).performTextInput("d".repeat(1200))
 
-    node(CreateListingScreenTags.TITLE_COUNTER).assertTextEquals("80/80")
-    node(CreateListingScreenTags.DESCRIPTION_COUNTER).assertTextEquals("1000/1000")
+    node(CreateListingScreenTags.TITLE_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 80, 80))
+    node(CreateListingScreenTags.DESCRIPTION_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 1000, 1000))
     node(CreateListingScreenTags.TITLE_FIELD)
         .assert(
             SemanticsMatcher.expectValue(
@@ -482,7 +523,9 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
-    node(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled().assertTextContains("Creating…")
+    node(CreateListingScreenTags.CREATE_BUTTON)
+        .assertIsNotEnabled()
+        .assertTextContains(context.getString(R.string.listing_creating))
     node(CreateListingScreenTags.TAKE_PHOTO).performScrollTo().assertIsNotEnabled()
     node(CreateListingScreenTags.PHOTO_PICKER).performScrollTo().assertIsNotEnabled()
   }
@@ -589,8 +632,12 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.PHOTO_PICKER).assertDoesNotExist()
     node(CreateListingScreenTags.photo(0)).assertIsDisplayed()
     node(CreateListingScreenTags.photo(1)).assertIsDisplayed()
-    composeTestRule.onNodeWithContentDescription("Photo 2").assertIsDisplayed()
-    composeTestRule.onNodeWithText("2/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.listing_photo_number, 2))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 2, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.ADD_PHOTO).performScrollTo().performClick()
     assertEquals(1, addClicks)
   }
@@ -768,7 +815,9 @@ class CreateListingScreenTest {
     // offscreen.
     node(CreateListingScreenTags.ADD_PHOTO).performScrollTo().performClick()
 
-    composeTestRule.onNodeWithText("3/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 3, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.photo(2)).assertExists()
     node(CreateListingScreenTags.photo(3)).assertDoesNotExist()
   }
@@ -782,7 +831,9 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.PHOTO_PICKER).performClick()
 
-    composeTestRule.onNodeWithText("$MAX_PHOTOS/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, MAX_PHOTOS, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.ADD_PHOTO).assertDoesNotExist()
   }
 
@@ -800,13 +851,17 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.PHOTO_PICKER).performClick()
     node(CreateListingScreenTags.ADD_PHOTO).performScrollTo().performClick()
-    composeTestRule.onNodeWithText("${MAX_PHOTOS - 1}/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, MAX_PHOTOS - 1, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.ADD_PHOTO).performScrollTo().performClick()
 
     assertTrue(registry.launched[0] is ActivityResultContracts.PickMultipleVisualMedia)
     assertTrue(registry.launched[1] is ActivityResultContracts.PickVisualMedia)
     assertTrue(registry.launched[2] is ActivityResultContracts.PickVisualMedia)
-    composeTestRule.onNodeWithText("$MAX_PHOTOS/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, MAX_PHOTOS, MAX_PHOTOS))
+        .assertIsDisplayed()
   }
 
   @Test
@@ -818,7 +873,9 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.PHOTO_PICKER).performClick()
     node(CreateListingScreenTags.removePhoto(0)).performClick()
 
-    composeTestRule.onNodeWithText("2/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 2, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.photo(2)).assertDoesNotExist()
   }
 
@@ -866,7 +923,9 @@ class CreateListingScreenTest {
     setContentWithPicker(registry, repository)
 
     node(CreateListingScreenTags.TAKE_PHOTO).performClick()
-    composeTestRule.onNodeWithText("1/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 1, MAX_PHOTOS))
+        .assertIsDisplayed()
     fillForm("Drill", "Works well", "5", "Tools")
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
@@ -887,7 +946,9 @@ class CreateListingScreenTest {
 
     assertTrue(registry.launched[0] is ActivityResultContracts.RequestPermission)
     assertTrue(registry.launched[1] is ActivityResultContracts.TakePicture)
-    composeTestRule.onNodeWithText("1/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 1, MAX_PHOTOS))
+        .assertIsDisplayed()
   }
 
   @Test
@@ -1076,7 +1137,9 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.TAKE_PHOTO).performClick()
     node(CreateListingScreenTags.CAMERA_PERMISSION_DIALOG).assertIsDisplayed()
-    composeTestRule.onNodeWithText("Camera access needed").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.camera_permission_title))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.CAMERA_PERMISSION_CANCEL).performClick()
 
     node(CreateListingScreenTags.CAMERA_PERMISSION_DIALOG).assertDoesNotExist()
@@ -1180,11 +1243,13 @@ class CreateListingScreenTest {
     // The thumbnail is decoded off the main thread, so wait for the image to appear.
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       composeTestRule
-          .onAllNodes(hasContentDescription("Photo 1"))
+          .onAllNodes(hasContentDescription(context.getString(R.string.listing_photo_number, 1)))
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
-    composeTestRule.onNodeWithContentDescription("Photo 1").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.listing_photo_number, 1))
+        .assertIsDisplayed()
   }
 
   /**

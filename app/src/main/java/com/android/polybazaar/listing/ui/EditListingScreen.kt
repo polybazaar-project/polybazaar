@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import androidx.activity.compose.BackHandler
@@ -230,7 +231,7 @@ private fun EditListingFooter(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     AuthSecondaryButton(
-        text = stringResource(R.string.edit_listing_cancel),
+        text = stringResource(R.string.common_cancel),
         onClick = onCancel,
         // Leaving during the save would cancel it, see EditListingScreen.
         enabled = !uiState.isSaving,
