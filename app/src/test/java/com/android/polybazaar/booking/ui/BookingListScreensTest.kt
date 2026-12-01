@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
@@ -615,5 +616,13 @@ class BookingListScreensTest {
     gate.complete(Unit)
     composeTestRule.waitUntil { viewModel.uiState.value.cancellingBookingIds.isEmpty() }
     composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCELLING).assertCountEquals(0)
+  }
+
+  @Test
+  fun everyConfirmationAction_hasItsOwnLabel() {
+    // Each action, the damage report (#32) included, names its own button.
+    val labels = ConfirmationAction.entries.map { it.labelRes }
+    assertEquals(labels.size, labels.toSet().size)
+    assertEquals(R.string.booking_report_damage, ConfirmationAction.REPORT_DAMAGE.labelRes)
   }
 }

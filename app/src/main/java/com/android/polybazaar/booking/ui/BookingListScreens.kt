@@ -490,14 +490,7 @@ private fun ConfirmationContent(
           !submitting &&
           !checking
   ) {
-    val label =
-        when (action) {
-          ConfirmationAction.NOTIFY_HANDOVER -> R.string.booking_notify_handover
-          ConfirmationAction.CONFIRM_HANDOVER -> R.string.booking_confirm_handover
-          ConfirmationAction.NOTIFY_RETURN -> R.string.booking_notify_return
-          ConfirmationAction.CONFIRM_RETURN -> R.string.booking_confirm_return
-          ConfirmationAction.REPORT_DAMAGE -> R.string.booking_report_damage
-        }
+    val label = action.labelRes
     Button(
         onClick = { onConfirm(action) },
         colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Accent),
@@ -513,6 +506,17 @@ private fun ConfirmationContent(
     }
   }
 }
+
+/** The button label of each confirmation action. */
+internal val ConfirmationAction.labelRes: Int
+  get() =
+      when (this) {
+        ConfirmationAction.NOTIFY_HANDOVER -> R.string.booking_notify_handover
+        ConfirmationAction.CONFIRM_HANDOVER -> R.string.booking_confirm_handover
+        ConfirmationAction.NOTIFY_RETURN -> R.string.booking_notify_return
+        ConfirmationAction.CONFIRM_RETURN -> R.string.booking_confirm_return
+        ConfirmationAction.REPORT_DAMAGE -> R.string.booking_report_damage
+      }
 
 private val BookingStatus.labelRes: Int
   get() =
