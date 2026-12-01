@@ -598,7 +598,9 @@ class BookingListScreensTest {
     val repository = FakeBookingRepository()
     repository.renterBookings = listOf(booking("a"))
     val viewModel = BookingViewModel(repository)
-    composeTestRule.setContent { RenterBookingsScreen(viewModel = viewModel, onBack = {}) }
+    composeTestRule.setContent {
+      RenterBookingsScreen(viewModel = viewModel, onBack = {}, onRateLender = {})
+    }
     composeTestRule.waitUntil { viewModel.uiState.value.bookings.isNotEmpty() }
 
     composeTestRule.onNodeWithTag(BookingListScreenTags.CANCEL_BUTTON).performClick()
@@ -623,7 +625,9 @@ class BookingListScreensTest {
     val gate = CompletableDeferred<Unit>()
     repository.renterBookings = listOf(booking("a"))
     val viewModel = BookingViewModel(repository)
-    composeTestRule.setContent { RenterBookingsScreen(viewModel = viewModel, onBack = {}) }
+    composeTestRule.setContent {
+      RenterBookingsScreen(viewModel = viewModel, onBack = {}, onRateLender = {})
+    }
     composeTestRule.waitUntil { viewModel.uiState.value.bookings.isNotEmpty() }
     repository.pendingCancel = gate
 

@@ -45,6 +45,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -528,13 +529,7 @@ fun AppNavHost(
           RenterBookingsScreen(
               viewModel = bookingViewModel,
               onBack = dropUnlessResumed { navController.popBackStack() },
-              // Like dropUnlessResumed, which takes no argument: a second tap while the list
-              // leaves opens no second review screen.
-              onRateLender = { bookingId ->
-                if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                  navController.navigate(Routes.writeReview(bookingId)) { launchSingleTop = true }
-                }
-              },
+              onRateLender = { bookingId -> navController.openReview(from = entry, bookingId) },
           )
         }
         composable(
@@ -542,13 +537,27 @@ fun AppNavHost(
             arguments = listOf(navArgument(Routes.BOOKING_ID) { type = NavType.StringType }),
         ) { entry ->
           val bookingId = entry.arguments?.getString(Routes.BOOKING_ID) ?: return@composable
-          WriteReviewDestination(
-              bookingId = bookingId,
-              reviewRepository = reviewRepository,
-              bookingRepository = bookingRepository,
-              authRepository = authRepository,
-              profileRepository = profileRepository,
-              listingRepository = listingRepository,
+          val reviewViewModel: WriteReviewViewModel =
+              viewModel(
+                  key = bookingId,
+                  factory =
+                      viewModelFactory {
+                        initializer {
+                          WriteReviewViewModel(
+                              bookingId = bookingId,
+                              reviewRepository = reviewRepository,
+                              bookingRepository = bookingRepository,
+                              authRepository = authRepository,
+                              profileRepository = profileRepository,
+                              listingRepository = listingRepository,
+                          )
+                        }
+                      },
+              )
+          // Opened from "My bookings", so the renter always reviews the lender here.
+          WriteReviewScreen(
+              viewModel = reviewViewModel,
+              reviewingLender = true,
               onBack = dropUnlessResumed { navController.popBackStack() },
           )
         }
@@ -879,6 +888,17 @@ private fun NavHostController.openConversation(listingId: String, renterUid: Str
   if (!popBackStack(route, inclusive = false)) navigate(route) { launchSingleTop = true }
 }
 
+/**
+ * Opens the review of the booking [bookingId] from the list [from], only while that list is resumed
+ * (like `dropUnlessResumed`, which takes no argument): a second tap while the list leaves opens no
+ * second review screen.
+ */
+private fun NavHostController.openReview(from: NavBackStackEntry, bookingId: String) {
+  if (from.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+    navigate(Routes.writeReview(bookingId)) { launchSingleTop = true }
+  }
+}
+
 private fun NavHostController.navigateToTab(route: String) {
   if (currentBackStackEntry?.destination?.route == route) return
   navigate(route) {
@@ -974,40 +994,6 @@ private fun SendQueuedPhotosWhenOnline(
       )
   val senderUid = user?.takeIf { it.isEmailVerified }?.uid
   LaunchedEffect(senderUid) { photoSender.setSignedInUser(senderUid) }
-}
-
-/**
- * The review screen of the booking [bookingId], opened by its renter from "My bookings": the renter
- * always reviews the lender here.
- */
-@Composable
-private fun WriteReviewDestination(
-    bookingId: String,
-    reviewRepository: ReviewRepository,
-    bookingRepository: BookingRepository,
-    authRepository: AuthRepository,
-    profileRepository: ProfileRepository,
-    listingRepository: ListingRepository,
-    onBack: () -> Unit,
-) {
-  val viewModel: WriteReviewViewModel =
-      viewModel(
-          key = bookingId,
-          factory =
-              viewModelFactory {
-                initializer {
-                  WriteReviewViewModel(
-                      bookingId = bookingId,
-                      reviewRepository = reviewRepository,
-                      bookingRepository = bookingRepository,
-                      authRepository = authRepository,
-                      profileRepository = profileRepository,
-                      listingRepository = listingRepository,
-                  )
-                }
-              },
-      )
-  WriteReviewScreen(viewModel = viewModel, reviewingLender = true, onBack = onBack)
 }
 
 @Composable

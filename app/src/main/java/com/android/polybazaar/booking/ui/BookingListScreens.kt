@@ -90,7 +90,7 @@ object BookingListScreenTags {
 fun RenterBookingsScreen(
     viewModel: BookingViewModel,
     onBack: () -> Unit,
-    onRateLender: (String) -> Unit = {},
+    onRateLender: (String) -> Unit,
 ) {
   val uiState by viewModel.uiState.collectAsState()
   DisposableEffect(viewModel) {
@@ -610,43 +610,20 @@ private val BookingStatus.labelRes: Int
         BookingStatus.DECLINED -> R.string.bookings_status_declined
       }
 
-/**
- * Five bookings for the IDE preview: one being cancelled, and two completed, one reviewed and one
- * not.
- */
+/** Three bookings, one being cancelled, for the IDE preview. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
 private fun BookingListContentPreview() {
   fun day(d: Int) = LocalDate.of(2026, 11, d)
-  fun completed(id: String, day: LocalDate) =
-      Booking(
-          "l",
-          "renter",
-          "lender",
-          setOf(day),
-          BookingStatus.CONFIRMED,
-          id = id,
-          handoverNotified = true,
-          renterHandoverConfirmed = true,
-          returnNotified = true,
-          lenderReturnConfirmed = true,
-      )
   val bookings =
       listOf(
           Booking("l", "renter", "lender", setOf(day(13), day(14), day(15)), id = "a"),
           Booking("l", "renter", "lender", setOf(day(28)), BookingStatus.CONFIRMED, id = "b"),
           Booking("l", "renter", "lender", setOf(day(2)), BookingStatus.CANCELLED, id = "c"),
-          completed(id = "d", day = day(5)),
-          completed(id = "e", day = day(6)),
       )
   BookingListContent(
       title = "My bookings",
-      uiState =
-          BookingUiState(
-              bookings = bookings,
-              cancellingBookingIds = setOf("a"),
-              reviewedBookingIds = setOf("e"),
-          ),
+      uiState = BookingUiState(bookings = bookings, cancellingBookingIds = setOf("a")),
       onBack = {},
       onRetry = {},
       onCancel = {},
