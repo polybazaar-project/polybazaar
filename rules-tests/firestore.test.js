@@ -380,11 +380,18 @@ describe("listings", () => {
       lenderUid: ALICE,
       days: [day0, day0 + 1, day0 + 2],
       status: "REQUESTED",
+      // The item's refund value (itemListing's 100), agreed when requesting it (#32).
+      agreedCompensation: 100,
       ...overrides,
     });
     // Inclusive range of epoch days, stored like a listing's availableDates.
     const days = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
     const offering = (availableDates, overrides = {}) => itemListing({ availableDates, ...overrides });
+    /** assertFails, naming the [label] case when the write was accepted. */
+    const refusedBooking = (label, write) =>
+      assertFails(write).catch((error) => {
+        throw new Error(`${label}: ${error.message}`);
+      });
 
     test("a verified renter can request a booking for an existing listing", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 2)));
@@ -392,6 +399,27 @@ describe("listings", () => {
       await assertFails(setDoc(doc(unverified(BOB), "bookings/b2"), booking()));
       await assertFails(setDoc(doc(outsider(BOB), "bookings/b3"), booking()));
       await assertFails(setDoc(doc(signedOut(), "bookings/b4"), booking()));
+    });
+
+    test("an item's booking keeps the listing's refund value as the agreed compensation", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 2)));
+      const db = verified(BOB);
+      const { agreedCompensation, ...withoutAmount } = booking();
+      await refusedBooking("no agreed compensation", setDoc(doc(db, "bookings/b1"), withoutAmount));
+      await refusedBooking("a lower amount", setDoc(doc(db, "bookings/b2"), booking({ agreedCompensation: 1 })));
+      await refusedBooking("a text amount", setDoc(doc(db, "bookings/b3"), booking({ agreedCompensation: "100" })));
+      await assertSucceeds(setDoc(doc(db, "bookings/b4"), booking()));
+    });
+
+    test("a service's booking has no agreed compensation", async () => {
+      await seed("listings/s1", serviceListing({ availableDates: days(day0, day0 + 2) }));
+      const db = verified(BOB);
+      const { agreedCompensation, ...serviceBooking } = booking({ listingId: "s1" });
+      await refusedBooking(
+        "an amount on a service",
+        setDoc(doc(db, "bookings/b1"), booking({ listingId: "s1", agreedCompensation: 100 })),
+      );
+      await assertSucceeds(setDoc(doc(db, "bookings/b2"), serviceBooking));
     });
 
     test("the renter and lender must match the authenticated user and listing owner", async () => {
