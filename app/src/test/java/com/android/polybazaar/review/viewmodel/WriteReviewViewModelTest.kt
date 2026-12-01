@@ -447,6 +447,58 @@ class WriteReviewViewModelTest {
     assertEquals(1, listings.getListingCalls)
   }
 
+  @Test
+  fun aHeaderThatFailed_isLoadedAgain_byTheNextLoad() {
+    profiles.failingUids += lender.uid
+    listings.allListings = emptyList()
+    val viewModel = reviewableViewModel()
+    assertNull(viewModel.uiState.value.subjectName)
+    assertNull(viewModel.uiState.value.listingTitle)
+
+    profiles.failingUids.clear()
+    listings.allListings = listOf(drill)
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals("Leo", state.subjectName)
+    assertNotNull(state.subjectPhoto)
+    assertEquals("Bosch drill set", state.listingTitle)
+    assertNull(state.error)
+  }
+
+  @Test
+  fun aPhotoThatFailed_isLoadedAgain_byTheNextLoad() {
+    profiles.failingPhotoPaths += "photos/leo"
+    val viewModel = reviewableViewModel()
+    assertNull(viewModel.uiState.value.subjectPhoto)
+
+    profiles.failingPhotoPaths.clear()
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNotNull(viewModel.uiState.value.subjectPhoto)
+    assertEquals(mapOf("photos/leo" to 2), profiles.photoLoads)
+  }
+
+  @Test
+  fun loadingAgain_whileTheHeaderIsLoading_doesNotStartItTwice() {
+    profiles.gate = CompletableDeferred()
+    listings.gate = CompletableDeferred()
+    val viewModel = reviewableViewModel()
+
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+    profiles.gate?.complete(Unit)
+    listings.gate?.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals("Leo", viewModel.uiState.value.subjectName)
+    assertEquals("Bosch drill set", viewModel.uiState.value.listingTitle)
+    assertEquals(mapOf(lender.uid to 1), profiles.lookups)
+    assertEquals(1, listings.getListingCalls)
+  }
+
   // Rating and comment
 
   /** The ViewModel with a completed booking of the renter loaded. */

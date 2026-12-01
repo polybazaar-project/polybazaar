@@ -17,6 +17,7 @@ import com.android.polybazaar.review.model.ReviewRepository
 import com.android.polybazaar.review.model.ReviewRules
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -113,10 +114,15 @@ class WriteReviewViewModel(
    */
   private var viewer: User? = null
 
-  /**
-   * Whether [loadHeader] has run, so that a Retry of the booking does not load the header again.
-   */
-  private var headerRequested = false
+  /** Whether the reviewed party's name and photo were read, so a Retry does not read them again. */
+  private var subjectLoaded = false
+
+  /** Whether the listing's title was read, so a Retry does not read it again. */
+  private var listingLoaded = false
+
+  /** The reads of the header still running, so a Retry meanwhile does not start them twice. */
+  private var subjectJob: Job? = null
+  private var listingJob: Job? = null
 
   init {
     load()
@@ -144,10 +150,7 @@ class WriteReviewViewModel(
         val reviewable = ReviewRules.canReview(booking, viewer.uid)
         _uiState.update { it.copy(booking = booking, isNotReviewable = !reviewable) }
         val subjectUid = ReviewRules.subjectOf(booking, viewer.uid)
-        if (reviewable && subjectUid != null && !headerRequested) {
-          headerRequested = true
-          loadHeader(booking, subjectUid)
-        }
+        if (reviewable && subjectUid != null) loadHeader(booking, subjectUid)
       } catch (exception: Exception) {
         // Cancellation means the screen was closed: it is not an error to show.
         if (exception is CancellationException) throw exception
@@ -225,20 +228,39 @@ class WriteReviewViewModel(
 
   /**
    * Loads who and what is reviewed: [subjectUid]'s username and photo, and the listing's title.
-   * Each piece that fails stays null without an error: the header is not needed to send.
+   * Each piece that fails stays null without an error, as the header is not needed to send, and is
+   * read again by the next successful [load]. A piece already read or still being read is skipped.
    */
   private fun loadHeader(booking: Booking, subjectUid: String) {
-    viewModelScope.launch {
-      val subject = orNull { profileRepository.observeProfile(subjectUid).first() }
-      _uiState.update { it.copy(subjectName = subject?.username) }
-      val photoPath = subject?.photoPath ?: return@launch
-      val photo = orNull { profileRepository.loadProfilePhoto(photoPath) }
-      _uiState.update { it.copy(subjectPhoto = photo) }
+    if (!subjectLoaded && subjectJob?.isActive != true) {
+      subjectJob = viewModelScope.launch { subjectLoaded = loadSubject(subjectUid) }
     }
-    viewModelScope.launch {
-      val listing = orNull { listingRepository.getListing(booking.listingId).getOrNull() }
-      _uiState.update { it.copy(listingTitle = listing?.title) }
+    if (!listingLoaded && listingJob?.isActive != true) {
+      listingJob = viewModelScope.launch { listingLoaded = loadListingTitle(booking.listingId) }
     }
+  }
+
+  /** Shows [subjectUid]'s username and photo; false when one of them could not be read. */
+  private suspend fun loadSubject(subjectUid: String): Boolean {
+    val subject =
+        try {
+          profileRepository.observeProfile(subjectUid).first()
+        } catch (exception: Exception) {
+          if (exception is CancellationException) throw exception
+          return false
+        }
+    _uiState.update { it.copy(subjectName = subject?.username) }
+    val photoPath = subject?.photoPath ?: return true
+    val photo = orNull { profileRepository.loadProfilePhoto(photoPath) } ?: return false
+    _uiState.update { it.copy(subjectPhoto = photo) }
+    return true
+  }
+
+  /** Shows the title of the listing [listingId]; false when it could not be read. */
+  private suspend fun loadListingTitle(listingId: String): Boolean {
+    val listing = orNull { listingRepository.getListing(listingId).getOrThrow() } ?: return false
+    _uiState.update { it.copy(listingTitle = listing.title) }
+    return true
   }
 
   /** The result of [block], or null when it fails; cancellation still cancels. */
