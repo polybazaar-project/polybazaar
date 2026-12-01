@@ -903,6 +903,23 @@ class ListingFormViewModelTest {
   }
 
   @Test
+  fun edit_savedOnline_isSentWithTheListingAsLoaded_thenWithTheListingAsSaved() = runTest {
+    // The repository keeps the days offered since the base, for example given back by a cancel.
+    val editViewModel = editForm()
+    val saved = storedItem.copy(price = 15.0)
+    repository.result = saved
+    editViewModel.updatePrice("15")
+
+    editViewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    editViewModel.updatePrice("16")
+    editViewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(storedItem, saved), repository.updateBases)
+  }
+
+  @Test
   fun edit_storedPhotosCannotBeRemovedWhileSaving() = runTest {
     val editViewModel = editForm()
     repository.pendingResult = CompletableDeferred()
@@ -1089,6 +1106,7 @@ class ListingFormViewModelTest {
     var pendingLoad: CompletableDeferred<Unit>? = null
     var getListingCalls = 0
     val updatedListings = mutableListOf<Listing>()
+    val updateBases = mutableListOf<Listing?>()
 
     override suspend fun getListing(listingId: String): Result<Listing> {
       getListingCalls++
@@ -1101,8 +1119,9 @@ class ListingFormViewModelTest {
 
     override fun observeListing(listingId: String): Flow<ObservedListing> = error("Not used here")
 
-    override suspend fun updateListing(listing: Listing): Listing {
+    override suspend fun updateListing(listing: Listing, base: Listing?): Listing {
       updatedListings += listing
+      updateBases += base
       calls++
       failure?.let { throw it }
       return pendingResult?.await() ?: requireNotNull(result) { "Set a result before saving" }

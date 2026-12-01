@@ -565,8 +565,12 @@ class ListingFormViewModel(
           return@launch
         }
         val savedListing =
-            if (state.isEditing) listingRepository.updateListing(listing)
+            // The edit's base keeps the days offered since the form loaded, for example given back
+            // by a cancelled booking (#399).
+            if (state.isEditing) listingRepository.updateListing(listing, base = loadedListing)
             else listingRepository.createListing(listing)
+        // The base of the next save from this form.
+        if (state.isEditing) loadedListing = savedListing
         // Uploaded, so the camera photos are no longer needed on the phone.
         listing.images.forEach(photoStorage::delete)
         // A fresh form, so coming back to it cannot create the same listing twice. An edit form

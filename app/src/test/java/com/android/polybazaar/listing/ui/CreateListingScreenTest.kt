@@ -1144,7 +1144,8 @@ class CreateListingScreenTest {
 
     override fun observeListing(listingId: String): Flow<ObservedListing> = error("Not used here")
 
-    override suspend fun updateListing(listing: Listing): Listing = error("Not used here")
+    override suspend fun updateListing(listing: Listing, base: Listing?): Listing =
+        error("Not used here")
 
     override suspend fun deleteListing(listingId: String): Result<Unit> = error("Not used here")
 

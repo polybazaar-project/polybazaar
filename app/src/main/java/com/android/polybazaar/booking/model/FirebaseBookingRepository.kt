@@ -231,11 +231,10 @@ class FirebaseBookingRepository(
         )
         .commit()
         .addOnFailureListener(Executor { it.run() }) {
-          if (
-              (it as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.NOT_FOUND
-          ) {
-            // The listing was deleted: there are no days to give back, and the rules then let the
-            // status change alone. A missing booking fails this write too, and is reported.
+          if ((it as? FirebaseFirestoreException)?.code in STATUS_ONLY_CANCEL_CODES) {
+            // The listing was deleted, or recreated under its id by someone else, so it has no
+            // days to give back; or the other party cancelled first. The rules then let the status
+            // change alone, and refuse it otherwise: that refusal is the one reported.
             queueStatus(booking.id, BookingStatus.CANCELLED, onWriteFailure)
           } else {
             logWriteFailure(it)
@@ -450,6 +449,13 @@ class FirebaseBookingRepository(
     const val LISTINGS = "listings"
     const val AVAILABLE_DATES = "availableDates"
     const val BOOKED_DATES = "bookedDates"
+
+    /** Refusals of a confirmed booking's cancel after which the status alone is tried (#399). */
+    private val STATUS_ONLY_CANCEL_CODES =
+        setOf(
+            FirebaseFirestoreException.Code.NOT_FOUND,
+            FirebaseFirestoreException.Code.PERMISSION_DENIED,
+        )
 
     /** The booking whose days the last booking write on a listing moved, for the rules (#399). */
     const val BOOKING_ID = "bookingId"

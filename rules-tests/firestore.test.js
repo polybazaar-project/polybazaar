@@ -840,6 +840,32 @@ describe("listings", () => {
         await assertFails(cancelConfirmed(verified(BOB), "elsewhere", [day0, day0 + 1]));
       });
 
+      test("a listing recreated under the same id by someone else gets no days from the old booking", async () => {
+        // Clients choose listing ids, so Eve can recreate l1 once Alice deleted it.
+        await env.withSecurityRulesDisabled((context) => deleteDoc(doc(context.firestore(), "listings/l1")));
+        await seed("listings/l1", offering(days(day0 + 2, day0 + 5), { ownerUid: EVE }));
+
+        await assertFails(cancelConfirmed(verified(BOB), "b1", [day0, day0 + 1]));
+        await assertFails(cancelConfirmed(verified(ALICE), "b1", [day0, day0 + 1]));
+        assert.deepEqual((await listingOf(verified(EVE))).availableDates, days(day0 + 2, day0 + 5));
+        // The booking is cancelled as on a deleted listing, without moving any day.
+        await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/b1"), { status: "CANCELLED" }));
+      });
+
+      test("a cancel may give back days past the offered limit, and the owner can still pause", async () => {
+        // A full year is offered besides the two booked days.
+        await seed("listings/l1", offering(days(day0 + 2, day0 + 367), { bookedDates: [day0, day0 + 1], bookingId: "b1" }));
+        const db = verified(ALICE);
+
+        await assertSucceeds(cancelConfirmed(verified(BOB), "b1", [day0, day0 + 1]));
+        assert.equal((await listingOf(db)).availableDates.length, 368);
+
+        await assertSucceeds(updateDoc(doc(db, "listings/l1"), { paused: true }));
+        // Changing the offered days still has to respect the limit.
+        await assertFails(updateDoc(doc(db, "listings/l1"), { availableDates: days(day0 + 1, day0 + 367) }));
+        await assertSucceeds(updateDoc(doc(db, "listings/l1"), { availableDates: days(day0, day0 + 365) }));
+      });
+
       test("past booked days never stop the owner editing or pausing a busy listing", async () => {
         // More booked days than a listing may offer: they only ever accumulate.
         const past = days(day0 - 500, day0 - 101);

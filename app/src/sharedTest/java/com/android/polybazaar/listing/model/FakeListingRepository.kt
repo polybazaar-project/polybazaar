@@ -90,6 +90,8 @@ class FakeListingRepository(
 
   /** The listings passed to [updateListing], in order. */
   val updatedListings = mutableListOf<Listing>()
+  /** The base each [updateListing] call was given, in order. */
+  val updateBases = mutableListOf<Listing?>()
 
   /** The ids passed to [deleteListing], in order. */
   val deletedListingIds = mutableListOf<String>()
@@ -186,13 +188,19 @@ class FakeListingRepository(
   }
 
   /** Stores the new photos under fake paths after the kept ones, like the real repository. */
-  override suspend fun updateListing(listing: Listing): Listing {
+  override suspend fun updateListing(listing: Listing, base: Listing?): Listing {
     answer(Unit).getOrThrow()
     updatedListings += listing
+    updateBases += base
     val newPaths = listing.images.indices.map { "fake/${listing.listingId}/new-$it" }
-    // As the real repository: the stored booked days stay, and are never offered again.
-    val booked = allListings.find { it.listingId == listing.listingId }?.bookedDates.orEmpty()
-    val edited = listing.withDates(listing.availableDates - booked, booked)
+    // As the real repository: the stored booked days stay, and are never offered again, and days
+    // offered since base stay offered.
+    val stored = allListings.find { it.listingId == listing.listingId }
+    val booked = stored?.bookedDates.orEmpty()
+    val offeredSince =
+        if (stored != null && base != null) stored.availableDates - base.availableDates
+        else emptySet()
+    val edited = listing.withDates(listing.availableDates + offeredSince - booked, booked)
     val saved =
         when (edited) {
           is ServiceListing ->

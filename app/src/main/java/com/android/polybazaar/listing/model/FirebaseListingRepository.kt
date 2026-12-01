@@ -89,20 +89,22 @@ class FirebaseListingRepository(
     }
   }
 
-  override suspend fun updateListing(listing: Listing): Listing {
+  override suspend fun updateListing(listing: Listing, base: Listing?): Listing {
     val ownerUid = auth.currentUser?.uid ?: throw unauthenticated()
     val listingId =
         listing.listingId ?: throw IllegalArgumentException("Only a saved listing can be updated")
     ListingRules.errorFor(listing)?.let { throw IllegalArgumentException(it) }
     val document = firestore.collection(LISTINGS_COLLECTION).document(listingId)
 
-    return update(listing, ownerUid, document, document.get().await())
+    return update(listing, ownerUid, document, document.get().await(), base = base)
   }
 
   /**
    * Saves [listing] over [document], whose stored version is [stored]. With [expected], the write
    * is made only if the listing, as written, is still [expected] at that moment: checked and
-   * written in one transaction, so a change made elsewhere meanwhile is never overwritten.
+   * written in one transaction, so a change made elsewhere meanwhile is never overwritten. With
+   * [base], the days offered on [stored] but not on [base] stay offered, see
+   * [ListingRepository.updateListing].
    */
   private suspend fun update(
       listing: Listing,
@@ -110,6 +112,7 @@ class FirebaseListingRepository(
       document: DocumentReference,
       stored: DocumentSnapshot,
       expected: Map<String, Any>? = null,
+      base: Listing? = null,
   ): Listing {
     val listingId = document.id
     // The stored version says which photos exist, rather than trusting the caller. Checked here
@@ -128,7 +131,9 @@ class FirebaseListingRepository(
     // Booked days are never offered again (#399): a form opened before an accept still holds them,
     // and the rules would refuse the whole edit. The edit does not write the booked days either.
     val storedBooked = stored.bookedDates()
-    val edited = listing.withDates(listing.availableDates - storedBooked, storedBooked)
+    val offeredSince = base?.let { stored.availableDates() - it.availableDates }.orEmpty()
+    val edited =
+        listing.withDates(listing.availableDates + offeredSince - storedBooked, storedBooked)
     val keptPaths = listing.imagePaths
     require(storedPaths.containsAll(keptPaths) && keptPaths.distinct() == keptPaths) {
       "Only the listing's own photos can be kept, each once"

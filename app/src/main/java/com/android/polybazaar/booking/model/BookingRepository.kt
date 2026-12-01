@@ -46,8 +46,9 @@ interface BookingRepository {
    * Queues the cancellation of [booking] without waiting for server confirmation; offline, the
    * write stays queued until the connection returns. Cancelling a confirmed booking gives its days
    * back to the listing in the same write (#399), whoever cancels it; on a listing deleted since,
-   * only its status changes. If the server later rejects it, for example because the booking is no
-   * longer requested or confirmed, the failure reaches [onWriteFailure].
+   * or recreated under its id by someone else, only its status changes. If the server later rejects
+   * it, for example because the booking is no longer requested or confirmed, the failure reaches
+   * [onWriteFailure].
    *
    * @param booking the booking as last read: its status decides whether days are given back.
    * @param onWriteFailure receives a write failure that arrives after local queuing.

@@ -735,33 +735,45 @@ class FirebaseBookingRepositoryTest {
   @Test
   fun cancelBookingOfAConfirmedBooking_onADeletedListing_cancelsItWithoutGivingDaysBack() =
       runTest {
-        val batch = mock<WriteBatch>()
-        whenever(firestore.batch()).thenReturn(batch)
-        whenever(batch.update(any<DocumentReference>(), any<String>(), any())).thenReturn(batch)
-        whenever(batch.update(any<DocumentReference>(), any<Map<String, Any>>())).thenReturn(batch)
-        val batchWrite = TaskCompletionSource<Void>()
-        whenever(batch.commit()).thenReturn(batchWrite.task)
-        val statusWrite = TaskCompletionSource<Void>()
-        whenever(document.update("status", "CANCELLED")).thenReturn(statusWrite.task)
-        val listings = mock<CollectionReference>()
-        whenever(firestore.collection("listings")).thenReturn(listings)
-        whenever(listings.document("listing")).thenReturn(mock<DocumentReference>())
-        var reported: Exception? = null
-
-        repository.cancelBooking(waiting.copy(status = BookingStatus.CONFIRMED)) { reported = it }
-        verify(document, never()).update("status", "CANCELLED")
         // The listing is gone, so its update fails the whole batch.
-        batchWrite.setException(
-            FirebaseFirestoreException("no listing", FirebaseFirestoreException.Code.NOT_FOUND)
-        )
-
-        verify(document).update("status", "CANCELLED")
-        assertNull(reported)
-        // A refusal of the status alone still reaches the caller.
-        val refused = IllegalStateException("refused")
-        statusWrite.setException(refused)
-        assertSame(refused, reported)
+        cancelConfirmedRefusedWith(FirebaseFirestoreException.Code.NOT_FOUND)
       }
+
+  @Test
+  fun cancelBookingOfAConfirmedBooking_refusedByTheRules_triesTheStatusAlone() = runTest {
+    // For example a listing recreated under the same id by someone else, or a booking the other
+    // party cancelled first: the rules then let the status alone change.
+    cancelConfirmedRefusedWith(FirebaseFirestoreException.Code.PERMISSION_DENIED)
+  }
+
+  /**
+   * Cancels a confirmed booking whose batch the server refuses with [code], and checks that the
+   * status alone is then queued, and that only its own refusal reaches the caller.
+   */
+  private suspend fun cancelConfirmedRefusedWith(code: FirebaseFirestoreException.Code) {
+    val batch = mock<WriteBatch>()
+    whenever(firestore.batch()).thenReturn(batch)
+    whenever(batch.update(any<DocumentReference>(), any<String>(), any())).thenReturn(batch)
+    whenever(batch.update(any<DocumentReference>(), any<Map<String, Any>>())).thenReturn(batch)
+    val batchWrite = TaskCompletionSource<Void>()
+    whenever(batch.commit()).thenReturn(batchWrite.task)
+    val statusWrite = TaskCompletionSource<Void>()
+    whenever(document.update("status", "CANCELLED")).thenReturn(statusWrite.task)
+    val listings = mock<CollectionReference>()
+    whenever(firestore.collection("listings")).thenReturn(listings)
+    whenever(listings.document("listing")).thenReturn(mock<DocumentReference>())
+    var reported: Exception? = null
+
+    repository.cancelBooking(waiting.copy(status = BookingStatus.CONFIRMED)) { reported = it }
+    verify(document, never()).update("status", "CANCELLED")
+    batchWrite.setException(FirebaseFirestoreException("refused", code))
+
+    verify(document).update("status", "CANCELLED")
+    assertNull(reported)
+    val refused = IllegalStateException("refused")
+    statusWrite.setException(refused)
+    assertSame(refused, reported)
+  }
 
   /** The epoch days an arrayUnion or arrayRemove holds; the SDK keeps them package-private. */
   private fun fieldValueElements(value: Any): List<Long> =

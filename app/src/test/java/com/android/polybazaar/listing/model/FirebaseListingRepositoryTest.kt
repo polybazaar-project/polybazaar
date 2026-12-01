@@ -494,6 +494,35 @@ class FirebaseListingRepositoryTest {
   }
 
   @Test
+  fun updateListing_keepsTheDaysOfferedSinceTheFormLoaded_andDropsThoseTheOwnerRemoved() = runTest {
+    // The form loaded the listing offering 20770 and 20771, with 20772 booked. A cancel then gave
+    // 20772 back; the owner removed 20771 and added 20773.
+    givenStoredListing(itemFields + ("availableDates" to listOf(20770L, 20771L, 20772L)))
+    whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    fun drill(vararg days: Long) =
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            "Bosch drill set",
+            "With bits",
+            refundValue = 120.0,
+            listingId = listingId,
+            availableDates = days.mapTo(mutableSetOf()) { LocalDate.ofEpochDay(it) },
+        )
+    val loaded = drill(20770, 20771).copy(bookedDates = setOf(LocalDate.ofEpochDay(20772)))
+
+    val saved = repository.updateListing(drill(20770, 20773), base = loaded)
+
+    val written = argumentCaptor<Map<String, Any>>()
+    verify(document).update(written.capture())
+    assertEquals(listOf(20770L, 20772L, 20773L), written.firstValue["availableDates"])
+    assertEquals(
+        setOf(20770L, 20772L, 20773L).mapTo(mutableSetOf()) { LocalDate.ofEpochDay(it) },
+        saved.availableDates,
+    )
+  }
+
+  @Test
   fun getAllListings_readsTheBookedDays_absentOnOlderListings() = runTest {
     givenAllListings(
         listingDocument("booked", itemFields + ("bookedDates" to listOf(20771L))),
