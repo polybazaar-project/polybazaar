@@ -564,13 +564,7 @@ class ListingFormViewModel(
           keepForSync(state, listing)
           return@launch
         }
-        val savedListing =
-            // The edit's base keeps the days offered since the form loaded, for example given back
-            // by a cancelled booking (#399).
-            if (state.isEditing) listingRepository.updateListing(listing, base = loadedListing)
-            else listingRepository.createListing(listing)
-        // The base of the next save from this form.
-        if (state.isEditing) loadedListing = savedListing
+        val savedListing = saveOnline(state, listing)
         // Uploaded, so the camera photos are no longer needed on the phone.
         listing.images.forEach(photoStorage::delete)
         // A fresh form, so coming back to it cannot create the same listing twice. An edit form
@@ -590,6 +584,16 @@ class ListingFormViewModel(
       }
     }
   }
+
+  /**
+   * Creates [listing], or saves the edit with the listing as loaded as its base, which keeps the
+   * days offered since, for example given back by a cancelled booking (#399). The saved edit is the
+   * base of the next save from this form.
+   */
+  private suspend fun saveOnline(state: ListingFormUiState, listing: Listing): Listing =
+      if (!state.isEditing) listingRepository.createListing(listing)
+      else
+          listingRepository.updateListing(listing, base = loadedListing).also { loadedListing = it }
 
   fun clearSavedListing() = updateState { it.copy(savedListing = null) }
 
