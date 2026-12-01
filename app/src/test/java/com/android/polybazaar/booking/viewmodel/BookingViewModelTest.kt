@@ -473,6 +473,94 @@ class BookingViewModelTest {
     viewModel.stopObservingBookings()
   }
 
+  // ---- Damage reports (#32) ----
+
+  /** An item handed over and brought back, waiting for the lender to close the return. */
+  private val returned =
+      booking.copy(
+          id = "a",
+          status = BookingStatus.CONFIRMED,
+          handoverNotified = true,
+          renterHandoverConfirmed = true,
+          returnNotified = true,
+          agreedCompensation = 120.0,
+      )
+
+  private fun observedByLender(vararg bookings: Booking): BookingViewModel {
+    repository.listingBookings = bookings.toList()
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    return viewModel
+  }
+
+  @Test
+  fun reportDamage_sendsTheNote_andShowsItIsSaving() = runTest {
+    val viewModel = observedByLender(returned)
+
+    viewModel.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf("a" to "Scratched case"), repository.damageReports)
+    assertEquals(
+        ConfirmationAction.REPORT_DAMAGE,
+        viewModel.uiState.value.submittingConfirmations["a"],
+    )
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun reportDamage_isIgnored_forTheRenter_anEmptyNote_orABookingThatCantBeClaimed() = runTest {
+    val asLender = observedByLender(returned.copy(agreedCompensation = null))
+    asLender.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+    asLender.stopObservingBookings()
+
+    val stillOut = observedByLender(returned.copy(returnNotified = false))
+    stillOut.reportDamage("a", "Scratched case")
+    stillOut.reportDamage("a", "Dent")
+    testDispatcher.scheduler.runCurrent()
+    stillOut.stopObservingBookings()
+
+    val emptyNote = observedByLender(returned)
+    emptyNote.reportDamage("a", "   ")
+    testDispatcher.scheduler.runCurrent()
+    emptyNote.stopObservingBookings()
+
+    repository.renterBookings = listOf(returned)
+    val asRenter = BookingViewModel(repository)
+    asRenter.observeRenterBookings()
+    testDispatcher.scheduler.runCurrent()
+    asRenter.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+    asRenter.stopObservingBookings()
+
+    assertTrue(repository.damageReports.isEmpty())
+  }
+
+  @Test
+  fun reportDamage_thatFails_keepsTheNoteForTheRetry() = runTest {
+    repository.immediateConfirmationFailure = AppException(AppError.NETWORK)
+    val viewModel = observedByLender(returned)
+
+    viewModel.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(
+        ConfirmationFailure(ConfirmationAction.REPORT_DAMAGE, AppError.NETWORK),
+        viewModel.uiState.value.confirmationFailures["a"],
+    )
+    assertEquals("Scratched case", viewModel.uiState.value.damageNotes["a"])
+    assertTrue(viewModel.uiState.value.submittingConfirmations.isEmpty())
+
+    repository.immediateConfirmationFailure = null
+    viewModel.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(2, repository.damageReports.size)
+    assertTrue(viewModel.uiState.value.confirmationFailures.isEmpty())
+    viewModel.stopObservingBookings()
+  }
+
   @Test
   fun immediateConfirmationFailureCanBeRetried() = runTest {
     val handover = booking.copy(id = "a", status = BookingStatus.CONFIRMED, handoverNotified = true)
