@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.chat.ui
 
 import android.net.Uri
@@ -1584,7 +1585,7 @@ private fun Composer(
           Text(
               text =
                   stringResource(
-                      R.string.conversation_length_counter,
+                      R.string.common_count_format,
                       length,
                       ChatRules.MAX_MESSAGE_LENGTH,
                   ),

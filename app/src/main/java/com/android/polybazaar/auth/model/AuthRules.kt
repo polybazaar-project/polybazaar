@@ -1,5 +1,13 @@
 // Co-authored-by: Claude Code (Claude Sonnet 5.5, Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.model
+
+enum class UsernameValidationError {
+  SLASH,
+  RESERVED,
+  TOO_SHORT,
+  TOO_LONG,
+}
 
 /**
  * Validation rules for the sign-up and reset password fields, shared by the UI and the repository.
@@ -42,13 +50,24 @@ object AuthRules {
    * ID rules. A blank username has no error here; callers treat emptiness separately.
    */
   fun usernameError(username: String): String? {
+    return when (usernameValidationError(username)) {
+      UsernameValidationError.SLASH -> "Username cannot contain /"
+      UsernameValidationError.RESERVED -> "This username is not allowed"
+      UsernameValidationError.TOO_SHORT ->
+          "Username must be at least $MIN_USERNAME_LENGTH characters"
+      UsernameValidationError.TOO_LONG -> "Username must be at most $MAX_USERNAME_LENGTH characters"
+      null -> null
+    }
+  }
+
+  fun usernameValidationError(username: String): UsernameValidationError? {
     val id = normalizeUsername(username)
     return when {
-      id.contains('/') -> "Username cannot contain /"
-      id == "." || id == ".." || RESERVED_FIRESTORE_ID.matches(id) -> "This username is not allowed"
-      id.isNotEmpty() && id.length < MIN_USERNAME_LENGTH ->
-          "Username must be at least $MIN_USERNAME_LENGTH characters"
-      id.length > MAX_USERNAME_LENGTH -> "Username must be at most $MAX_USERNAME_LENGTH characters"
+      id.contains('/') -> UsernameValidationError.SLASH
+      id == "." || id == ".." || RESERVED_FIRESTORE_ID.matches(id) ->
+          UsernameValidationError.RESERVED
+      id.isNotEmpty() && id.length < MIN_USERNAME_LENGTH -> UsernameValidationError.TOO_SHORT
+      id.length > MAX_USERNAME_LENGTH -> UsernameValidationError.TOO_LONG
       else -> null
     }
   }

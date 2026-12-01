@@ -1,4 +1,5 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.browse.ui
 
@@ -369,7 +370,7 @@ internal fun chipLabel(category: ListingCategory): String =
     when (category) {
       ListingCategory.ITEM_OTHER -> stringResource(R.string.browse_category_other_items)
       ListingCategory.SERVICE_OTHER -> stringResource(R.string.browse_category_other_services)
-      else -> category.displayName
+      else -> stringResource(category.displayNameRes)
     }
 
 /**
@@ -472,7 +473,9 @@ internal fun ListingCard(
           overflow = TextOverflow.Ellipsis,
       )
       Text(
-          text = listOfNotNull(listing.category.displayName, listing.distance).joinToString(" · "),
+          text =
+              listOfNotNull(stringResource(listing.category.displayNameRes), listing.distance)
+                  .joinToString(" · "),
           color = AuthColors.TextSecondary,
           fontSize = 15.sp,
           maxLines = 1,
