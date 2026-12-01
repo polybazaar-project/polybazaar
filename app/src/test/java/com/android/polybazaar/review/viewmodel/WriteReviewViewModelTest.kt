@@ -177,6 +177,29 @@ class WriteReviewViewModelTest {
   }
 
   @Test
+  fun loading_offlineBeforeTheUserIsRead_isANetworkError_andLoadAgainFindsTheBooking() {
+    bookings.renterBookings = listOf(completedBooking())
+    var offline = true
+    val auth: AuthRepository = mock {
+      onBlocking { getCurrentUser() } doAnswer
+          {
+            if (offline) throw UnknownHostException() else renter
+          }
+    }
+    val viewModel = WriteReviewViewModel("b1", reviews, bookings, auth, profiles, listings)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.booking)
+
+    offline = false
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.error)
+    assertEquals(completedBooking(), viewModel.uiState.value.booking)
+  }
+
+  @Test
   fun isLoading_whileTheBookingsAreBeingRead() {
     bookings.renterBookings = listOf(completedBooking())
     bookings.pendingLoad = CompletableDeferred()

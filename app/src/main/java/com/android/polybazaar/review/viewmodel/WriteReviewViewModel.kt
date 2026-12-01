@@ -4,6 +4,8 @@ package com.android.polybazaar.review.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.AuthRepository
+import com.android.polybazaar.auth.model.NoSessionException
+import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.model.ViewerCache
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
@@ -95,7 +97,7 @@ class WriteReviewViewModel(
     private val bookingId: String,
     private val reviewRepository: ReviewRepository,
     private val bookingRepository: BookingRepository,
-    authRepository: AuthRepository,
+    private val authRepository: AuthRepository,
     private val profileRepository: ProfileRepository,
     private val listingRepository: ListingRepository,
 ) : ViewModel() {
@@ -103,8 +105,13 @@ class WriteReviewViewModel(
   private val _uiState = MutableStateFlow(WriteReviewUiState())
   val uiState: StateFlow<WriteReviewUiState> = _uiState.asStateFlow()
 
-  /** The signed-in user once read, kept for the rest of the screen's life. */
-  private val viewerCache = ViewerCache(authRepository)
+  /**
+   * The signed-in user once read, kept for the rest of the screen's life: every
+   * [AuthRepository.getCurrentUser] also writes their profile document. Not [ViewerCache], which
+   * returns null both when nobody is signed in and when the user can't be read offline; this screen
+   * shows a different error for each.
+   */
+  private var viewer: User? = null
 
   /**
    * Whether [loadHeader] has run, so that a Retry of the booking does not load the header again.
@@ -125,11 +132,7 @@ class WriteReviewViewModel(
     _uiState.update { it.copy(isLoading = true, error = null) }
     viewModelScope.launch {
       try {
-        val viewer = viewerCache.viewer()
-        if (viewer == null) {
-          _uiState.update { it.copy(error = AppError.UNAUTHENTICATED) }
-          return@launch
-        }
+        val viewer = viewer ?: authRepository.getCurrentUser().also { viewer = it }
         // There is no lookup by id: the booking is one of the user's, as renter or as lender.
         val booking =
             bookingRepository.getBookingsForRenter().find { it.id == bookingId }
@@ -148,7 +151,11 @@ class WriteReviewViewModel(
       } catch (exception: Exception) {
         // Cancellation means the screen was closed: it is not an error to show.
         if (exception is CancellationException) throw exception
-        _uiState.update { it.copy(error = exception.toAppError()) }
+        // Only a missing session is "signed out"; offline, reading the user fails like the rest.
+        val error =
+            if (exception is NoSessionException) AppError.UNAUTHENTICATED
+            else exception.toAppError()
+        _uiState.update { it.copy(error = error) }
       } finally {
         // Also on cancellation, otherwise the guard above would block every later load.
         _uiState.update { it.copy(isLoading = false) }
