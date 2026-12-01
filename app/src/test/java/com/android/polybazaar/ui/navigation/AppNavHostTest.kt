@@ -10,13 +10,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -102,6 +97,8 @@ import com.android.polybazaar.map.model.FakePlaceNameRepository
 import com.android.polybazaar.map.ui.MapLocationTags
 import com.android.polybazaar.map.ui.MapScreenTags
 import com.android.polybazaar.map.ui.MapSlot
+import com.android.polybazaar.map.ui.StandInMapTags
+import com.android.polybazaar.map.ui.standInMap
 import com.android.polybazaar.map.viewmodel.MapUiState
 import com.android.polybazaar.notification.model.OpenConversation
 import com.android.polybazaar.notification.model.PushNotification
@@ -167,23 +164,8 @@ class AppNavHostTest {
   /** What the Map tab last gave its map, recorded by [mapStandIn]. */
   private var mapState: MapUiState? = null
 
-  /**
-   * Drawn instead of the Google map, which can't run under Robolectric: it records the state and
-   * draws one tappable button per marker, so tests can tap a marker as on the real map (#342).
-   */
-  private val mapStandIn: MapSlot = { state, actions ->
-    mapState = state
-    Column {
-      state.markers.forEach { marker ->
-        Button(
-            onClick = { actions.onMarkerClick(marker.id) },
-            modifier = Modifier.testTag(mapMarkerTag(marker.id)),
-        ) {
-          Text(marker.id)
-        }
-      }
-    }
-  }
+  /** The shared stand-in for the Google map (#435), recording what it is given in [mapState]. */
+  private val mapStandIn: MapSlot = standInMap { mapState = it }
   private val photoStorage =
       FilePhotoStorage(
           ApplicationProvider.getApplicationContext(),
@@ -1085,6 +1067,45 @@ class AppNavHostTest {
   }
 
   @Test
+  fun editListingOffline_isToldItWaits_andAnEditChangedElsewhereIsDroppedOnceOnline() {
+    val drill = gracesDrill.copy(ownerUid = user.uid)
+    listingRepository.myListings = listOf(drill)
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.EDIT_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).performTextClearance()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .performTextInput("Makita drill")
+    composeTestRule
+        .onNodeWithTag(EditListingScreenTags.SAVE_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    assertOnListingDetail("Makita drill")
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_edit_saved_offline))
+        .assertIsDisplayed()
+
+    // Changed on another device meanwhile: the edit must not overwrite it.
+    listingRepository.myListings = listOf(drill.copy(title = "Bosch drill, new bits"))
+    connectivity.isOnline.value = true
+
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithText(
+              "A change made offline wasn’t saved because the listing was changed elsewhere."
+          )
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    assertTrue(listingRepository.updatedListings.isEmpty())
+    assertTrue(pendingQueue.changes.value.isEmpty())
+  }
+
+  @Test
   fun listingDetail_ownerPausesAndResumes_andTheToolboxShowsIt() {
     listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
     setContent(FakeAuthRepository(currentUser = user))
@@ -1277,7 +1298,10 @@ class AppNavHostTest {
    */
   private fun assertOnConversation(title: String, listingId: String, renterUid: String) {
     composeTestRule.onNodeWithTag(ConversationScreenTags.SCREEN).assertIsDisplayed()
-    composeTestRule.onNodeWithTag(ConversationScreenTags.LISTING_TITLE).assertTextEquals(title)
+    // Merged into the button that opens the other user's profile.
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.LISTING_TITLE, useUnmergedTree = true)
+        .assertTextEquals(title)
     assertCurrentRoute(Routes.CONVERSATION, Routes.LISTING_ID, listingId)
     assertCurrentRoute(Routes.CONVERSATION, Routes.RENTER_UID, renterUid)
   }
@@ -1307,6 +1331,97 @@ class AppNavHostTest {
 
     assertOnListingDetail("Bosch drill set")
     assertCurrentRoute(Routes.LISTING_DETAIL, Routes.LISTING_ID, "drill")
+  }
+
+  @Test
+  fun conversationHeader_opensTheOtherUsersProfile_andBackReturnsToTheConversation() {
+    listingRepository.allListings = listOf(gracesDrill)
+    // The fake gives every uid the same profile: here Grace's, who lends the drill.
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    setContent(FakeAuthRepository(currentUser = user))
+    messageTheLender("Bosch drill set")
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.OTHER_USER).performClick()
+
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.LENDER_PROFILE, Routes.LENDER_UID, "uid-grace")
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.BACK_BUTTON).performClick()
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+  }
+
+  @Test
+  fun conversationListing_openedFromItsDetail_keepsTheDraft_forWhenBackReturnsToIt() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+    messageTheLender("Bosch drill set")
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is it free on Saturday?")
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.LISTING_SUMMARY).performClick()
+
+    assertOnListingDetail("Bosch drill set")
+    assertEquals(Routes.CONVERSATION, navController.previousBackStackEntry?.destination?.route)
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is it free on Saturday?"))
+  }
+
+  @Test
+  fun listingDetailMessage_openedFromItsConversation_returnsToIt_withItsDraft() {
+    listingRepository.allListings = listOf(gracesDrill)
+    chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
+    setContent(FakeAuthRepository(currentUser = user))
+    openFromInbox(gracesDrillRentedByAda)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is it free on Saturday?")
+    composeTestRule.onNodeWithTag(ConversationScreenTags.LISTING_SUMMARY).performClick()
+    assertOnListingDetail("Bosch drill set")
+
+    composeTestRule
+        .onNodeWithTag(ListingDetailScreenTags.MESSAGE_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    // The same conversation, not a second one stacked on the detail.
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    assertEquals(Routes.INBOX, navController.previousBackStackEntry?.destination?.route)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is it free on Saturday?"))
+  }
+
+  @Test
+  fun listingDetailMessage_reachedThroughTheLendersProfile_returnsToTheConversation() {
+    listingRepository.allListings = listOf(gracesDrill)
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
+    setContent(FakeAuthRepository(currentUser = user))
+    openFromInbox(gracesDrillRentedByAda)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is it free on Saturday?")
+    composeTestRule.onNodeWithTag(ConversationScreenTags.OTHER_USER).performClick()
+    composeTestRule
+        .onNodeWithTag(LenderProfileScreenTags.listing("drill"))
+        .performScrollTo()
+        .performClick()
+    assertOnListingDetail("Bosch drill set")
+
+    composeTestRule
+        .onNodeWithTag(ListingDetailScreenTags.MESSAGE_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    // Back down past the detail and the profile, not a second copy stacked on them.
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    assertEquals(Routes.INBOX, navController.previousBackStackEntry?.destination?.route)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is it free on Saturday?"))
   }
 
   @Test
@@ -2068,7 +2183,7 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(MapLocationTags.campusButton(Campus.EPFL)).performClick()
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag(mapMarkerTag("drill")).performClick()
+    composeTestRule.onNodeWithTag(StandInMapTags.marker("drill")).performClick()
     composeTestRule.onNodeWithTag(MapScreenTags.PREVIEW).performClick()
     composeTestRule.waitForIdle()
 
@@ -2275,6 +2390,21 @@ class AppNavHostTest {
         .onNodeWithTag(InboxScreenTags.row(gracesDrillRentedByAda.id))
         .assertIsDisplayed()
     assertEquals(Routes.INBOX, navController.currentBackStackEntry?.destination?.route)
+  }
+
+  @Test
+  fun conversationListing_opensItsDetail_andBackReturnsToTheConversation() {
+    listingRepository.allListings = listOf(gracesDrill)
+    chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
+    setContent(FakeAuthRepository(currentUser = user))
+    openFromInbox(gracesDrillRentedByAda)
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.LISTING_SUMMARY).performClick()
+
+    assertOnListingDetail("Bosch drill set")
+    assertCurrentRoute(Routes.LISTING_DETAIL, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
   }
 
   @Test
@@ -2643,6 +2773,3 @@ class AppNavHostTest {
 }
 
 private const val NETWORK_MESSAGE = "No connection. Check your internet and try again."
-
-/** Tag of a marker's button in [AppNavHostTest]'s stand-in map. */
-private fun mapMarkerTag(id: String) = "map_marker_$id"
