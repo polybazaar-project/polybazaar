@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.net.Uri
@@ -54,7 +55,6 @@ import com.android.polybazaar.booking.ui.AvailabilityCalendarSheet
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
-import com.android.polybazaar.listing.model.ListingRules
 import com.android.polybazaar.listing.model.ListingRules.MAX_DESCRIPTION_LENGTH
 import com.android.polybazaar.listing.model.ListingRules.MAX_TITLE_LENGTH
 import com.android.polybazaar.listing.model.ListingType
@@ -109,21 +109,22 @@ private data class ListingFormTexts(
     val priceLabel: String,
 )
 
+@Composable
 private fun formTextsFor(type: ListingType): ListingFormTexts =
     when (type) {
       ListingType.ITEM ->
           ListingFormTexts(
-              titlePlaceholder = "e.g. Bosch drill set",
+              titlePlaceholder = stringResource(R.string.listing_item_title_placeholder),
               descriptionPlaceholder =
-                  "Tell fellow students about your item, its condition and what's included.",
-              priceLabel = "Price per day",
+                  stringResource(R.string.listing_item_description_placeholder),
+              priceLabel = stringResource(R.string.listing_price_per_day),
           )
       ListingType.SERVICE ->
           ListingFormTexts(
-              titlePlaceholder = "e.g. Gardening help",
+              titlePlaceholder = stringResource(R.string.listing_service_title_placeholder),
               descriptionPlaceholder =
-                  "Tell fellow students about your service, your experience and what's included.",
-              priceLabel = "Price per hour",
+                  stringResource(R.string.listing_service_description_placeholder),
+              priceLabel = stringResource(R.string.listing_price_per_hour),
           )
     }
 
@@ -261,13 +262,13 @@ private fun CreateListingHeader() {
       verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
     Text(
-        text = "SHARE WITH FELLOW STUDENTS",
+        text = stringResource(R.string.listing_create_eyebrow),
         color = AuthColors.Accent,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
     )
     Text(
-        text = "Create listing",
+        text = stringResource(R.string.nav_create_listing),
         color = AuthColors.TextPrimary,
         fontSize = 22.sp,
         fontWeight = FontWeight.Bold,
@@ -286,7 +287,7 @@ internal fun ListingTypeSelector(
     selected: ListingType,
     onSelect: (ListingType) -> Unit,
     enabled: Boolean = true,
-    label: String = "What would you like to offer?",
+    label: String = stringResource(R.string.listing_offer_question),
 ) {
   Text(
       text = label,
@@ -300,8 +301,8 @@ internal fun ListingTypeSelector(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     TypeOption(
-        title = "Service",
-        subtitle = "Share your skills",
+        title = stringResource(R.string.listing_offer_service),
+        subtitle = stringResource(R.string.listing_offer_service_help),
         icon = R.drawable.ic_service,
         selected = selected == ListingType.SERVICE,
         enabled = enabled,
@@ -310,8 +311,8 @@ internal fun ListingTypeSelector(
         modifier = Modifier.weight(1f),
     )
     TypeOption(
-        title = "Item",
-        subtitle = "Lend something",
+        title = stringResource(R.string.listing_offer_item),
+        subtitle = stringResource(R.string.listing_offer_item_help),
         icon = R.drawable.ic_item,
         selected = selected == ListingType.ITEM,
         enabled = enabled,
@@ -337,8 +338,13 @@ internal fun ListingDetailsFields(
 ) {
   val texts = formTextsFor(uiState.type)
   FormField(
-      label = "Title",
-      counter = "${uiState.title.length}/$MAX_TITLE_LENGTH",
+      label = stringResource(R.string.listing_title_label),
+      counter =
+          stringResource(
+              R.string.conversation_length_counter,
+              uiState.title.length,
+              MAX_TITLE_LENGTH,
+          ),
       counterTag = CreateListingScreenTags.TITLE_COUNTER,
   ) {
     FormTextField(
@@ -349,8 +355,13 @@ internal fun ListingDetailsFields(
     )
   }
   FormField(
-      label = "Description",
-      counter = "${uiState.description.length}/$MAX_DESCRIPTION_LENGTH",
+      label = stringResource(R.string.listing_description_label),
+      counter =
+          stringResource(
+              R.string.conversation_length_counter,
+              uiState.description.length,
+              MAX_DESCRIPTION_LENGTH,
+          ),
       counterTag = CreateListingScreenTags.DESCRIPTION_COUNTER,
   ) {
     FormTextField(
@@ -365,7 +376,7 @@ internal fun ListingDetailsFields(
   PriceAndCategoryRow(uiState = uiState, actions = actions, priceLabel = texts.priceLabel)
   if (uiState.showPriceError) {
     FieldError(
-        text = ListingRules.PRICE_RANGE_MESSAGE,
+        text = stringResource(R.string.listing_price_range_error),
         tag = CreateListingScreenTags.PRICE_ERROR,
     )
   } else if (priceHint != null) {
@@ -480,14 +491,17 @@ private fun PriceAndCategoryRow(
       FormTextField(
           value = uiState.price,
           onValueChange = actions.onPriceChange,
-          placeholder = "0.00",
+          placeholder = stringResource(R.string.listing_price_placeholder),
           tag = CreateListingScreenTags.PRICE_FIELD,
           keyboardType = KeyboardType.Decimal,
-          prefix = "CHF",
+          prefix = stringResource(R.string.listing_currency),
           onFocusLost = actions.onPriceFieldLeft,
       )
     }
-    FormField(label = "Category", modifier = Modifier.weight(1f)) {
+    FormField(
+        label = stringResource(R.string.listing_category_label),
+        modifier = Modifier.weight(1f),
+    ) {
       CategoryDropdown(
           selected = uiState.category,
           options = uiState.categories,
@@ -510,7 +524,10 @@ private fun ColumnScope.CreateListingFooter(uiState: ListingFormUiState, onCreat
     )
   }
   AuthPrimaryButton(
-      text = if (uiState.isSaving) "Creating…" else "+  Create listing",
+      text =
+          stringResource(
+              if (uiState.isSaving) R.string.listing_creating else R.string.listing_create_button
+          ),
       onClick = onCreate,
       enabled = uiState.canSave,
       modifier =
@@ -520,7 +537,7 @@ private fun ColumnScope.CreateListingFooter(uiState: ListingFormUiState, onCreat
               .testTag(CreateListingScreenTags.CREATE_BUTTON),
   )
   Text(
-      text = "A little sharing goes a long way.",
+      text = stringResource(R.string.listing_create_tagline),
       color = AuthColors.TextSecondary,
       fontSize = 12.sp,
       modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp),
@@ -535,20 +552,20 @@ private fun RefundValueField(
     showError: Boolean,
     onFocusLost: () -> Unit,
 ) {
-  FormField(label = "Refund value") {
+  FormField(label = stringResource(R.string.listing_refund_label)) {
     FormTextField(
         value = value,
         onValueChange = onValueChange,
-        placeholder = "Same as the price if left empty",
+        placeholder = stringResource(R.string.listing_refund_placeholder),
         tag = CreateListingScreenTags.REFUND_FIELD,
         keyboardType = KeyboardType.Decimal,
-        prefix = "CHF",
+        prefix = stringResource(R.string.listing_currency),
         onFocusLost = onFocusLost,
     )
   }
   if (showError) {
     FieldError(
-        text = ListingRules.REFUND_RANGE_MESSAGE,
+        text = stringResource(R.string.listing_refund_range_error),
         tag = CreateListingScreenTags.REFUND_ERROR,
     )
   }

@@ -340,7 +340,7 @@ private fun Overview(listing: Listing, pending: ListingPendingDetails) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-          text = listing.category.displayName.uppercase(),
+          text = stringResource(listing.category.displayNameRes).uppercase(),
           color = AuthColors.Accent,
           fontSize = 11.sp,
           fontWeight = FontWeight.SemiBold,

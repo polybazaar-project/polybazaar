@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Copilot GPT-5.6 Terra
 package com.android.polybazaar.listing.ui
 
@@ -31,6 +32,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -170,7 +172,7 @@ internal fun CategoryDropdown(
         verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-          text = selected?.displayName ?: "Choose category",
+          text = stringResource(selected?.displayNameRes ?: R.string.listing_category_choose),
           color = if (selected == null) AuthColors.TextSecondary else AuthColors.TextPrimary,
           fontSize = 13.sp,
           maxLines = 1,
@@ -191,7 +193,11 @@ internal fun CategoryDropdown(
       options.forEach { option ->
         DropdownMenuItem(
             text = {
-              Text(text = option.displayName, color = AuthColors.TextPrimary, fontSize = 13.sp)
+              Text(
+                  text = stringResource(option.displayNameRes),
+                  color = AuthColors.TextPrimary,
+                  fontSize = 13.sp,
+              )
             },
             onClick = {
               onSelect(option)

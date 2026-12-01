@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.content.Context
@@ -168,7 +169,8 @@ class ListingDetailScreenTest {
   fun item_showsItsOverviewDescriptionAndPrice() {
     setContent(ListingDetailUiState(listing = drill))
 
-    node(ListingDetailScreenTags.CATEGORY).assertTextEquals("TOOLS")
+    node(ListingDetailScreenTags.CATEGORY)
+        .assertTextEquals(context.getString(R.string.category_tools).uppercase())
     node(ListingDetailScreenTags.TITLE).assertTextEquals("Bosch drill set")
     node(ListingDetailScreenTags.DESCRIPTION).assertTextEquals("Cordless drill with two batteries.")
     val perDay = context.getString(R.string.browse_price_per_day)

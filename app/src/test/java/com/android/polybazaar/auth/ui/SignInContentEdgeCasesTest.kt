@@ -1,5 +1,6 @@
 // Portions of this code were generated with the help of Claude Code.
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.compose.ui.semantics.Role
@@ -14,7 +15,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,6 +31,7 @@ import org.junit.runner.RunWith
 class SignInContentEdgeCasesTest {
 
   @get:Rule val composeTestRule = createComposeRule()
+  private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
   private var submitted: Pair<String, String>? = null
   private var createAccountCount = 0
@@ -59,20 +63,22 @@ class SignInContentEdgeCasesTest {
     setContent()
 
     listOf(
-            "ACCOUNT",
-            "Sign-in details",
-            "EMAIL",
-            "PASSWORD",
-            "Enter your email",
-            "Enter your password",
-            "Forgot password?",
-            "New here?",
-            "Create account",
-            "Good tools. Great neighbours.",
+            context.getString(R.string.auth_account_eyebrow),
+            context.getString(R.string.auth_sign_in_details),
+            context.getString(R.string.forgot_password_email_label).uppercase(),
+            context.getString(R.string.auth_password).uppercase(),
+            context.getString(R.string.forgot_password_email_placeholder),
+            context.getString(R.string.auth_password_placeholder),
+            context.getString(R.string.auth_forgot_password),
+            context.getString(R.string.auth_new_here),
+            context.getString(R.string.auth_create_account),
+            context.getString(R.string.browse_header_subtitle),
         )
         .forEach { composeTestRule.onNodeWithText(it, useUnmergedTree = true).assertExists() }
     // "Sign in" is both the header title and the submit button label.
-    composeTestRule.onAllNodesWithText("Sign in", useUnmergedTree = true).assertCountEquals(2)
+    composeTestRule
+        .onAllNodesWithText(context.getString(R.string.auth_sign_in), useUnmergedTree = true)
+        .assertCountEquals(2)
   }
 
   @Test
@@ -81,8 +87,12 @@ class SignInContentEdgeCasesTest {
 
     type(SignInScreenTags.EMAIL_FIELD, "ada@epfl.ch")
 
-    composeTestRule.onNodeWithText("Enter your email").assertDoesNotExist()
-    composeTestRule.onNodeWithText("Enter your password").assertExists()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.forgot_password_email_placeholder))
+        .assertDoesNotExist()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.auth_password_placeholder))
+        .assertExists()
   }
 
   @Test

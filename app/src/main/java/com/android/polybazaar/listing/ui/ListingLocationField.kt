@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.Manifest
@@ -145,7 +146,14 @@ internal fun ListingLocationField(
   val description = stringResource(R.string.listing_location_description, label, placeholder)
   FormField(
       label = label,
-      counter = location?.let { "${it.name.length}/$MAX_LOCATION_NAME_LENGTH" },
+      counter =
+          location?.let {
+            stringResource(
+                R.string.conversation_length_counter,
+                it.name.length,
+                MAX_LOCATION_NAME_LENGTH,
+            )
+          },
   ) {
     if (location == null) {
       Row(

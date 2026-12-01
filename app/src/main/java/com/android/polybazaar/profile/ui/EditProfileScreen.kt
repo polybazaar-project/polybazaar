@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Claude Code (Claude Sonnet 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.profile.ui
 
 import android.net.Uri
@@ -112,7 +113,10 @@ fun EditProfileContent(
           onClick = actions.onCancel,
           modifier = Modifier.testTag(EditProfileScreenTags.BACK_BUTTON),
       )
-      AuthTitleGroup(title = "My profile", eyebrow = "EDIT")
+      AuthTitleGroup(
+          title = stringResource(R.string.profile_title),
+          eyebrow = stringResource(R.string.edit_listing_eyebrow),
+      )
     }
     Spacer(modifier = Modifier.height(17.dp))
     PhotoSection(
@@ -124,9 +128,9 @@ fun EditProfileContent(
         onRemovePhoto = actions.onRemovePhoto,
     )
     AuthCard {
-      SectionTitle("Personal details")
+      SectionTitle(stringResource(R.string.profile_personal_details))
       LabeledField(
-          label = "Username",
+          label = stringResource(R.string.auth_username),
           value = profile?.username.orEmpty(),
           onValueChange = {},
           placeholder = "",
@@ -134,7 +138,7 @@ fun EditProfileContent(
           readOnly = true,
       )
       LabeledField(
-          label = "Email",
+          label = stringResource(R.string.forgot_password_email_label),
           value = profile?.email.orEmpty(),
           onValueChange = {},
           placeholder = "",
@@ -142,14 +146,19 @@ fun EditProfileContent(
           readOnly = true,
       )
       LabeledField(
-          label = "Bio",
+          label = stringResource(R.string.profile_bio),
           value = bio,
           onValueChange = actions.onBioChange,
-          placeholder = "Tell your neighbours a bit about yourself",
+          placeholder = stringResource(R.string.profile_bio_placeholder),
           tag = EditProfileScreenTags.BIO_FIELD,
           readOnly = !canEdit,
           minLines = 3,
-          counter = "${bio.length}/${ProfileRules.MAX_BIO_LENGTH}",
+          counter =
+              stringResource(
+                  R.string.conversation_length_counter,
+                  bio.length,
+                  ProfileRules.MAX_BIO_LENGTH,
+              ),
           counterTag = EditProfileScreenTags.BIO_COUNTER,
       )
       // A failed retry keeps isPartiallySaved, so its error is shown first. The partial-save text
@@ -174,12 +183,15 @@ fun EditProfileContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       AuthSecondaryButton(
-          text = "Cancel",
+          text = stringResource(R.string.edit_listing_cancel),
           onClick = actions.onCancel,
           modifier = Modifier.weight(1f).fillMaxSize().testTag(EditProfileScreenTags.CANCEL_BUTTON),
       )
       AuthPrimaryButton(
-          text = if (isSaving) "Saving…" else "Save changes",
+          text =
+              stringResource(
+                  if (isSaving) R.string.edit_listing_saving else R.string.edit_listing_save
+              ),
           onClick = actions.onSave,
           enabled = canEdit,
           modifier = Modifier.weight(1f).fillMaxSize().testTag(EditProfileScreenTags.SAVE_BUTTON),
@@ -208,18 +220,18 @@ private fun PhotoSection(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-      SectionTitle("Profile photo")
+      SectionTitle(stringResource(R.string.profile_photo))
       Row {
         if (hasCustomPhoto) {
           PhotoLink(
-              text = "Remove",
+              text = stringResource(R.string.profile_photo_remove),
               onClick = onRemovePhoto,
               enabled = canEdit,
               tag = EditProfileScreenTags.REMOVE_PHOTO_BUTTON,
           )
         }
         PhotoLink(
-            text = "Change",
+            text = stringResource(R.string.profile_photo_change),
             onClick = {
               photoPicker.launch(
                   PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -236,7 +248,7 @@ private fun PhotoSection(
     ) {
       ProfileAvatar(selectedPhotoUri = selectedPhotoUri, savedPhoto = savedPhoto)
       Text(
-          text = "Use a clear photo that helps neighbours recognise you.",
+          text = stringResource(R.string.profile_photo_help),
           color = AuthColors.TextPrimary,
           fontSize = 14.sp,
           fontWeight = FontWeight.SemiBold,

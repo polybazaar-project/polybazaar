@@ -1,8 +1,11 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.model
 
 import android.net.Uri
+import androidx.annotation.StringRes
+import com.android.polybazaar.R
 import java.time.LocalDate
 
 enum class ListingType {
@@ -14,20 +17,20 @@ enum class ListingType {
 enum class ListingCategory(
     val id: String,
     val type: ListingType,
-    val displayName: String,
+    @param:StringRes val displayNameRes: Int,
 ) {
-  ITEM_TOOLS("item_tools", ListingType.ITEM, "Tools"),
-  ITEM_ELECTRONICS("item_electronics", ListingType.ITEM, "Electronics"),
-  ITEM_BOOKS("item_books", ListingType.ITEM, "Books"),
-  ITEM_SPORTS("item_sports", ListingType.ITEM, "Sports"),
-  ITEM_KITCHEN("item_kitchen", ListingType.ITEM, "Kitchen"),
-  ITEM_OTHER("item_other", ListingType.ITEM, "Other"),
-  SERVICE_TUTORING("service_tutoring", ListingType.SERVICE, "Tutoring"),
-  SERVICE_REPAIRS("service_repairs", ListingType.SERVICE, "Repairs"),
-  SERVICE_MOVING_HELP("service_moving_help", ListingType.SERVICE, "Moving help"),
-  SERVICE_GARDENING("service_gardening", ListingType.SERVICE, "Gardening"),
-  SERVICE_CLEANING("service_cleaning", ListingType.SERVICE, "Cleaning"),
-  SERVICE_OTHER("service_other", ListingType.SERVICE, "Other");
+  ITEM_TOOLS("item_tools", ListingType.ITEM, R.string.category_tools),
+  ITEM_ELECTRONICS("item_electronics", ListingType.ITEM, R.string.category_electronics),
+  ITEM_BOOKS("item_books", ListingType.ITEM, R.string.category_books),
+  ITEM_SPORTS("item_sports", ListingType.ITEM, R.string.category_sports),
+  ITEM_KITCHEN("item_kitchen", ListingType.ITEM, R.string.category_kitchen),
+  ITEM_OTHER("item_other", ListingType.ITEM, R.string.category_other),
+  SERVICE_TUTORING("service_tutoring", ListingType.SERVICE, R.string.category_tutoring),
+  SERVICE_REPAIRS("service_repairs", ListingType.SERVICE, R.string.category_repairs),
+  SERVICE_MOVING_HELP("service_moving_help", ListingType.SERVICE, R.string.category_moving_help),
+  SERVICE_GARDENING("service_gardening", ListingType.SERVICE, R.string.category_gardening),
+  SERVICE_CLEANING("service_cleaning", ListingType.SERVICE, R.string.category_cleaning),
+  SERVICE_OTHER("service_other", ListingType.SERVICE, R.string.category_other);
 
   companion object {
     fun fromId(id: String): ListingCategory? = entries.find { it.id == id }

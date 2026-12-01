@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Sonnet 5.5, Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.compose.foundation.background
@@ -26,14 +27,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRules
 import com.android.polybazaar.auth.model.EPFL_EMAIL_DOMAIN
+import com.android.polybazaar.auth.model.UsernameValidationError
 import com.android.polybazaar.auth.model.isEpflEmail
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
@@ -93,7 +97,7 @@ fun CreateAccountContent(
   var email by rememberSaveable { mutableStateOf("") }
   var password by rememberSaveable { mutableStateOf("") }
   var confirmPassword by rememberSaveable { mutableStateOf("") }
-  val usernameError = AuthRules.usernameError(username)
+  val usernameError = AuthRules.usernameValidationError(username)
   val emailLengthError = AuthRules.emailLengthError(email)
   // Skipped while the email is too long, so one field never shows two errors.
   val emailNotEpfl = email.isNotBlank() && emailLengthError == null && !isEpflEmail(email)
@@ -132,69 +136,91 @@ fun CreateAccountContent(
       Header(onBack = onBack, enabled = !uiState.isLoading)
       AuthCard {
         Text(
-            text = "Registration details",
+            text = stringResource(R.string.auth_registration_details),
             color = AuthColors.TextPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
         )
         LabeledField(
-            label = "Username",
+            label = stringResource(R.string.auth_username),
             value = username,
             onValueChange = {
               username = AuthRules.limitInput(it, AuthRules.MAX_TEXT_INPUT_LENGTH)
             },
-            placeholder = "Enter your username",
+            placeholder = stringResource(R.string.auth_username_placeholder),
             tag = CreateAccountScreenTags.USERNAME_FIELD,
         )
-        usernameError?.let { FieldError(it, CreateAccountScreenTags.USERNAME_INVALID_MESSAGE) }
+        usernameError?.let {
+          val message =
+              when (it) {
+                UsernameValidationError.SLASH -> stringResource(R.string.auth_username_slash)
+                UsernameValidationError.RESERVED -> stringResource(R.string.auth_username_invalid)
+                UsernameValidationError.TOO_SHORT ->
+                    stringResource(R.string.auth_username_too_short, AuthRules.MIN_USERNAME_LENGTH)
+                UsernameValidationError.TOO_LONG ->
+                    stringResource(R.string.auth_username_too_long, AuthRules.MAX_USERNAME_LENGTH)
+              }
+          FieldError(message, CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
+        }
         LabeledField(
-            label = "Email",
+            label = stringResource(R.string.forgot_password_email_label),
             value = email,
             onValueChange = { email = AuthRules.limitInput(it, AuthRules.MAX_TEXT_INPUT_LENGTH) },
-            placeholder = "Enter your email",
+            placeholder = stringResource(R.string.forgot_password_email_placeholder),
             tag = CreateAccountScreenTags.EMAIL_FIELD,
             keyboardType = KeyboardType.Email,
         )
-        emailLengthError?.let { FieldError(it, CreateAccountScreenTags.EMAIL_TOO_LONG_MESSAGE) }
+        if (emailLengthError != null) {
+          FieldError(
+              stringResource(R.string.auth_email_too_long, AuthRules.MAX_EMAIL_LENGTH),
+              CreateAccountScreenTags.EMAIL_TOO_LONG_MESSAGE,
+          )
+        }
         if (emailNotEpfl) {
           FieldError(
-              "Use your EPFL email (ending in @$EPFL_EMAIL_DOMAIN)",
+              stringResource(R.string.auth_email_epfl, EPFL_EMAIL_DOMAIN),
               CreateAccountScreenTags.EMAIL_NOT_EPFL_MESSAGE,
           )
         }
         LabeledField(
-            label = "Password",
+            label = stringResource(R.string.auth_password),
             value = password,
             onValueChange = {
               password = AuthRules.limitTo(it, AuthRules.MAX_PASSWORD_INPUT_LENGTH)
             },
-            placeholder = "Create a password",
+            placeholder = stringResource(R.string.auth_create_password_placeholder),
             tag = CreateAccountScreenTags.PASSWORD_FIELD,
             keyboardType = KeyboardType.Password,
             visualTransformation = PasswordVisualTransformation(),
         )
         if (passwordTooWeak) {
           FieldError(
-              "Use at least ${AuthRules.MIN_PASSWORD_LENGTH} characters, including a letter and a number",
+              stringResource(R.string.auth_password_rules, AuthRules.MIN_PASSWORD_LENGTH),
               CreateAccountScreenTags.PASSWORD_TOO_SHORT_MESSAGE,
           )
         }
-        passwordLengthError?.let {
-          FieldError(it, CreateAccountScreenTags.PASSWORD_TOO_LONG_MESSAGE)
+        if (passwordLengthError != null) {
+          FieldError(
+              stringResource(R.string.auth_password_too_long, AuthRules.MAX_PASSWORD_LENGTH),
+              CreateAccountScreenTags.PASSWORD_TOO_LONG_MESSAGE,
+          )
         }
         LabeledField(
-            label = "Confirm password",
+            label = stringResource(R.string.reset_password_confirm_label),
             value = confirmPassword,
             onValueChange = {
               confirmPassword = AuthRules.limitTo(it, AuthRules.MAX_PASSWORD_INPUT_LENGTH)
             },
-            placeholder = "Repeat your password",
+            placeholder = stringResource(R.string.auth_repeat_password_placeholder),
             tag = CreateAccountScreenTags.CONFIRM_PASSWORD_FIELD,
             keyboardType = KeyboardType.Password,
             visualTransformation = PasswordVisualTransformation(),
         )
         if (confirmPassword.isNotEmpty() && !passwordsMatch) {
-          FieldError("Passwords do not match", CreateAccountScreenTags.PASSWORD_MISMATCH_MESSAGE)
+          FieldError(
+              stringResource(R.string.auth_password_mismatch),
+              CreateAccountScreenTags.PASSWORD_MISMATCH_MESSAGE,
+          )
         }
         uiState.error?.message()?.let { FieldError(it, CreateAccountScreenTags.ERROR_MESSAGE) }
         Row(
@@ -202,14 +228,14 @@ fun CreateAccountContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           AuthSecondaryButton(
-              text = "Cancel",
+              text = stringResource(R.string.edit_listing_cancel),
               onClick = onBack,
               enabled = !uiState.isLoading,
               modifier =
                   Modifier.weight(1f).fillMaxSize().testTag(CreateAccountScreenTags.CANCEL_BUTTON),
           )
           AuthPrimaryButton(
-              text = "Create account",
+              text = stringResource(R.string.auth_create_account),
               onClick = {
                 onCreateAccount(AuthRules.normalizeUsername(username), email.trim(), password)
               },
@@ -251,7 +277,7 @@ private fun Header(onBack: () -> Unit, enabled: Boolean) {
         modifier = Modifier.testTag(CreateAccountScreenTags.BACK_BUTTON),
         enabled = enabled,
     )
-    AuthTitleGroup(title = "Create account")
+    AuthTitleGroup(title = stringResource(R.string.auth_create_account))
   }
 }
 

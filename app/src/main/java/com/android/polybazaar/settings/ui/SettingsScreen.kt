@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.settings.ui
 
 import androidx.compose.foundation.background
@@ -28,11 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthCard
 import com.android.polybazaar.auth.ui.AuthColors
@@ -74,18 +77,21 @@ fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boole
         verticalAlignment = Alignment.CenterVertically,
     ) {
       AuthBackButton(onClick = onBack, modifier = Modifier.testTag(SettingsScreenTags.BACK_BUTTON))
-      AuthTitleGroup(title = "Settings")
+      AuthTitleGroup(title = stringResource(R.string.settings_title))
     }
     Spacer(modifier = Modifier.height(7.dp))
     AuthCard {
       Text(
-          text = "Account",
+          text = stringResource(R.string.settings_account),
           color = AuthColors.TextPrimary,
           fontSize = 15.sp,
           fontWeight = FontWeight.SemiBold,
       )
       SettingsRow(
-          text = if (signingOut) "Signing out…" else "Sign out",
+          text =
+              stringResource(
+                  if (signingOut) R.string.settings_signing_out else R.string.settings_sign_out
+              ),
           onClick = { confirmingSignOut = true },
           enabled = !signingOut,
           tag = SettingsScreenTags.SIGN_OUT_BUTTON,
@@ -131,10 +137,15 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
       onDismissRequest = onDismiss,
       modifier = Modifier.testTag(SettingsScreenTags.SIGN_OUT_DIALOG),
       containerColor = AuthColors.CardBackground,
-      title = { Text(text = "Sign out of PolyBazaar?", color = AuthColors.TextPrimary) },
+      title = {
+        Text(
+            text = stringResource(R.string.settings_sign_out_title),
+            color = AuthColors.TextPrimary,
+        )
+      },
       text = {
         Text(
-            text = "You will need your email and password to sign back in.",
+            text = stringResource(R.string.settings_sign_out_message),
             color = AuthColors.TextSecondary,
         )
       },
@@ -143,7 +154,7 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             onClick = onConfirm,
             modifier = Modifier.testTag(SettingsScreenTags.SIGN_OUT_CONFIRM),
         ) {
-          Text(text = "Sign out", color = AuthColors.Danger)
+          Text(text = stringResource(R.string.settings_sign_out), color = AuthColors.Danger)
         }
       },
       dismissButton = {
@@ -151,7 +162,10 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             onClick = onDismiss,
             modifier = Modifier.testTag(SettingsScreenTags.SIGN_OUT_CANCEL),
         ) {
-          Text(text = "Cancel", color = AuthColors.TextSecondary)
+          Text(
+              text = stringResource(R.string.edit_listing_cancel),
+              color = AuthColors.TextSecondary,
+          )
         }
       },
   )

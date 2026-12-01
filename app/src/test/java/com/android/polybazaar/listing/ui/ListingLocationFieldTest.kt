@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.Manifest
@@ -211,7 +212,9 @@ class ListingLocationFieldTest {
 
     assertNameIs("Renens")
     node(ListingLocationFieldTags.FIELD).assertDoesNotExist()
-    composeTestRule.onNodeWithText("6/$MAX_LOCATION_NAME_LENGTH").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(string(R.string.conversation_length_counter, 6, MAX_LOCATION_NAME_LENGTH))
+        .assertIsDisplayed()
     node(ListingLocationFieldTags.NAME_ERROR).assertDoesNotExist()
     node(ListingLocationFieldTags.NAME_FIELD).performTextReplacement("Gare")
     node(ListingLocationFieldTags.REMOVE).performClick()
@@ -224,7 +227,9 @@ class ListingLocationFieldTest {
     val unnamed = onRenens.copy(location = onRenens.location!!.copy(name = ""))
     showField(unnamed)
 
-    composeTestRule.onNodeWithText("0/$MAX_LOCATION_NAME_LENGTH").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(string(R.string.conversation_length_counter, 0, MAX_LOCATION_NAME_LENGTH))
+        .assertIsDisplayed()
     node(ListingLocationFieldTags.NAME_ERROR).assertDoesNotExist()
 
     uiState = unnamed.copy(locationNameTouched = true)
