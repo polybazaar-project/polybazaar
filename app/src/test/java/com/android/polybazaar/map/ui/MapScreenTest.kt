@@ -11,6 +11,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -75,6 +76,18 @@ class MapScreenTest {
   }
 
   // ---- Camera ----
+
+  @Test
+  fun listingAreaCircle_coversTheWholeGridCell() {
+    // The farthest the lender's spot can be from its snapped point: half a cell's diagonal, at
+    // EPFL's latitude. A smaller circle would leave part of the cell, and maybe the spot, outside.
+    val step = 1.0 / ListingLocation.APPROXIMATE_STEPS_PER_DEGREE
+    val northSouth = step * 111_320.0
+    val eastWest = step * 111_320.0 * kotlin.math.cos(Math.toRadians(46.52))
+    val halfDiagonal = kotlin.math.hypot(northSouth, eastWest) / 2
+
+    assertTrue("$halfDiagonal m", LISTING_AREA_RADIUS_METRES >= halfDiagonal)
+  }
 
   @Test
   fun camera_isCloseOnTheRenter() {
@@ -251,6 +264,9 @@ class MapScreenTest {
         .onNodeWithText("CHF 8 ${context.getString(R.string.browse_price_per_day)}")
         .assertIsDisplayed()
     composeTestRule.onNodeWithText(context.getString(R.string.map_preview_item)).assertIsDisplayed()
+    // The marker is the snapped point, not the lender's spot (#23).
+    node(MapScreenTags.PREVIEW_AREA)
+        .assertTextEquals(context.getString(R.string.map_preview_approximate))
     // The bottom of the map holds one thing at a time: the preview, not the loading pill.
     node(MapScreenTags.LOADING).assertDoesNotExist()
   }
