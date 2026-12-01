@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.net.Uri
@@ -16,10 +17,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -54,10 +60,12 @@ import com.android.polybazaar.booking.ui.AvailabilityCalendarSheet
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
-import com.android.polybazaar.listing.model.ListingRules
 import com.android.polybazaar.listing.model.ListingRules.MAX_DESCRIPTION_LENGTH
+import com.android.polybazaar.listing.model.ListingRules.MAX_PRICE
+import com.android.polybazaar.listing.model.ListingRules.MAX_REFUND_VALUE
 import com.android.polybazaar.listing.model.ListingRules.MAX_TITLE_LENGTH
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.listing.model.formatAmountLimit
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
 import com.android.polybazaar.map.model.Coordinates
@@ -94,6 +102,9 @@ object CreateListingScreenTags {
   const val PRICE_HINT = "create_listing_price_hint"
   const val REFUND_FIELD = "create_listing_refund_field"
   const val REFUND_ERROR = "create_listing_refund_error"
+  const val REFUND_HELP_ICON = "create_listing_refund_help_icon"
+  const val REFUND_HELP_DIALOG = "create_listing_refund_help_dialog"
+  const val REFUND_HELP_DISMISS = "create_listing_refund_help_dismiss"
   const val CATEGORY_FIELD = "create_listing_category_field"
   const val AVAILABILITY_FIELD = "create_listing_availability_field"
   const val ERROR_MESSAGE = "create_listing_error_message"
@@ -109,21 +120,22 @@ private data class ListingFormTexts(
     val priceLabel: String,
 )
 
+@Composable
 private fun formTextsFor(type: ListingType): ListingFormTexts =
     when (type) {
       ListingType.ITEM ->
           ListingFormTexts(
-              titlePlaceholder = "e.g. Bosch drill set",
+              titlePlaceholder = stringResource(R.string.listing_item_title_placeholder),
               descriptionPlaceholder =
-                  "Tell fellow students about your item, its condition and what's included.",
-              priceLabel = "Price per day",
+                  stringResource(R.string.listing_item_description_placeholder),
+              priceLabel = stringResource(R.string.listing_price_per_day),
           )
       ListingType.SERVICE ->
           ListingFormTexts(
-              titlePlaceholder = "e.g. Gardening help",
+              titlePlaceholder = stringResource(R.string.listing_service_title_placeholder),
               descriptionPlaceholder =
-                  "Tell fellow students about your service, your experience and what's included.",
-              priceLabel = "Price per hour",
+                  stringResource(R.string.listing_service_description_placeholder),
+              priceLabel = stringResource(R.string.listing_price_per_hour),
           )
     }
 
@@ -261,13 +273,13 @@ private fun CreateListingHeader() {
       verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
     Text(
-        text = "SHARE WITH FELLOW STUDENTS",
+        text = stringResource(R.string.listing_create_eyebrow),
         color = AuthColors.Accent,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
     )
     Text(
-        text = "Create listing",
+        text = stringResource(R.string.nav_create_listing),
         color = AuthColors.TextPrimary,
         fontSize = 22.sp,
         fontWeight = FontWeight.Bold,
@@ -286,7 +298,7 @@ internal fun ListingTypeSelector(
     selected: ListingType,
     onSelect: (ListingType) -> Unit,
     enabled: Boolean = true,
-    label: String = "What would you like to offer?",
+    label: String = stringResource(R.string.listing_offer_question),
 ) {
   Text(
       text = label,
@@ -300,8 +312,8 @@ internal fun ListingTypeSelector(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     TypeOption(
-        title = "Service",
-        subtitle = "Share your skills",
+        title = stringResource(R.string.listing_offer_service),
+        subtitle = stringResource(R.string.listing_offer_service_help),
         icon = R.drawable.ic_service,
         selected = selected == ListingType.SERVICE,
         enabled = enabled,
@@ -310,8 +322,8 @@ internal fun ListingTypeSelector(
         modifier = Modifier.weight(1f),
     )
     TypeOption(
-        title = "Item",
-        subtitle = "Lend something",
+        title = stringResource(R.string.listing_offer_item),
+        subtitle = stringResource(R.string.listing_offer_item_help),
         icon = R.drawable.ic_item,
         selected = selected == ListingType.ITEM,
         enabled = enabled,
@@ -337,8 +349,13 @@ internal fun ListingDetailsFields(
 ) {
   val texts = formTextsFor(uiState.type)
   FormField(
-      label = "Title",
-      counter = "${uiState.title.length}/$MAX_TITLE_LENGTH",
+      label = stringResource(R.string.listing_title_label),
+      counter =
+          stringResource(
+              R.string.common_count_format,
+              uiState.title.length,
+              MAX_TITLE_LENGTH,
+          ),
       counterTag = CreateListingScreenTags.TITLE_COUNTER,
   ) {
     FormTextField(
@@ -349,8 +366,13 @@ internal fun ListingDetailsFields(
     )
   }
   FormField(
-      label = "Description",
-      counter = "${uiState.description.length}/$MAX_DESCRIPTION_LENGTH",
+      label = stringResource(R.string.listing_description_label),
+      counter =
+          stringResource(
+              R.string.common_count_format,
+              uiState.description.length,
+              MAX_DESCRIPTION_LENGTH,
+          ),
       counterTag = CreateListingScreenTags.DESCRIPTION_COUNTER,
   ) {
     FormTextField(
@@ -365,7 +387,11 @@ internal fun ListingDetailsFields(
   PriceAndCategoryRow(uiState = uiState, actions = actions, priceLabel = texts.priceLabel)
   if (uiState.showPriceError) {
     FieldError(
-        text = ListingRules.PRICE_RANGE_MESSAGE,
+        text =
+            stringResource(
+                R.string.listing_price_range_error,
+                formatAmountLimit(MAX_PRICE, LocalConfiguration.current.locales[0]),
+            ),
         tag = CreateListingScreenTags.PRICE_ERROR,
     )
   } else if (priceHint != null) {
@@ -480,14 +506,17 @@ private fun PriceAndCategoryRow(
       FormTextField(
           value = uiState.price,
           onValueChange = actions.onPriceChange,
-          placeholder = "0.00",
+          placeholder = stringResource(R.string.listing_price_placeholder),
           tag = CreateListingScreenTags.PRICE_FIELD,
           keyboardType = KeyboardType.Decimal,
-          prefix = "CHF",
+          prefix = stringResource(R.string.listing_currency),
           onFocusLost = actions.onPriceFieldLeft,
       )
     }
-    FormField(label = "Category", modifier = Modifier.weight(1f)) {
+    FormField(
+        label = stringResource(R.string.listing_category_label),
+        modifier = Modifier.weight(1f),
+    ) {
       CategoryDropdown(
           selected = uiState.category,
           options = uiState.categories,
@@ -510,7 +539,10 @@ private fun ColumnScope.CreateListingFooter(uiState: ListingFormUiState, onCreat
     )
   }
   AuthPrimaryButton(
-      text = if (uiState.isSaving) "Creating…" else "+  Create listing",
+      text =
+          stringResource(
+              if (uiState.isSaving) R.string.listing_creating else R.string.listing_create_button
+          ),
       onClick = onCreate,
       enabled = uiState.canSave,
       modifier =
@@ -520,7 +552,7 @@ private fun ColumnScope.CreateListingFooter(uiState: ListingFormUiState, onCreat
               .testTag(CreateListingScreenTags.CREATE_BUTTON),
   )
   Text(
-      text = "A little sharing goes a long way.",
+      text = stringResource(R.string.listing_create_tagline),
       color = AuthColors.TextSecondary,
       fontSize = 12.sp,
       modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp),
@@ -535,23 +567,87 @@ private fun RefundValueField(
     showError: Boolean,
     onFocusLost: () -> Unit,
 ) {
-  FormField(label = "Refund value") {
+  // Saved, so the explanation stays open when the screen rotates.
+  var showHelp by rememberSaveable { mutableStateOf(false) }
+  FormField(
+      label = stringResource(R.string.listing_refund_label),
+      labelAction = {
+        // As small as the label, so the field sits as close to it as the others do. Compose still
+        // widens a small clickable's touch area to the minimum 48dp.
+        Icon(
+            painter = painterResource(R.drawable.ic_help_circle),
+            contentDescription = stringResource(R.string.listing_form_refund_help_description),
+            tint = AuthColors.Accent,
+            modifier =
+                Modifier.padding(start = 4.dp)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { showHelp = true }
+                    .testTag(CreateListingScreenTags.REFUND_HELP_ICON),
+        )
+      },
+  ) {
     FormTextField(
         value = value,
         onValueChange = onValueChange,
-        placeholder = "Same as the price if left empty",
+        placeholder = stringResource(R.string.listing_refund_placeholder),
         tag = CreateListingScreenTags.REFUND_FIELD,
         keyboardType = KeyboardType.Decimal,
-        prefix = "CHF",
+        prefix = stringResource(R.string.listing_currency),
         onFocusLost = onFocusLost,
     )
   }
   if (showError) {
     FieldError(
-        text = ListingRules.REFUND_RANGE_MESSAGE,
+        text =
+            stringResource(
+                R.string.listing_refund_range_error,
+                formatAmountLimit(MAX_REFUND_VALUE, LocalConfiguration.current.locales[0]),
+            ),
         tag = CreateListingScreenTags.REFUND_ERROR,
     )
   }
+  if (showHelp) RefundValueHelpDialog(onDismiss = { showHelp = false })
+}
+
+/** Explains what the refund value is; closed with "Got it" or by tapping outside. */
+@Composable
+private fun RefundValueHelpDialog(onDismiss: () -> Unit) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      containerColor = AuthColors.CardBackground,
+      shape = RoundedCornerShape(20.dp),
+      modifier = Modifier.testTag(CreateListingScreenTags.REFUND_HELP_DIALOG),
+      title = {
+        Text(
+            text = stringResource(R.string.listing_form_refund_help_title),
+            color = AuthColors.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
+      },
+      text = {
+        Text(
+            text = stringResource(R.string.listing_form_refund_help_text),
+            color = AuthColors.TextSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+      },
+      confirmButton = {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag(CreateListingScreenTags.REFUND_HELP_DISMISS),
+        ) {
+          Text(
+              text = stringResource(R.string.listing_form_refund_help_dismiss),
+              color = AuthColors.Accent,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+          )
+        }
+      },
+  )
 }
 
 @Composable

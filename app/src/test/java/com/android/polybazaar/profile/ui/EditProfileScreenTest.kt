@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Claude Code (Claude Sonnet 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.profile.ui
 
 import android.content.Context
@@ -90,7 +91,7 @@ class EditProfileScreenTest {
         .forEach { node(it).assertIsDisplayed() }
     node(EditProfileScreenTags.CANCEL_BUTTON).performScrollTo().assertIsDisplayed()
     node(EditProfileScreenTags.SAVE_BUTTON).performScrollTo().assertIsEnabled()
-    composeTestRule.onNodeWithText("Save changes").assertExists()
+    composeTestRule.onNodeWithText(context.getString(R.string.edit_listing_save)).assertExists()
   }
 
   @Test
@@ -141,7 +142,8 @@ class EditProfileScreenTest {
   fun bioCounter_showsLengthOutOfLimit() {
     setContent(bio = "a".repeat(42))
 
-    node(EditProfileScreenTags.BIO_COUNTER).assertTextEquals("42/500")
+    node(EditProfileScreenTags.BIO_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 42, 500))
   }
 
   @Test
@@ -163,7 +165,7 @@ class EditProfileScreenTest {
     setContent(isSaving = true)
 
     node(EditProfileScreenTags.SAVE_BUTTON).performScrollTo().assertIsNotEnabled()
-    composeTestRule.onNodeWithText("Saving…").assertExists()
+    composeTestRule.onNodeWithText(context.getString(R.string.edit_listing_saving)).assertExists()
     node(EditProfileScreenTags.CHANGE_PHOTO_BUTTON).assertIsNotEnabled()
     node(EditProfileScreenTags.BIO_FIELD)
         .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetText))

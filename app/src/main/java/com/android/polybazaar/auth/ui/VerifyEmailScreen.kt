@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.activity.compose.BackHandler
@@ -107,17 +108,17 @@ fun VerifyEmailContent(
             onClick = onUseAnotherAccount,
             modifier = Modifier.testTag(VerifyEmailScreenTags.BACK_BUTTON),
         )
-        AuthTitleGroup(title = "Verify your email")
+        AuthTitleGroup(title = stringResource(R.string.verify_email_title))
       }
       AuthCard {
         Text(
-            text = "Check your inbox",
+            text = stringResource(R.string.verify_email_heading),
             color = AuthColors.TextPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
-            text = "We sent a verification link to",
+            text = stringResource(R.string.verify_email_sent_to),
             color = AuthColors.TextSecondary,
             fontSize = 14.sp,
         )
@@ -129,7 +130,7 @@ fun VerifyEmailContent(
             modifier = Modifier.testTag(VerifyEmailScreenTags.EMAIL_TEXT),
         )
         Text(
-            text = "Open the link, then come back and tap \"I've verified\".",
+            text = stringResource(R.string.verify_email_instructions),
             color = AuthColors.TextSecondary,
             fontSize = 14.sp,
         )
@@ -147,7 +148,7 @@ fun VerifyEmailContent(
           )
         }
         AuthPrimaryButton(
-            text = "I've verified",
+            text = stringResource(R.string.verify_email_check),
             onClick = onCheckVerified,
             enabled = !uiState.isLoading,
             modifier =
@@ -166,8 +167,11 @@ fun VerifyEmailContent(
           Text(
               text =
                   if (uiState.resendCooldownSeconds > 0)
-                      "Resend email in ${uiState.resendCooldownSeconds}s"
-                  else "Resend email",
+                      stringResource(
+                          R.string.verify_email_resend_cooldown,
+                          uiState.resendCooldownSeconds,
+                      )
+                  else stringResource(R.string.verify_email_resend),
               color = if (canResend) AuthColors.Accent else AuthColors.TextSecondary,
               fontSize = 14.sp,
               fontWeight = FontWeight.SemiBold,
@@ -178,9 +182,13 @@ fun VerifyEmailContent(
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(text = "Wrong email?", color = AuthColors.TextSecondary, fontSize = 12.sp)
+          Text(
+              text = stringResource(R.string.verify_email_wrong_email),
+              color = AuthColors.TextSecondary,
+              fontSize = 12.sp,
+          )
           AuthLinkButton(
-              text = "Use a different account",
+              text = stringResource(R.string.verify_email_another_account),
               onClick = onUseAnotherAccount,
               tag = VerifyEmailScreenTags.USE_ANOTHER_ACCOUNT_LINK,
           )

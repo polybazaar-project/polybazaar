@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.model
 
+import java.text.NumberFormat
 import java.util.Locale
 
 /**
@@ -12,3 +14,7 @@ fun formatChf(amount: Double): String {
   val digits = String.format(Locale.ROOT, "%.2f", amount).removeSuffix(".00")
   return "CHF $digits"
 }
+
+/** Formats an amount limit, including cents when needed, using the given locale. */
+fun formatAmountLimit(amount: Double, locale: Locale): String =
+    NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }.format(amount)

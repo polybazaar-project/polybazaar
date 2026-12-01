@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import android.content.Context
@@ -82,9 +83,7 @@ class ForgotPasswordScreenTest {
     composeTestRule.onNodeWithText(string(R.string.forgot_password_title)).assertIsDisplayed()
     composeTestRule.onNodeWithText(string(R.string.forgot_password_heading)).assertIsDisplayed()
     composeTestRule.onNodeWithText(string(R.string.forgot_password_guidance)).assertIsDisplayed()
-    composeTestRule
-        .onNodeWithText(string(R.string.forgot_password_email_placeholder))
-        .assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.common_email_placeholder)).assertIsDisplayed()
     node(ForgotPasswordScreenTags.SEND_BUTTON)
         .assert(hasText(string(R.string.forgot_password_send_button)))
     node(ForgotPasswordScreenTags.BACK_TO_SIGN_IN_LINK).assertIsDisplayed()

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.ListingRepository
+import com.android.polybazaar.listing.model.visibleTo
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.model.LocationRepository
@@ -113,8 +114,8 @@ class MapViewModel(
         listingRepository
             .getAllListings()
             .onSuccess { listings ->
-              val markers =
-                  listings.filter { it.ownerUid != currentUid }.mapNotNull { it.toMapMarker() }
+              // The same listings as Browse, those with a location.
+              val markers = listings.visibleTo(currentUid).mapNotNull { it.toMapMarker() }
               _uiState.update {
                 it.copy(
                     markers = markers,
