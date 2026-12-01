@@ -29,6 +29,7 @@ import java.util.Date
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
@@ -693,6 +694,48 @@ class FirebaseBookingRepositoryTest {
         DamageClaim(120.0, "Dent", null),
         repository.getBookingsForListing("listing").single().damageClaim,
     )
+  }
+
+  @Test
+  fun getBookings_rejectsAMalformedDamageClaim() = runTest {
+    val stored = mock<DocumentSnapshot>()
+    val lender = mock<FirebaseUser>()
+    whenever(lender.uid).thenReturn("lender")
+    whenever(auth.currentUser).thenReturn(lender)
+    whenever(lenderQuery.get()).thenReturn(Tasks.forResult(snapshot))
+    whenever(snapshot.documents).thenReturn(listOf(stored))
+    whenever(stored.getString("listingId")).thenReturn(booking.listingId)
+    whenever(stored.getString("renterUid")).thenReturn(booking.renterUid)
+    whenever(stored.getString("lenderUid")).thenReturn(booking.lenderUid)
+    whenever(stored.get("days")).thenReturn(booking.days.map { it.toEpochDay() })
+    whenever(stored.getString("status")).thenReturn("CONFIRMED")
+    whenever(stored.id).thenReturn("booking-id")
+
+    // Like the other fields: a claim that isn't what the app writes is an error, not a guess.
+    for (claim in listOf(mapOf("note" to "Dent"), mapOf("amount" to 120.0))) {
+      whenever(stored.get("damageClaim")).thenReturn(claim)
+      assertTrue(
+          runCatching { repository.getBookingsForListing("listing") }.exceptionOrNull()
+              is IllegalStateException
+      )
+    }
+  }
+
+  @Test
+  fun reportDamage_thatTheServerRefuses_isKeptAsAFailure_withTheDefaultCallback() = runTest {
+    val refused = TaskCompletionSource<Void>()
+    whenever(document.update(any<Map<String, Any>>())).thenReturn(refused.task)
+
+    // No callback passed: the default one must still let the failure be recorded.
+    withTimeout(1_000) { repository.reportDamage(returnedToLender(), "Scratched case") }
+    refused.setException(
+        FirebaseFirestoreException("Refused", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    )
+
+    withContext(Dispatchers.IO) {
+      withTimeout(5_000) { while (journal.attempts.value.singleOrNull()?.error == null) delay(10) }
+    }
+    assertEquals(AppError.PERMISSION_DENIED, journal.attempts.value.single().error)
   }
 
   @Test

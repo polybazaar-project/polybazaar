@@ -666,4 +666,12 @@ class BookingListScreensTest {
     // Reporting damage is the lender's, at their step of the return.
     composeTestRule.onNodeWithTag(DamageClaimTags.REPORT_BUTTON).assertDoesNotExist()
   }
+
+  @Test
+  fun everyConfirmationAction_hasItsOwnLabel() {
+    // Each action, the damage report (#32) included, names its own button.
+    val labels = ConfirmationAction.entries.map { it.labelRes }
+    assertEquals(labels.size, labels.toSet().size)
+    assertEquals(R.string.booking_report_damage, ConfirmationAction.REPORT_DAMAGE.labelRes)
+  }
 }
