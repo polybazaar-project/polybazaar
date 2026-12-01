@@ -78,7 +78,8 @@ internal fun ListingsMap(
       key(marker.id) {
         MarkerComposable(
             keys = arrayOf<Any>(marker.id, marker.type),
-            state = rememberUpdatedMarkerState(position = marker.coordinates.toLatLng()),
+            // Spread around the stored point, which other listings in the cell share (#523).
+            state = rememberUpdatedMarkerState(position = markerPosition(marker).toLatLng()),
             title = markerLabel(marker),
             // true: handled here, so Google Maps doesn't open its own info bubble or recentre.
             onClick = {
