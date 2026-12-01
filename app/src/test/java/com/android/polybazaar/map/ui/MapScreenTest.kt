@@ -3,10 +3,7 @@ package com.android.polybazaar.map.ui
 
 import android.content.Context
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -116,6 +113,18 @@ class MapScreenTest {
         assertTrue(metresBetween(positions[i], positions[j]) > 5.0)
       }
     }
+  }
+
+  @Test
+  fun listingAreaCircle_coversTheWholeGridCell() {
+    // The farthest the lender's spot can be from its snapped point: half a cell's diagonal, at
+    // EPFL's latitude. A smaller circle would leave part of the cell, and maybe the spot, outside.
+    val step = 1.0 / ListingLocation.APPROXIMATE_STEPS_PER_DEGREE
+    val northSouth = step * 111_320.0
+    val eastWest = step * 111_320.0 * kotlin.math.cos(Math.toRadians(46.52))
+    val halfDiagonal = kotlin.math.hypot(northSouth, eastWest) / 2
+
+    assertTrue("$halfDiagonal m", LISTING_AREA_RADIUS_METRES >= halfDiagonal)
   }
 
   @Test
@@ -396,31 +405,16 @@ class MapScreenTest {
       MapScreen(
           viewModel,
           onOpenListing = { opened = it },
-          // A stand-in that taps like the Google map: one button per marker, and the map itself.
-          map = { state, actions ->
-            Column {
-              Button(onClick = actions.onMapClick, modifier = Modifier.testTag("map")) {
-                Text("map")
-              }
-              state.markers.forEach { marker ->
-                Button(
-                    onClick = { actions.onMarkerClick(marker.id) },
-                    modifier = Modifier.testTag("marker_${marker.id}"),
-                ) {
-                  Text(marker.id)
-                }
-              }
-            }
-          },
+          map = standInMap(),
       )
     }
     composeTestRule.waitForIdle()
 
-    node("marker_drill").performClick()
+    node(StandInMapTags.marker("drill")).performClick()
     node(MapScreenTags.PREVIEW).assertIsDisplayed().performClick()
     assertEquals("drill", opened)
 
-    node("map").performClick()
+    node(StandInMapTags.MAP).performClick()
     node(MapScreenTags.PREVIEW).assertDoesNotExist()
   }
 }
