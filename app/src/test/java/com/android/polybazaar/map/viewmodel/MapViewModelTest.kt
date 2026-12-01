@@ -159,7 +159,8 @@ class MapViewModelTest {
 
   @Test
   fun locationUnavailable_withACampusChosen_goesBackToIt() {
-    location.failure = IllegalStateException("No location available")
+    // As the real repository reports it (#377), like locationUnavailable_asksForACampus.
+    location.failure = AppException(AppError.LOCATION_UNAVAILABLE)
     val viewModel =
         MapViewModel(
             location,
