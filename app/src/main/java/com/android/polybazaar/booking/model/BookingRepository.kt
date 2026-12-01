@@ -77,6 +77,18 @@ interface BookingRepository {
   /** Queues the lender's return confirmation. */
   suspend fun confirmReturn(id: String, onWriteFailure: (Exception) -> Unit = {})
 
+  /**
+   * Queues the lender's damage report on [booking] (#32), which also confirms the return: one
+   * write, so the return is never closed without the claim or the other way round. Claims
+   * [Booking.agreedCompensation] with [note], trimmed. Requires [Booking.canReportDamage] and a
+   * note [DamageClaimRules.isValidNote] accepts.
+   */
+  suspend fun reportDamage(
+      booking: Booking,
+      note: String,
+      onWriteFailure: (Exception) -> Unit = {},
+  )
+
   /** Dismisses a confirmation failure which can no longer be retried. */
   suspend fun dismissConfirmationFailure(id: String)
 

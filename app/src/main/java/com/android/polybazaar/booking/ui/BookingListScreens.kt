@@ -496,6 +496,7 @@ private fun ConfirmationContent(
           ConfirmationAction.CONFIRM_HANDOVER -> R.string.booking_confirm_handover
           ConfirmationAction.NOTIFY_RETURN -> R.string.booking_notify_return
           ConfirmationAction.CONFIRM_RETURN -> R.string.booking_confirm_return
+          ConfirmationAction.REPORT_DAMAGE -> R.string.booking_report_damage
         }
     Button(
         onClick = { onConfirm(action) },
