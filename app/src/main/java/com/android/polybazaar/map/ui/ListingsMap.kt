@@ -25,6 +25,13 @@ import com.google.maps.android.compose.rememberUpdatedMarkerState
 /** Radius of the "approximate location" circle (Figma "Map — Centred on you"), in metres. */
 private const val APPROXIMATE_RADIUS_METRES = 150.0
 
+/**
+ * Around the selected listing (#23): its point is snapped to the nearest corner of a 0.02° grid, so
+ * the lender's spot can be anywhere in a 2.2 km × 1.5 km cell around it, up to half the cell's
+ * diagonal away: about 1,351 m around Lausanne. 1,400 m covers that whole cell with a small margin.
+ */
+internal const val LISTING_AREA_RADIUS_METRES = 1_400.0
+
 private fun Coordinates.toLatLng() = LatLng(latitude, longitude)
 
 /**
@@ -39,6 +46,7 @@ internal fun ListingsMap(
     centre: MapCentre,
     markers: List<MapMarker>,
     actions: MapActions = MapActions(),
+    selected: MapMarker? = null,
     onMapReady: () -> Unit = {},
 ) {
   val camera = cameraFor(centre)
@@ -81,6 +89,16 @@ internal fun ListingsMap(
           MarkerPin(icon = markerIcon(marker.type))
         }
       }
+    }
+    // Shows the previewed listing as the area it is, not a point.
+    selected?.let {
+      Circle(
+          center = it.coordinates.toLatLng(),
+          radius = LISTING_AREA_RADIUS_METRES,
+          fillColor = AuthColors.Accent.copy(alpha = 0.10f),
+          strokeColor = AuthColors.Accent.copy(alpha = 0.35f),
+          strokeWidth = 2f,
+      )
     }
     when (centre) {
       is MapCentre.Located ->
