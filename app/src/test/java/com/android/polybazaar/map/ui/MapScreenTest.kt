@@ -109,7 +109,9 @@ class MapScreenTest {
     assertEquals(10, positions.toSet().size)
     for (i in positions.indices) {
       for (j in i + 1 until positions.size) {
-        // Far enough apart to tap one rather than the other.
+        // Distinct positions, not a tappability guarantee: at zoom 15 a 32 dp pin covers about
+        // 105 m, so 2 to 4 listings per point separate well but a crowded cell still overlaps,
+        // which clustering (#531) is for.
         assertTrue(metresBetween(positions[i], positions[j]) > 5.0)
       }
     }
