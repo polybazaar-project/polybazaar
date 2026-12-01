@@ -137,7 +137,7 @@
     <string name="open_listing">Open listing</string>
 
     <!-- Browse screen -->
-    <string name="browse_header_title">Polybazaar</string>
+    <string name="browse_header_title" translatable="false">PolyBazaar</string>
     <string name="browse_header_subtitle">Good tools. Great neighbours.</string>
     <string name="browse_search_placeholder">What would you like to borrow?</string>
     <string name="browse_nearby_title">Near you</string>
