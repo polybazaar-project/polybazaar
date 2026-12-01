@@ -143,7 +143,7 @@ class EditProfileScreenTest {
     setContent(bio = "a".repeat(42))
 
     node(EditProfileScreenTags.BIO_COUNTER)
-        .assertTextEquals(context.getString(R.string.conversation_length_counter, 42, 500))
+        .assertTextEquals(context.getString(R.string.common_count_format, 42, 500))
   }
 
   @Test

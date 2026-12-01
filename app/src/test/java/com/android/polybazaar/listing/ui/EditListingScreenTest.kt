@@ -220,7 +220,7 @@ class EditListingScreenTest {
     node(CreateListingScreenTags.storedPhoto(0)).assertExists()
     node(CreateListingScreenTags.storedPhoto(1)).assertExists()
     composeTestRule
-        .onNodeWithText(context.getString(R.string.listing_photos_counter, 2, MAX_PHOTOS))
+        .onNodeWithText(context.getString(R.string.common_count_format, 2, MAX_PHOTOS))
         .assertIsDisplayed()
     // The empty-form buttons only show when the listing has no photo at all.
     node(CreateListingScreenTags.PHOTO_PICKER).assertDoesNotExist()
@@ -318,7 +318,7 @@ class EditListingScreenTest {
 
     node(CreateListingScreenTags.removeStoredPhoto(0)).performClick()
     composeTestRule
-        .onNodeWithText(context.getString(R.string.listing_photos_counter, 1, MAX_PHOTOS))
+        .onNodeWithText(context.getString(R.string.common_count_format, 1, MAX_PHOTOS))
         .assertIsDisplayed()
     node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
     composeTestRule.waitForIdle()
@@ -472,7 +472,7 @@ class EditListingScreenTest {
     }
 
     composeTestRule
-        .onNodeWithText(context.getString(R.string.listing_photos_counter, MAX_PHOTOS, MAX_PHOTOS))
+        .onNodeWithText(context.getString(R.string.common_count_format, MAX_PHOTOS, MAX_PHOTOS))
         .assertIsDisplayed()
     node(CreateListingScreenTags.ADD_PHOTO).assertDoesNotExist()
     node(CreateListingScreenTags.TAKE_PHOTO).assertDoesNotExist()

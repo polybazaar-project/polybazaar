@@ -65,14 +65,14 @@ class SignInContentEdgeCasesTest {
     listOf(
             context.getString(R.string.auth_account_eyebrow),
             context.getString(R.string.auth_sign_in_details),
-            context.getString(R.string.forgot_password_email_label).uppercase(),
+            context.getString(R.string.common_email_label).uppercase(),
             context.getString(R.string.auth_password).uppercase(),
-            context.getString(R.string.forgot_password_email_placeholder),
+            context.getString(R.string.common_email_placeholder),
             context.getString(R.string.auth_password_placeholder),
             context.getString(R.string.auth_forgot_password),
             context.getString(R.string.auth_new_here),
             context.getString(R.string.auth_create_account),
-            context.getString(R.string.browse_header_subtitle),
+            context.getString(R.string.auth_reassurance),
         )
         .forEach { composeTestRule.onNodeWithText(it, useUnmergedTree = true).assertExists() }
     // "Sign in" is both the header title and the submit button label.
@@ -88,7 +88,7 @@ class SignInContentEdgeCasesTest {
     type(SignInScreenTags.EMAIL_FIELD, "ada@epfl.ch")
 
     composeTestRule
-        .onNodeWithText(context.getString(R.string.forgot_password_email_placeholder))
+        .onNodeWithText(context.getString(R.string.common_email_placeholder))
         .assertDoesNotExist()
     composeTestRule
         .onNodeWithText(context.getString(R.string.auth_password_placeholder))

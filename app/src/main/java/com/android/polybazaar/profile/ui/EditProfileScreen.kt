@@ -115,7 +115,7 @@ fun EditProfileContent(
       )
       AuthTitleGroup(
           title = stringResource(R.string.profile_title),
-          eyebrow = stringResource(R.string.edit_listing_eyebrow),
+          eyebrow = stringResource(R.string.profile_edit_eyebrow),
       )
     }
     Spacer(modifier = Modifier.height(17.dp))
@@ -138,7 +138,7 @@ fun EditProfileContent(
           readOnly = true,
       )
       LabeledField(
-          label = stringResource(R.string.forgot_password_email_label),
+          label = stringResource(R.string.common_email_label),
           value = profile?.email.orEmpty(),
           onValueChange = {},
           placeholder = "",
@@ -155,7 +155,7 @@ fun EditProfileContent(
           minLines = 3,
           counter =
               stringResource(
-                  R.string.conversation_length_counter,
+                  R.string.common_count_format,
                   bio.length,
                   ProfileRules.MAX_BIO_LENGTH,
               ),
@@ -183,7 +183,7 @@ fun EditProfileContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       AuthSecondaryButton(
-          text = stringResource(R.string.edit_listing_cancel),
+          text = stringResource(R.string.common_cancel),
           onClick = actions.onCancel,
           modifier = Modifier.weight(1f).fillMaxSize().testTag(EditProfileScreenTags.CANCEL_BUTTON),
       )

@@ -163,7 +163,7 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             modifier = Modifier.testTag(SettingsScreenTags.SIGN_OUT_CANCEL),
         ) {
           Text(
-              text = stringResource(R.string.edit_listing_cancel),
+              text = stringResource(R.string.common_cancel),
               color = AuthColors.TextSecondary,
           )
         }

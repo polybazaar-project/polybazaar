@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -60,8 +61,11 @@ import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingRules.MAX_DESCRIPTION_LENGTH
+import com.android.polybazaar.listing.model.ListingRules.MAX_PRICE
+import com.android.polybazaar.listing.model.ListingRules.MAX_REFUND_VALUE
 import com.android.polybazaar.listing.model.ListingRules.MAX_TITLE_LENGTH
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.listing.model.formatAmountLimit
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
 import com.android.polybazaar.map.model.Coordinates
@@ -348,7 +352,7 @@ internal fun ListingDetailsFields(
       label = stringResource(R.string.listing_title_label),
       counter =
           stringResource(
-              R.string.conversation_length_counter,
+              R.string.common_count_format,
               uiState.title.length,
               MAX_TITLE_LENGTH,
           ),
@@ -365,7 +369,7 @@ internal fun ListingDetailsFields(
       label = stringResource(R.string.listing_description_label),
       counter =
           stringResource(
-              R.string.conversation_length_counter,
+              R.string.common_count_format,
               uiState.description.length,
               MAX_DESCRIPTION_LENGTH,
           ),
@@ -383,7 +387,11 @@ internal fun ListingDetailsFields(
   PriceAndCategoryRow(uiState = uiState, actions = actions, priceLabel = texts.priceLabel)
   if (uiState.showPriceError) {
     FieldError(
-        text = stringResource(R.string.listing_price_range_error),
+        text =
+            stringResource(
+                R.string.listing_price_range_error,
+                formatAmountLimit(MAX_PRICE, LocalConfiguration.current.locales[0]),
+            ),
         tag = CreateListingScreenTags.PRICE_ERROR,
     )
   } else if (priceHint != null) {
@@ -591,7 +599,11 @@ private fun RefundValueField(
   }
   if (showError) {
     FieldError(
-        text = stringResource(R.string.listing_refund_range_error),
+        text =
+            stringResource(
+                R.string.listing_refund_range_error,
+                formatAmountLimit(MAX_REFUND_VALUE, LocalConfiguration.current.locales[0]),
+            ),
         tag = CreateListingScreenTags.REFUND_ERROR,
     )
   }

@@ -149,7 +149,7 @@ internal fun ListingLocationField(
       counter =
           location?.let {
             stringResource(
-                R.string.conversation_length_counter,
+                R.string.common_count_format,
                 it.name.length,
                 MAX_LOCATION_NAME_LENGTH,
             )

@@ -306,7 +306,7 @@ internal fun CommunityReassurance(modifier: Modifier = Modifier) {
         modifier = Modifier.size(20.dp),
     )
     Text(
-        text = stringResource(R.string.browse_header_subtitle),
+        text = stringResource(R.string.auth_reassurance),
         color = AuthColors.TextSecondary,
         fontSize = 12.sp,
         lineHeight = 1.4.em,

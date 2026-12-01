@@ -107,10 +107,10 @@ fun SignInContent(
             fontWeight = FontWeight.SemiBold,
         )
         LabeledField(
-            label = stringResource(R.string.forgot_password_email_label),
+            label = stringResource(R.string.common_email_label),
             value = email,
             onValueChange = { email = it },
-            placeholder = stringResource(R.string.forgot_password_email_placeholder),
+            placeholder = stringResource(R.string.common_email_placeholder),
             tag = SignInScreenTags.EMAIL_FIELD,
             keyboardType = KeyboardType.Email,
         )

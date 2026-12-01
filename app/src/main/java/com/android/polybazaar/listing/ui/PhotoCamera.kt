@@ -151,7 +151,7 @@ internal fun CameraPermissionDialog(onDismiss: () -> Unit) {
             modifier = Modifier.testTag(CreateListingScreenTags.CAMERA_PERMISSION_CANCEL),
         ) {
           Text(
-              text = stringResource(R.string.edit_listing_cancel),
+              text = stringResource(R.string.common_cancel),
               color = AuthColors.TextSecondary,
           )
         }

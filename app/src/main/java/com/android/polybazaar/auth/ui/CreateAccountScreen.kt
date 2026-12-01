@@ -172,10 +172,10 @@ fun CreateAccountContent(
           FieldError(message, CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
         }
         LabeledField(
-            label = stringResource(R.string.forgot_password_email_label),
+            label = stringResource(R.string.common_email_label),
             value = email,
             onValueChange = { email = AuthRules.limitInput(it, AuthRules.MAX_TEXT_INPUT_LENGTH) },
-            placeholder = stringResource(R.string.forgot_password_email_placeholder),
+            placeholder = stringResource(R.string.common_email_placeholder),
             tag = CreateAccountScreenTags.EMAIL_FIELD,
             keyboardType = KeyboardType.Email,
         )
@@ -249,7 +249,7 @@ fun CreateAccountContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           AuthSecondaryButton(
-              text = stringResource(R.string.edit_listing_cancel),
+              text = stringResource(R.string.common_cancel),
               onClick = onBack,
               enabled = !uiState.isLoading,
               modifier =

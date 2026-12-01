@@ -212,7 +212,7 @@ internal fun PhotoPicker(
       Text(
           text =
               if (photoCount == 0) stringResource(R.string.listing_photos_empty_help)
-              else stringResource(R.string.listing_photos_counter, photoCount, MAX_PHOTOS),
+              else stringResource(R.string.common_count_format, photoCount, MAX_PHOTOS),
           color = AuthColors.TextSecondary,
           fontSize = 11.sp,
       )

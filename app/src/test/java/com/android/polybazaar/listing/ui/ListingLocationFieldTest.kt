@@ -213,7 +213,7 @@ class ListingLocationFieldTest {
     assertNameIs("Renens")
     node(ListingLocationFieldTags.FIELD).assertDoesNotExist()
     composeTestRule
-        .onNodeWithText(string(R.string.conversation_length_counter, 6, MAX_LOCATION_NAME_LENGTH))
+        .onNodeWithText(string(R.string.common_count_format, 6, MAX_LOCATION_NAME_LENGTH))
         .assertIsDisplayed()
     node(ListingLocationFieldTags.NAME_ERROR).assertDoesNotExist()
     node(ListingLocationFieldTags.NAME_FIELD).performTextReplacement("Gare")
@@ -228,7 +228,7 @@ class ListingLocationFieldTest {
     showField(unnamed)
 
     composeTestRule
-        .onNodeWithText(string(R.string.conversation_length_counter, 0, MAX_LOCATION_NAME_LENGTH))
+        .onNodeWithText(string(R.string.common_count_format, 0, MAX_LOCATION_NAME_LENGTH))
         .assertIsDisplayed()
     node(ListingLocationFieldTags.NAME_ERROR).assertDoesNotExist()
 

@@ -75,15 +75,15 @@ class CreateAccountContentEdgeCasesTest {
             context.getString(R.string.auth_account_eyebrow),
             context.getString(R.string.auth_registration_details),
             context.getString(R.string.auth_username).uppercase(),
-            context.getString(R.string.forgot_password_email_label).uppercase(),
+            context.getString(R.string.common_email_label).uppercase(),
             context.getString(R.string.auth_password).uppercase(),
             context.getString(R.string.reset_password_confirm_label).uppercase(),
             context.getString(R.string.auth_username_placeholder),
-            context.getString(R.string.forgot_password_email_placeholder),
+            context.getString(R.string.common_email_placeholder),
             context.getString(R.string.auth_create_password_placeholder),
             context.getString(R.string.auth_repeat_password_placeholder),
-            context.getString(R.string.edit_listing_cancel),
-            context.getString(R.string.browse_header_subtitle),
+            context.getString(R.string.common_cancel),
+            context.getString(R.string.auth_reassurance),
         )
         .forEach { composeTestRule.onNodeWithText(it, useUnmergedTree = true).assertExists() }
     // "Create account" is both the header title and the submit button label.
@@ -634,7 +634,7 @@ class CreateAccountContentEdgeCasesTest {
             .bottom
     val reassuranceTop =
         composeTestRule
-            .onNodeWithText(context.getString(R.string.browse_header_subtitle))
+            .onNodeWithText(context.getString(R.string.auth_reassurance))
             .getUnclippedBoundsInRoot()
             .top
 
