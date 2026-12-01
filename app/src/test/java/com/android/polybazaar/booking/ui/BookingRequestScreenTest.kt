@@ -366,6 +366,8 @@ class BookingRequestScreenTest {
             renterUid = "renter",
             lenderUid = "lender",
             days = setOf(day(13), day(15), day(20)),
+            // The drill's refund value, as the screen showed it (#32).
+            agreedCompensation = 120.0,
         ),
         bookings.requestedBooking,
     )

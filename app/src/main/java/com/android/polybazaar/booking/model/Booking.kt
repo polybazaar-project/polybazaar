@@ -44,6 +44,9 @@ fun ConfirmationAction.isRecorded(booking: Booking): Boolean =
  * @property renterHandoverConfirmed whether the renter has confirmed the handover.
  * @property returnNotified whether the renter has notified the return.
  * @property lenderReturnConfirmed whether the lender has confirmed the return.
+ * @property agreedCompensation for an item, the damage compensation the renter agreed to when
+ *   requesting it: the listing's refund value then, kept on the booking so that changing the
+ *   listing later doesn't change it (#32). Null for a service, and for a booking made before.
  */
 data class Booking(
     val listingId: String,
@@ -56,6 +59,7 @@ data class Booking(
     val renterHandoverConfirmed: Boolean = false,
     val returnNotified: Boolean = false,
     val lenderReturnConfirmed: Boolean = false,
+    val agreedCompensation: Double? = null,
 )
 
 /** Whether this booking and [other] share at least one day. */
