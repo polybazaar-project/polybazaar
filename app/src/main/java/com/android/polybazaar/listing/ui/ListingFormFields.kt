@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -74,14 +75,21 @@ internal fun FormField(
     labelTag: String? = null,
     counter: String? = null,
     counterTag: String? = null,
+    labelAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+      val tagModifier = if (labelTag != null) Modifier.testTag(labelTag) else Modifier
+      // An action sits right after the label; the spacer then keeps the counter at the end.
       FieldLabel(
           text = label,
-          modifier = (if (labelTag != null) Modifier.testTag(labelTag) else Modifier).weight(1f),
+          modifier = if (labelAction == null) tagModifier.weight(1f) else tagModifier,
       )
+      labelAction?.let {
+        it()
+        Spacer(modifier = Modifier.weight(1f))
+      }
       counter?.let {
         Text(
             text = it,

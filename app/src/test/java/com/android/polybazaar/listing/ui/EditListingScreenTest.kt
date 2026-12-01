@@ -187,6 +187,20 @@ class EditListingScreenTest {
   }
 
   @Test
+  fun loadedItem_offersTheRefundValueHelp() {
+    setContent()
+
+    composeTestRule
+        .onNodeWithContentDescription(string(R.string.listing_form_refund_help_description))
+        .performScrollTo()
+        .assertIsDisplayed()
+    node(CreateListingScreenTags.REFUND_HELP_ICON).performClick()
+    composeTestRule
+        .onNodeWithText(string(R.string.listing_form_refund_help_text))
+        .assertIsDisplayed()
+  }
+
+  @Test
   fun loadedService_hasNoRefundField() {
     setContent(
         repository = FakeListingRepository(myListings = listOf(tutoring)),
@@ -196,6 +210,7 @@ class EditListingScreenTest {
     node(CreateListingScreenTags.TYPE_SERVICE).assertIsSelected()
     node(CreateListingScreenTags.TITLE_FIELD).assertTextContains("Math tutoring")
     node(CreateListingScreenTags.REFUND_FIELD).assertDoesNotExist()
+    node(CreateListingScreenTags.REFUND_HELP_ICON).assertDoesNotExist()
   }
 
   @Test
