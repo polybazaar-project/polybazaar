@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
-// Co-authored-by: Claude Opus 5.5
+// Co-authored-by: Copilot (Auto)
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.browse.ui
 
 import androidx.compose.foundation.Image
@@ -40,11 +41,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthColors
@@ -56,11 +62,14 @@ import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.ui.theme.SpaceGrotesk
 
 object BrowseScreenTags {
   const val SCREEN = "browse_screen"
   const val SEARCH_FIELD = "browse_search_field"
   const val HEADER = "browse_header"
+  const val LOGO = "browse_logo"
+  const val WORDMARK = "browse_wordmark"
   const val TYPE_SELECTOR = "browse_type_selector"
   const val TYPE_ALL = "browse_type_all"
   const val TYPE_ITEMS = "browse_type_items"
@@ -214,18 +223,38 @@ internal fun BrowseHeader() {
               )
               .testTag(BrowseScreenTags.HEADER)
   ) {
-    Text(
-        text = stringResource(R.string.browse_header_title),
-        color = AuthColors.TextPrimary,
-        fontSize = 32.sp,
-        fontWeight = FontWeight.Bold,
-    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      // Decorative: the wordmark next to it names the app.
+      Image(
+          painter = painterResource(R.drawable.ic_logo),
+          contentDescription = null,
+          modifier = Modifier.size(36.dp).testTag(BrowseScreenTags.LOGO),
+      )
+      Spacer(modifier = Modifier.width(10.dp))
+      Text(
+          text = wordmark(stringResource(R.string.browse_header_title)),
+          fontFamily = SpaceGrotesk,
+          fontWeight = FontWeight.SemiBold,
+          fontSize = 32.sp,
+          letterSpacing = (-0.02).em,
+          modifier = Modifier.testTag(BrowseScreenTags.WORDMARK),
+      )
+    }
     Text(
         text = stringResource(R.string.browse_header_subtitle),
         color = AuthColors.TextSecondary,
         fontSize = 16.sp,
         modifier = Modifier.padding(top = 2.dp),
     )
+  }
+}
+
+/** [name] in ink, with what follows a leading "Poly" in the wordmark's terracotta. */
+private fun wordmark(name: String): AnnotatedString {
+  val split = if (name.startsWith("Poly")) 4 else name.length
+  return buildAnnotatedString {
+    withStyle(SpanStyle(color = AuthColors.TextPrimary)) { append(name.take(split)) }
+    withStyle(SpanStyle(color = AuthColors.Wordmark)) { append(name.drop(split)) }
   }
 }
 
@@ -341,7 +370,7 @@ internal fun chipLabel(category: ListingCategory): String =
     when (category) {
       ListingCategory.ITEM_OTHER -> stringResource(R.string.browse_category_other_items)
       ListingCategory.SERVICE_OTHER -> stringResource(R.string.browse_category_other_services)
-      else -> category.displayName
+      else -> stringResource(category.displayNameRes)
     }
 
 /**
@@ -444,7 +473,9 @@ internal fun ListingCard(
           overflow = TextOverflow.Ellipsis,
       )
       Text(
-          text = listOfNotNull(listing.category.displayName, listing.distance).joinToString(" · "),
+          text =
+              listOfNotNull(stringResource(listing.category.displayNameRes), listing.distance)
+                  .joinToString(" · "),
           color = AuthColors.TextSecondary,
           fontSize = 15.sp,
           maxLines = 1,

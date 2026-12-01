@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2)
 // Co-authored-by: Copilot GPT-5.6 Terra
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.Manifest
@@ -21,13 +22,18 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -38,6 +44,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
@@ -53,8 +60,11 @@ import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingRules.MAX_PHOTOS
+import com.android.polybazaar.listing.model.ListingRules.MAX_PRICE
+import com.android.polybazaar.listing.model.ListingRules.MAX_REFUND_VALUE
 import com.android.polybazaar.listing.model.ObservedListing
 import com.android.polybazaar.listing.model.ServiceListing
+import com.android.polybazaar.listing.model.formatAmountLimit
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
 import com.android.polybazaar.map.model.FakeLocationRepository
@@ -86,28 +96,44 @@ class CreateListingScreenTest {
 
   private val context = ApplicationProvider.getApplicationContext<Context>()
 
+  @Test
+  fun photoLimitUsesSingularAndPluralForms() {
+    val configuration = android.content.res.Configuration(context.resources.configuration)
+    configuration.setLocale(java.util.Locale.ENGLISH)
+    val resources = context.createConfigurationContext(configuration).resources
+    assertEquals("Up to 1 photo", resources.getQuantityString(R.plurals.listing_photo_limit, 1, 1))
+    assertEquals("Up to 2 photos", resources.getQuantityString(R.plurals.listing_photo_limit, 2, 2))
+  }
+
   /**
    * Shows the screen driven by a real [ListingFormViewModel], so typing in the form goes through
    * it. The listing it creates can be read from [repository].
    */
+  private fun createViewModel(
+      repository: RecordingListingRepository = RecordingListingRepository(),
+      connectivity: FakeConnectivityRepository = FakeConnectivityRepository(),
+      queue: FakePendingListingQueue = FakePendingListingQueue(),
+      today: () -> LocalDate = LocalDate::now,
+  ) =
+      ListingFormViewModel(
+          null,
+          repository,
+          createStorage(),
+          SavedStateHandle(),
+          FakeLocationRepository(),
+          FakePlaceNameRepository(),
+          connectivity,
+          queue,
+          today,
+      )
+
   private fun setContent(
       repository: RecordingListingRepository = RecordingListingRepository(),
       registry: FakePickerRegistry = FakePickerRegistry(),
       onListingCreated: (Listing) -> Unit = {},
       today: () -> LocalDate = LocalDate::now,
   ): ListingFormViewModel {
-    val viewModel =
-        ListingFormViewModel(
-            null,
-            repository,
-            createStorage(),
-            SavedStateHandle(),
-            FakeLocationRepository(),
-            FakePlaceNameRepository(),
-            FakeConnectivityRepository(),
-            FakePendingListingQueue(),
-            today,
-        )
+    val viewModel = createViewModel(repository = repository, today = today)
     setContentWithRegistry(registry) {
       CreateListingScreen(listingViewModel = viewModel, onListingCreated = onListingCreated)
     }
@@ -129,7 +155,7 @@ class CreateListingScreenTest {
   }
 
   private fun category(displayName: String) =
-      ListingCategory.entries.single { it.displayName == displayName }
+      ListingCategory.entries.single { context.getString(it.displayNameRes) == displayName }
 
   @Test
   fun itemIsSelectedByDefault_andShowsItemFields() {
@@ -139,8 +165,14 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TYPE_ITEM).assertIsSelected()
     node(CreateListingScreenTags.PHOTO_PICKER).assertIsDisplayed()
     node(CreateListingScreenTags.REFUND_FIELD).assertIsDisplayed()
-    node(CreateListingScreenTags.PRICE_LABEL).assertTextContains("PRICE PER DAY")
-    composeTestRule.onNodeWithText("e.g. Bosch drill set").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_refund_label).uppercase())
+        .assertExists()
+    node(CreateListingScreenTags.PRICE_LABEL)
+        .assertTextContains(context.getString(R.string.listing_price_per_day).uppercase())
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_item_title_placeholder))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.ERROR_MESSAGE).assertDoesNotExist()
   }
 
@@ -153,8 +185,11 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TYPE_SERVICE).assertIsSelected()
     node(CreateListingScreenTags.PHOTO_PICKER).assertIsDisplayed()
     node(CreateListingScreenTags.REFUND_FIELD).assertDoesNotExist()
-    node(CreateListingScreenTags.PRICE_LABEL).assertTextContains("PRICE PER HOUR")
-    composeTestRule.onNodeWithText("e.g. Gardening help").assertIsDisplayed()
+    node(CreateListingScreenTags.PRICE_LABEL)
+        .assertTextContains(context.getString(R.string.listing_price_per_hour).uppercase())
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_service_title_placeholder))
+        .assertIsDisplayed()
   }
 
   @Test
@@ -196,7 +231,8 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.TYPE_SERVICE).performClick()
 
-    node(CreateListingScreenTags.CATEGORY_FIELD).assertTextContains("Choose category")
+    node(CreateListingScreenTags.CATEGORY_FIELD)
+        .assertTextContains(context.getString(R.string.listing_category_choose))
     node(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
   }
 
@@ -256,7 +292,12 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.PRICE_ERROR)
         .assertIsDisplayed()
-        .assertTextEquals("Enter a price between CHF 0 and CHF 10,000")
+        .assertTextEquals(
+            context.getString(
+                R.string.listing_price_range_error,
+                formatAmountLimit(MAX_PRICE, context.resources.configuration.locales[0]),
+            )
+        )
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsNotEnabled()
   }
 
@@ -296,7 +337,12 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.REFUND_ERROR)
         .performScrollTo()
-        .assertTextEquals("Enter a refund value between CHF 0 and CHF 100,000")
+        .assertTextEquals(
+            context.getString(
+                R.string.listing_refund_range_error,
+                formatAmountLimit(MAX_REFUND_VALUE, context.resources.configuration.locales[0]),
+            )
+        )
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsNotEnabled()
   }
 
@@ -322,16 +368,109 @@ class CreateListingScreenTest {
   }
 
   @Test
+  fun refundHelpIcon_isShownForItemsWithItsDescription() {
+    setContent()
+
+    node(CreateListingScreenTags.REFUND_HELP_ICON)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .assertHasClickAction()
+        .assertContentDescriptionEquals(
+            context.getString(R.string.listing_form_refund_help_description)
+        )
+    node(CreateListingScreenTags.REFUND_HELP_DIALOG).assertDoesNotExist()
+  }
+
+  /** The icon keeps the label as close to its field as the others, yet stays easy to tap. */
+  @Test
+  fun refundHelpIcon_isSmallButKeepsAFullTouchTarget() {
+    setContent()
+
+    node(CreateListingScreenTags.REFUND_HELP_ICON)
+        .performScrollTo()
+        .assertHeightIsEqualTo(16.dp)
+        .assertTouchHeightIsEqualTo(48.dp)
+        .assertTouchWidthIsEqualTo(48.dp)
+  }
+
+  @Test
+  fun refundHelpIcon_isNotShownForServices() {
+    setContent()
+
+    node(CreateListingScreenTags.TYPE_SERVICE).performClick()
+
+    node(CreateListingScreenTags.REFUND_HELP_ICON).assertDoesNotExist()
+  }
+
+  @Test
+  fun tappingRefundHelpIcon_explainsTheRefundValue() {
+    setContent()
+
+    node(CreateListingScreenTags.REFUND_HELP_ICON).performScrollTo().performClick()
+
+    composeTestRule.onNode(isDialog()).assertIsDisplayed()
+    node(CreateListingScreenTags.REFUND_HELP_DIALOG).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_form_refund_help_title))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_form_refund_help_text))
+        .assertIsDisplayed()
+    node(CreateListingScreenTags.REFUND_HELP_DISMISS)
+        .assertTextEquals(context.getString(R.string.listing_form_refund_help_dismiss))
+  }
+
+  @Test
+  fun refundHelpDialog_gotItClosesItAndKeepsTheForm() {
+    setContent()
+    node(CreateListingScreenTags.REFUND_FIELD).performScrollTo().performTextInput("80")
+    node(CreateListingScreenTags.REFUND_HELP_ICON).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.REFUND_HELP_DISMISS).performClick()
+
+    node(CreateListingScreenTags.REFUND_HELP_DIALOG).assertDoesNotExist()
+    composeTestRule.onNode(isDialog()).assertDoesNotExist()
+    node(CreateListingScreenTags.REFUND_FIELD).assertTextContains("80")
+    // The dialog can be opened again after closing it.
+    node(CreateListingScreenTags.REFUND_HELP_ICON).performScrollTo().performClick()
+    node(CreateListingScreenTags.REFUND_HELP_DIALOG).assertIsDisplayed()
+  }
+
+  @Test
+  fun refundHelpDialog_staysOpenAcrossRecreation() {
+    val viewModel = createViewModel()
+    val owner =
+        object : ActivityResultRegistryOwner {
+          override val activityResultRegistry = FakePickerRegistry()
+        }
+    val restorationTester = StateRestorationTester(composeTestRule)
+    restorationTester.setContent {
+      CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+        CreateListingScreen(listingViewModel = viewModel, onListingCreated = {})
+      }
+    }
+    node(CreateListingScreenTags.REFUND_HELP_ICON).performScrollTo().performClick()
+
+    restorationTester.emulateSavedInstanceStateRestore()
+
+    node(CreateListingScreenTags.REFUND_HELP_DIALOG).assertIsDisplayed()
+  }
+
+  @Test
   fun titleAndDescription_showCounters() {
     setContent()
-    node(CreateListingScreenTags.TITLE_COUNTER).assertTextEquals("0/80")
-    node(CreateListingScreenTags.DESCRIPTION_COUNTER).assertTextEquals("0/1000")
+    node(CreateListingScreenTags.TITLE_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 0, 80))
+    node(CreateListingScreenTags.DESCRIPTION_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 0, 1000))
 
     node(CreateListingScreenTags.TITLE_FIELD).performTextInput("Drill")
     node(CreateListingScreenTags.DESCRIPTION_FIELD).performTextInput("a".repeat(42))
 
-    node(CreateListingScreenTags.TITLE_COUNTER).assertTextEquals("5/80")
-    node(CreateListingScreenTags.DESCRIPTION_COUNTER).assertTextEquals("42/1000")
+    node(CreateListingScreenTags.TITLE_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 5, 80))
+    node(CreateListingScreenTags.DESCRIPTION_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 42, 1000))
   }
 
   @Test
@@ -341,8 +480,10 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TITLE_FIELD).performTextInput("   Drill")
     node(CreateListingScreenTags.DESCRIPTION_FIELD).performTextInput("  Works well")
 
-    node(CreateListingScreenTags.TITLE_COUNTER).assertTextEquals("5/80")
-    node(CreateListingScreenTags.DESCRIPTION_COUNTER).assertTextEquals("10/1000")
+    node(CreateListingScreenTags.TITLE_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 5, 80))
+    node(CreateListingScreenTags.DESCRIPTION_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 10, 1000))
   }
 
   @Test
@@ -352,8 +493,10 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TITLE_FIELD).performTextInput("t".repeat(100))
     node(CreateListingScreenTags.DESCRIPTION_FIELD).performTextInput("d".repeat(1200))
 
-    node(CreateListingScreenTags.TITLE_COUNTER).assertTextEquals("80/80")
-    node(CreateListingScreenTags.DESCRIPTION_COUNTER).assertTextEquals("1000/1000")
+    node(CreateListingScreenTags.TITLE_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 80, 80))
+    node(CreateListingScreenTags.DESCRIPTION_COUNTER)
+        .assertTextEquals(context.getString(R.string.common_count_format, 1000, 1000))
     node(CreateListingScreenTags.TITLE_FIELD)
         .assert(
             SemanticsMatcher.expectValue(
@@ -380,7 +523,9 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
-    node(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled().assertTextContains("Creating…")
+    node(CreateListingScreenTags.CREATE_BUTTON)
+        .assertIsNotEnabled()
+        .assertTextContains(context.getString(R.string.listing_creating))
     node(CreateListingScreenTags.TAKE_PHOTO).performScrollTo().assertIsNotEnabled()
     node(CreateListingScreenTags.PHOTO_PICKER).performScrollTo().assertIsNotEnabled()
   }
@@ -487,8 +632,12 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.PHOTO_PICKER).assertDoesNotExist()
     node(CreateListingScreenTags.photo(0)).assertIsDisplayed()
     node(CreateListingScreenTags.photo(1)).assertIsDisplayed()
-    composeTestRule.onNodeWithContentDescription("Photo 2").assertIsDisplayed()
-    composeTestRule.onNodeWithText("2/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.listing_photo_number, 2))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 2, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.ADD_PHOTO).performScrollTo().performClick()
     assertEquals(1, addClicks)
   }
@@ -666,7 +815,9 @@ class CreateListingScreenTest {
     // offscreen.
     node(CreateListingScreenTags.ADD_PHOTO).performScrollTo().performClick()
 
-    composeTestRule.onNodeWithText("3/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 3, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.photo(2)).assertExists()
     node(CreateListingScreenTags.photo(3)).assertDoesNotExist()
   }
@@ -680,7 +831,9 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.PHOTO_PICKER).performClick()
 
-    composeTestRule.onNodeWithText("$MAX_PHOTOS/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, MAX_PHOTOS, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.ADD_PHOTO).assertDoesNotExist()
   }
 
@@ -698,13 +851,17 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.PHOTO_PICKER).performClick()
     node(CreateListingScreenTags.ADD_PHOTO).performScrollTo().performClick()
-    composeTestRule.onNodeWithText("${MAX_PHOTOS - 1}/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, MAX_PHOTOS - 1, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.ADD_PHOTO).performScrollTo().performClick()
 
     assertTrue(registry.launched[0] is ActivityResultContracts.PickMultipleVisualMedia)
     assertTrue(registry.launched[1] is ActivityResultContracts.PickVisualMedia)
     assertTrue(registry.launched[2] is ActivityResultContracts.PickVisualMedia)
-    composeTestRule.onNodeWithText("$MAX_PHOTOS/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, MAX_PHOTOS, MAX_PHOTOS))
+        .assertIsDisplayed()
   }
 
   @Test
@@ -716,7 +873,9 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.PHOTO_PICKER).performClick()
     node(CreateListingScreenTags.removePhoto(0)).performClick()
 
-    composeTestRule.onNodeWithText("2/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 2, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.photo(2)).assertDoesNotExist()
   }
 
@@ -764,7 +923,9 @@ class CreateListingScreenTest {
     setContentWithPicker(registry, repository)
 
     node(CreateListingScreenTags.TAKE_PHOTO).performClick()
-    composeTestRule.onNodeWithText("1/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 1, MAX_PHOTOS))
+        .assertIsDisplayed()
     fillForm("Drill", "Works well", "5", "Tools")
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
@@ -785,7 +946,9 @@ class CreateListingScreenTest {
 
     assertTrue(registry.launched[0] is ActivityResultContracts.RequestPermission)
     assertTrue(registry.launched[1] is ActivityResultContracts.TakePicture)
-    composeTestRule.onNodeWithText("1/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 1, MAX_PHOTOS))
+        .assertIsDisplayed()
   }
 
   @Test
@@ -887,17 +1050,7 @@ class CreateListingScreenTest {
   fun createdListing_isHandledOnlyOnceAcrossRecreation() {
     val registry = FakePickerRegistry()
     registry.results.add(pickedPhotos(1..2))
-    val viewModel =
-        ListingFormViewModel(
-            null,
-            RecordingListingRepository(),
-            createStorage(),
-            SavedStateHandle(),
-            FakeLocationRepository(),
-            FakePlaceNameRepository(),
-            FakeConnectivityRepository(),
-            FakePendingListingQueue(),
-        )
+    val viewModel = createViewModel()
     var createdCount = 0
     val owner =
         object : ActivityResultRegistryOwner {
@@ -928,15 +1081,10 @@ class CreateListingScreenTest {
     val repository = RecordingListingRepository()
     val queue = FakePendingListingQueue()
     val viewModel =
-        ListingFormViewModel(
-            null,
-            repository,
-            createStorage(),
-            SavedStateHandle(),
-            FakeLocationRepository(),
-            FakePlaceNameRepository(),
-            FakeConnectivityRepository(online = false),
-            queue,
+        createViewModel(
+            repository = repository,
+            connectivity = FakeConnectivityRepository(online = false),
+            queue = queue,
         )
     var queuedCount = 0
     var createdCount = 0
@@ -989,7 +1137,9 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.TAKE_PHOTO).performClick()
     node(CreateListingScreenTags.CAMERA_PERMISSION_DIALOG).assertIsDisplayed()
-    composeTestRule.onNodeWithText("Camera access needed").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.camera_permission_title))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.CAMERA_PERMISSION_CANCEL).performClick()
 
     node(CreateListingScreenTags.CAMERA_PERMISSION_DIALOG).assertDoesNotExist()
@@ -1093,11 +1243,13 @@ class CreateListingScreenTest {
     // The thumbnail is decoded off the main thread, so wait for the image to appear.
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       composeTestRule
-          .onAllNodes(hasContentDescription("Photo 1"))
+          .onAllNodes(hasContentDescription(context.getString(R.string.listing_photo_number, 1)))
           .fetchSemanticsNodes()
           .isNotEmpty()
     }
-    composeTestRule.onNodeWithContentDescription("Photo 1").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.listing_photo_number, 1))
+        .assertIsDisplayed()
   }
 
   /**

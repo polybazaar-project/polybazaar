@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Sonnet 5.5, Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.compose.foundation.layout.Box
@@ -21,7 +22,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRules
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.error.model.AppError
@@ -38,6 +41,7 @@ import org.junit.runner.RunWith
 class CreateAccountContentEdgeCasesTest {
 
   @get:Rule val composeTestRule = createComposeRule()
+  private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
   private var submitted: Triple<String, String, String>? = null
 
@@ -68,23 +72,23 @@ class CreateAccountContentEdgeCasesTest {
     setContent()
 
     listOf(
-            "ACCOUNT",
-            "Registration details",
-            "USERNAME",
-            "EMAIL",
-            "PASSWORD",
-            "CONFIRM PASSWORD",
-            "Enter your username",
-            "Enter your email",
-            "Create a password",
-            "Repeat your password",
-            "Cancel",
-            "Good tools. Great neighbours.",
+            context.getString(R.string.auth_account_eyebrow),
+            context.getString(R.string.auth_registration_details),
+            context.getString(R.string.auth_username).uppercase(),
+            context.getString(R.string.common_email_label).uppercase(),
+            context.getString(R.string.auth_password).uppercase(),
+            context.getString(R.string.reset_password_confirm_label).uppercase(),
+            context.getString(R.string.auth_username_placeholder),
+            context.getString(R.string.common_email_placeholder),
+            context.getString(R.string.auth_create_password_placeholder),
+            context.getString(R.string.auth_repeat_password_placeholder),
+            context.getString(R.string.common_cancel),
+            context.getString(R.string.auth_reassurance),
         )
         .forEach { composeTestRule.onNodeWithText(it, useUnmergedTree = true).assertExists() }
     // "Create account" is both the header title and the submit button label.
     composeTestRule
-        .onAllNodesWithText("Create account", useUnmergedTree = true)
+        .onAllNodesWithText(context.getString(R.string.auth_create_account), useUnmergedTree = true)
         .assertCountEquals(2)
   }
 
@@ -94,7 +98,9 @@ class CreateAccountContentEdgeCasesTest {
 
     type(CreateAccountScreenTags.USERNAME_FIELD, "ada")
 
-    composeTestRule.onNodeWithText("Enter your username").assertDoesNotExist()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.auth_username_placeholder))
+        .assertDoesNotExist()
     assertEquals("ada", editableText(CreateAccountScreenTags.USERNAME_FIELD))
   }
 
@@ -246,7 +252,7 @@ class CreateAccountContentEdgeCasesTest {
 
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
-        .assertTextEquals("Username cannot contain /")
+        .assertTextEquals(context.getString(R.string.auth_username_slash))
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
     assertNull(submitted)
   }
@@ -264,7 +270,7 @@ class CreateAccountContentEdgeCasesTest {
 
       composeTestRule
           .onNodeWithTag(CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
-          .assertTextEquals("This username is not allowed")
+          .assertTextEquals(context.getString(R.string.auth_username_invalid))
       composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
     }
   }
@@ -300,7 +306,13 @@ class CreateAccountContentEdgeCasesTest {
 
       composeTestRule
           .onNodeWithTag(CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
-          .assertTextEquals("Username must be at least ${AuthRules.MIN_USERNAME_LENGTH} characters")
+          .assertTextEquals(
+              context.resources.getQuantityString(
+                  R.plurals.auth_username_too_short,
+                  AuthRules.MIN_USERNAME_LENGTH,
+                  AuthRules.MIN_USERNAME_LENGTH,
+              )
+          )
       composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
     }
   }
@@ -345,7 +357,13 @@ class CreateAccountContentEdgeCasesTest {
     assertEquals(username, editableText(CreateAccountScreenTags.USERNAME_FIELD))
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
-        .assertTextEquals(AuthRules.usernameError(username)!!)
+        .assertTextEquals(
+            context.resources.getQuantityString(
+                R.plurals.auth_username_too_long,
+                AuthRules.MAX_USERNAME_LENGTH,
+                AuthRules.MAX_USERNAME_LENGTH,
+            )
+        )
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
   }
 
@@ -365,7 +383,13 @@ class CreateAccountContentEdgeCasesTest {
     )
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
-        .assertTextEquals("Username must be at most ${AuthRules.MAX_USERNAME_LENGTH} characters")
+        .assertTextEquals(
+            context.resources.getQuantityString(
+                R.plurals.auth_username_too_long,
+                AuthRules.MAX_USERNAME_LENGTH,
+                AuthRules.MAX_USERNAME_LENGTH,
+            )
+        )
   }
 
   @Test
@@ -381,7 +405,13 @@ class CreateAccountContentEdgeCasesTest {
     assertEquals(email, editableText(CreateAccountScreenTags.EMAIL_FIELD))
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.EMAIL_TOO_LONG_MESSAGE)
-        .assertTextEquals(AuthRules.emailLengthError(email)!!)
+        .assertTextEquals(
+            context.resources.getQuantityString(
+                R.plurals.auth_email_too_long,
+                AuthRules.MAX_EMAIL_LENGTH,
+                AuthRules.MAX_EMAIL_LENGTH,
+            )
+        )
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.EMAIL_NOT_EPFL_MESSAGE)
         .assertDoesNotExist()
@@ -421,7 +451,13 @@ class CreateAccountContentEdgeCasesTest {
     )
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.PASSWORD_TOO_LONG_MESSAGE)
-        .assertTextEquals(AuthRules.passwordLengthError(tooLong)!!)
+        .assertTextEquals(
+            context.resources.getQuantityString(
+                R.plurals.auth_password_too_long,
+                AuthRules.MAX_PASSWORD_LENGTH,
+                AuthRules.MAX_PASSWORD_LENGTH,
+            )
+        )
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
   }
 
@@ -488,7 +524,13 @@ class CreateAccountContentEdgeCasesTest {
 
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
-        .assertTextEquals("Username must be at most ${AuthRules.MAX_USERNAME_LENGTH} characters")
+        .assertTextEquals(
+            context.resources.getQuantityString(
+                R.plurals.auth_username_too_long,
+                AuthRules.MAX_USERNAME_LENGTH,
+                AuthRules.MAX_USERNAME_LENGTH,
+            )
+        )
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
   }
 
@@ -571,10 +613,10 @@ class CreateAccountContentEdgeCasesTest {
 
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.PASSWORD_MISMATCH_MESSAGE)
-        .assertTextEquals("Passwords do not match")
+        .assertTextEquals(context.getString(R.string.auth_password_mismatch))
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("An account already exists with this email.")
+        .assertTextEquals(context.getString(R.string.error_email_already_in_use))
   }
 
   @Test
@@ -592,7 +634,7 @@ class CreateAccountContentEdgeCasesTest {
             .bottom
     val reassuranceTop =
         composeTestRule
-            .onNodeWithText("Good tools. Great neighbours.")
+            .onNodeWithText(context.getString(R.string.auth_reassurance))
             .getUnclippedBoundsInRoot()
             .top
 

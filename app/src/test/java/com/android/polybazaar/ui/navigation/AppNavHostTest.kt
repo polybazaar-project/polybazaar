@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Code (Claude Sonnet 5.5)
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.ui.navigation
 
 import android.Manifest
@@ -651,7 +652,7 @@ class AppNavHostTest {
 
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(context.getString(R.string.error_invalid_credentials))
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
   }
 
@@ -686,7 +687,7 @@ class AppNavHostTest {
     submitSignIn()
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(context.getString(R.string.error_invalid_credentials))
   }
 
   /** Opens Create account and submits a valid form, so the repository is reached. */
@@ -714,7 +715,7 @@ class AppNavHostTest {
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.ERROR_MESSAGE)
         .performScrollTo()
-        .assertTextEquals("An account already exists with this email.")
+        .assertTextEquals(context.getString(R.string.error_email_already_in_use))
   }
 
   private fun failSignUp() {
@@ -818,7 +819,7 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.CREATE_ACCOUNT_LINK).assertIsEnabled()
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(context.getString(R.string.error_invalid_credentials))
   }
 
   @Test
@@ -831,7 +832,7 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(context.getString(R.string.error_invalid_credentials))
   }
 
   @Test

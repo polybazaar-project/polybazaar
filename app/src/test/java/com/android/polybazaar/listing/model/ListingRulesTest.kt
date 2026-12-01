@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2)
 // Co-authored-by: Copilot GPT-5.6 Terra
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.model
 
 import android.net.Uri
@@ -12,6 +13,7 @@ import com.android.polybazaar.listing.model.ListingRules.isValidPriceInput
 import com.android.polybazaar.listing.model.ListingRules.isValidRefundInput
 import com.android.polybazaar.listing.model.ListingRules.parsePrice
 import java.time.LocalDate
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -23,6 +25,12 @@ import org.mockito.kotlin.mock
 
 @RunWith(AndroidJUnit4::class)
 class ListingRulesTest {
+
+  @Test
+  fun amountLimitFormattingUsesLocaleAndPreservesCents() {
+    assertEquals("10,000.25", formatAmountLimit(10_000.25, Locale.US))
+    assertEquals("10.000,25", formatAmountLimit(10_000.25, Locale.GERMANY))
+  }
 
   private fun item(
       title: String = "Drill",
