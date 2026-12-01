@@ -290,6 +290,10 @@
     <string name="listing_form_availability_description">%1$s: %2$s</string>
     <string name="listing_form_availability_item_title">When can you lend it?</string>
     <string name="listing_form_availability_service_title">When can you offer it?</string>
+    <string name="listing_form_refund_help_description">What is the refund value?</string>
+    <string name="listing_form_refund_help_title">Refund value</string>
+    <string name="listing_form_refund_help_text">The amount the renter pays you if the item is damaged. Left blank, it is the daily price.</string>
+    <string name="listing_form_refund_help_dismiss">Got it</string>
     <string name="listing_location_item_label">Pickup location (optional)</string>
     <string name="listing_location_service_label">Meeting place (optional)</string>
     <string name="listing_location_placeholder">Choose on the map</string>

@@ -204,6 +204,69 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // A review is one party's rating of the other after a completed booking: one per booking and
+    // author, final once written.
+    match /reviews/{reviewId} {
+      // Same check as ReviewRules.isCompleted in the app: the lender confirmed the return of a
+      // confirmed booking. Older bookings may lack the flag, which means false.
+      function isCompleted(booking) {
+        return booking.status == 'CONFIRMED' && booking.get('lenderReturnConfirmed', false) == true;
+      }
+
+      // The author is one party of the booking and the subject is the other one.
+      function isPartyReviewingOther(data, booking) {
+        return (data.authorUid == booking.renterUid && data.subjectUid == booking.lenderUid)
+            || (data.authorUid == booking.lenderUid && data.subjectUid == booking.renterUid);
+      }
+
+      // Call after validReview has checked bookingId, so this get names a booking that exists.
+      function validReviewOfBooking(data) {
+        let booking = get(/databases/$(database)/documents/bookings/$(data.bookingId)).data;
+        return isCompleted(booking) && isPartyReviewingOther(data, booking);
+      }
+
+      function validReview(data) {
+        return data.keys().hasAll(['bookingId', 'authorUid', 'subjectUid', 'rating', 'comment', 'createdAt'])
+            && data.keys().hasOnly(['bookingId', 'authorUid', 'subjectUid', 'rating', 'comment', 'createdAt'])
+            && data.bookingId is string && data.bookingId.size() > 0
+            && exists(/databases/$(database)/documents/bookings/$(data.bookingId))
+            // Same id as FirebaseReviewRepository.documentId in the app, so a booking has one
+            // review id per author.
+            && reviewId == data.bookingId + '_' + request.auth.uid
+            && data.authorUid == request.auth.uid
+            && validReviewOfBooking(data)
+            // Same bounds as ReviewRules.MIN_RATING and MAX_RATING in the app.
+            && data.rating is int && data.rating >= 1 && data.rating <= 5
+            // Same bound as ReviewRules.MAX_COMMENT_LENGTH in the app: size() counts UTF-16 units,
+            // like ReviewRules.countedLength. The rules cannot check that it is trimmed; the
+            // repository trims it. An empty comment is allowed.
+            && data.comment is string && data.comment.size() <= 500
+            && data.createdAt == request.time;
+      }
+
+      // The other party has reviewed this booking too. The path comes from the stored review, not
+      // from the request.
+      function counterpartReviewed() {
+        return exists(/databases/$(database)/documents/reviews/$(resource.data.bookingId + '_' + resource.data.subjectUid));
+      }
+
+      // Same delay as ReviewRules.VISIBLE_AFTER in the app, counted from the server's createdAt.
+      function shownByTime() {
+        return request.time >= resource.data.createdAt + duration.value(7, 'd');
+      }
+
+      // The author can always read, and list, their own reviews (the app's authorUid == me query).
+      // Anyone else gets a review only by id, once both sides reviewed or 7 days passed. Rules are
+      // not filters, so a query of the reviews about a user (subjectUid == x) cannot pass this
+      // rule: a profile listing (#40) will need a field its query can filter on, and a change here.
+      allow read: if isVerified()
+          && (resource.data.authorUid == request.auth.uid || counterpartReviewed() || shownByTime());
+      allow create: if isVerified() && validReview(request.resource.data);
+      // A review is final; writing the same id again is an update, so a booking gets one review per
+      // author.
+      allow update, delete: if false;
+    }
+
     // One conversation per listing and renter. It is created and bumped only in the same batch as a
     // message: lastMessageId names that message, and the message checks it is the one named.
     match /conversations/{conversationId} {
