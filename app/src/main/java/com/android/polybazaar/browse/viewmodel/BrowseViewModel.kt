@@ -12,6 +12,7 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.formatChf
+import com.android.polybazaar.listing.model.visibleTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -128,8 +129,7 @@ class BrowseViewModel(
         listingRepository
             .getAllListings()
             .onSuccess { listings ->
-              val cards =
-                  listings.filter { it.ownerUid != currentUid }.mapNotNull { it.toBrowseListing() }
+              val cards = listings.visibleTo(currentUid).mapNotNull { it.toBrowseListing() }
               val photoPaths = cards.mapNotNull { it.photoPath }.toSet()
               _uiState.update {
                 it.copy(

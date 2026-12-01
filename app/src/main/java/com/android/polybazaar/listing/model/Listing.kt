@@ -202,3 +202,12 @@ data class ItemListing(
           location = location?.approximate(),
       )
 }
+
+/**
+ * The listings shown to [uid] when browsing, on the list and on the map (#393): everyone's but
+ * their own. Paused listings are already left out by the query. One rule for both screens, so they
+ * can't disagree, for example once blocked users are hidden too.
+ */
+fun List<Listing>.visibleTo(uid: String?): List<Listing> =
+    // Without a user nothing is "their own": `null != null` would also drop ownerless listings.
+    if (uid == null) this else filter { it.ownerUid != uid }
