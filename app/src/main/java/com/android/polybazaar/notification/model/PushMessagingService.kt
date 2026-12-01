@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
 
 /**
  * Receives this device's FCM events.
@@ -19,6 +20,13 @@ class PushMessagingService : FirebaseMessagingService() {
     storeRegistration(FirebaseAuth.getInstance().currentUser, installationId) { uid, fid ->
       FirebasePushDeviceRepository().store(uid, fid)
     }
+  }
+
+  /** The backend sends data-only messages, so every notification is built here. */
+  override fun onMessageReceived(message: RemoteMessage) {
+    val notification = PushNotification.parse(message.data) ?: return
+    PushNotifier(this, currentUid = { FirebaseAuth.getInstance().currentUser?.uid })
+        .show(notification)
   }
 }
 

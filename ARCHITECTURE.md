@@ -89,7 +89,7 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 - **`profile/`**: the Profile tab, editing it, and other users' profiles (`LenderProfileScreen`). `ProfileRepository` (`FirebaseProfileRepository`), `ProfileRules`. ViewModels: `ProfileViewModel`, `EditProfileViewModel`, `LenderProfileViewModel`.
 - **`toolbox/`**: the owner's own listings on the Profile tab, each with a `ToolboxListingStatus` derived from its bookings. `ToolboxViewModel` also shows a pause or resume still waiting in `PendingListingQueue`.
 - **`settings/`**: the settings screen, opened from the profile, where the user signs out.
-- **`notification/`**: push notifications. `PushDeviceRepository` (`FirebasePushDeviceRepository`) stores this device under the user, and `PushMessagingService` receives FCM events.
+- **`notification/`**: push notifications. `PushDeviceRepository` (`FirebasePushDeviceRepository`) stores this device under the user, and `PushMessagingService` receives FCM events. Each data message is parsed into a `PushNotification`, which `PushNotifier` shows on the "Messages" or "Booking updates" channel, one per conversation and one per booking, unless it is for another user.
 - **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online.
 - **`error/`**: `AppError`, the failures a user can be told about, and their messages (see Errors below).
 - **`photo/`**: `JpegPhotoCompressor`, which shrinks every photo before upload (the repositories and `FilePhotoOutbox` use it), `rememberPhoto`, which decodes a downloaded photo for display, and the `photo.PhotoStorage` object with the JPEG metadata and the 10 MB cap that the Storage rules share. It is unrelated to `listing.model.PhotoStorage`.
@@ -115,7 +115,7 @@ Other places:
 
 ## Wiring
 
-There is no dependency injection framework. `MainActivity` constructs the implementations and `AuthViewModel`, and passes them to `AppNavHost` as interfaces; `AppNavHost` only builds the conversation's `FilePhotoStorage` itself. Some objects live for the whole process, because ViewModels outlive a rotated activity and must share them: `ConnectivityRepository`, `PhotoOutbox` and `PendingListingQueue` in `MainActivity`'s companion, `ConfirmationJournal` in `PolyBazaarApplication`, and the top-level `photoUploadScope`.
+There is no dependency injection framework. `MainActivity` constructs the implementations and `AuthViewModel`, and passes them to `AppNavHost` as interfaces; `AppNavHost` only builds the conversation's `FilePhotoStorage` itself. Some objects live for the whole process, because ViewModels outlive a rotated activity and must share them: `ConnectivityRepository`, `PhotoOutbox` and `PendingListingQueue` in `MainActivity`'s companion, `ConfirmationJournal` in `PolyBazaarApplication`, and the top-level `photoUploadScope`. `PolyBazaarApplication` also creates the notification channels at start.
 
 `AppNavHost` is the navigation graph. Each `composable(Routes.X)` builds the ViewModel of its screen with `viewModelFactory { initializer { ... } }` from the repositories it was given. `Routes` holds the route strings and the functions that encode their arguments. It starts on a loading route until the saved session is checked, then sends the user to Browse, to email verification or to sign-in. Browse, Map, Create listing, Inbox and Profile share the bottom bar. Two background composables in `AppNavHost`, `SyncListingOutboxWhenOnline` and `SendQueuedPhotosWhenOnline`, host `ListingOutboxSyncViewModel` and `PhotoOutboxSenderViewModel` for a verified user.
 
@@ -132,6 +132,7 @@ SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHo
 | `bookings` | booking requests and their confirmations | `FirebaseBookingRepository` |
 | `conversations` | one per listing and renter, with the inbox preview and read times | `FirebaseChatRepository` |
 | `messages` (under `conversations/{id}`) | text and photo messages | `FirebaseChatRepository` |
+| `reviews` | one rating and comment per booking and author, final once written; others see it once both parties reviewed or after 7 days | `FirebaseReviewRepository` |
 
 | Storage path | Holds | Written by |
 |---|---|---|
@@ -188,5 +189,6 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 - Chat photos sent offline are kept in an outbox and sent when back online (#431, #432).
 - Booking confirmations are recovered after the app closes, through `ConfirmationJournal` (#448).
 - Push notifications target Firebase installation ids, not registration tokens (#458).
+- The Cloud Functions send data-only messages and the app writes each notification's words, so the copy stays in `strings.xml` and the app decides what to show (#453).
 - Cloud Functions run in `europe-west1`, inside the Firestore database's `eur3` region (#464).
 - The fakes live in `sharedTest/` so the unit and instrumented tests share them (#291).
