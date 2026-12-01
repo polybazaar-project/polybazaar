@@ -26,10 +26,11 @@ import com.google.maps.android.compose.rememberUpdatedMarkerState
 private const val APPROXIMATE_RADIUS_METRES = 150.0
 
 /**
- * Around the selected listing (#23): its point is snapped to a 0.02° grid, so the lender's spot can
- * be up to about 1 km away from it (half a cell north-south).
+ * Around the selected listing (#23): its point is snapped to the nearest corner of a 0.02° grid, so
+ * the lender's spot can be anywhere in a 2.2 km × 1.5 km cell around it, up to half the cell's
+ * diagonal away: about 1,351 m around Lausanne. 1,400 m covers that whole cell with a small margin.
  */
-private const val LISTING_AREA_RADIUS_METRES = 1_000.0
+internal const val LISTING_AREA_RADIUS_METRES = 1_400.0
 
 private fun Coordinates.toLatLng() = LatLng(latitude, longitude)
 
