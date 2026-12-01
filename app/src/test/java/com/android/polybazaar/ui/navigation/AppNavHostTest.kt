@@ -66,6 +66,7 @@ import com.android.polybazaar.auth.ui.SignInScreenTags
 import com.android.polybazaar.auth.ui.VerifyEmailScreenTags
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
@@ -108,6 +109,7 @@ import com.android.polybazaar.profile.ui.photoPicker
 import com.android.polybazaar.profile.ui.redPhoto
 import com.android.polybazaar.profile.ui.waitForAvatar
 import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import java.net.UnknownHostException
@@ -1495,6 +1497,77 @@ class AppNavHostTest {
     assertBottomBarHidden()
     composeTestRule.onNodeWithTag(BookingListScreenTags.BACK_BUTTON).performClick()
     composeTestRule.onNodeWithTag(ProfileScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  /** Ada's booking of Grace's drill, handed over and returned: Ada can rate Grace. */
+  private val completedDrillBooking =
+      Booking(
+          listingId = "drill",
+          renterUid = user.uid,
+          lenderUid = "uid-grace",
+          days = setOf(LocalDate.of(2026, 11, 20)),
+          status = BookingStatus.CONFIRMED,
+          id = "booking-drill",
+          handoverNotified = true,
+          renterHandoverConfirmed = true,
+          returnNotified = true,
+          lenderReturnConfirmed = true,
+      )
+
+  /** Opens Profile → My bookings, listing [completedDrillBooking]. */
+  private fun openMyBookingsWithACompletedBooking() {
+    listingRepository.allListings = listOf(gracesDrill)
+    bookingRepository.renterBookings = listOf(completedDrillBooking)
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun myBookingsRateLender_opensTheReviewOfThatBooking_asTheLendersReview() {
+    openMyBookingsWithACompletedBooking()
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_LENDER)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.WRITE_REVIEW, Routes.BOOKING_ID, "booking-drill")
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.ROLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_rate_lender))
+    assertBottomBarHidden()
+  }
+
+  @Test
+  fun reviewBack_returnsToMyBookings() {
+    openMyBookingsWithACompletedBooking()
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_LENDER)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.BACK_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(Routes.RENTER_BOOKINGS, navController.currentBackStackEntry?.destination?.route)
+  }
+
+  @Test
+  fun myBookingsRateLender_tappedTwice_opensOneReview() {
+    openMyBookingsWithACompletedBooking()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_LENDER).performScrollTo()
+
+    doubleTap(BookingListScreenTags.RATE_LENDER)
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(Routes.RENTER_BOOKINGS, navController.previousBackStackEntry?.destination?.route)
   }
 
   @Test
