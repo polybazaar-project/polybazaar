@@ -290,6 +290,10 @@
     <string name="listing_form_availability_description">%1$s: %2$s</string>
     <string name="listing_form_availability_item_title">When can you lend it?</string>
     <string name="listing_form_availability_service_title">When can you offer it?</string>
+    <string name="listing_form_refund_help_description">What is the refund value?</string>
+    <string name="listing_form_refund_help_title">Refund value</string>
+    <string name="listing_form_refund_help_text">The amount the renter pays you if the item is damaged. Left blank, it is the daily price.</string>
+    <string name="listing_form_refund_help_dismiss">Got it</string>
     <string name="listing_location_item_label">Pickup location (optional)</string>
     <string name="listing_location_service_label">Meeting place (optional)</string>
     <string name="listing_location_placeholder">Choose on the map</string>
@@ -418,4 +422,27 @@
     <string name="received_requests_decline_title">Decline this request?</string>
     <string name="received_requests_keep_request">Keep request</string>
     <string name="received_requests_decline_text">Decline the request of %1$s for %2$s? They will see it as declined.</string>
+
+    <!-- Push notifications. The channel names show in the system's notification settings. -->
+    <string name="notification_channel_messages">Messages</string>
+    <string name="notification_channel_bookings">Booking updates</string>
+    <!-- Shown on the lock screen instead of the notification's text -->
+    <string name="notification_public_message">New message</string>
+    <string name="notification_public_booking">Booking update</string>
+    <string name="notification_message_photo">Sent a photo</string>
+    <string name="notification_someone">Someone</string>
+    <string name="notification_your_listing">your listing</string>
+    <string name="notification_a_listing">a listing</string>
+    <string name="notification_booking_requested_title">New booking request</string>
+    <!-- %1$s: the renter's name; %2$s: the listing's title -->
+    <string name="notification_booking_requested_text">%1$s wants to book %2$s.</string>
+    <string name="notification_booking_confirmed_title">Booking accepted</string>
+    <string name="notification_booking_confirmed_text">Your request for %1$s was accepted.</string>
+    <string name="notification_booking_declined_title">Booking declined</string>
+    <string name="notification_booking_declined_text">Your request for %1$s was declined.</string>
+    <string name="notification_booking_withdrawn_title">Request withdrawn</string>
+    <string name="notification_booking_withdrawn_text">A request for %1$s was withdrawn.</string>
+    <string name="notification_booking_cancelled_title">Booking cancelled</string>
+    <string name="notification_booking_cancelled_by_renter_text">The renter cancelled their booking of %1$s.</string>
+    <string name="notification_booking_cancelled_by_lender_text">The lender cancelled your booking of %1$s.</string>
 </resources>
