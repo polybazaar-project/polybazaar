@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.booking.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +66,7 @@ internal fun ReportDamageButton(
   if (!open) {
     OutlinedButton(
         onClick = { open = true },
+        border = BorderStroke(1.dp, AuthColors.Danger),
         modifier =
             Modifier.fillMaxWidth().padding(top = 8.dp).testTag(DamageClaimTags.REPORT_BUTTON),
     ) {
@@ -124,7 +126,8 @@ internal fun ReportDamageButton(
         Text(stringResource(R.string.booking_damage_send))
       }
       TextButton(onClick = { open = false }, modifier = Modifier.testTag(DamageClaimTags.CANCEL)) {
-        Text(stringResource(R.string.booking_damage_cancel))
+        // The app's colours, not Material's default purple.
+        Text(stringResource(R.string.booking_damage_cancel), color = AuthColors.TextSecondary)
       }
     }
   }
