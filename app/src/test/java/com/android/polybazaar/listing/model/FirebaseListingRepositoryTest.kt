@@ -25,6 +25,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageReference
 import com.google.firebase.storage.UploadTask
@@ -485,7 +486,7 @@ class FirebaseListingRepositoryTest {
   }
 
   @Test
-  fun createListing_storesTheLocationAsATrimmedMap_onlyWhenThereIsOne() = runTest {
+  fun createListing_storesTheApproximateLocationAsATrimmedMap_onlyWhenThereIsOne() = runTest {
     whenever(newDocument.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
     val drill = ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "With bits")
 
@@ -496,8 +497,9 @@ class FirebaseListingRepositoryTest {
 
     val stored = argumentCaptor<Map<String, Any>>()
     verify(newDocument, times(2)).set(stored.capture())
+    // Snapped to the 0.02° grid (#23): the exact point the lender picked is never stored.
     assertEquals(
-        mapOf("latitude" to 46.5191, "longitude" to 6.5668, "name" to "Rolex Learning Center"),
+        mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to "Rolex Learning Center"),
         stored.firstValue["location"],
     )
     // No location: the key is left out, like on a listing written before the field existed.
@@ -524,8 +526,11 @@ class FirebaseListingRepositoryTest {
 
     val loaded = repository.getListing(listingId).getOrThrow()
 
-    assertEquals(location, loaded.location)
-    assertEquals(service.copy(listingId = listingId, ownerUid = uid), loaded)
+    assertEquals(ListingLocation(-33.86, 151.22, "Opera House"), loaded.location)
+    assertEquals(
+        service.copy(listingId = listingId, ownerUid = uid, location = location.approximate()),
+        loaded,
+    )
   }
 
   @Test
@@ -552,7 +557,7 @@ class FirebaseListingRepositoryTest {
     givenAllListings(
         listingDocument(
             "doubles",
-            located(mapOf("latitude" to 46.52, "longitude" to 6.57, "name" to "EPFL")),
+            located(mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to "EPFL")),
         ),
         // Firestore returns a whole number as a Long.
         listingDocument(
@@ -564,7 +569,7 @@ class FirebaseListingRepositoryTest {
         listingDocument("not-a-map", located("EPFL")),
         listingDocument(
             "text-latitude",
-            located(mapOf("latitude" to "46", "longitude" to 6.57, "name" to "EPFL")),
+            located(mapOf("latitude" to "46", "longitude" to 6.56, "name" to "EPFL")),
         ),
         listingDocument(
             "no-longitude",
@@ -572,11 +577,11 @@ class FirebaseListingRepositoryTest {
         ),
         listingDocument(
             "no-name",
-            located(mapOf("latitude" to 46.52, "longitude" to 6.57)),
+            located(mapOf("latitude" to 46.52, "longitude" to 6.56)),
         ),
         listingDocument(
             "number-name",
-            located(mapOf("latitude" to 46.52, "longitude" to 6.57, "name" to 42)),
+            located(mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to 42)),
         ),
     )
 
@@ -585,7 +590,7 @@ class FirebaseListingRepositoryTest {
     // Every listing still loads: a malformed location only hides the location.
     assertEquals(
         listOf(
-            "doubles" to ListingLocation(46.52, 6.57, "EPFL"),
+            "doubles" to ListingLocation(46.52, 6.56, "EPFL"),
             "whole" to ListingLocation(46.0, -6.0, "Somewhere"),
             "absent" to null,
             "not-a-map" to null,
@@ -603,12 +608,26 @@ class FirebaseListingRepositoryTest {
     // The rules accept a name with spaces around it, though the app never writes one.
     givenStoredListing(
         storedService() +
-            ("location" to mapOf("latitude" to 46.52, "longitude" to 6.57, "name" to "  EPFL  "))
+            ("location" to mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to "  EPFL  "))
     )
 
     val loaded = repository.getListing(listingId).getOrThrow()
 
-    assertEquals(ListingLocation(46.52, 6.57, "EPFL"), loaded.location)
+    assertEquals(ListingLocation(46.52, 6.56, "EPFL"), loaded.location)
+  }
+
+  @Test
+  fun getListing_snapsAnExactLocationSavedBeforeTheGrid() = runTest {
+    // Saved before #23 with the exact point: it is still shown only as the approximate one.
+    givenStoredListing(
+        storedService() +
+            ("location" to
+                mapOf("latitude" to 46.5191, "longitude" to 6.5668, "name" to "Rolex Learning"))
+    )
+
+    val loaded = repository.getListing(listingId).getOrThrow()
+
+    assertEquals(ListingLocation(46.52, 6.56, "Rolex Learning"), loaded.location)
   }
 
   // Well-formed but invalid: the edit form would keep it and every save would then be refused.
@@ -671,10 +690,11 @@ class FirebaseListingRepositoryTest {
   fun updateListing_keepsTheLocation_andDeletesItWhenTheListingHasNone() = runTest {
     givenStoredListing(
         storedService() +
-            ("location" to mapOf("latitude" to 46.52, "longitude" to 6.57, "name" to "EPFL"))
+            ("location" to mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to "EPFL"))
     )
     whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
-    val location = ListingLocation(46.52, 6.57, "EPFL")
+    // The point the lender moved the pin to: stored, and returned, snapped to the grid.
+    val location = ListingLocation(46.5191, 6.5668, "EPFL")
 
     val kept = repository.updateListing(editedService(emptyList()).copy(location = location))
     val removed = repository.updateListing(editedService(emptyList()))
@@ -682,11 +702,11 @@ class FirebaseListingRepositoryTest {
     val written = argumentCaptor<Map<String, Any>>()
     verify(document, times(2)).update(written.capture())
     assertEquals(
-        mapOf("latitude" to 46.52, "longitude" to 6.57, "name" to "EPFL"),
+        mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to "EPFL"),
         written.firstValue["location"],
     )
     assertEquals(FieldValue.delete(), written.secondValue["location"])
-    assertEquals(location, kept.location)
+    assertEquals(location.approximate(), kept.location)
     assertEquals(null, removed.location)
   }
 
@@ -1755,6 +1775,30 @@ class FirebaseListingRepositoryTest {
   }
 
   @Test
+  fun publishListing_storesOnlyTheApproximateLocation() = runTest {
+    givenServerListing(null)
+    whenever(document.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    // A draft saved offline keeps the exact point on the device; publishing snaps it (#23).
+    val draft =
+        ServiceListing(
+            category = ListingCategory.SERVICE_TUTORING,
+            price = 25.0,
+            title = "Math tutoring",
+            description = "One-hour session",
+            location = ListingLocation(46.5191, 6.5668, "Rolex Learning Center"),
+        )
+
+    repository.publishListing(listingId, draft)
+
+    val stored = argumentCaptor<Map<String, Any>>()
+    verify(document).set(stored.capture())
+    assertEquals(
+        mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to "Rolex Learning Center"),
+        stored.firstValue["location"],
+    )
+  }
+
+  @Test
   fun publishListing_whenTheWriteFails_keepsTheUploadedPhotosAndRethrows() = runTest {
     givenServerListing(null)
     givenImageSlots()
@@ -1941,12 +1985,110 @@ class FirebaseListingRepositoryTest {
     assertTrue(compressedPhotos.isEmpty())
   }
 
+  private fun baseService(imagePaths: List<String> = emptyList()) =
+      editedService(imagePaths).copy(price = 25.0, description = "One-hour session")
+
+  @Test
+  fun applyQueuedEdit_ofAListingStillAsItsBase_savesTheEdit_whateverItsPauseState() = runTest {
+    givenServerListing(storedService(listOf(path(0))) + ("paused" to true))
+    val transaction = givenTransactionReads(storedService(listOf(path(0))) + ("paused" to true))
+
+    val result =
+        repository.applyQueuedEdit(baseService(listOf(path(0))), editedService(listOf(path(0))))
+
+    assertTrue(result.isSuccess)
+    val written = argumentCaptor<Map<String, Any>>()
+    inOrder(firestore, document, transaction) {
+      verify(firestore).waitForPendingWrites()
+      verify(document).get(Source.SERVER)
+      // Checked again in the transaction that writes it.
+      verify(transaction).get(document)
+      verify(transaction).update(eq(document), written.capture())
+    }
+    assertEquals("Two-hour session", written.firstValue["description"])
+    verify(document, never()).update(any<Map<String, Any>>())
+  }
+
+  @Test
+  fun applyQueuedEdit_ofAListingChangedBetweenItsCheckAndItsWrite_failsWithoutWriting() = runTest {
+    givenServerListing(storedService(listOf(path(0))))
+    givenImageSlots()
+    // Another device edits the listing after the check, before the write.
+    val transaction =
+        givenTransactionReads(storedService(listOf(path(0))) + ("title" to "Physics tutoring"))
+    val edit = editedService(listOf(path(0)), listOf(Uri.parse("content://images/0")))
+
+    val result = repository.applyQueuedEdit(baseService(listOf(path(0))), edit)
+
+    assertEquals(AppError.CHANGED_ELSEWHERE, result.exceptionOrNull()?.toAppError())
+    verify(transaction, never()).update(any<DocumentReference>(), any<Map<String, Any>>())
+    verify(document, never()).update(any<Map<String, Any>>())
+    // The photo uploaded for the edit is not left behind.
+    verify(imageAt(1)).delete()
+  }
+
+  @Test
+  fun applyQueuedEdit_thatChangedNothing_succeedsWithoutWriting() = runTest {
+    givenServerListing(storedService(listOf(path(0))))
+    val unchanged = baseService(listOf(path(0)))
+
+    assertTrue(repository.applyQueuedEdit(unchanged, unchanged).isSuccess)
+    verify(firestore, never()).runTransaction(any<Transaction.Function<Any>>())
+    verify(document, never()).update(any<Map<String, Any>>())
+  }
+
+  @Test
+  fun applyQueuedEdit_alreadySavedBefore_succeedsWithoutWritingAgain() = runTest {
+    // The new photo took the next slot when the edit was saved.
+    givenServerListing(
+        storedService(listOf(path(0), path(1))) +
+            ("price" to 30.0) +
+            ("description" to "Two-hour session")
+    )
+    val edit = editedService(listOf(path(0)), listOf(Uri.parse("content://images/0")))
+
+    assertTrue(repository.applyQueuedEdit(baseService(listOf(path(0))), edit).isSuccess)
+    verify(document, never()).update(any<Map<String, Any>>())
+  }
+
+  @Test
+  fun applyQueuedEdit_ofAListingChangedOrDeletedElsewhere_failsWithoutWriting() = runTest {
+    suspend fun error() =
+        repository
+            .applyQueuedEdit(baseService(), editedService(emptyList()))
+            .exceptionOrNull()
+            ?.toAppError()
+
+    givenServerListing(storedService() + ("title" to "Physics tutoring"))
+    assertEquals(AppError.CHANGED_ELSEWHERE, error())
+    givenServerListing(null)
+    assertEquals(AppError.NOT_FOUND, error())
+    whenever(auth.currentUser).thenReturn(null)
+    assertEquals(AppError.UNAUTHENTICATED, error())
+    verify(document, never()).update(any<Map<String, Any>>())
+  }
+
   /** Makes the server hold [fields] at [document], or nothing when null, with no write pending. */
   private fun givenServerListing(fields: Map<String, Any>?) {
     val snapshot = listingDocument(listingId, fields.orEmpty())
     whenever(snapshot.exists()).thenReturn(fields != null)
     whenever(firestore.waitForPendingWrites()).thenReturn(Tasks.forResult(null))
     whenever(document.get(Source.SERVER)).thenReturn(Tasks.forResult(snapshot))
+  }
+
+  /**
+   * Makes a transaction read [fields] at [document], or nothing when null, and returns it; its
+   * writes succeed.
+   */
+  private fun givenTransactionReads(fields: Map<String, Any>?): Transaction {
+    val snapshot = listingDocument(listingId, fields.orEmpty())
+    whenever(snapshot.exists()).thenReturn(fields != null)
+    val transaction = mock<Transaction>()
+    whenever(transaction.get(document)).thenReturn(snapshot)
+    whenever(firestore.runTransaction(any<Transaction.Function<Any>>())).thenAnswer {
+      Tasks.forResult(it.getArgument<Transaction.Function<Any>>(0).apply(transaction))
+    }
+    return transaction
   }
 
   private fun path(index: Int) = "listings/$uid/$listingId/images/$index"

@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -94,6 +98,9 @@ object CreateListingScreenTags {
   const val PRICE_HINT = "create_listing_price_hint"
   const val REFUND_FIELD = "create_listing_refund_field"
   const val REFUND_ERROR = "create_listing_refund_error"
+  const val REFUND_HELP_ICON = "create_listing_refund_help_icon"
+  const val REFUND_HELP_DIALOG = "create_listing_refund_help_dialog"
+  const val REFUND_HELP_DISMISS = "create_listing_refund_help_dismiss"
   const val CATEGORY_FIELD = "create_listing_category_field"
   const val AVAILABILITY_FIELD = "create_listing_availability_field"
   const val ERROR_MESSAGE = "create_listing_error_message"
@@ -535,7 +542,26 @@ private fun RefundValueField(
     showError: Boolean,
     onFocusLost: () -> Unit,
 ) {
-  FormField(label = "Refund value") {
+  // Saved, so the explanation stays open when the screen rotates.
+  var showHelp by rememberSaveable { mutableStateOf(false) }
+  FormField(
+      label = "Refund value",
+      labelAction = {
+        // As small as the label, so the field sits as close to it as the others do. Compose still
+        // widens a small clickable's touch area to the minimum 48dp.
+        Icon(
+            painter = painterResource(R.drawable.ic_help_circle),
+            contentDescription = stringResource(R.string.listing_form_refund_help_description),
+            tint = AuthColors.Accent,
+            modifier =
+                Modifier.padding(start = 4.dp)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { showHelp = true }
+                    .testTag(CreateListingScreenTags.REFUND_HELP_ICON),
+        )
+      },
+  ) {
     FormTextField(
         value = value,
         onValueChange = onValueChange,
@@ -552,6 +578,47 @@ private fun RefundValueField(
         tag = CreateListingScreenTags.REFUND_ERROR,
     )
   }
+  if (showHelp) RefundValueHelpDialog(onDismiss = { showHelp = false })
+}
+
+/** Explains what the refund value is; closed with "Got it" or by tapping outside. */
+@Composable
+private fun RefundValueHelpDialog(onDismiss: () -> Unit) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      containerColor = AuthColors.CardBackground,
+      shape = RoundedCornerShape(20.dp),
+      modifier = Modifier.testTag(CreateListingScreenTags.REFUND_HELP_DIALOG),
+      title = {
+        Text(
+            text = stringResource(R.string.listing_form_refund_help_title),
+            color = AuthColors.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
+      },
+      text = {
+        Text(
+            text = stringResource(R.string.listing_form_refund_help_text),
+            color = AuthColors.TextSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+      },
+      confirmButton = {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag(CreateListingScreenTags.REFUND_HELP_DISMISS),
+        ) {
+          Text(
+              text = stringResource(R.string.listing_form_refund_help_dismiss),
+              color = AuthColors.Accent,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+          )
+        }
+      },
+  )
 }
 
 @Composable

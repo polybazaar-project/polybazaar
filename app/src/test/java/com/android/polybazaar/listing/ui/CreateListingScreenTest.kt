@@ -21,13 +21,18 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -38,6 +43,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
@@ -90,24 +96,31 @@ class CreateListingScreenTest {
    * Shows the screen driven by a real [ListingFormViewModel], so typing in the form goes through
    * it. The listing it creates can be read from [repository].
    */
+  private fun createViewModel(
+      repository: RecordingListingRepository = RecordingListingRepository(),
+      connectivity: FakeConnectivityRepository = FakeConnectivityRepository(),
+      queue: FakePendingListingQueue = FakePendingListingQueue(),
+      today: () -> LocalDate = LocalDate::now,
+  ) =
+      ListingFormViewModel(
+          null,
+          repository,
+          createStorage(),
+          SavedStateHandle(),
+          FakeLocationRepository(),
+          FakePlaceNameRepository(),
+          connectivity,
+          queue,
+          today,
+      )
+
   private fun setContent(
       repository: RecordingListingRepository = RecordingListingRepository(),
       registry: FakePickerRegistry = FakePickerRegistry(),
       onListingCreated: (Listing) -> Unit = {},
       today: () -> LocalDate = LocalDate::now,
   ): ListingFormViewModel {
-    val viewModel =
-        ListingFormViewModel(
-            null,
-            repository,
-            createStorage(),
-            SavedStateHandle(),
-            FakeLocationRepository(),
-            FakePlaceNameRepository(),
-            FakeConnectivityRepository(),
-            FakePendingListingQueue(),
-            today,
-        )
+    val viewModel = createViewModel(repository = repository, today = today)
     setContentWithRegistry(registry) {
       CreateListingScreen(listingViewModel = viewModel, onListingCreated = onListingCreated)
     }
@@ -319,6 +332,95 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.REFUND_ERROR).assertDoesNotExist()
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
     assertEquals(100_000.0, (repository.received as ItemListing).refundValue, 0.0)
+  }
+
+  @Test
+  fun refundHelpIcon_isShownForItemsWithItsDescription() {
+    setContent()
+
+    node(CreateListingScreenTags.REFUND_HELP_ICON)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .assertHasClickAction()
+        .assertContentDescriptionEquals(
+            context.getString(R.string.listing_form_refund_help_description)
+        )
+    node(CreateListingScreenTags.REFUND_HELP_DIALOG).assertDoesNotExist()
+  }
+
+  /** The icon keeps the label as close to its field as the others, yet stays easy to tap. */
+  @Test
+  fun refundHelpIcon_isSmallButKeepsAFullTouchTarget() {
+    setContent()
+
+    node(CreateListingScreenTags.REFUND_HELP_ICON)
+        .performScrollTo()
+        .assertHeightIsEqualTo(16.dp)
+        .assertTouchHeightIsEqualTo(48.dp)
+        .assertTouchWidthIsEqualTo(48.dp)
+  }
+
+  @Test
+  fun refundHelpIcon_isNotShownForServices() {
+    setContent()
+
+    node(CreateListingScreenTags.TYPE_SERVICE).performClick()
+
+    node(CreateListingScreenTags.REFUND_HELP_ICON).assertDoesNotExist()
+  }
+
+  @Test
+  fun tappingRefundHelpIcon_explainsTheRefundValue() {
+    setContent()
+
+    node(CreateListingScreenTags.REFUND_HELP_ICON).performScrollTo().performClick()
+
+    composeTestRule.onNode(isDialog()).assertIsDisplayed()
+    node(CreateListingScreenTags.REFUND_HELP_DIALOG).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_form_refund_help_title))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_form_refund_help_text))
+        .assertIsDisplayed()
+    node(CreateListingScreenTags.REFUND_HELP_DISMISS)
+        .assertTextEquals(context.getString(R.string.listing_form_refund_help_dismiss))
+  }
+
+  @Test
+  fun refundHelpDialog_gotItClosesItAndKeepsTheForm() {
+    setContent()
+    node(CreateListingScreenTags.REFUND_FIELD).performScrollTo().performTextInput("80")
+    node(CreateListingScreenTags.REFUND_HELP_ICON).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.REFUND_HELP_DISMISS).performClick()
+
+    node(CreateListingScreenTags.REFUND_HELP_DIALOG).assertDoesNotExist()
+    composeTestRule.onNode(isDialog()).assertDoesNotExist()
+    node(CreateListingScreenTags.REFUND_FIELD).assertTextContains("80")
+    // The dialog can be opened again after closing it.
+    node(CreateListingScreenTags.REFUND_HELP_ICON).performScrollTo().performClick()
+    node(CreateListingScreenTags.REFUND_HELP_DIALOG).assertIsDisplayed()
+  }
+
+  @Test
+  fun refundHelpDialog_staysOpenAcrossRecreation() {
+    val viewModel = createViewModel()
+    val owner =
+        object : ActivityResultRegistryOwner {
+          override val activityResultRegistry = FakePickerRegistry()
+        }
+    val restorationTester = StateRestorationTester(composeTestRule)
+    restorationTester.setContent {
+      CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+        CreateListingScreen(listingViewModel = viewModel, onListingCreated = {})
+      }
+    }
+    node(CreateListingScreenTags.REFUND_HELP_ICON).performScrollTo().performClick()
+
+    restorationTester.emulateSavedInstanceStateRestore()
+
+    node(CreateListingScreenTags.REFUND_HELP_DIALOG).assertIsDisplayed()
   }
 
   @Test
@@ -887,17 +989,7 @@ class CreateListingScreenTest {
   fun createdListing_isHandledOnlyOnceAcrossRecreation() {
     val registry = FakePickerRegistry()
     registry.results.add(pickedPhotos(1..2))
-    val viewModel =
-        ListingFormViewModel(
-            null,
-            RecordingListingRepository(),
-            createStorage(),
-            SavedStateHandle(),
-            FakeLocationRepository(),
-            FakePlaceNameRepository(),
-            FakeConnectivityRepository(),
-            FakePendingListingQueue(),
-        )
+    val viewModel = createViewModel()
     var createdCount = 0
     val owner =
         object : ActivityResultRegistryOwner {
@@ -928,15 +1020,10 @@ class CreateListingScreenTest {
     val repository = RecordingListingRepository()
     val queue = FakePendingListingQueue()
     val viewModel =
-        ListingFormViewModel(
-            null,
-            repository,
-            createStorage(),
-            SavedStateHandle(),
-            FakeLocationRepository(),
-            FakePlaceNameRepository(),
-            FakeConnectivityRepository(online = false),
-            queue,
+        createViewModel(
+            repository = repository,
+            connectivity = FakeConnectivityRepository(online = false),
+            queue = queue,
         )
     var queuedCount = 0
     var createdCount = 0
@@ -1145,6 +1232,9 @@ class CreateListingScreenTest {
     override suspend fun deleteListing(listingId: String): Result<Unit> = error("Not used here")
 
     override suspend fun setPaused(listingId: String, paused: Boolean): Result<Unit> =
+        error("Not used here")
+
+    override suspend fun applyQueuedEdit(base: Listing, edit: Listing): Result<Unit> =
         error("Not used here")
 
     override suspend fun loadListingImage(imagePath: String) = ByteArray(0)

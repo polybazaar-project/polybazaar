@@ -21,7 +21,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
-import com.google.firebase.firestore.WriteBatch
+import com.google.firebase.firestore.Transaction
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -762,34 +762,46 @@ class FirebaseBookingRepositoryTest {
     return document
   }
 
-  /** The signed-in lender, their bookings on "listing", and a batch that commits. */
-  private fun givenLenderWith(vararg documents: DocumentSnapshot): WriteBatch {
+  /**
+   * The signed-in lender, their bookings on "listing", and a transaction that runs at once. Read in
+   * the transaction, each booking is as the query returned it unless [readAgain] says otherwise.
+   */
+  private fun givenLenderWith(
+      vararg documents: DocumentSnapshot,
+      readAgain: Map<String, DocumentSnapshot> = emptyMap(),
+  ): Transaction {
     val lender = mock<FirebaseUser>()
     whenever(lender.uid).thenReturn("lender")
     whenever(auth.currentUser).thenReturn(lender)
     whenever(lenderQuery.get()).thenReturn(Tasks.forResult(snapshot))
     whenever(snapshot.documents).thenReturn(documents.toList())
-    val batch = mock<WriteBatch>()
-    whenever(firestore.batch()).thenReturn(batch)
-    whenever(batch.commit()).thenReturn(Tasks.forResult(null))
-    return batch
+    val transaction = mock<Transaction>()
+    documents.forEach { stored ->
+      // Read before stubbing: Mockito refuses a call to a mock while another stubbing is open.
+      val id = stored.id
+      val readInTransaction = readAgain[id] ?: stored
+      val reference = mock<DocumentReference>()
+      whenever(collection.document(id)).thenReturn(reference)
+      whenever(transaction.get(reference)).thenReturn(readInTransaction)
+    }
+    whenever(firestore.runTransaction(any<Transaction.Function<Any?>>())).thenAnswer {
+      Tasks.forResult(it.getArgument<Transaction.Function<Any?>>(0).apply(transaction))
+    }
+    return transaction
   }
 
+  /** The reference [givenLenderWith] gave the booking [id]. */
+  private fun bookingDocument(id: String): DocumentReference = collection.document(id)
+
   @Test
-  fun acceptBookingConfirmsIt_takesItsDaysOff_andCancelsTheRequestsSharingADay() = runTest {
-    val batch =
+  fun acceptBookingConfirmsIt_takesItsDaysOff_andDeclinesTheRequestsSharingADay() = runTest {
+    val transaction =
         givenLenderWith(
             storedBooking("accepted", listOf(1, 2), BookingStatus.REQUESTED),
             storedBooking("overlapping", listOf(2, 3), BookingStatus.REQUESTED),
             storedBooking("elsewhere", listOf(5), BookingStatus.REQUESTED),
             storedBooking("answered", listOf(1), BookingStatus.CANCELLED),
         )
-    val bookingDocuments =
-        listOf("accepted", "overlapping", "elsewhere", "answered").associateWith {
-          mock<DocumentReference>().also { reference ->
-            whenever(collection.document(it)).thenReturn(reference)
-          }
-        }
     val listings = mock<CollectionReference>()
     val listing = mock<DocumentReference>()
     whenever(firestore.collection("listings")).thenReturn(listings)
@@ -806,35 +818,59 @@ class FirebaseBookingRepositoryTest {
     repository.acceptBooking(accepted)
 
     val removed = argumentCaptor<Any>()
-    inOrder(batch) {
-      verify(batch).update(bookingDocuments.getValue("accepted"), "status", "CONFIRMED")
-      verify(batch).update(bookingDocuments.getValue("overlapping"), "status", "CANCELLED")
-      verify(batch).update(eq(listing), eq("availableDates"), removed.capture())
-      verify(batch).commit()
+    inOrder(transaction) {
+      // Every read before the first write, as a transaction requires.
+      verify(transaction).get(bookingDocument("overlapping"))
+      verify(transaction).update(bookingDocument("accepted"), "status", "CONFIRMED")
+      verify(transaction).update(bookingDocument("overlapping"), "status", "DECLINED")
+      verify(transaction).update(eq(listing), eq("availableDates"), removed.capture())
     }
     // FieldValue has no equals: its elements are read instead, the stored epoch days.
     assertEquals(
         listOf(LocalDate.of(2026, 12, 1).toEpochDay(), LocalDate.of(2026, 12, 2).toEpochDay()),
         arrayRemoveElements(removed.firstValue as FieldValue).map { it as Long }.sorted(),
     )
-    verify(batch, never()).update(eq(bookingDocuments.getValue("elsewhere")), any<String>(), any())
-    verify(batch, never()).update(eq(bookingDocuments.getValue("answered")), any<String>(), any())
+    verify(transaction, never()).update(eq(bookingDocument("elsewhere")), any<String>(), any())
+    verify(transaction, never()).update(eq(bookingDocument("answered")), any<String>(), any())
+  }
+
+  @Test
+  fun acceptBookingLeavesARequestCancelledSinceItWasRead() = runTest {
+    // The query still saw "overlapping" waiting; its renter cancelled it before the transaction.
+    val transaction =
+        givenLenderWith(
+            storedBooking("accepted", listOf(1, 2), BookingStatus.REQUESTED),
+            storedBooking("overlapping", listOf(2, 3), BookingStatus.REQUESTED),
+            readAgain =
+                mapOf(
+                    "overlapping" to
+                        storedBooking("overlapping", listOf(2, 3), BookingStatus.CANCELLED)
+                ),
+        )
+    whenever(firestore.collection("listings")).thenReturn(mock())
+    val accepted =
+        Booking(
+            "listing",
+            "renter-accepted",
+            "lender",
+            setOf(LocalDate.of(2026, 12, 1)),
+            id = "accepted",
+        )
+
+    repository.acceptBooking(accepted)
+
+    verify(transaction).update(bookingDocument("accepted"), "status", "CONFIRMED")
+    verify(transaction, never()).update(eq(bookingDocument("overlapping")), any<String>(), any())
   }
 
   @Test
   fun acceptBookingLeavesFinishedRequestsSharingADayAsTheyAre() = runTest {
-    val batch =
+    val transaction =
         givenLenderWith(
             storedBooking("accepted", listOf(2, 3), BookingStatus.REQUESTED),
             storedBooking("finished", listOf(1, 2), BookingStatus.REQUESTED),
             storedBooking("current", listOf(3), BookingStatus.REQUESTED),
         )
-    val bookingDocuments =
-        listOf("accepted", "finished", "current").associateWith {
-          mock<DocumentReference>().also { reference ->
-            whenever(collection.document(it)).thenReturn(reference)
-          }
-        }
     whenever(firestore.collection("listings")).thenReturn(mock())
     val repository =
         FirebaseBookingRepository(
@@ -854,9 +890,9 @@ class FirebaseBookingRepositoryTest {
 
     repository.acceptBooking(accepted)
 
-    // Every day of "finished" is before today; "current" ends today, so it is still cancelled.
-    verify(batch).update(bookingDocuments.getValue("current"), "status", "CANCELLED")
-    verify(batch, never()).update(eq(bookingDocuments.getValue("finished")), any<String>(), any())
+    // Every day of "finished" is before today; "current" ends today, so it is still declined.
+    verify(transaction).update(bookingDocument("current"), "status", "DECLINED")
+    verify(transaction, never()).update(eq(bookingDocument("finished")), any<String>(), any())
   }
 
   /** The elements of an arrayRemove, which the SDK keeps package-private. */
@@ -866,12 +902,12 @@ class FirebaseBookingRepositoryTest {
 
   @Test
   fun acceptBookingFailsWhenTheWriteIsRefused() = runTest {
-    val batch = givenLenderWith(storedBooking("accepted", listOf(1), BookingStatus.REQUESTED))
-    whenever(collection.document("accepted")).thenReturn(document)
+    givenLenderWith(storedBooking("accepted", listOf(1), BookingStatus.REQUESTED))
     whenever(firestore.collection("listings")).thenReturn(mock())
     val refused =
         FirebaseFirestoreException("refused", FirebaseFirestoreException.Code.PERMISSION_DENIED)
-    whenever(batch.commit()).thenReturn(Tasks.forException(refused))
+    whenever(firestore.runTransaction(any<Transaction.Function<Any?>>()))
+        .thenReturn(Tasks.forException(refused))
     val accepted =
         Booking(
             "listing",
@@ -905,7 +941,47 @@ class FirebaseBookingRepositoryTest {
         runCatching { repository.acceptBooking(request.copy(status = BookingStatus.CONFIRMED)) }
             .exceptionOrNull() is IllegalArgumentException
     )
-    verify(firestore, never()).batch()
+    verify(firestore, never()).runTransaction(any<Transaction.Function<Any?>>())
+  }
+
+  @Test
+  fun declineBookingQueuesTheStatusWithoutWaitingForTheServer() = runTest {
+    val pendingWrite = TaskCompletionSource<Void>()
+    whenever(document.update("status", "DECLINED")).thenReturn(pendingWrite.task)
+
+    withTimeout(1_000) { repository.declineBooking("booking-id") }
+
+    assertTrue(!pendingWrite.task.isComplete)
+    verify(document).update("status", "DECLINED")
+  }
+
+  @Test
+  fun declineBookingReportsALaterRejectedWrite() = runTest {
+    val pendingWrite = TaskCompletionSource<Void>()
+    whenever(document.update("status", "DECLINED")).thenReturn(pendingWrite.task)
+    var logged: Exception? = null
+    val repository = FirebaseBookingRepository(firestore, auth, journal = journal) { logged = it }
+    var reported: Exception? = null
+
+    repository.declineBooking("booking-id") { reported = it }
+    val failure = IllegalStateException("Write rejected")
+    pendingWrite.setException(failure)
+
+    assertSame(failure, logged)
+    assertSame(failure, reported)
+  }
+
+  @Test
+  fun declineBookingRejectsSignedOutUser() = runTest {
+    whenever(auth.currentUser).thenReturn(null)
+
+    val error = runCatching { repository.declineBooking("booking-id") }.exceptionOrNull()
+
+    assertEquals(
+        FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        (error as FirebaseFirestoreException).code,
+    )
+    verify(document, never()).update(any<String>(), any())
   }
 
   @Test
