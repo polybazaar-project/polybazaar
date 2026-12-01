@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.Manifest
@@ -22,7 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthColors
 
 /**
@@ -68,13 +71,13 @@ internal fun rememberPhotoCamera(
   val launchCamera = { retakeIndex: Int? ->
     val cameraUri = startTakingPhoto(retakeIndex)
     if (cameraUri == null) {
-      Toast.makeText(context, "Could not save the photo", Toast.LENGTH_SHORT).show()
+      Toast.makeText(context, R.string.camera_photo_save_error, Toast.LENGTH_SHORT).show()
     } else {
       try {
         takePicture.launch(cameraUri)
       } catch (e: ActivityNotFoundException) {
         finishTakingPhoto(false)
-        Toast.makeText(context, "No camera app found", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, R.string.camera_app_not_found, Toast.LENGTH_SHORT).show()
       }
     }
   }
@@ -111,12 +114,15 @@ internal fun CameraPermissionDialog(onDismiss: () -> Unit) {
       onDismissRequest = onDismiss,
       modifier = Modifier.testTag(CreateListingScreenTags.CAMERA_PERMISSION_DIALOG),
       containerColor = AuthColors.CardBackground,
-      title = { Text(text = "Camera access needed", color = AuthColors.TextPrimary) },
+      title = {
+        Text(
+            text = stringResource(R.string.camera_permission_title),
+            color = AuthColors.TextPrimary,
+        )
+      },
       text = {
         Text(
-            text =
-                "PolyBazaar uses the camera so renters can see your item's real condition. " +
-                    "You can allow it in the app settings, or choose photos from your gallery.",
+            text = stringResource(R.string.camera_permission_message),
             color = AuthColors.TextSecondary,
         )
       },
@@ -133,7 +139,10 @@ internal fun CameraPermissionDialog(onDismiss: () -> Unit) {
             },
             modifier = Modifier.testTag(CreateListingScreenTags.CAMERA_PERMISSION_SETTINGS),
         ) {
-          Text(text = "Open settings", color = AuthColors.Accent)
+          Text(
+              text = stringResource(R.string.camera_permission_settings),
+              color = AuthColors.Accent,
+          )
         }
       },
       dismissButton = {
@@ -141,7 +150,10 @@ internal fun CameraPermissionDialog(onDismiss: () -> Unit) {
             onClick = onDismiss,
             modifier = Modifier.testTag(CreateListingScreenTags.CAMERA_PERMISSION_CANCEL),
         ) {
-          Text(text = "Cancel", color = AuthColors.TextSecondary)
+          Text(
+              text = stringResource(R.string.common_cancel),
+              color = AuthColors.TextSecondary,
+          )
         }
       },
   )

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
+<!-- The tote mark of ic_launcher_foreground alone, cropped to the rotated mark with ~1 unit margin. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="58"
+    android:viewportHeight="58">
+    <group
+        android:translateX="-24.53"
+        android:translateY="-24.87">
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="-12">
+            <!-- Handle -->
+            <path
+                android:pathData="M44 44v-6a10 10 0 0 1 20 0v6"
+                android:strokeWidth="4.5"
+                android:strokeColor="#C86A3B"
+                android:strokeLineCap="round" />
+            <!-- Bag -->
+            <path
+                android:fillColor="#C86A3B"
+                android:pathData="M32 44h44l-3.2 30.4a4 4 0 0 1-4 3.6H39.2a4 4 0 0 1-4-3.6z"
+                android:strokeWidth="2"
+                android:strokeColor="#C86A3B"
+                android:strokeLineJoin="round" />
+            <!-- Swap arrows -->
+            <path
+                android:pathData="M43 56h20m-4.5-4.5L63 56l-4.5 4.5M65 66H45m4.5-4.5L45 66l4.5 4.5"
+                android:strokeWidth="4"
+                android:strokeColor="#FFF7F2"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </group>
+    </group>
+</vector>
