@@ -32,6 +32,26 @@ class CreateAccountScreenTest {
   @get:Rule val composeTestRule = createComposeRule()
   private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
+  @Test
+  fun lengthMessagesUseSingularAndPluralForms() {
+    val configuration = android.content.res.Configuration(context.resources.configuration)
+    configuration.setLocale(java.util.Locale.ENGLISH)
+    val resources = context.createConfigurationContext(configuration).resources
+    val messages =
+        listOf(
+            R.plurals.auth_password_rules,
+            R.plurals.auth_username_too_short,
+            R.plurals.auth_username_too_long,
+            R.plurals.auth_email_too_long,
+            R.plurals.auth_password_too_long,
+        )
+    messages.forEach { id ->
+      assertTrue(resources.getQuantityString(id, 1, 1).contains("1 character"))
+      assertFalse(resources.getQuantityString(id, 1, 1).contains("1 characters"))
+      assertTrue(resources.getQuantityString(id, 2, 2).contains("2 characters"))
+    }
+  }
+
   private fun setContent(
       uiState: AuthUiState = AuthUiState(),
       onCreateAccount: (String, String, String) -> Unit = { _, _, _ -> },
@@ -95,7 +115,11 @@ class CreateAccountScreenTest {
         .onNodeWithTag(CreateAccountScreenTags.PASSWORD_TOO_SHORT_MESSAGE)
         .assertIsDisplayed()
         .assertTextEquals(
-            context.getString(R.string.auth_password_rules, AuthRules.MIN_PASSWORD_LENGTH)
+            context.resources.getQuantityString(
+                R.plurals.auth_password_rules,
+                AuthRules.MIN_PASSWORD_LENGTH,
+                AuthRules.MIN_PASSWORD_LENGTH,
+            )
         )
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
     assertFalse(submitted)

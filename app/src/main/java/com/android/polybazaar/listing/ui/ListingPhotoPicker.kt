@@ -40,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -229,7 +230,7 @@ internal fun PhotoPicker(
         )
         EmptyPhotoOption(
             title = stringResource(R.string.listing_photo_gallery),
-            subtitle = stringResource(R.string.listing_photo_limit, MAX_PHOTOS),
+            subtitle = pluralStringResource(R.plurals.listing_photo_limit, MAX_PHOTOS, MAX_PHOTOS),
             icon = R.drawable.ic_image,
             onClick = onAddPhotos,
             enabled = enabled,

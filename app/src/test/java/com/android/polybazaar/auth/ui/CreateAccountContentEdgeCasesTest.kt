@@ -307,7 +307,11 @@ class CreateAccountContentEdgeCasesTest {
       composeTestRule
           .onNodeWithTag(CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
           .assertTextEquals(
-              context.getString(R.string.auth_username_too_short, AuthRules.MIN_USERNAME_LENGTH)
+              context.resources.getQuantityString(
+                  R.plurals.auth_username_too_short,
+                  AuthRules.MIN_USERNAME_LENGTH,
+                  AuthRules.MIN_USERNAME_LENGTH,
+              )
           )
       composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
     }
@@ -354,7 +358,11 @@ class CreateAccountContentEdgeCasesTest {
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
         .assertTextEquals(
-            context.getString(R.string.auth_username_too_long, AuthRules.MAX_USERNAME_LENGTH)
+            context.resources.getQuantityString(
+                R.plurals.auth_username_too_long,
+                AuthRules.MAX_USERNAME_LENGTH,
+                AuthRules.MAX_USERNAME_LENGTH,
+            )
         )
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
   }
@@ -376,7 +384,11 @@ class CreateAccountContentEdgeCasesTest {
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
         .assertTextEquals(
-            context.getString(R.string.auth_username_too_long, AuthRules.MAX_USERNAME_LENGTH)
+            context.resources.getQuantityString(
+                R.plurals.auth_username_too_long,
+                AuthRules.MAX_USERNAME_LENGTH,
+                AuthRules.MAX_USERNAME_LENGTH,
+            )
         )
   }
 
@@ -394,7 +406,11 @@ class CreateAccountContentEdgeCasesTest {
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.EMAIL_TOO_LONG_MESSAGE)
         .assertTextEquals(
-            context.getString(R.string.auth_email_too_long, AuthRules.MAX_EMAIL_LENGTH)
+            context.resources.getQuantityString(
+                R.plurals.auth_email_too_long,
+                AuthRules.MAX_EMAIL_LENGTH,
+                AuthRules.MAX_EMAIL_LENGTH,
+            )
         )
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.EMAIL_NOT_EPFL_MESSAGE)
@@ -436,7 +452,11 @@ class CreateAccountContentEdgeCasesTest {
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.PASSWORD_TOO_LONG_MESSAGE)
         .assertTextEquals(
-            context.getString(R.string.auth_password_too_long, AuthRules.MAX_PASSWORD_LENGTH)
+            context.resources.getQuantityString(
+                R.plurals.auth_password_too_long,
+                AuthRules.MAX_PASSWORD_LENGTH,
+                AuthRules.MAX_PASSWORD_LENGTH,
+            )
         )
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
   }
@@ -505,7 +525,11 @@ class CreateAccountContentEdgeCasesTest {
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
         .assertTextEquals(
-            context.getString(R.string.auth_username_too_long, AuthRules.MAX_USERNAME_LENGTH)
+            context.resources.getQuantityString(
+                R.plurals.auth_username_too_long,
+                AuthRules.MAX_USERNAME_LENGTH,
+                AuthRules.MAX_USERNAME_LENGTH,
+            )
         )
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
   }

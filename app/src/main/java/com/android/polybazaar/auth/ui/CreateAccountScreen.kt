@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -156,9 +157,17 @@ fun CreateAccountContent(
                 UsernameValidationError.SLASH -> stringResource(R.string.auth_username_slash)
                 UsernameValidationError.RESERVED -> stringResource(R.string.auth_username_invalid)
                 UsernameValidationError.TOO_SHORT ->
-                    stringResource(R.string.auth_username_too_short, AuthRules.MIN_USERNAME_LENGTH)
+                    pluralStringResource(
+                        R.plurals.auth_username_too_short,
+                        AuthRules.MIN_USERNAME_LENGTH,
+                        AuthRules.MIN_USERNAME_LENGTH,
+                    )
                 UsernameValidationError.TOO_LONG ->
-                    stringResource(R.string.auth_username_too_long, AuthRules.MAX_USERNAME_LENGTH)
+                    pluralStringResource(
+                        R.plurals.auth_username_too_long,
+                        AuthRules.MAX_USERNAME_LENGTH,
+                        AuthRules.MAX_USERNAME_LENGTH,
+                    )
               }
           FieldError(message, CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
         }
@@ -172,7 +181,11 @@ fun CreateAccountContent(
         )
         if (emailLengthError != null) {
           FieldError(
-              stringResource(R.string.auth_email_too_long, AuthRules.MAX_EMAIL_LENGTH),
+              pluralStringResource(
+                  R.plurals.auth_email_too_long,
+                  AuthRules.MAX_EMAIL_LENGTH,
+                  AuthRules.MAX_EMAIL_LENGTH,
+              ),
               CreateAccountScreenTags.EMAIL_TOO_LONG_MESSAGE,
           )
         }
@@ -195,13 +208,21 @@ fun CreateAccountContent(
         )
         if (passwordTooWeak) {
           FieldError(
-              stringResource(R.string.auth_password_rules, AuthRules.MIN_PASSWORD_LENGTH),
+              pluralStringResource(
+                  R.plurals.auth_password_rules,
+                  AuthRules.MIN_PASSWORD_LENGTH,
+                  AuthRules.MIN_PASSWORD_LENGTH,
+              ),
               CreateAccountScreenTags.PASSWORD_TOO_SHORT_MESSAGE,
           )
         }
         if (passwordLengthError != null) {
           FieldError(
-              stringResource(R.string.auth_password_too_long, AuthRules.MAX_PASSWORD_LENGTH),
+              pluralStringResource(
+                  R.plurals.auth_password_too_long,
+                  AuthRules.MAX_PASSWORD_LENGTH,
+                  AuthRules.MAX_PASSWORD_LENGTH,
+              ),
               CreateAccountScreenTags.PASSWORD_TOO_LONG_MESSAGE,
           )
         }

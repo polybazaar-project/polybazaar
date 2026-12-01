@@ -87,6 +87,15 @@ class CreateListingScreenTest {
 
   private val context = ApplicationProvider.getApplicationContext<Context>()
 
+  @Test
+  fun photoLimitUsesSingularAndPluralForms() {
+    val configuration = android.content.res.Configuration(context.resources.configuration)
+    configuration.setLocale(java.util.Locale.ENGLISH)
+    val resources = context.createConfigurationContext(configuration).resources
+    assertEquals("Up to 1 photo", resources.getQuantityString(R.plurals.listing_photo_limit, 1, 1))
+    assertEquals("Up to 2 photos", resources.getQuantityString(R.plurals.listing_photo_limit, 2, 2))
+  }
+
   /**
    * Shows the screen driven by a real [ListingFormViewModel], so typing in the form goes through
    * it. The listing it creates can be read from [repository].

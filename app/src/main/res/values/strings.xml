@@ -17,14 +17,29 @@
     <string name="auth_create_password_placeholder">Create a password</string>
     <string name="auth_repeat_password_placeholder">Repeat your password</string>
     <string name="auth_email_epfl">Use your EPFL email (ending in @%1$s)</string>
-    <string name="auth_password_rules">Use at least %1$d characters, including a letter and a number</string>
+    <plurals name="auth_password_rules">
+        <item quantity="one">Use at least %1$d character, including a letter and a number</item>
+        <item quantity="other">Use at least %1$d characters, including a letter and a number</item>
+    </plurals>
     <string name="auth_password_mismatch">Passwords do not match</string>
     <string name="auth_username_slash">Username cannot contain /</string>
     <string name="auth_username_invalid">This username is not allowed</string>
-    <string name="auth_username_too_short">Username must be at least %1$d characters</string>
-    <string name="auth_username_too_long">Username must be at most %1$d characters</string>
-    <string name="auth_email_too_long">Email must be at most %1$d characters</string>
-    <string name="auth_password_too_long">Password must be at most %1$d characters</string>
+    <plurals name="auth_username_too_short">
+        <item quantity="one">Username must be at least %1$d character</item>
+        <item quantity="other">Username must be at least %1$d characters</item>
+    </plurals>
+    <plurals name="auth_username_too_long">
+        <item quantity="one">Username must be at most %1$d character</item>
+        <item quantity="other">Username must be at most %1$d characters</item>
+    </plurals>
+    <plurals name="auth_email_too_long">
+        <item quantity="one">Email must be at most %1$d character</item>
+        <item quantity="other">Email must be at most %1$d characters</item>
+    </plurals>
+    <plurals name="auth_password_too_long">
+        <item quantity="one">Password must be at most %1$d character</item>
+        <item quantity="other">Password must be at most %1$d characters</item>
+    </plurals>
     <string name="verify_email_title">Verify your email</string>
     <string name="verify_email_heading">Check your inbox</string>
     <string name="verify_email_sent_to">We sent a verification link to</string>
@@ -91,7 +106,10 @@
     <string name="listing_photo_take">Take photo</string>
     <string name="listing_photo_take_help">Show its real condition</string>
     <string name="listing_photo_gallery">Gallery</string>
-    <string name="listing_photo_limit">Up to %1$d photos</string>
+    <plurals name="listing_photo_limit">
+        <item quantity="one">Up to %1$d photo</item>
+        <item quantity="other">Up to %1$d photos</item>
+    </plurals>
     <string name="listing_photo_camera">Camera</string>
     <string name="listing_photo_retake_help">Tap a photo to retake it</string>
     <string name="listing_photo_retake_new_help">Tap a new photo to retake it</string>
