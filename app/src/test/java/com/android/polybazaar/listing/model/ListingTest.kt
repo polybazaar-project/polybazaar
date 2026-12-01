@@ -193,7 +193,8 @@ class ListingTest {
 
   @Test
   fun visibleTo_withoutAUser_showsEverything() {
-    val listings = listOf(owned("a", "ada"), owned("g", "grace"))
+    // An ownerless listing too, which a plain ownerUid != null filter would drop.
+    val listings = listOf(owned("a", "ada"), owned("g", "grace"), owned("old", null))
 
     assertEquals(listings, listings.visibleTo(null))
   }
