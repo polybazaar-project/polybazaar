@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -318,6 +319,9 @@ internal fun SearchField(
                 text = stringResource(R.string.browse_search_placeholder),
                 color = AuthColors.TextSecondary,
                 fontSize = 16.sp,
+                // The filter button leaves the field narrower: one line, like the typed text.
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
           }
           innerTextField()
@@ -378,6 +382,14 @@ internal fun FilterButton(activeCount: Int, onClick: () -> Unit) {
   }
 }
 
+/** The unit a price of [type] is given in: "/ day" for items, "/ hour" for services. */
+@Composable
+internal fun priceUnit(type: ListingType): String =
+    when (type) {
+      ListingType.ITEM -> stringResource(R.string.browse_price_per_day)
+      ListingType.SERVICE -> stringResource(R.string.browse_price_per_hour)
+    }
+
 /** A pill per filter of the panel that is on, which removes that filter when tapped. */
 @Composable
 internal fun ActiveFilters(filters: BrowseFilters, onRemoveMaxPrice: () -> Unit) {
@@ -390,7 +402,15 @@ internal fun ActiveFilters(filters: BrowseFilters, onRemoveMaxPrice: () -> Unit)
       horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     FilterPill(
-        text = stringResource(R.string.browse_max_price_pill, formatChf(maxPrice)),
+        // Items are priced per day and services per hour: with both shown, no unit fits.
+        text =
+            filters.type?.let {
+              stringResource(
+                  R.string.browse_max_price_pill_with_unit,
+                  formatChf(maxPrice),
+                  priceUnit(it),
+              )
+            } ?: stringResource(R.string.browse_max_price_pill, formatChf(maxPrice)),
         onRemove = onRemoveMaxPrice,
         modifier = Modifier.testTag(BrowseScreenTags.MAX_PRICE_PILL),
     )
@@ -465,14 +485,20 @@ internal fun BrowseFilterSheet(
   val scope = rememberCoroutineScope()
   // A second tap while the sheet slides away must not dismiss twice.
   var isClosing by remember { mutableStateOf(false) }
+  val keyboard = LocalSoftwareKeyboardController.current
   ModalBottomSheet(
       onDismissRequest = onDismiss,
       sheetState = sheetState,
       containerColor = AuthColors.CardBackground,
+      // Kept small: the title row sits at the top, and a swipe down or a tap outside still closes
+      // it.
+      dragHandle = null,
   ) {
     BrowseFilterSheetContent(
         maxPrice = maxPrice,
         onApply = { price ->
+          // Otherwise the keyboard stays up over Browse while the sheet slides away.
+          keyboard?.hide()
           onApply(price)
           if (!isClosing) {
             isClosing = true
@@ -484,8 +510,9 @@ internal fun BrowseFilterSheet(
 }
 
 /**
- * What the filter panel holds: the max price field, "Clear" and "Show results". The typed amount
- * only filters the listings once "Show results" is tapped; an empty field means any price.
+ * What the filter panel holds: its title with "Clear", the max price field and "Show results". The
+ * typed amount only filters the listings once "Show results" is tapped; an empty field means any
+ * price.
  */
 @Composable
 internal fun BrowseFilterSheetContent(maxPrice: Double?, onApply: (Double?) -> Unit) {
@@ -499,16 +526,29 @@ internal fun BrowseFilterSheetContent(maxPrice: Double?, onApply: (Double?) -> U
           Modifier.fillMaxWidth()
               // On a small or sideways screen the sheet is taller than the screen.
               .verticalScroll(rememberScrollState())
-              .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+              .padding(horizontal = 20.dp, vertical = 16.dp)
               .testTag(BrowseScreenTags.FILTER_SHEET),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Text(
-        text = stringResource(R.string.browse_filters_title),
-        color = AuthColors.TextPrimary,
-        fontSize = 22.sp,
-        fontWeight = FontWeight.Bold,
-    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(
+          text = stringResource(R.string.browse_filters_title),
+          color = AuthColors.TextPrimary,
+          fontSize = 20.sp,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f),
+      )
+      TextButton(
+          onClick = { onApply(null) },
+          modifier = Modifier.testTag(BrowseScreenTags.FILTER_CLEAR),
+      ) {
+        Text(
+            text = stringResource(R.string.browse_filters_clear),
+            color = AuthColors.Accent,
+            fontWeight = FontWeight.Bold,
+        )
+      }
+    }
     FormField(label = stringResource(R.string.browse_max_price_label)) {
       FormTextField(
           value = input,
@@ -520,6 +560,11 @@ internal fun BrowseFilterSheetContent(maxPrice: Double?, onApply: (Double?) -> U
           prefix = "CHF",
       )
     }
+    Text(
+        text = stringResource(R.string.browse_max_price_hint),
+        color = AuthColors.TextSecondary,
+        fontSize = 12.sp,
+    )
     if (!isValid) {
       Text(
           text = stringResource(R.string.browse_max_price_error),
@@ -528,19 +573,12 @@ internal fun BrowseFilterSheetContent(maxPrice: Double?, onApply: (Double?) -> U
           modifier = Modifier.testTag(BrowseScreenTags.MAX_PRICE_ERROR),
       )
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      AuthSecondaryButton(
-          text = stringResource(R.string.browse_filters_clear),
-          onClick = { onApply(null) },
-          modifier = Modifier.weight(1f).height(48.dp).testTag(BrowseScreenTags.FILTER_CLEAR),
-      )
-      AuthPrimaryButton(
-          text = stringResource(R.string.browse_filters_apply),
-          onClick = { onApply(parsed) },
-          enabled = isValid,
-          modifier = Modifier.weight(1f).height(48.dp).testTag(BrowseScreenTags.FILTER_APPLY),
-      )
-    }
+    AuthPrimaryButton(
+        text = stringResource(R.string.browse_filters_apply),
+        onClick = { onApply(parsed) },
+        enabled = isValid,
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag(BrowseScreenTags.FILTER_APPLY),
+    )
   }
 }
 
@@ -731,14 +769,14 @@ internal fun ListingCard(
       )
       Row {
         Text(
-            text = listing.price,
+            text = formatChf(listing.price),
             color = AuthColors.Accent,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
-            text = stringResource(R.string.browse_price_per_day),
+            text = priceUnit(listing.category.type),
             color = AuthColors.TextSecondary,
             fontSize = 17.sp,
         )
@@ -759,13 +797,13 @@ internal fun BrowseScreenPreview() {
                           id = "drill",
                           title = "Bosch drill set",
                           category = ListingCategory.ITEM_TOOLS,
-                          pricePerDay = 8.0,
+                          price = 8.0,
                       ),
                       BrowseListing(
                           id = "projector",
                           title = "Mini projector",
                           category = ListingCategory.ITEM_ELECTRONICS,
-                          pricePerDay = 12.0,
+                          price = 12.0,
                       ),
                   ),
           ),

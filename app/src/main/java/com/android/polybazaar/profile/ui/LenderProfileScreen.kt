@@ -323,7 +323,7 @@ internal fun LenderProfileContentPreview() {
                           id = "drill",
                           title = "Bosch drill set",
                           category = ListingCategory.ITEM_TOOLS,
-                          pricePerDay = 8.0,
+                          price = 8.0,
                       )
                   ),
               profileLoaded = true,

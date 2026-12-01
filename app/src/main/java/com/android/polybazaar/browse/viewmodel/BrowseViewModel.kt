@@ -11,7 +11,6 @@ import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingType
-import com.android.polybazaar.listing.model.formatChf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,7 +20,7 @@ import kotlinx.coroutines.launch
 
 /**
  * @property category the listing's category, which also gives its type (item or service).
- * @property pricePerDay the listing's price, in CHF per day.
+ * @property price the listing's price in CHF: per day for an item, per hour for a service.
  * @property photoPath Storage path of the listing's first photo, null when it has none.
  */
 data class BrowseListing(
@@ -29,13 +28,9 @@ data class BrowseListing(
     val title: String,
     val category: ListingCategory,
     val distance: String? = null,
-    val pricePerDay: Double,
+    val price: Double,
     val photoPath: String? = null,
-) {
-  /** [pricePerDay] as the card shows it, formatted by [formatChf]; the card adds "/ day". */
-  val price: String
-    get() = formatChf(pricePerDay)
-}
+)
 
 /**
  * What the renter narrowed Browse down to. A listing is shown when it matches all of them.
@@ -44,8 +39,8 @@ data class BrowseListing(
  * @property type the type listings must have, or null for both items and services.
  * @property category the category listings must be in, or null for any. When [type] is set, it is
  *   one of that type's categories.
- * @property maxPrice the highest price per day, in CHF, listings may have, or null for any price. A
- *   free listing is always at or below it.
+ * @property maxPrice the highest price, in CHF, listings may have, or null for any price. It is
+ *   compared with each listing's own price, per day for items and per hour for services.
  */
 data class BrowseFilters(
     val query: String = "",
@@ -56,7 +51,7 @@ data class BrowseFilters(
   fun matches(listing: BrowseListing): Boolean =
       (type == null || listing.category.type == type) &&
           (category == null || listing.category == category) &&
-          (maxPrice == null || listing.pricePerDay <= maxPrice) &&
+          (maxPrice == null || listing.price <= maxPrice) &&
           listing.title.contains(query, ignoreCase = true)
 
   /**
@@ -96,7 +91,7 @@ data class BrowseUiState(
 
   /**
    * Whether to say that no listing matches and offer to clear the filters: there are listings, but
-   * the filters hide them all.
+   * the search text and filters hide them all.
    */
   val isEmptyBecauseOfFilters: Boolean
     get() = listings.isNotEmpty() && filteredListings.isEmpty()
@@ -113,7 +108,7 @@ internal fun Listing.toBrowseListing(): BrowseListing? {
       id = id,
       title = title,
       category = category,
-      pricePerDay = price,
+      price = price,
       photoPath = imagePaths.firstOrNull(),
   )
 }
@@ -221,7 +216,7 @@ class BrowseViewModel(
     }
   }
 
-  /** Shows only listings at or below [maxPrice] CHF per day, or at any price for null. */
+  /** Shows only listings priced at or below [maxPrice] CHF, or at any price for null. */
   fun setMaxPrice(maxPrice: Double?) {
     _uiState.update { it.copy(filters = it.filters.copy(maxPrice = maxPrice)) }
   }

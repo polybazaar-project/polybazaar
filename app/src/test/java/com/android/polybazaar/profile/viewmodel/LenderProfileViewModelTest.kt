@@ -85,7 +85,7 @@ class LenderProfileViewModelTest {
                 id = "drill",
                 title = "Bosch drill set",
                 category = ListingCategory.ITEM_TOOLS,
-                pricePerDay = 8.0,
+                price = 8.0,
             )
         ),
         state.listings,

@@ -466,7 +466,7 @@ class BrowseScreenTest {
           id = "drill",
           title = "Bosch drill set",
           category = ListingCategory.ITEM_TOOLS,
-          pricePerDay = 8.0,
+          price = 8.0,
       )
 
   private fun showManyListingsScrolledToTheLast() {
@@ -899,6 +899,59 @@ class BrowseScreenTest {
     applyMaxPrice("5")
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.NO_MATCH).assertDoesNotExist()
+  }
+
+  @Test
+  fun cards_showTheUnitOfTheirType() {
+    val viewModel =
+        BrowseViewModel(
+            FakeListingRepository(
+                listOf(
+                    ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "", listingId = "drill"),
+                    ServiceListing(
+                        ListingCategory.SERVICE_TUTORING,
+                        25.0,
+                        "Math",
+                        "",
+                        listingId = "math",
+                    ),
+                )
+            ),
+            currentUid,
+        )
+    composeTestRule.setContent { BrowseScreen(viewModel = viewModel) }
+
+    composeTestRule
+        .onNode(hasTestTag(BrowseScreenTags.LISTING_CARD) and hasText("Drill"))
+        .assert(hasText("CHF 8") and hasText("/ day"))
+    composeTestRule
+        .onNode(hasTestTag(BrowseScreenTags.LISTING_CARD) and hasText("Math"))
+        .assert(hasText("CHF 25") and hasText("/ hour"))
+  }
+
+  @Test
+  fun thePill_showsTheUnitOfTheChosenType() {
+    showSampleListings()
+    applyMaxPrice("10")
+    val pill = composeTestRule.onNodeWithTag(BrowseScreenTags.MAX_PRICE_PILL)
+
+    pill.assert(hasText("≤ CHF 10"))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ITEMS).performClick()
+    pill.assert(hasText("≤ CHF 10 / day"))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SERVICES).performClick()
+    pill.assert(hasText("≤ CHF 10 / hour"))
+  }
+
+  @Test
+  fun thePanel_saysWhichUnitTheMaxPriceIsIn() {
+    showSampleListings()
+
+    openFilters()
+
+    composeTestRule
+        .onNodeWithText(string(R.string.browse_max_price_label).uppercase())
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.browse_max_price_hint)).assertIsDisplayed()
   }
 }
 

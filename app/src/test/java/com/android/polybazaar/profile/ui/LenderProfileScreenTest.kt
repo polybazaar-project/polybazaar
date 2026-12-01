@@ -52,7 +52,7 @@ class LenderProfileScreenTest {
           id = "drill",
           title = "Bosch drill set",
           category = ListingCategory.ITEM_TOOLS,
-          pricePerDay = 8.0,
+          price = 8.0,
       )
 
   /** A state where both the profile and the listings have answered. */

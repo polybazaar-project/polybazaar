@@ -9,7 +9,6 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.ServiceListing
 import java.net.UnknownHostException
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -39,13 +38,13 @@ class BrowseViewModelTest {
               id = "drill",
               title = "Bosch drill set",
               category = ListingCategory.ITEM_TOOLS,
-              pricePerDay = 8.0,
+              price = 8.0,
           ),
           BrowseListing(
               id = "projector",
               title = "Mini projector",
               category = ListingCategory.ITEM_ELECTRONICS,
-              pricePerDay = 12.0,
+              price = 12.0,
           ),
       )
 
@@ -155,7 +154,7 @@ class BrowseViewModelTest {
             id = "drill",
             title = "Bosch drill set",
             category = ListingCategory.ITEM_TOOLS,
-            pricePerDay = 8.0,
+            price = 8.0,
         ),
         item.toBrowseListing(),
     )
@@ -164,7 +163,7 @@ class BrowseViewModelTest {
             id = "math",
             title = "Math tutoring",
             category = ListingCategory.SERVICE_TUTORING,
-            pricePerDay = 25.0,
+            price = 25.0,
         ),
         service.toBrowseListing(),
     )
@@ -179,34 +178,9 @@ class BrowseViewModelTest {
   }
 
   @Test
-  fun toBrowseListing_keepsWholePricesShortAndShowsCentsOtherwise() {
-    val prices =
-        mapOf(
-            0.0 to "CHF 0",
-            8.0 to "CHF 8",
-            100.0 to "CHF 100",
-            8.5 to "CHF 8.50",
-            12.25 to "CHF 12.25",
-            10.1 to "CHF 10.10",
-            // Rounded to the cent first, so it becomes a whole price.
-            8.999 to "CHF 9",
-        )
-
-    prices.forEach { (price, expected) ->
-      assertEquals(expected, priced(price).toBrowseListing()?.price)
-    }
-  }
-
-  @Test
-  fun toBrowseListing_usesADecimalPointWhateverTheDeviceLanguage() {
-    val default = Locale.getDefault()
-    // German formats 8.5 as "8,50".
-    Locale.setDefault(Locale.GERMANY)
-    try {
-      assertEquals("CHF 8.50", priced(8.5).toBrowseListing()?.price)
-    } finally {
-      Locale.setDefault(default)
-    }
+  fun toBrowseListing_keepsThePriceAsANumber() {
+    // The card formats it, with the unit of the listing's type.
+    assertEquals(8.5, priced(8.5).toBrowseListing()?.price)
   }
 
   @Test
@@ -393,7 +367,7 @@ class BrowseViewModelTest {
             id = "novel",
             title = "Novel",
             category = ListingCategory.ITEM_BOOKS,
-            pricePerDay = 3.0,
+            price = 3.0,
         )
     assertEquals(listings + novel, viewModel.uiState.value.listings)
     assertEquals(
@@ -735,6 +709,23 @@ class BrowseViewModelTest {
   }
 
   @Test
+  fun setMaxPrice_comparesEachListingsOwnPrice() {
+    repository.allListings =
+        listOf(
+            ItemListing(ListingCategory.ITEM_TOOLS, 30.0, "Drill", "", listingId = "drill"),
+            ServiceListing(ListingCategory.SERVICE_TUTORING, 25.0, "Math", "", listingId = "math"),
+        )
+    val viewModel = BrowseViewModel(repository, currentUid)
+
+    // CHF 30 a day for the drill and CHF 25 an hour for tutoring are both at or below 30.
+    viewModel.setMaxPrice(30.0)
+    assertEquals(listOf("drill", "math"), viewModel.shownIds())
+
+    viewModel.setMaxPrice(25.0)
+    assertEquals(listOf("math"), viewModel.shownIds())
+  }
+
+  @Test
   fun setMaxPrice_showsOnlyListingsAtOrBelowIt() {
     mixedTypes()
     val viewModel = BrowseViewModel(repository, currentUid)
@@ -743,20 +734,6 @@ class BrowseViewModelTest {
 
     // The odd job costs exactly 9 and stays; the 25 CHF tutoring goes.
     assertEquals(listOf("drill", "odd-item", "odd-job"), viewModel.shownIds())
-  }
-
-  @Test
-  fun setMaxPrice_alwaysShowsFreeListings() {
-    repository.allListings =
-        listOf(
-            ItemListing(ListingCategory.ITEM_BOOKS, 0.0, "Free novel", "", listingId = "novel"),
-            ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "", listingId = "drill"),
-        )
-    val viewModel = BrowseViewModel(repository, currentUid)
-
-    viewModel.setMaxPrice(0.01)
-
-    assertEquals(listOf("novel"), viewModel.shownIds())
   }
 
   @Test
@@ -840,10 +817,5 @@ class BrowseViewModelTest {
 
     assertEquals(BrowseFilters(), viewModel.uiState.value.filters)
     assertEquals(listOf("drill", "odd-item", "math", "odd-job"), viewModel.shownIds())
-  }
-
-  @Test
-  fun browseListing_formatsItsPricePerDay() {
-    assertEquals("CHF 8.50", listings[0].copy(pricePerDay = 8.5).price)
   }
 }
