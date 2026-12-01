@@ -41,6 +41,7 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.canBeCancelled
+import com.android.polybazaar.booking.model.canReportDamage
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.booking.model.isEnded
@@ -256,6 +257,7 @@ internal fun BookingCard(
     onDismissConfirmation: (String) -> Unit,
     modifier: Modifier = Modifier,
     cancelEnabled: Boolean = true,
+    onReportDamage: (String, String) -> Unit = { _, _ -> },
 ) {
   BookingRow(
       booking = booking,
@@ -273,6 +275,8 @@ internal fun BookingCard(
       onCancel = { onCancel(booking.id) },
       onConfirm = { action -> onConfirm(booking.id, action) },
       onDismissConfirmation = { onDismissConfirmation(booking.id) },
+      damageNote = uiState.damageNotes[booking.id],
+      onReportDamage = { note -> onReportDamage(booking.id, note) },
       modifier = modifier,
   )
 }
@@ -294,6 +298,8 @@ private fun BookingRow(
     onCancel: () -> Unit,
     onConfirm: (ConfirmationAction) -> Unit,
     onDismissConfirmation: () -> Unit,
+    damageNote: String?,
+    onReportDamage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
   Column(
@@ -361,6 +367,8 @@ private fun BookingRow(
           isLoadingBookings,
           failure,
           onConfirm,
+          damageNote,
+          onReportDamage,
       )
     } else if (failure != null) {
       Text(
@@ -389,6 +397,8 @@ private fun ConfirmationContent(
     isLoadingBookings: Boolean,
     failure: ConfirmationFailure?,
     onConfirm: (ConfirmationAction) -> Unit,
+    damageNote: String?,
+    onReportDamage: (String) -> Unit,
 ) {
   val lender = party == BookingParty.LENDER
   val stage = booking.confirmationStage
@@ -512,6 +522,27 @@ private fun ConfirmationContent(
       Text(stringResource(if (failure?.action == action) R.string.booking_request_retry else label))
     }
   }
+  // Next to "Confirm return": the lender can close the return by reporting damage instead (#32).
+  val canReport =
+      lender &&
+          booking.canReportDamage() &&
+          !observationUnavailable &&
+          !isLoadingBookings &&
+          !pending &&
+          !submitting &&
+          !checking
+  val amount = booking.agreedCompensation
+  if (canReport && amount != null) {
+    ReportDamageButton(
+        bookingId = booking.id,
+        amount = amount,
+        retry = failure?.action == ConfirmationAction.REPORT_DAMAGE,
+        lastNote = damageNote,
+        onSend = onReportDamage,
+    )
+  }
+  // Both parties see the claim once it is there.
+  booking.damageClaim?.let { DamageClaimSummary(it) }
 }
 
 private val BookingStatus.labelRes: Int
