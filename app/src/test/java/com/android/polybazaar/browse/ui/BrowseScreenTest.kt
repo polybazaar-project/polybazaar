@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
-// Co-authored-by: Claude Opus 5.5
+// Co-authored-by: Copilot (Auto)
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.browse.ui
 
 import android.graphics.Bitmap
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
+import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.browse.viewmodel.BrowseFilters
 import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.browse.viewmodel.BrowseUiState
@@ -137,6 +139,42 @@ class BrowseScreenTest {
   }
 
   @Test
+  fun browseHeader_showsWordmark() {
+    composeTestRule.setContent { BrowseHeader() }
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.WORDMARK)
+        .assertIsDisplayed()
+        .assertTextEquals("PolyBazaar")
+  }
+
+  @Test
+  fun browseHeader_showsDecorativeLogo() {
+    composeTestRule.setContent { BrowseHeader() }
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.LOGO)
+        .assertIsDisplayed()
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+  }
+
+  @Test
+  fun browseHeader_wordmarkColoursPolyInInkAndBazaarInTerracotta() {
+    composeTestRule.setContent { BrowseHeader() }
+    val text =
+        composeTestRule
+            .onNodeWithTag(BrowseScreenTags.WORDMARK)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .single()
+    val spans = text.spanStyles.filter { it.start < it.end }
+    assertEquals(2, spans.size)
+    val (poly, bazaar) = spans.sortedBy { it.start }
+    assertEquals("Poly", text.text.substring(poly.start, poly.end))
+    assertEquals(AuthColors.TextPrimary, poly.item.color)
+    assertEquals("Bazaar", text.text.substring(bazaar.start, bazaar.end))
+    assertEquals(AuthColors.Wordmark, bazaar.item.color)
+  }
+
+  @Test
   fun searchField_displaysPlaceholder_whenEmpty() {
     composeTestRule.setContent { SearchField(query = "", onQueryChange = {}) }
     composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertIsDisplayed()
@@ -158,8 +196,8 @@ class BrowseScreenTest {
       )
     }
     composeTestRule.onNodeWithTag(BrowseScreenTags.CATEGORY_SELECTOR).assertIsDisplayed()
-    composeTestRule.onNodeWithText("Tools").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Electronics").assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.category_tools)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.category_electronics)).assertIsDisplayed()
   }
 
   @Test
@@ -272,9 +310,11 @@ class BrowseScreenTest {
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.LISTING_CARD).assertIsDisplayed()
     composeTestRule.onNodeWithText("Test Item").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Tools · 100 m away").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText("${string(R.string.category_tools)} · 100 m away")
+        .assertIsDisplayed()
     composeTestRule.onNodeWithText("CHF 15").assertIsDisplayed()
-    composeTestRule.onNodeWithText("/ day").assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.browse_price_per_day)).assertIsDisplayed()
   }
 
   @Test
@@ -286,10 +326,12 @@ class BrowseScreenTest {
     composeTestRule.onNodeWithText("Test Item").assertIsDisplayed()
     // Without a distance the card shows only the category, which is also a selector chip.
     composeTestRule
-        .onNode(hasTestTag(BrowseScreenTags.LISTING_CARD) and hasText("Other"))
+        .onNode(
+            hasTestTag(BrowseScreenTags.LISTING_CARD) and hasText(string(R.string.category_other))
+        )
         .assertIsDisplayed()
     composeTestRule.onNodeWithText("CHF 10").assertIsDisplayed()
-    composeTestRule.onNodeWithText("/ day").assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.browse_price_per_day)).assertIsDisplayed()
   }
 
   @Test
@@ -428,8 +470,11 @@ class BrowseScreenTest {
     composeTestRule.setContent { ListingCard(drillCard) }
 
     composeTestRule
-        .onNode(hasAnyAncestor(hasTestTag(BrowseScreenTags.LISTING_CARD)) and hasText("Tools"))
-        .assertTextEquals("Tools")
+        .onNode(
+            hasAnyAncestor(hasTestTag(BrowseScreenTags.LISTING_CARD)) and
+                hasText(string(R.string.category_tools))
+        )
+        .assertTextEquals(string(R.string.category_tools))
     composeTestRule.onNodeWithText("·", substring = true).assertDoesNotExist()
   }
 
@@ -498,7 +543,7 @@ class BrowseScreenTest {
   // In the order the ViewModel offers them.
   private val allCategories =
       ListingCategory.entries.sortedWith(
-          compareBy({ it.displayName }, { it.type != ListingType.ITEM })
+          compareBy({ string(it.displayNameRes) }, { it.type != ListingType.ITEM })
       )
 
   // Cards show the category too, so this targets the chip in the category selector.
@@ -515,7 +560,7 @@ class BrowseScreenTest {
       when (category) {
         ListingCategory.ITEM_OTHER -> string(R.string.browse_category_other_items)
         ListingCategory.SERVICE_OTHER -> string(R.string.browse_category_other_services)
-        else -> category.displayName
+        else -> string(category.displayNameRes)
       }
 
   private fun clickCategory(category: String) {

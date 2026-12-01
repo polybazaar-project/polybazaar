@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.booking.ui
 
 import android.content.Context
@@ -164,7 +165,7 @@ class ReceivedRequestsScreenTest {
   }
 
   @Test
-  fun accept_asksFirst_sayingWhatItCancels() {
+  fun accept_asksFirst_sayingWhatItDeclines() {
     val accepted = mutableListOf<Booking>()
     setContent(loaded, ReceivedRequestsActions(onAccept = { accepted += it }))
 
@@ -173,7 +174,7 @@ class ReceivedRequestsScreenTest {
     node(ReceivedRequestsScreenTags.ACCEPT_DIALOG_TEXT)
         .assertTextEquals(
             "ann_m gets 20–21 Nov. No one else can request these days. " +
-                "1 other request for these days will be cancelled."
+                "1 other request for these days will be declined."
         )
     assertEquals(emptyList<Booking>(), accepted)
     node(ReceivedRequestsScreenTags.ACCEPT_CONFIRM).performClick()
@@ -200,7 +201,7 @@ class ReceivedRequestsScreenTest {
     node(ReceivedRequestsScreenTags.ACCEPT_DIALOG_TEXT)
         .assertTextEquals(
             "ann_m gets 20–21 Nov. No one else can request these days. " +
-                "1 other request for these days will be cancelled."
+                "1 other request for these days will be declined."
         )
   }
 
@@ -214,7 +215,9 @@ class ReceivedRequestsScreenTest {
 
     node(ReceivedRequestsScreenTags.acceptButton("ann")).performClick()
     node(ReceivedRequestsScreenTags.ACCEPT_DIALOG_TEXT)
-        .assertTextEquals("ann_m gets 20–21 Nov. No one else can request these days.")
+        .assertTextEquals(
+            context.getString(R.string.received_requests_confirm_text, "ann_m", "20–21 Nov")
+        )
     node(ReceivedRequestsScreenTags.ACCEPT_CANCEL).performClick()
 
     node(ReceivedRequestsScreenTags.ACCEPT_DIALOG).assertDoesNotExist()
@@ -232,15 +235,98 @@ class ReceivedRequestsScreenTest {
   }
 
   @Test
-  fun aRequestForADayNoLongerOffered_hasNoAccept_andSaysWhy() {
+  fun aRequestForADayNoLongerOffered_hasNoAccept_butSaysWhy_andCanBeDeclined() {
     setContent(loaded.copy(offeredDays = days(17..21)))
 
     node(ReceivedRequestsScreenTags.request("bob")).assertIsDisplayed()
     node(ReceivedRequestsScreenTags.acceptButton("bob")).assertDoesNotExist()
     node(ReceivedRequestsScreenTags.unavailable("bob"))
         .assertTextEquals(context.getString(R.string.received_requests_unavailable))
+    node(ReceivedRequestsScreenTags.declineButton("bob")).assertIsEnabled()
     node(ReceivedRequestsScreenTags.acceptButton("ann")).assertIsEnabled()
     node(ReceivedRequestsScreenTags.unavailable("ann")).assertDoesNotExist()
+  }
+
+  @Test
+  fun decline_asksFirst_namingTheRenterAndTheDays() {
+    val declined = mutableListOf<Booking>()
+    setContent(loaded, ReceivedRequestsActions(onDecline = { declined += it }))
+
+    node(ReceivedRequestsScreenTags.declineButton("ann")).assertIsEnabled().performClick()
+
+    node(ReceivedRequestsScreenTags.DECLINE_DIALOG_TEXT)
+        .assertTextEquals(
+            "Decline the request of ann_m for 20–21 Nov? They will see it as declined."
+        )
+    assertEquals(emptyList<Booking>(), declined)
+    node(ReceivedRequestsScreenTags.DECLINE_CONFIRM).performClick()
+
+    node(ReceivedRequestsScreenTags.DECLINE_DIALOG).assertDoesNotExist()
+    assertEquals(listOf(ann), declined)
+  }
+
+  @Test
+  fun keepingTheRequest_declinesNothing() {
+    val declined = mutableListOf<Booking>()
+    setContent(loaded, ReceivedRequestsActions(onDecline = { declined += it }))
+
+    node(ReceivedRequestsScreenTags.declineButton("bob")).performClick()
+    node(ReceivedRequestsScreenTags.DECLINE_KEEP)
+        .assertTextEquals(context.getString(R.string.received_requests_keep_request))
+        .performClick()
+
+    node(ReceivedRequestsScreenTags.DECLINE_DIALOG).assertDoesNotExist()
+    assertEquals(emptyList<Booking>(), declined)
+  }
+
+  @Test
+  fun theDeclineDialog_survivesARotation() {
+    val restoration = StateRestorationTester(composeTestRule)
+    restoration.setContent {
+      ReceivedRequestsContent(
+          uiState = loaded,
+          bookings = BookingUiState(),
+          actions = ReceivedRequestsActions(),
+          today = today,
+      )
+    }
+    node(ReceivedRequestsScreenTags.declineButton("ann")).performClick()
+
+    restoration.emulateSavedInstanceStateRestore()
+
+    node(ReceivedRequestsScreenTags.DECLINE_DIALOG).assertIsDisplayed()
+  }
+
+  @Test
+  fun onlyWaitingRequests_canBeDeclined() {
+    setContent(loaded, bookings = acceptedBookings)
+
+    node(ReceivedRequestsScreenTags.declineButton("ann")).assertIsDisplayed()
+    node(ReceivedRequestsScreenTags.declineButton("cy")).assertDoesNotExist()
+  }
+
+  @Test
+  fun whileADeclineRuns_everyAnswerIsDisabled_andAFailureIsShown() {
+    setContent(
+        loaded.copy(decliningId = "ann", declineError = AppError.NETWORK),
+        bookings = acceptedBookings,
+    )
+
+    node(ReceivedRequestsScreenTags.declineButton("bob")).assertIsNotEnabled()
+    node(ReceivedRequestsScreenTags.acceptButton("bob")).assertIsNotEnabled()
+    node(BookingListScreenTags.CANCEL_BUTTON).assertIsNotEnabled()
+    node(ReceivedRequestsScreenTags.DECLINE_ERROR)
+        .assertTextEquals(context.getString(R.string.error_network))
+  }
+
+  @Test
+  fun whileACancellationIsQueued_noRequestCanBeDeclined() {
+    setContent(
+        loaded,
+        bookings = acceptedBookings.copy(cancellingBookingIds = setOf("cy")),
+    )
+
+    node(ReceivedRequestsScreenTags.declineButton("ann")).assertIsNotEnabled()
   }
 
   @Test
@@ -267,7 +353,27 @@ class ReceivedRequestsScreenTest {
     card(ReceivedRequestsScreenTags.accepted("ann"), "ann_m").assertIsDisplayed()
     node(ReceivedRequestsScreenTags.request("ann")).assertDoesNotExist()
     node(ReceivedRequestsScreenTags.request("bob")).assertDoesNotExist()
-    assertEquals(BookingStatus.CANCELLED, bookings.listingBookings.single { it.id == "bob" }.status)
+    assertEquals(BookingStatus.DECLINED, bookings.listingBookings.single { it.id == "bob" }.status)
+  }
+
+  @Test
+  fun withTheViewModel_decliningRemovesTheRequest_andLeavesTheOthers() {
+    val bookings = FakeBookingRepository().apply { listingBookings = listOf(ann, bob) }
+    val listings = FakeListingRepository(listOf(drill(availableDates = days(17..30))))
+    val viewModel =
+        ReceivedRequestsViewModel("drill", bookings, listings, FakeProfileRepository(), today)
+    val bookingsViewModel = BookingViewModel(bookings)
+    composeTestRule.setContent {
+      ReceivedRequestsScreen("drill", viewModel, bookingsViewModel, onBack = {})
+    }
+
+    node(ReceivedRequestsScreenTags.declineButton("ann")).performClick()
+    node(ReceivedRequestsScreenTags.DECLINE_CONFIRM).performClick()
+
+    node(ReceivedRequestsScreenTags.request("ann")).assertDoesNotExist()
+    node(ReceivedRequestsScreenTags.request("bob")).assertIsDisplayed()
+    assertEquals(listOf("ann"), bookings.declinedIds)
+    assertEquals(BookingStatus.DECLINED, bookings.listingBookings.single { it.id == "ann" }.status)
   }
 
   @Test
@@ -287,7 +393,7 @@ class ReceivedRequestsScreenTest {
     card(cyCard, "Ready for handover").assertIsDisplayed()
     card(cyCard, "Step 1 of 5").assertIsDisplayed()
     node(BookingListScreenTags.CONFIRMATION_ACTION)
-        .assertTextEquals("Notify handover")
+        .assertTextEquals(context.getString(R.string.booking_notify_handover))
         .performClick()
     node(BookingListScreenTags.CANCEL_BUTTON).performClick()
 

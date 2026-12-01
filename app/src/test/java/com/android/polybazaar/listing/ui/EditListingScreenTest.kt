@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Fable 5.2, Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.content.Context
@@ -42,6 +43,7 @@ import com.android.polybazaar.map.model.FakePlaceNameRepository
 import java.net.UnknownHostException
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -89,6 +91,9 @@ class EditListingScreenTest {
       listingId: String = drill.listingId!!,
       onBack: () -> Unit = {},
       onListingSaved: (Listing) -> Unit = {},
+      online: Boolean = true,
+      queue: FakePendingListingQueue = FakePendingListingQueue(),
+      onListingQueued: () -> Unit = {},
   ): ListingFormViewModel {
     val viewModel =
         ListingFormViewModel(
@@ -98,14 +103,15 @@ class EditListingScreenTest {
             SavedStateHandle(),
             FakeLocationRepository(),
             FakePlaceNameRepository(),
-            FakeConnectivityRepository(),
-            FakePendingListingQueue(),
+            FakeConnectivityRepository(online),
+            queue,
         )
     composeTestRule.setContent {
       EditListingScreen(
           listingViewModel = viewModel,
           onBack = onBack,
           onListingSaved = onListingSaved,
+          onListingQueued = onListingQueued,
       )
     }
     return viewModel
@@ -125,11 +131,29 @@ class EditListingScreenTest {
     node(CreateListingScreenTags.DESCRIPTION_FIELD).assertTextContains("Cordless, two batteries")
     node(CreateListingScreenTags.PRICE_FIELD).assertTextContains("12")
     node(CreateListingScreenTags.REFUND_FIELD).assertTextContains("150")
-    node(CreateListingScreenTags.CATEGORY_FIELD).assertTextContains("Tools", substring = true)
+    node(CreateListingScreenTags.CATEGORY_FIELD)
+        .assertTextContains(string(R.string.category_tools), substring = true)
     node(EditListingScreenTags.SAVE_BUTTON).assertTextContains(string(R.string.edit_listing_save))
     // Editing a listing never offers to create one.
     node(CreateListingScreenTags.CREATE_BUTTON).assertDoesNotExist()
     node(EditListingScreenTags.LOADING_INDICATOR).assertDoesNotExist()
+    node(EditListingScreenTags.SYNC_BADGE).assertDoesNotExist()
+  }
+
+  @Test
+  fun queuedEdit_isShownWaitingToSync_andSavingItAgainOfflineIsReportedOnce() {
+    val queue = FakePendingListingQueue(ownerUid = "uid-ada")
+    runBlocking { queue.enqueueChange("drill", edit = drill.copy(title = "Queued"), base = drill) }
+    var queued = 0
+    setContent(online = false, queue = queue, onListingQueued = { queued++ })
+
+    node(EditListingScreenTags.SYNC_BADGE).assertIsDisplayed()
+    node(CreateListingScreenTags.TITLE_FIELD).assertTextContains("Queued")
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(1, queued)
+    assertEquals("Queued", queue.changes.value.single().edit?.title)
   }
 
   @Test
@@ -163,6 +187,20 @@ class EditListingScreenTest {
   }
 
   @Test
+  fun loadedItem_offersTheRefundValueHelp() {
+    setContent()
+
+    composeTestRule
+        .onNodeWithContentDescription(string(R.string.listing_form_refund_help_description))
+        .performScrollTo()
+        .assertIsDisplayed()
+    node(CreateListingScreenTags.REFUND_HELP_ICON).performClick()
+    composeTestRule
+        .onNodeWithText(string(R.string.listing_form_refund_help_text))
+        .assertIsDisplayed()
+  }
+
+  @Test
   fun loadedService_hasNoRefundField() {
     setContent(
         repository = FakeListingRepository(myListings = listOf(tutoring)),
@@ -172,6 +210,7 @@ class EditListingScreenTest {
     node(CreateListingScreenTags.TYPE_SERVICE).assertIsSelected()
     node(CreateListingScreenTags.TITLE_FIELD).assertTextContains("Math tutoring")
     node(CreateListingScreenTags.REFUND_FIELD).assertDoesNotExist()
+    node(CreateListingScreenTags.REFUND_HELP_ICON).assertDoesNotExist()
   }
 
   @Test
@@ -180,7 +219,9 @@ class EditListingScreenTest {
 
     node(CreateListingScreenTags.storedPhoto(0)).assertExists()
     node(CreateListingScreenTags.storedPhoto(1)).assertExists()
-    composeTestRule.onNodeWithText("2/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 2, MAX_PHOTOS))
+        .assertIsDisplayed()
     // The empty-form buttons only show when the listing has no photo at all.
     node(CreateListingScreenTags.PHOTO_PICKER).assertDoesNotExist()
   }
@@ -276,7 +317,9 @@ class EditListingScreenTest {
     setContent(repository = repository)
 
     node(CreateListingScreenTags.removeStoredPhoto(0)).performClick()
-    composeTestRule.onNodeWithText("1/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 1, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
@@ -428,11 +471,15 @@ class EditListingScreenTest {
       )
     }
 
-    composeTestRule.onNodeWithText("$MAX_PHOTOS/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, MAX_PHOTOS, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.ADD_PHOTO).assertDoesNotExist()
     node(CreateListingScreenTags.TAKE_PHOTO).assertDoesNotExist()
     // New photos are numbered after the saved ones, and only they can be retaken.
-    composeTestRule.onNodeWithContentDescription("Remove photo $MAX_PHOTOS").assertExists()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.listing_photo_remove, MAX_PHOTOS))
+        .assertExists()
     node(CreateListingScreenTags.photo(0)).assertExists()
   }
 
@@ -451,6 +498,8 @@ class EditListingScreenTest {
       )
     }
 
-    composeTestRule.onNodeWithContentDescription("Photo 1").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.listing_photo_number, 1))
+        .assertIsDisplayed()
   }
 }

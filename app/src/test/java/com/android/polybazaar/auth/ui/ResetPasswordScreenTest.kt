@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import android.content.Context
@@ -427,8 +428,10 @@ class ResetPasswordScreenTest {
       node(ResetPasswordScreenTags.RESET_BUTTON).performClick()
 
       node(ResetPasswordScreenTags.ERROR_MESSAGE).assertTextEquals(UNKNOWN_TEXT)
-      composeTestRule.onNodeWithText("Incorrect email or password.").assertDoesNotExist()
-      composeTestRule.onNodeWithText("Enter a valid email address.").assertDoesNotExist()
+      composeTestRule
+          .onNodeWithText(string(R.string.error_invalid_credentials))
+          .assertDoesNotExist()
+      composeTestRule.onNodeWithText(string(R.string.error_invalid_email)).assertDoesNotExist()
       composeTestRule.onNodeWithText(RAW_TEXT, substring = true).assertDoesNotExist()
     }
   }

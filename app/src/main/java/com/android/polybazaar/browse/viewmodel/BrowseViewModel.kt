@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.browse.viewmodel
 
 import androidx.lifecycle.ViewModel
@@ -11,6 +12,7 @@ import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.listing.model.visibleTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,7 +86,7 @@ data class BrowseUiState(
             .map { it.category }
             .filter { filters.type == null || it.type == filters.type }
             .distinct()
-            .sortedWith(compareBy({ it.displayName }, { it.type != ListingType.ITEM }))
+            .sortedWith(compareBy({ it.id.substringAfter('_') }, { it.type != ListingType.ITEM }))
 
   val filteredListings: List<BrowseListing>
     get() = listings.filter(filters::matches)
@@ -145,8 +147,7 @@ class BrowseViewModel(
         listingRepository
             .getAllListings()
             .onSuccess { listings ->
-              val cards =
-                  listings.filter { it.ownerUid != currentUid }.mapNotNull { it.toBrowseListing() }
+              val cards = listings.visibleTo(currentUid).mapNotNull { it.toBrowseListing() }
               val photoPaths = cards.mapNotNull { it.photoPath }.toSet()
               _uiState.update {
                 it.copy(

@@ -74,6 +74,7 @@ import com.android.polybazaar.browse.ui.BrowseScreen
 import com.android.polybazaar.browse.viewmodel.BrowseViewModel
 import com.android.polybazaar.chat.model.ChatRepository
 import com.android.polybazaar.chat.model.PhotoOutbox
+import com.android.polybazaar.chat.model.conversationId
 import com.android.polybazaar.chat.ui.ConversationScreen
 import com.android.polybazaar.chat.ui.InboxScreen
 import com.android.polybazaar.chat.viewmodel.ConversationViewModel
@@ -101,6 +102,8 @@ import com.android.polybazaar.map.ui.GoogleListingsMap
 import com.android.polybazaar.map.ui.MapScreen
 import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.notification.ui.OpenConversationEffect
+import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileActions
 import com.android.polybazaar.profile.ui.EditProfileContent
@@ -200,6 +203,8 @@ fun AppNavHost(
       chatRepository = chatRepository,
       connectivityRepository = connectivityRepository,
   )
+
+  SignedInUserNotificationsEffect(uiState.sessionChecked, uiState.user?.uid)
 
   LaunchedEffect(uiState.sessionChecked, uiState.user) {
     val route = navController.currentBackStackEntry?.destination?.route
@@ -397,10 +402,15 @@ fun AppNavHost(
                         }
                       }
               )
+          val queuedMessage = stringResource(R.string.listing_edit_saved_offline)
           EditListingScreen(
               listingViewModel = listingViewModel,
               onBack = { navController.popBackStack() },
               onListingSaved = { navController.popBackStack() },
+              onListingQueued = {
+                showMessage(queuedMessage)
+                navController.popBackStack()
+              },
           )
         }
         composable(
@@ -453,14 +463,9 @@ fun AppNavHost(
                             ?.let(showMessage)
                         navController.popBackStack()
                       },
-                      // The viewer messages the owner as the renter. Single top, so a double tap
-                      // does not stack two conversation screens.
+                      // The viewer messages the owner as the renter.
                       onMessageLender = {
-                        uiState.user?.uid?.let { uid ->
-                          navController.navigate(Routes.conversation(listingId, uid)) {
-                            launchSingleTop = true
-                          }
-                        }
+                        uiState.user?.uid?.let { navController.openConversation(listingId, it) }
                       },
                       // Only a renter sees "Choose dates"; the owner has "Edit listing" there.
                       onChooseDates = {
@@ -612,9 +617,19 @@ fun AppNavHost(
                         }
                       }
               )
+          // The entry is resumed only while it is on top and the app is visible.
+          OpenConversationEffect(conversationId(listingId, renterUid))
           ConversationScreen(
               viewModel = conversationViewModel,
               onBack = { navController.popBackStack() },
+              // Both single top, so a double tap opens one screen. Both stay above the
+              // conversation, so its draft and photos are kept for when the user comes back.
+              onOpenProfile = {
+                navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
+              },
+              onOpenListing = {
+                navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
+              },
           )
         }
         composable(Routes.MAP) {
@@ -826,6 +841,18 @@ private fun NavHostController.navigateFromAuth(user: User) {
   }
 }
 
+/**
+ * Opens the conversation of the renter [renterUid] about [listingId]. When that conversation is
+ * already on the back stack, goes back down to it instead, so it keeps its draft rather than a
+ * second one opening without it. Single top, so a double tap does not stack two conversation
+ * screens.
+ */
+private fun NavHostController.openConversation(listingId: String, renterUid: String) {
+  val route = Routes.conversation(listingId, renterUid)
+  // A route with its arguments filled in only matches the entry with those same arguments.
+  if (!popBackStack(route, inclusive = false)) navigate(route) { launchSingleTop = true }
+}
+
 private fun NavHostController.navigateToTab(route: String) {
   if (currentBackStackEntry?.destination?.route == route) return
   navigate(route) {
@@ -893,6 +920,7 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
             R.plurals.listing_changes_saved to notice.changesSaved,
             R.plurals.listing_changes_failed to notice.changesFailed,
             R.plurals.listing_changes_dropped to notice.changesDropped,
+            R.plurals.listing_changes_conflicted to notice.changesConflicted,
         )
         .filter { (_, count) -> count > 0 }
         .map { (plural, count) -> pluralStringResource(plural, count, count) }

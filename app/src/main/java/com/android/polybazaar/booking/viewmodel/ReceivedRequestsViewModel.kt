@@ -33,10 +33,16 @@ import kotlinx.coroutines.launch
  * @property offeredDays the days the listing still offers, read with the bookings. See [canAccept].
  * @property hasLoaded true once the bookings were read at least once.
  * @property isLoading true while the bookings are being read.
- * @property acceptingId the id of the request being accepted, or null. Nothing else can be accepted
+ * @property acceptingId the id of the request being accepted, or null. Nothing else can be answered
  *   meanwhile.
+ * @property decliningId the id of the request whose decline is being queued, or null. Nothing else
+ *   can be answered meanwhile.
  * @property error why the bookings or the listing could not be read, or null.
  * @property acceptError why the last accept failed, or null. Cleared when the lender tries again.
+ * @property declineError why the last decline failed, or null. Cleared when the lender answers
+ *   again, and by a read that no longer finds [declineErrorId] waiting: the decline was refused
+ *   because the request had already ended, for example cancelled by its renter.
+ * @property declineErrorId the request [declineError] is about, or null.
  */
 data class ReceivedRequestsUiState(
     val requests: List<Booking> = emptyList(),
@@ -45,9 +51,16 @@ data class ReceivedRequestsUiState(
     val hasLoaded: Boolean = false,
     val isLoading: Boolean = false,
     val acceptingId: String? = null,
+    val decliningId: String? = null,
     val error: AppError? = null,
     val acceptError: AppError? = null,
+    val declineError: AppError? = null,
+    val declineErrorId: String? = null,
 ) {
+  /** Whether an accept or a decline is running, so that no other answer can start. */
+  val isAnswering: Boolean
+    get() = acceptingId != null || decliningId != null
+
   /**
    * Whether [request] can be accepted: every one of its days is still offered on the listing, as
    * the rules require. A request stays listed without Accept when the owner no longer offers one of
@@ -55,7 +68,9 @@ data class ReceivedRequestsUiState(
    */
   fun canAccept(request: Booking): Boolean = request.days.all { it in offeredDays }
 
-  /** The other waiting requests that accepting [request] cancels: those sharing one of its days. */
+  /**
+   * The other waiting requests that accepting [request] declines: those sharing one of its days.
+   */
   fun conflictsOf(request: Booking): List<Booking> = requests.filter {
     it.id != request.id && it.overlaps(request)
   }
@@ -66,8 +81,8 @@ private val Booking.firstDay: LocalDate
   get() = days.min()
 
 /**
- * Loads the requests waiting for an answer on the listing [listingId] for its owner, and accepts
- * the one they choose.
+ * Loads the requests waiting for an answer on the listing [listingId] for its owner, and accepts or
+ * declines the ones they choose.
  *
  * @param listingRepository reads the days the listing still offers, which decide what can be
  *   accepted.
@@ -93,17 +108,19 @@ class ReceivedRequestsViewModel(
 
   /**
    * Reads the bookings and the listing's offered days again, for example after a failure (Retry).
-   * Ignored while a read or an accept is running. On failure what is already shown stays shown.
+   * Ignored while a read or an answer is running. On failure what is already shown stays shown.
    */
   fun loadRequests() {
     val state = _uiState.value
-    if (state.isLoading || state.acceptingId != null) return
+    if (state.isLoading || state.isAnswering) return
     _uiState.update { it.copy(isLoading = true, error = null) }
+    // A decline refused during this read may not be in what it returns: only a later read decides.
+    val declineErrorId = state.declineErrorId
     viewModelScope.launch {
       try {
         val bookings = bookingRepository.getBookingsForListing(listingId)
         val offeredDays = listingRepository.getListing(listingId).getOrThrow().availableDates
-        show(bookings, offeredDays)
+        show(bookings, offeredDays, declineErrorId)
       } catch (exception: Exception) {
         // Cancellation means the screen was closed: it is not an error to show.
         if (exception is CancellationException) throw exception
@@ -116,24 +133,31 @@ class ReceivedRequestsViewModel(
   }
 
   /**
-   * Accepts [request], which cancels the other requests sharing one of its days (see
-   * [BookingRepository.acceptBooking]). Ignored while a read or another accept is running, for a
+   * Accepts [request], which declines the other requests sharing one of its days (see
+   * [BookingRepository.acceptBooking]). Ignored while a read or another answer is running, for a
    * booking that is not waiting for an answer, and for one that [ReceivedRequestsUiState.canAccept]
    * refuses. On failure the requests stay as they were and [ReceivedRequestsUiState.acceptError]
    * says why.
    */
   fun accept(request: Booking) {
     val state = _uiState.value
-    if (state.isLoading || state.acceptingId != null) return
+    if (state.isLoading || state.isAnswering) return
     if (state.requests.none { it.id == request.id } || !state.canAccept(request)) return
     // Set before launching, so a second tap in the same frame is already refused.
-    _uiState.update { it.copy(acceptingId = request.id, acceptError = null) }
+    _uiState.update {
+      it.copy(
+          acceptingId = request.id,
+          acceptError = null,
+          declineError = null,
+          declineErrorId = null,
+      )
+    }
     viewModelScope.launch {
       try {
         bookingRepository.acceptBooking(request)
-        // Shown from what was saved, then read again below: the repository may also have cancelled
+        // Shown from what was saved, then read again below: the repository may also have declined
         // a request sent since the screen loaded. The request shares its own days, so it leaves
-        // the waiting list with those it cancels.
+        // the waiting list with those it declines.
         _uiState.update {
           it.copy(
               requests = it.requests.filterNot { booking -> booking.overlaps(request) },
@@ -153,14 +177,96 @@ class ReceivedRequestsViewModel(
     }
   }
 
-  private fun show(bookings: List<Booking>, offeredDays: Set<LocalDate>) {
+  /**
+   * Declines [request], one of the waiting requests, and takes it off the list at once, also
+   * offline. If the decline cannot be queued, the request comes back and
+   * [ReceivedRequestsUiState.declineError] says why. If the server refuses it later, the error is
+   * shown and the requests are read again: the request comes back only if it is still waiting. If,
+   * for example, its renter cancelled it first, it stays off the list and the error is cleared. A
+   * request without Accept, because one of its days is no longer offered, can be declined too.
+   * Ignored while a read or another answer is running, and for a booking that is not waiting.
+   */
+  fun decline(request: Booking) {
+    val state = _uiState.value
+    if (state.isLoading || state.isAnswering) return
+    if (state.requests.none { it.id == request.id }) return
+    // Set before launching, so a second tap in the same frame is already refused. Removed here, so
+    // that a refusal arriving at any time only has to read the requests again.
+    _uiState.update {
+      it.copy(
+          requests = it.requests.filterNot { kept -> kept.id == request.id },
+          decliningId = request.id,
+          acceptError = null,
+          declineError = null,
+          declineErrorId = null,
+      )
+    }
+    viewModelScope.launch {
+      try {
+        bookingRepository.declineBooking(request.id) { exception ->
+          _uiState.update {
+            it.copy(declineError = exception.toAppError(), declineErrorId = request.id)
+          }
+          reloadWhenIdle()
+        }
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        _uiState.update {
+          it.copy(
+              requests =
+                  if (it.requests.any { kept -> kept.id == request.id }) it.requests
+                  else (it.requests + request).sortedBy(Booking::firstDay),
+              declineError = exception.toAppError(),
+              declineErrorId = request.id,
+          )
+        }
+      } finally {
+        // Also on cancellation, as in loadRequests.
+        _uiState.update { it.copy(decliningId = null) }
+      }
+    }
+  }
+
+  /**
+   * Reads the requests again once no read or answer is running. A refusal can arrive while the
+   * decline is still being queued, when [loadRequests] would ignore the call.
+   */
+  private fun reloadWhenIdle() {
+    viewModelScope.launch {
+      uiState.first { !it.isLoading && !it.isAnswering }
+      loadRequests()
+    }
+  }
+
+  /**
+   * Shows the waiting requests among [bookings]. If the request of the decline error
+   * [declineErrorId] seen when the read started is no longer waiting, the error is cleared: the
+   * request ended anyway.
+   */
+  private fun show(
+      bookings: List<Booking>,
+      offeredDays: Set<LocalDate>,
+      declineErrorId: String?,
+  ) {
     val requests =
         bookings
             .filter { booking ->
               booking.status == BookingStatus.REQUESTED && booking.days.any { !it.isBefore(today) }
             }
             .sortedBy(Booking::firstDay)
-    _uiState.update { it.copy(requests = requests, offeredDays = offeredDays, hasLoaded = true) }
+    _uiState.update {
+      val ended =
+          declineErrorId != null &&
+              it.declineErrorId == declineErrorId &&
+              requests.none { request -> request.id == declineErrorId }
+      it.copy(
+          requests = requests,
+          offeredDays = offeredDays,
+          hasLoaded = true,
+          declineError = if (ended) null else it.declineError,
+          declineErrorId = if (ended) null else it.declineErrorId,
+      )
+    }
     requests.map { it.renterUid }.distinct().forEach { loadRenterName(it) }
   }
 

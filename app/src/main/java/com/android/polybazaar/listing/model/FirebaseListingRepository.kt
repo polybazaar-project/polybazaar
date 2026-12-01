@@ -4,6 +4,9 @@
 package com.android.polybazaar.listing.model
 
 import android.net.Uri
+import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.model.AppException
+import com.android.polybazaar.error.model.attempt
 import com.android.polybazaar.photo.PhotoCompressor
 import com.android.polybazaar.photo.PhotoStorage
 import com.google.firebase.auth.FirebaseAuth
@@ -93,9 +96,24 @@ class FirebaseListingRepository(
     ListingRules.errorFor(listing)?.let { throw IllegalArgumentException(it) }
     val document = firestore.collection(LISTINGS_COLLECTION).document(listingId)
 
+    return update(listing, ownerUid, document, document.get().await())
+  }
+
+  /**
+   * Saves [listing] over [document], whose stored version is [stored]. With [expected], the write
+   * is made only if the listing, as written, is still [expected] at that moment: checked and
+   * written in one transaction, so a change made elsewhere meanwhile is never overwritten.
+   */
+  private suspend fun update(
+      listing: Listing,
+      ownerUid: String,
+      document: DocumentReference,
+      stored: DocumentSnapshot,
+      expected: Map<String, Any>? = null,
+  ): Listing {
+    val listingId = document.id
     // The stored version says which photos exist, rather than trusting the caller. Checked here
     // too, although the rules check it, so nothing is uploaded for an update that would be refused.
-    val stored = document.get().await()
     if (!stored.exists()) throw notFound(listingId)
     if (stored.get("ownerUid") != ownerUid) {
       throw FirebaseFirestoreException(
@@ -127,13 +145,55 @@ class FirebaseListingRepository(
         uploadThenSave(listing.images, newPaths, keepOnFailure = removedSlots.toSet()) {
           // update(), not set(): a listing deleted meanwhile is not recreated, and a pause made
           // meanwhile on another device is not overwritten.
-          document.update(listing.toFirestoreEdit(ownerUid, imagePaths)).await()
+          val fields = listing.toFirestoreEdit(ownerUid, imagePaths)
+          if (expected == null) {
+            document.update(fields).await()
+          } else {
+            val written =
+                firestore
+                    .runTransaction { transaction ->
+                      val current = transaction.get(document)
+                      // The photo slots above were picked from the expected version, so they are
+                      // only right while it is still the one stored.
+                      (current.writtenData(ownerUid) == expected).also {
+                        if (it) transaction.update(document, fields)
+                      }
+                    }
+                    .await()
+            if (!written) throw AppException(AppError.CHANGED_ELSEWHERE)
+          }
           listing.saved(listingId, imagePaths, ownerUid, storedPaused)
         }
     // Only once the listing no longer points to them; a photo left behind is only wasted space.
     deleteImagesQuietly(storedPaths - imagePaths.toSet())
     return saved
   }
+
+  override suspend fun applyQueuedEdit(base: Listing, edit: Listing): Result<Unit> =
+      attempt<Unit> {
+        val ownerUid = auth.currentUser?.uid ?: throw unauthenticated()
+        val listingId = edit.listingId ?: throw IllegalArgumentException("The edit has no id")
+        ListingRules.errorFor(edit)?.let { throw IllegalArgumentException(it) }
+        // An update cut short in an earlier session must reach the server before the check below,
+        // like in publishListing.
+        firestore.waitForPendingWrites().await()
+        val document = firestore.collection(LISTINGS_COLLECTION).document(listingId)
+        val stored = document.get(Source.SERVER).await()
+        val storedPaths = stored.imagePaths()
+        val storedData = stored.writtenData(ownerUid) ?: throw notFound(listingId)
+        // Checked first: an edit that changed nothing is also its own base, and must not be written
+        // a second time.
+        val alreadySaved =
+            storedPaths.size == edit.imagePaths.size + edit.images.size &&
+                storedPaths.take(edit.imagePaths.size) == edit.imagePaths &&
+                storedData == edit.toFirestoreData(ownerUid, storedPaths)
+        val baseData = base.toFirestoreData(ownerUid, base.imagePaths)
+        when {
+          alreadySaved -> Unit
+          storedData == baseData -> update(edit, ownerUid, document, stored, expected = baseData)
+          else -> throw AppException(AppError.CHANGED_ELSEWHERE)
+        }
+      }
 
   override suspend fun deleteListing(listingId: String): Result<Unit> {
     return try {
@@ -319,8 +379,9 @@ class FirebaseListingRepository(
           put(AVAILABLE_DATES, availableDates.map { it.toEpochDay() }.sorted())
         }
         // A map rather than a GeoPoint, so the model stays free of Firebase. Left out when there is
-        // none, like the available days.
-        location?.let {
+        // none, like the available days. Only the approximate point is stored (#23): create, update
+        // and publish all write through here.
+        location?.approximate()?.let {
           put(
               LOCATION,
               mapOf(
@@ -354,6 +415,13 @@ class FirebaseListingRepository(
     if (availableDates.isEmpty()) put(AVAILABLE_DATES, FieldValue.delete())
     if (location == null) put(LOCATION, FieldValue.delete())
   }
+
+  /** The listing as written, without its pause state, or null when it does not exist. */
+  private fun DocumentSnapshot.writtenData(ownerUid: String): Map<String, Any>? = takeIf {
+    it.exists()
+  }
+      ?.toListing()
+      ?.toFirestoreData(ownerUid, imagePaths())
 
   private fun DocumentSnapshot.imagePaths(): List<String> =
       (get("imagePaths") as? List<*>).orEmpty().filterIsInstance<String>()
@@ -389,7 +457,10 @@ class FirebaseListingRepository(
     val latitude = (data[LATITUDE] as? Number)?.toDouble() ?: return null
     val longitude = (data[LONGITUDE] as? Number)?.toDouble() ?: return null
     val name = data[LOCATION_NAME] as? String ?: return null
-    return ListingLocation(latitude, longitude, name.trim()).takeIf(ListingRules::isValidLocation)
+    // Snapped on reading too, so a listing saved before #23 never shows its exact point either.
+    return ListingLocation(latitude, longitude, name.trim())
+        .takeIf(ListingRules::isValidLocation)
+        ?.approximate()
   }
 
   /**

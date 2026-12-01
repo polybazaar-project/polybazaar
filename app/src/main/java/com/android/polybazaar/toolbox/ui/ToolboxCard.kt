@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.toolbox.ui
 
 import androidx.compose.foundation.background
@@ -298,7 +299,7 @@ private fun ToolboxListingRow(
     }
     Row {
       Text(
-          text = "${listing.category.displayName} · ",
+          text = "${stringResource(listing.category.displayNameRes)} · ",
           color = AuthColors.TextSecondary,
           fontSize = 15.sp,
       )
