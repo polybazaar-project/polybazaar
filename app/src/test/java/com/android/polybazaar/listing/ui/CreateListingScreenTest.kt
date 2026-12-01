@@ -162,6 +162,9 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TYPE_ITEM).assertIsSelected()
     node(CreateListingScreenTags.PHOTO_PICKER).assertIsDisplayed()
     node(CreateListingScreenTags.REFUND_FIELD).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_refund_label).uppercase())
+        .assertExists()
     node(CreateListingScreenTags.PRICE_LABEL)
         .assertTextContains(context.getString(R.string.listing_price_per_day).uppercase())
     composeTestRule

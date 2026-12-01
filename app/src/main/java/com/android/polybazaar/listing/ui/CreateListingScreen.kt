@@ -562,7 +562,7 @@ private fun RefundValueField(
   // Saved, so the explanation stays open when the screen rotates.
   var showHelp by rememberSaveable { mutableStateOf(false) }
   FormField(
-      label = "Refund value",
+      label = stringResource(R.string.listing_refund_label),
       labelAction = {
         // As small as the label, so the field sits as close to it as the others do. Compose still
         // widens a small clickable's touch area to the minimum 48dp.
