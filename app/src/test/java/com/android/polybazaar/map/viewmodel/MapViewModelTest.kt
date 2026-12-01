@@ -349,6 +349,12 @@ class MapViewModelTest {
 
     assertNull(viewModel.uiState.value.error)
     assertFalse(viewModel.uiState.value.isLoading)
+
+    // The guard against overlapping loads was released, so the next one really runs.
+    listings.failure = null
+    viewModel.loadListings()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(2, listings.getAllListingsCalls)
   }
 
   // ---- Marker preview (#342) ----
