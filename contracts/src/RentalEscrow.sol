@@ -44,7 +44,9 @@ contract RentalEscrow {
     address public immutable admin;
 
     /// @notice Escrows by booking, keyed by keccak256 of the Firestore booking id.
-    /// @custom:app Read by the Cloud Function that mirrors it into `bookings/{id}.payment` (#559).
+    /// @custom:app Read by functions/src/chain.js for the syncEscrow callable, which mirrors it into
+    /// `bookings/{id}.payment` after checking the amount and both wallets (functions/src/escrow.js,
+    /// #559). The key is escrowKey() there: keccak256 of the Firestore booking id.
     mapping(bytes32 bookingId => Escrow) public escrows;
 
     event Deposited(

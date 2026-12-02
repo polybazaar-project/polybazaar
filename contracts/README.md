@@ -23,7 +23,9 @@ Where each part of the contract lives in the app, so a payment can be followed f
 | `State` | `EscrowState` in `booking/model/Booking.kt`; `bookings/{id}.payment.state` | #557 |
 | `deposit` amount | `Booking.escrowTotal` (agreed price × days), `agreedPrice` checked by `validPayment` in `firestore.rules` | #557 |
 | `deposit` | Pay card, renter's wallet via WalletConnect | #558, #559 |
-| `Deposited` event, `escrows()` | Cloud Function writing `bookings/{id}.payment` (`state`, `amount`, `txHash`) | #559 |
+| `escrows()` | `syncEscrow` callable (`functions/index.js`) → `syncEscrowPayment` (`functions/src/escrowSync.js`) writes `bookings/{id}.payment` (`state`, `amount`, `txHash`); `functions/src/chain.js` reads it | #559 |
+| `bytes32 bookingId` | `escrowKey()` in `functions/src/escrow.js`: keccak256 of the Firestore id | #559 |
+| `deposit` amount check | `expectedAmount()` and `paymentFromEscrow()` in `functions/src/escrow.js`: the price, the renter's and the lender's `users/{uid}.walletAddress` | #558, #559 |
 | Funded escrow | `isPaidOrCash` (no handover before payment) and `isCancel` (no cancel while funded) in `firestore.rules` | #557 |
 | `release` / `Released` | Renter's "Satisfied" | #560 |
 | `refund` / `Refunded` | Lender's "Refund" | #560 |
