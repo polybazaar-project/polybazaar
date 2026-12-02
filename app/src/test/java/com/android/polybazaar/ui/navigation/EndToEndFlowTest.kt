@@ -147,11 +147,24 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
   }
 
-  /** A category chip on Browse; cards show their category name too, so match inside the row. */
+  /** A category chip in Browse's filter panel; cards show their category name too. */
   private fun chip(name: String): SemanticsNodeInteraction =
       composeTestRule.onNode(
           hasText(name) and hasAnyAncestor(hasTestTag(BrowseScreenTags.CATEGORY_SELECTOR))
       )
+
+  /** Taps [category]'s chip in Browse's filter panel, then "Show results". */
+  private fun chooseCategory(category: ListingCategory) {
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+    chip(
+            ApplicationProvider.getApplicationContext<android.content.Context>()
+                .getString(category.displayNameRes)
+        )
+        .performClick()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_APPLY).performClick()
+    composeTestRule.waitForIdle()
+  }
 
   /** Asserts that Browse shows a card for exactly [shown] among the two test listings. */
   private fun assertBrowseShows(vararg shown: String) {
@@ -346,23 +359,11 @@ class EndToEndFlowTest {
     search.performTextClearance()
     assertBrowseShows(DRILL, TEXTBOOK)
 
-    chip(
-            ApplicationProvider.getApplicationContext<android.content.Context>()
-                .getString(ListingCategory.ITEM_BOOKS.displayNameRes)
-        )
-        .performClick()
+    chooseCategory(ListingCategory.ITEM_BOOKS)
     assertBrowseShows(TEXTBOOK)
-    chip(
-            ApplicationProvider.getApplicationContext<android.content.Context>()
-                .getString(ListingCategory.ITEM_TOOLS.displayNameRes)
-        )
-        .performClick()
+    chooseCategory(ListingCategory.ITEM_TOOLS)
     assertBrowseShows(DRILL)
-    chip(
-            ApplicationProvider.getApplicationContext<android.content.Context>()
-                .getString(ListingCategory.ITEM_TOOLS.displayNameRes)
-        )
-        .performClick()
+    chooseCategory(ListingCategory.ITEM_TOOLS)
     assertBrowseShows(DRILL, TEXTBOOK)
   }
 
