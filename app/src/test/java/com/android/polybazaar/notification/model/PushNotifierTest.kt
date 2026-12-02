@@ -84,6 +84,26 @@ class PushNotifierTest {
               "Booking cancelled",
               "The lender cancelled your booking of Drill.",
           ),
+          Triple(
+              PushNotification.EscrowDispute(
+                  LENDER,
+                  BOOKING,
+                  PushNotification.EscrowDispute.Reason.DISPUTE,
+                  "37.5",
+              ),
+              "A USDC payment needs your decision",
+              "The renter asked for a refund and the lender is satisfied.",
+          ),
+          Triple(
+              PushNotification.EscrowDispute(
+                  LENDER,
+                  BOOKING,
+                  PushNotification.EscrowDispute.Reason.DEADLINE,
+                  "",
+              ),
+              "A USDC payment needs your decision",
+              "The payment is still in the escrow 3 days after the rental.",
+          ),
           // The lender's refusal of a request, as an older app version wrote it.
           Triple(
               cancelled(recipient = RENTER, wasRequest = true),
@@ -279,6 +299,26 @@ class PushNotifierTest {
     notifier.show(message)
 
     assertEquals(1, manager.activeNotifications.size)
+  }
+
+  @Test
+  fun anEscrowDispute_namesTheBookingAndTheAmount_forTheResolveScript() {
+    signedIn = LENDER
+    val dispute =
+        PushNotification.EscrowDispute(
+            LENDER,
+            BOOKING,
+            PushNotification.EscrowDispute.Reason.DISPUTE,
+            "37.5",
+        )
+
+    notifier.show(dispute)
+    notifier.show(dispute.copy(amount = ""))
+
+    // The second replaces the first: one notification per escrow.
+    val subText =
+        posted("escrow:$BOOKING").extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT)
+    assertEquals("Booking $BOOKING · ? USDC", subText.toString())
   }
 
   private fun posted(tag: String): Notification =

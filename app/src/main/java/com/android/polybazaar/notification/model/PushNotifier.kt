@@ -122,6 +122,7 @@ class PushNotifier(
                     ),
             )
         is PushNotification.BookingDeclined -> declined(notification)
+        is PushNotification.EscrowDispute -> escrowDispute(notification)
         is PushNotification.BookingCancelled ->
             when {
               // The lender's refusal of a request, as an older app version wrote it.
@@ -147,6 +148,26 @@ class PushNotifier(
                   )
             }
       }
+
+  /** What an admin reads: why, then which booking and how much, to run the resolve script. */
+  private fun escrowDispute(notification: PushNotification.EscrowDispute): Content {
+    val text =
+        when (notification.reason) {
+          PushNotification.EscrowDispute.Reason.DISPUTE -> R.string.notification_escrow_dispute_text
+          PushNotification.EscrowDispute.Reason.DEADLINE ->
+              R.string.notification_escrow_deadline_text
+        }
+    return Content(
+        title = context.getString(R.string.notification_escrow_dispute_title),
+        text = context.getString(text),
+        subText =
+            context.getString(
+                R.string.notification_escrow_booking,
+                notification.bookingId,
+                notification.amount.ifBlank { "?" },
+            ),
+    )
+  }
 
   private fun declined(notification: PushNotification.Booking) =
       Content(
