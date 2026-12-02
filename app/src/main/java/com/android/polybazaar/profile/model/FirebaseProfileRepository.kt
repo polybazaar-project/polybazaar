@@ -105,6 +105,7 @@ class FirebaseProfileRepository(
         username = username,
         photoPath = getString("photoPath"),
         bio = getString("bio") ?: "",
+        walletAddress = getString("walletAddress"),
     )
   }
 }
