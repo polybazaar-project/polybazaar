@@ -97,7 +97,7 @@ class WriteReviewViewModelTest {
           listingId = drill.listingId!!,
           renterUid = renterUid,
           lenderUid = lenderUid,
-          days = setOf(LocalDate.of(2026, 11, 20)),
+          days = setOf(LAST_DAY),
           status = BookingStatus.CONFIRMED,
           id = id,
           handoverNotified = true,
@@ -106,8 +106,15 @@ class WriteReviewViewModelTest {
           lenderReturnConfirmed = true,
       )
 
-  /** Creates the ViewModel for [bookingId] signed in as [viewer], without running anything. */
-  private fun newViewModel(bookingId: String = "b1", viewer: User? = renter) =
+  /**
+   * Creates the ViewModel for [bookingId] signed in as [viewer], without running anything. By
+   * default [today] is the day after the booking's: its return is not overdue yet.
+   */
+  private fun newViewModel(
+      bookingId: String = "b1",
+      viewer: User? = renter,
+      today: () -> LocalDate = { LAST_DAY.plusDays(1) },
+  ) =
       WriteReviewViewModel(
           bookingId,
           reviews,
@@ -115,13 +122,16 @@ class WriteReviewViewModelTest {
           signedInAs(viewer),
           profiles,
           listings,
-          // The day after the booking's: its return is not overdue yet.
-          today = { LocalDate.of(2026, 11, 21) },
+          today,
       )
 
   /** Creates the ViewModel and runs its first load to the end. */
-  private fun viewModel(bookingId: String = "b1", viewer: User? = renter): WriteReviewViewModel {
-    val viewModel = newViewModel(bookingId, viewer)
+  private fun viewModel(
+      bookingId: String = "b1",
+      viewer: User? = renter,
+      today: () -> LocalDate = { LAST_DAY.plusDays(1) },
+  ): WriteReviewViewModel {
+    val viewModel = newViewModel(bookingId, viewer, today)
     testDispatcher.scheduler.advanceUntilIdle()
     return viewModel
   }
@@ -296,6 +306,49 @@ class WriteReviewViewModelTest {
     bookings.renterBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
 
     assertTrue(viewModel().uiState.value.isNotReviewable)
+  }
+
+  @Test
+  fun aRentersBookingSevenDaysAfterTheLastDayWithoutTheReturn_isReviewable() {
+    bookings.renterBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+
+    val state = viewModel(today = { LAST_DAY.plusDays(7) }).uiState.value
+
+    assertFalse(state.isNotReviewable)
+    assertEquals("Leo", state.subjectName)
+  }
+
+  @Test
+  fun aRentersBookingSixDaysAfterTheLastDayWithoutTheReturn_isNotReviewable() {
+    bookings.renterBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+
+    val state = viewModel(today = { LAST_DAY.plusDays(6) }).uiState.value
+
+    assertTrue(state.isNotReviewable)
+    assertNull(state.subjectName)
+  }
+
+  @Test
+  fun loadAgainOnceTheDelayIsOver_isReviewable() {
+    bookings.renterBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+    var today = LAST_DAY.plusDays(6)
+    val viewModel = viewModel(today = { today })
+    assertTrue(viewModel.uiState.value.isNotReviewable)
+
+    today = LAST_DAY.plusDays(7)
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.isNotReviewable)
+  }
+
+  @Test
+  fun aLendersBookingThirtyDaysAfterTheLastDayWithoutTheReturn_isNotReviewable() {
+    bookings.lenderBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+
+    val state = viewModel(viewer = lender, today = { LAST_DAY.plusDays(30) }).uiState.value
+
+    assertTrue(state.isNotReviewable)
   }
 
   @Test
@@ -991,5 +1044,10 @@ class WriteReviewViewModelTest {
     assertNull(viewModel.uiState.value.loadError)
     assertNull(viewModel.uiState.value.subjectName)
     assertNull(viewModel.uiState.value.listingTitle)
+  }
+
+  private companion object {
+    // The only booked day of the bookings here.
+    val LAST_DAY: LocalDate = LocalDate.of(2026, 11, 20)
   }
 }

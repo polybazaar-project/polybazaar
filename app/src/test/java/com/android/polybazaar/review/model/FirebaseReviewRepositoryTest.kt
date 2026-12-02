@@ -60,11 +60,14 @@ class FirebaseReviewRepositoryTest {
           listingId = "listing",
           renterUid = "renter",
           lenderUid = "lender",
-          days = setOf(LocalDate.of(2026, 11, 20)),
+          days = setOf(LAST_DAY),
           status = BookingStatus.CONFIRMED,
           id = "booking",
           lenderReturnConfirmed = true,
       )
+
+  /** The same booking, whose lender never confirmed the return. */
+  private val unreturned = completed.copy(lenderReturnConfirmed = false)
 
   @Before
   fun setUp() {
@@ -177,6 +180,32 @@ class FirebaseReviewRepositoryTest {
   @Test
   fun submitReviewRejectsACommentOverTheLimitOnceTrimmed() = runTest {
     assertRefusedBeforeWriting(completed, comment = "  " + "a".repeat(501) + "  ")
+  }
+
+  @Test
+  fun renterReviewSevenDaysAfterTheLastDayWithoutTheReturnIsStored() = runTest {
+    repositoryOn(LAST_DAY.plusDays(7)).submitReview(unreturned, rating = 2, comment = "")
+
+    verify(collection).document("booking_renter")
+    assertEquals("lender", storedReview()["subjectUid"])
+  }
+
+  @Test
+  fun submitReviewRejectsTheRenterSixDaysAfterTheLastDayWithoutTheReturn() = runTest {
+    val failure =
+        assertRefusedBeforeWriting(unreturned, repository = repositoryOn(LAST_DAY.plusDays(6)))
+
+    assertEquals(
+        "Only a party of a completed booking, or its renter 7 days after the last day, can review it",
+        failure?.message,
+    )
+  }
+
+  @Test
+  fun submitReviewRejectsTheLenderAfterTheDelayWithoutTheReturn() = runTest {
+    signIn("lender")
+
+    assertRefusedBeforeWriting(unreturned, repository = repositoryOn(LAST_DAY.plusDays(30)))
   }
 
   @Test
@@ -300,12 +329,20 @@ class FirebaseReviewRepositoryTest {
     whenever(auth.currentUser).thenReturn(user)
   }
 
-  /** Asserts [submitReview] throws [IllegalArgumentException] before touching Firestore. */
+  /** A repository whose UTC day is [day]. */
+  private fun repositoryOn(day: LocalDate) =
+      FirebaseReviewRepository(firestore, auth, today = { day })
+
+  /**
+   * Asserts [submitReview] throws [IllegalArgumentException] before touching Firestore, and returns
+   * it.
+   */
   private suspend fun assertRefusedBeforeWriting(
       booking: Booking,
       rating: Int = 4,
       comment: String = "",
-  ) {
+      repository: FirebaseReviewRepository = this.repository,
+  ): Throwable? {
     val failure = runCatching {
       repository.submitReview(booking, rating, comment)
     }
@@ -316,6 +353,7 @@ class FirebaseReviewRepositoryTest {
         failure is IllegalArgumentException,
     )
     verifyNoInteractions(firestore)
+    return failure
   }
 
   /** The map passed to the review document's single `set`. */
@@ -336,5 +374,10 @@ class FirebaseReviewRepositoryTest {
     val snapshot = mock<QuerySnapshot>()
     whenever(snapshot.documents).thenReturn(reviews.toList())
     return snapshot
+  }
+
+  private companion object {
+    // The only booked day of the bookings here.
+    val LAST_DAY: LocalDate = LocalDate.of(2026, 11, 20)
   }
 }
