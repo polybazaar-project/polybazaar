@@ -31,8 +31,10 @@ import kotlinx.coroutines.launch
  *
  * @property booking the booking to review, or null until it is loaded.
  * @property isLoading true while the booking is being loaded.
- * @property error why the booking could not be loaded or the review sent, or null. After a failed
- *   load the screen offers Retry; after a failed send, Send is enabled again.
+ * @property loadError why the booking could not be loaded, or null. The screen offers Retry; a
+ *   booking already shown stays.
+ * @property sendError why the review could not be sent, now or when the server rejected it later,
+ *   or null. Send is enabled again.
  * @property isNotReviewable true when [booking] is loaded but the signed-in user may not review it
  *   ([ReviewRules.canReview]): it is not completed, or they are not one of its parties.
  * @property alreadyReviewed true when the signed-in user has already reviewed [booking], a review
@@ -55,7 +57,8 @@ import kotlinx.coroutines.launch
 data class WriteReviewUiState(
     val booking: Booking? = null,
     val isLoading: Boolean = false,
-    val error: AppError? = null,
+    val loadError: AppError? = null,
+    val sendError: AppError? = null,
     val isNotReviewable: Boolean = false,
     val alreadyReviewed: Boolean = false,
     val subjectName: String? = null,
@@ -135,7 +138,7 @@ class WriteReviewViewModel(
    */
   fun load() {
     if (_uiState.value.isLoading) return
-    _uiState.update { it.copy(isLoading = true, error = null) }
+    _uiState.update { it.copy(isLoading = true, loadError = null) }
     viewModelScope.launch {
       try {
         val viewer = viewer ?: authRepository.getCurrentUser().also { viewer = it }
@@ -144,7 +147,7 @@ class WriteReviewViewModel(
             bookingRepository.getBookingsForRenter().find { it.id == bookingId }
                 ?: bookingRepository.getBookingsForLender().find { it.id == bookingId }
         if (booking == null) {
-          _uiState.update { it.copy(error = AppError.NOT_FOUND) }
+          _uiState.update { it.copy(loadError = AppError.NOT_FOUND) }
           return@launch
         }
         val reviewable = ReviewRules.canReview(booking, viewer.uid)
@@ -158,7 +161,7 @@ class WriteReviewViewModel(
         val error =
             if (exception is NoSessionException) AppError.UNAUTHENTICATED
             else exception.toAppError()
-        _uiState.update { it.copy(error = error) }
+        _uiState.update { it.copy(loadError = error) }
       } finally {
         // Also on cancellation, otherwise the guard above would block every later load.
         _uiState.update { it.copy(isLoading = false) }
@@ -187,13 +190,13 @@ class WriteReviewViewModel(
    * Sends the review: [WriteReviewUiState.rating] and [WriteReviewUiState.comment] as typed.
    * Ignored unless [WriteReviewUiState.canSend], so a double tap sends once. The repository returns
    * as soon as the review is queued, so a review sent offline counts as sent. If the server rejects
-   * it later, the review is no longer sent and [WriteReviewUiState.error] says why.
+   * it later, the review is no longer sent and [WriteReviewUiState.sendError] says why.
    */
   fun send() {
     val state = _uiState.value
     val booking = state.booking
     if (!state.canSend || booking == null) return
-    _uiState.update { it.copy(isSending = true, error = null) }
+    _uiState.update { it.copy(isSending = true, sendError = null) }
     // Set by a rejection that arrives before submitReview returns, so it is not shown as sent.
     val rejected = AtomicBoolean(false)
     viewModelScope.launch {
@@ -206,7 +209,7 @@ class WriteReviewViewModel(
               // May run on another thread, and after the screen is closed: only the thread-safe
               // state update, which does nothing harmful once nobody observes it.
               rejected.set(true)
-              _uiState.update { it.copy(isSent = false, error = exception.toAppError()) }
+              _uiState.update { it.copy(isSent = false, sendError = exception.toAppError()) }
             },
         )
         // Checked inside update: a rejection landing meanwhile makes it retry and see the flag.
@@ -214,16 +217,16 @@ class WriteReviewViewModel(
       } catch (exception: Exception) {
         // Cancellation means the screen was closed: it is not an error to show.
         if (exception is CancellationException) throw exception
-        _uiState.update { it.copy(error = exception.toAppError()) }
+        _uiState.update { it.copy(sendError = exception.toAppError()) }
       } finally {
         _uiState.update { it.copy(isSending = false) }
       }
     }
   }
 
-  /** Dismisses [WriteReviewUiState.error] once the screen has shown it. */
-  fun clearError() {
-    _uiState.update { it.copy(error = null) }
+  /** Dismisses [WriteReviewUiState.sendError] once the screen has shown it. */
+  fun clearSendError() {
+    _uiState.update { it.copy(sendError = null) }
   }
 
   /**
