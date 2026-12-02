@@ -18,7 +18,8 @@ Where each part of the contract lives in the app, so a payment can be followed f
 
 | Contract | App | Issue |
 |---|---|---|
-| `RentalEscrow` deployment (token, admin) | `contracts/script/DeployRentalEscrow.s.sol`; address in the app config | #555 |
+| `RentalEscrow` deployment (token, admin) | `contracts/script/DeployRentalEscrow.s.sol`; the address goes in `EscrowConfig.ESCROW_ADDRESS` (`booking/model/EscrowConfig.kt`), which turns the USDC choice on | #555, #559 |
+| Paying in USDC at all | `PaymentMethod` on `Booking`; the cash / USDC choice on the request screen (`BookingRequestScreen.kt`, `BookingRequestViewModel.selectPaymentMethod`) | #557 |
 | `State` | `EscrowState` in `booking/model/Booking.kt`; `bookings/{id}.payment.state` | #557 |
 | `deposit` amount | `Booking.escrowTotal` (agreed price × days), `agreedPrice` checked by `validPayment` in `firestore.rules` | #557 |
 | `deposit` | Pay card, renter's wallet via WalletConnect | #558, #559 |
