@@ -422,6 +422,34 @@ describe("listings", () => {
       await assertSucceeds(setDoc(doc(db, "bookings/b2"), serviceBooking));
     });
 
+    test("neither party can change the agreed compensation once requested", async () => {
+      // "Frozen" (#32) comes from the update rule, which only lets the status and the handover and
+      // return steps change: this keeps a later change to that rule from silently undoing it. The
+      // amount rides on a cancel, the one status change a party can make alone, so the amount is
+      // the only reason for the refusal (the plain cancels at the end succeed).
+      await seed("bookings/requested", booking());
+      await seed("bookings/confirmed", booking({ status: "CONFIRMED" }));
+      for (const id of ["requested", "confirmed"]) {
+        const lender = doc(verified(ALICE), `bookings/${id}`);
+        const renter = doc(verified(BOB), `bookings/${id}`);
+        await refusedBooking(`${id}: the lender raising it`, updateDoc(lender, { agreedCompensation: 1000 }));
+        await refusedBooking(
+          `${id}: the lender raising it while cancelling`,
+          updateDoc(lender, { status: "CANCELLED", agreedCompensation: 1000 }),
+        );
+        await refusedBooking(
+          `${id}: the renter lowering it while cancelling`,
+          updateDoc(renter, { status: "CANCELLED", agreedCompensation: 1 }),
+        );
+        await refusedBooking(
+          `${id}: the renter removing it while cancelling`,
+          updateDoc(renter, { status: "CANCELLED", agreedCompensation: deleteField() }),
+        );
+      }
+      await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/requested"), { status: "CANCELLED" }));
+      await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/confirmed"), { status: "CANCELLED" }));
+    });
+
     test("the renter and lender must match the authenticated user and listing owner", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 2)));
       const db = verified(BOB);
