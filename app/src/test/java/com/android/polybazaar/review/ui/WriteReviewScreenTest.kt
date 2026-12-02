@@ -190,7 +190,7 @@ class WriteReviewScreenTest {
   @Test
   fun aLoadError_isShown_withRetry() {
     var retries = 0
-    setContent(WriteReviewUiState(error = AppError.NETWORK), onRetry = { retries++ })
+    setContent(WriteReviewUiState(loadError = AppError.NETWORK), onRetry = { retries++ })
 
     node(WriteReviewScreenTags.LOAD_ERROR)
         .assertTextEquals(context.getString(R.string.error_network))
@@ -354,10 +354,19 @@ class WriteReviewScreenTest {
   }
 
   @Test
+  fun aLoadError_withTheBookingShown_isNotShownAsAFailedSend() {
+    setContent(loaded.copy(rating = 4, loadError = AppError.NETWORK))
+
+    node(WriteReviewScreenTags.SEND_ERROR).assertDoesNotExist()
+    node(WriteReviewScreenTags.SEND_BUTTON)
+        .assertTextEquals(context.getString(R.string.review_send))
+  }
+
+  @Test
   fun aFailedSend_saysSo_keepsTheComment_andTryAgainSendsAgain() {
     var sends = 0
     setContent(
-        loaded.copy(rating = 4, comment = "Great drill", error = AppError.NETWORK),
+        loaded.copy(rating = 4, comment = "Great drill", sendError = AppError.NETWORK),
         onSend = { sends++ },
     )
 

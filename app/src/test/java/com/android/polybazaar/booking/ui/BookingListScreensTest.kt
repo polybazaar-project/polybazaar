@@ -43,6 +43,8 @@ class BookingListScreensTest {
 
   @get:Rule val composeTestRule = createComposeRule()
 
+  private val context: Context = ApplicationProvider.getApplicationContext()
+
   private fun booking(id: String, status: BookingStatus = BookingStatus.REQUESTED) =
       Booking(
           listingId = "listing",
@@ -149,7 +151,7 @@ class BookingListScreensTest {
 
     composeTestRule
         .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
-        .assertTextEquals("Handover notified")
+        .assertTextEquals(context.getString(R.string.booking_handover_notified))
     composeTestRule.onNodeWithTag(BookingListScreenTags.CONFIRMATION_ACTION).performClick()
     assertEquals(listOf("a" to ConfirmationAction.CONFIRM_HANDOVER), actions)
   }
@@ -168,7 +170,7 @@ class BookingListScreensTest {
 
     composeTestRule
         .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
-        .assertTextEquals("Return notified")
+        .assertTextEquals(context.getString(R.string.booking_return_notified))
     composeTestRule.onNodeWithTag(BookingListScreenTags.CONFIRMATION_ACTION).performClick()
     assertEquals(listOf("a" to ConfirmationAction.CONFIRM_RETURN), actions)
   }
@@ -245,7 +247,9 @@ class BookingListScreensTest {
       composeTestRule
           .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
           .assertTextEquals(scenario.status)
-      composeTestRule.onNodeWithText("Step ${scenario.step} of 5").assertIsDisplayed()
+      composeTestRule
+          .onNodeWithText(context.getString(R.string.booking_step, scenario.step))
+          .assertIsDisplayed()
       if (scenario.action == null) {
         composeTestRule
             .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ACTION)
@@ -282,7 +286,7 @@ class BookingListScreensTest {
 
     composeTestRule
         .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
-        .assertTextEquals("Pending sync")
+        .assertTextEquals(context.getString(R.string.booking_pending_sync))
     composeTestRule.onNodeWithTag(BookingListScreenTags.CONFIRMATION_PENDING).assertIsDisplayed()
     composeTestRule
         .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ACTION)
@@ -301,7 +305,7 @@ class BookingListScreensTest {
 
     composeTestRule
         .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
-        .assertTextEquals("Saving…")
+        .assertTextEquals(context.getString(R.string.booking_saving_confirmation))
     composeTestRule
         .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ACTION)
         .assertCountEquals(0)
@@ -327,7 +331,7 @@ class BookingListScreensTest {
 
     composeTestRule
         .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
-        .assertTextEquals("Checking confirmation")
+        .assertTextEquals(context.getString(R.string.booking_checking_confirmation))
     composeTestRule.onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_RETRY).assertCountEquals(0)
     composeTestRule.onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ERROR).assertCountEquals(0)
   }
@@ -376,8 +380,8 @@ class BookingListScreensTest {
 
     composeTestRule
         .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
-        .assertTextEquals("Handover notified")
-    composeTestRule.onNodeWithText("Step 2 of 5").assertIsDisplayed()
+        .assertTextEquals(context.getString(R.string.booking_handover_notified))
+    composeTestRule.onNodeWithText(context.getString(R.string.booking_step, 2)).assertIsDisplayed()
     composeTestRule
         .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ACTION)
         .assertCountEquals(0)
@@ -433,7 +437,7 @@ class BookingListScreensTest {
 
     composeTestRule
         .onNodeWithTag(BookingListScreenTags.CONFIRMATION_ERROR)
-        .assertTextEquals("Your confirmation wasn't saved.")
+        .assertTextEquals(context.getString(R.string.booking_confirmation_not_saved))
     composeTestRule.onNodeWithTag(BookingListScreenTags.CONFIRMATION_RETRY).performClick()
     assertEquals(listOf("a" to ConfirmationAction.CONFIRM_HANDOVER), actions)
   }
@@ -522,7 +526,7 @@ class BookingListScreensTest {
     composeTestRule.onNodeWithTag(BookingListScreenTags.OBSERVATION_ERROR).assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
-        .assertTextEquals("Updates unavailable")
+        .assertTextEquals(context.getString(R.string.booking_updates_unavailable))
     composeTestRule
         .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ACTION)
         .assertCountEquals(0)
@@ -565,7 +569,9 @@ class BookingListScreensTest {
     show(BookingUiState(bookings = listOf(booking("a", BookingStatus.DECLINED))))
 
     composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(0)
-    composeTestRule.onNodeWithTag(BookingListScreenTags.STATUS).assertTextEquals("Declined")
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.STATUS)
+        .assertTextEquals(context.getString(R.string.bookings_status_declined))
   }
 
   @Test
@@ -640,8 +646,6 @@ class BookingListScreensTest {
   }
 
   // "Rate lender" and "Review sent" on the renter's completed bookings (#442).
-
-  private val context: Context = ApplicationProvider.getApplicationContext()
 
   /** Booking [id], handed over and returned, both confirmed: its renter may rate the lender. */
   private fun completedBooking(id: String) =

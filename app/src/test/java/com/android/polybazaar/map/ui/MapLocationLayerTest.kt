@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,6 +29,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
+import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.model.Coordinates
@@ -242,5 +244,23 @@ class MapLocationLayerTest {
 
     node(MapLocationTags.CAMPUS_PILL).assertIsDisplayed()
     assertEquals(MapCentre.OnCampus(Campus.UNIL), viewModel.uiState.value.centre)
+  }
+
+  // ---- Why the map didn't centre on the renter (#377) ----
+
+  @Test
+  fun chooser_afterTheLocationFailed_saysWhy() {
+    setContent(MapCentre.NeedsChoice(locationError = AppError.LOCATION_UNAVAILABLE))
+
+    node(MapLocationTags.LOCATION_ERROR)
+        .assertTextEquals(context.getString(R.string.error_location_unavailable))
+  }
+
+  @Test
+  fun chooser_whenTheRenterRefused_showsNoError() {
+    setContent(MapCentre.NeedsChoice())
+
+    node(MapLocationTags.CHOOSER_CARD).assertIsDisplayed()
+    node(MapLocationTags.LOCATION_ERROR).assertDoesNotExist()
   }
 }
