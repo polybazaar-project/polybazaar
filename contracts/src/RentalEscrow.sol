@@ -18,7 +18,12 @@ interface IERC20 {
 /// - when they disagree or don't answer, the admin pays one of them. The admin can never take the
 ///   money: it only ever goes to the booking's renter or lender.
 /// No fees, no partial amounts, no upgrades. Disagreements and deadlines are tracked by the app.
+/// @custom:app Every function and the State enum name their counterpart in the app below; the
+/// full map is the "Traceability" table in contracts/README.md. Story #554, tasks #555–#561.
 contract RentalEscrow {
+    /// @custom:app Mirrored without None as EscrowState in
+    /// app/src/main/java/com/android/polybazaar/booking/model/Booking.kt, stored in a booking's
+    /// `payment.state` by the Cloud Functions only (#559); firestore.rules reads it (#557).
     enum State {
         None,
         Funded,
@@ -39,6 +44,7 @@ contract RentalEscrow {
     address public immutable admin;
 
     /// @notice Escrows by booking, keyed by keccak256 of the Firestore booking id.
+    /// @custom:app Read by the Cloud Function that mirrors it into `bookings/{id}.payment` (#559).
     mapping(bytes32 bookingId => Escrow) public escrows;
 
     event Deposited(
@@ -65,6 +71,9 @@ contract RentalEscrow {
 
     /// @notice The caller (the renter) pays [amount] into the escrow of [bookingId] for [lender].
     /// The caller must have approved this contract for [amount] first. A booking is paid once.
+    /// @custom:app Called from the renter's wallet by the Pay card (#559), with [amount] =
+    /// Booking.escrowTotal (Booking.kt, #557) in 6-decimal units. Until it is mirrored as Funded,
+    /// firestore.rules (isPaidOrCash) refuses the handover of a USDC booking.
     function deposit(bytes32 bookingId, address lender, uint96 amount) external {
         if (lender == address(0)) revert ZeroAddress();
         if (lender == msg.sender) revert RenterIsLender();
@@ -79,6 +88,7 @@ contract RentalEscrow {
     }
 
     /// @notice The renter is satisfied: the escrow pays the lender.
+    /// @custom:app The renter's "Satisfied" button (#560); mirrored as EscrowState.RELEASED.
     function release(bytes32 bookingId) external {
         Escrow storage e = _funded(bookingId);
         if (msg.sender != e.renter) revert NotRenter();
@@ -86,6 +96,8 @@ contract RentalEscrow {
     }
 
     /// @notice The lender agrees to a refund: the escrow pays the renter back.
+    /// @custom:app The lender's "Refund" button (#560); mirrored as EscrowState.REFUNDED, after
+    /// which firestore.rules (isCancel) lets a confirmed booking be cancelled again.
     function refund(bytes32 bookingId) external {
         Escrow storage e = _funded(bookingId);
         if (msg.sender != e.lender) revert NotLender();
@@ -94,6 +106,8 @@ contract RentalEscrow {
 
     /// @notice The admin settles a dispute: pays the lender if [payLender], else the renter.
     /// The app only calls it on a disagreement or 3 days after the rental (#554).
+    /// @custom:app Called by an admin with functions/scripts/resolve-dispute.js after the dispute
+    /// notification of #561; mirrored as RELEASED or REFUNDED like the parties' calls.
     function resolve(bytes32 bookingId, bool payLender) external {
         if (msg.sender != admin) revert NotAdmin();
         _settle(bookingId, _funded(bookingId), payLender);

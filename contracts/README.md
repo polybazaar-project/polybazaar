@@ -12,6 +12,22 @@
 
 `bookingId` is `keccak256` of the Firestore booking id. Disagreements and the 3-day deadline are tracked by the app, which notifies the admins (#561).
 
+## Traceability
+
+Where each part of the contract lives in the app, so a payment can be followed from the screen to the chain and back. Keep this table and the `@custom:app` tags in `src/RentalEscrow.sol` up to date in every PR that touches the escrow.
+
+| Contract | App | Issue |
+|---|---|---|
+| `RentalEscrow` deployment (token, admin) | `contracts/script/DeployRentalEscrow.s.sol`; address in the app config | #555 |
+| `State` | `EscrowState` in `booking/model/Booking.kt`; `bookings/{id}.payment.state` | #557 |
+| `deposit` amount | `Booking.escrowTotal` (agreed price × days), `agreedPrice` checked by `validPayment` in `firestore.rules` | #557 |
+| `deposit` | Pay card, renter's wallet via WalletConnect | #558, #559 |
+| `Deposited` event, `escrows()` | Cloud Function writing `bookings/{id}.payment` (`state`, `amount`, `txHash`) | #559 |
+| Funded escrow | `isPaidOrCash` (no handover before payment) and `isCancel` (no cancel while funded) in `firestore.rules` | #557 |
+| `release` / `Released` | Renter's "Satisfied" | #560 |
+| `refund` / `Refunded` | Lender's "Refund" | #560 |
+| `resolve` | Admin notification and `functions/scripts/resolve-dispute.js` | #561 |
+
 ## Build and test
 
 Install [Foundry](https://getfoundry.sh), then from this folder:
