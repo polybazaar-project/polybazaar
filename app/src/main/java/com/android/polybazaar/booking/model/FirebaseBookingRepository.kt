@@ -50,14 +50,16 @@ class FirebaseBookingRepository(
         .collection(BOOKINGS)
         .document()
         .set(
-            mapOf(
-                "listingId" to booking.listingId,
-                "renterUid" to renterUid,
-                "lenderUid" to booking.lenderUid,
-                // Earliest first: the rules check that the first day is not in the past.
-                DAYS to booking.days.sorted().map { it.toEpochDay() },
-                STATUS to booking.status.name,
-            )
+            buildMap {
+              put("listingId", booking.listingId)
+              put("renterUid", renterUid)
+              put("lenderUid", booking.lenderUid)
+              // Earliest first: the rules check that the first day is not in the past.
+              put(DAYS, booking.days.sorted().map { it.toEpochDay() })
+              put(STATUS, booking.status.name)
+              // Items only; the rules check it is the listing's refund value (#32).
+              booking.agreedCompensation?.let { put(AGREED_COMPENSATION, it) }
+            }
         )
         .addOnFailureListener(Executor { it.run() }) {
           logWriteFailure(it)
@@ -428,6 +430,9 @@ class FirebaseBookingRepository(
         renterHandoverConfirmed = confirmation(RENTER_HANDOVER_CONFIRMED),
         returnNotified = confirmation(RENTER_RETURN_CONFIRMED),
         lenderReturnConfirmed = confirmation(LENDER_RETURN_CONFIRMED),
+        // Absent on a service and on a booking made before #32. A whole amount comes back as a
+        // Long.
+        agreedCompensation = (get(AGREED_COMPENSATION) as? Number)?.toDouble(),
     )
   }
 
@@ -444,6 +449,9 @@ class FirebaseBookingRepository(
 
     /** The booked days, as epoch days. */
     const val DAYS = "days"
+
+    /** The damage compensation agreed when an item was requested (#32). */
+    const val AGREED_COMPENSATION = "agreedCompensation"
 
     /** The listings, and their offered days, as FirebaseListingRepository stores them. */
     const val LISTINGS = "listings"

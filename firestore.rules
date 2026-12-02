@@ -107,7 +107,7 @@ service cloud.firestore {
       function validBooking(data) {
         let listing = get(/databases/$(database)/documents/listings/$(data.listingId)).data;
         return data.keys().hasAll(['listingId', 'renterUid', 'lenderUid', 'days', 'status'])
-            && data.keys().hasOnly(['listingId', 'renterUid', 'lenderUid', 'days', 'status'])
+            && data.keys().hasOnly(['listingId', 'renterUid', 'lenderUid', 'days', 'status', 'agreedCompensation'])
             && data.listingId is string && data.listingId.size() > 0
             && data.renterUid == request.auth.uid
             && data.lenderUid is string
@@ -128,7 +128,12 @@ service cloud.firestore {
             // still add a past day the listing offers (#346).
             && data.days[0] is int
             && data.days[0] >= request.time.toMillis() / 86400000
-            && data.status == 'REQUESTED';
+            && data.status == 'REQUESTED'
+            // The damage compensation the renter agrees to (#32): an item's refund value as it is
+            // now, so a later change to the listing can't change what a damage claim asks. A
+            // service has no refund value, so its booking has none either.
+            && ((listing.type == 'ITEM' && data.get('agreedCompensation', null) == listing.refundValue)
+                || (listing.type == 'SERVICE' && !('agreedCompensation' in data)));
       }
 
       // Either party cancels a request, or a confirmed booking before handover. Accepting a
