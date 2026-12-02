@@ -9,6 +9,7 @@ import com.android.polybazaar.booking.model.BookingRepository
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.ObservedBookings
+import com.android.polybazaar.booking.model.awaitsPayment
 import com.android.polybazaar.booking.model.isEnded
 import com.android.polybazaar.booking.model.isRecorded
 import com.android.polybazaar.error.model.AppError
@@ -58,9 +59,12 @@ val Booking.confirmationStage: ConfirmationStage
         else -> ConfirmationStage.COMPLETED
       }
 
-/** The action available to this party at the current stage, if any. */
+/**
+ * The action available to this party at the current stage, if any. None while a USDC booking waits
+ * for the renter's payment: the rules refuse the handover until the escrow holds it (#557).
+ */
 fun Booking.confirmationAction(party: BookingParty): ConfirmationAction? {
-  if (status != BookingStatus.CONFIRMED) return null
+  if (status != BookingStatus.CONFIRMED || awaitsPayment) return null
   val stage = confirmationStage
   return stage.action.takeIf { stage.party == party }
 }

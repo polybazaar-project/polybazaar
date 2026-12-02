@@ -40,6 +40,7 @@ import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
+import com.android.polybazaar.booking.model.awaitsPayment
 import com.android.polybazaar.booking.model.canBeCancelled
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
@@ -392,34 +393,10 @@ private fun ConfirmationContent(
 ) {
   val lender = party == BookingParty.LENDER
   val stage = booking.confirmationStage
-  val status =
-      when (stage) {
-        ConfirmationStage.HANDOVER ->
-            if (lender) R.string.booking_ready_handover else R.string.booking_wait_handover
-        ConfirmationStage.HANDOVER_CONFIRMATION ->
-            if (lender) R.string.booking_wait_renter else R.string.booking_handover_notified
-        ConfirmationStage.RETURN ->
-            if (lender) R.string.booking_wait_return else R.string.booking_ready_return
-        ConfirmationStage.RETURN_CONFIRMATION ->
-            if (lender) R.string.booking_return_notified else R.string.booking_wait_lender
-        ConfirmationStage.COMPLETED -> R.string.booking_return_completed
-      }
-  val help =
-      when (stage) {
-        ConfirmationStage.HANDOVER ->
-            if (lender) R.string.booking_handover_lender_help
-            else R.string.booking_handover_renter_wait_help
-        ConfirmationStage.HANDOVER_CONFIRMATION ->
-            if (lender) R.string.booking_handover_lender_wait_help
-            else R.string.booking_handover_renter_help
-        ConfirmationStage.RETURN ->
-            if (lender) R.string.booking_return_lender_wait_help
-            else R.string.booking_return_renter_help
-        ConfirmationStage.RETURN_CONFIRMATION ->
-            if (lender) R.string.booking_return_lender_help
-            else R.string.booking_return_renter_wait_help
-        ConfirmationStage.COMPLETED -> R.string.booking_completed_help
-      }
+  // A USDC booking waits for the renter's deposit before the handover can start (#557).
+  val awaitingPayment = stage == ConfirmationStage.HANDOVER && booking.awaitsPayment
+  val status = if (awaitingPayment) awaitingPaymentStatus(lender) else stage.statusRes(lender)
+  val help = if (awaitingPayment) awaitingPaymentHelp(lender) else stage.helpRes(lender)
   val action = booking.confirmationAction(party)
   HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = AuthColors.Outline)
   Row(verticalAlignment = Alignment.CenterVertically) {
@@ -512,6 +489,45 @@ private fun ConfirmationContent(
     }
   }
 }
+
+/** What the handover and return step says to the lender, or else the renter, at this stage. */
+private fun ConfirmationStage.statusRes(lender: Boolean): Int =
+    when (this) {
+      ConfirmationStage.HANDOVER ->
+          if (lender) R.string.booking_ready_handover else R.string.booking_wait_handover
+      ConfirmationStage.HANDOVER_CONFIRMATION ->
+          if (lender) R.string.booking_wait_renter else R.string.booking_handover_notified
+      ConfirmationStage.RETURN ->
+          if (lender) R.string.booking_wait_return else R.string.booking_ready_return
+      ConfirmationStage.RETURN_CONFIRMATION ->
+          if (lender) R.string.booking_return_notified else R.string.booking_wait_lender
+      ConfirmationStage.COMPLETED -> R.string.booking_return_completed
+    }
+
+/** The line under [statusRes]: what the lender, or else the renter, does or waits for. */
+private fun ConfirmationStage.helpRes(lender: Boolean): Int =
+    when (this) {
+      ConfirmationStage.HANDOVER ->
+          if (lender) R.string.booking_handover_lender_help
+          else R.string.booking_handover_renter_wait_help
+      ConfirmationStage.HANDOVER_CONFIRMATION ->
+          if (lender) R.string.booking_handover_lender_wait_help
+          else R.string.booking_handover_renter_help
+      ConfirmationStage.RETURN ->
+          if (lender) R.string.booking_return_lender_wait_help
+          else R.string.booking_return_renter_help
+      ConfirmationStage.RETURN_CONFIRMATION ->
+          if (lender) R.string.booking_return_lender_help
+          else R.string.booking_return_renter_wait_help
+      ConfirmationStage.COMPLETED -> R.string.booking_completed_help
+    }
+
+/** A USDC booking not paid into the escrow yet: the renter pays, the lender waits. */
+private fun awaitingPaymentStatus(lender: Boolean): Int =
+    if (lender) R.string.booking_wait_payment else R.string.booking_ready_payment
+
+private fun awaitingPaymentHelp(lender: Boolean): Int =
+    if (lender) R.string.booking_payment_lender_wait_help else R.string.booking_payment_renter_help
 
 private val BookingStatus.labelRes: Int
   get() =
