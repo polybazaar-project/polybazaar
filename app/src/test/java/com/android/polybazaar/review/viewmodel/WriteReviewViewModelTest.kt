@@ -115,6 +115,8 @@ class WriteReviewViewModelTest {
           signedInAs(viewer),
           profiles,
           listings,
+          // The day after the booking's: its return is not overdue yet.
+          today = { LocalDate.of(2026, 11, 21) },
       )
 
   /** Creates the ViewModel and runs its first load to the end. */

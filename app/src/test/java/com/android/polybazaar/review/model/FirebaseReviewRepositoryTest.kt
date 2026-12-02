@@ -50,7 +50,9 @@ class FirebaseReviewRepositoryTest {
   private val listener = argumentCaptor<EventListener<QuerySnapshot>>()
   // Never completed unless a test does it: the server has not confirmed the write yet.
   private val write = TaskCompletionSource<Void>()
-  private val repository = FirebaseReviewRepository(firestore, auth)
+  // The day after the booking's: its return is not overdue yet (ReviewRules.isReturnOverdue).
+  private val today = LocalDate.of(2026, 11, 21)
+  private val repository = FirebaseReviewRepository(firestore, auth, today = { today })
 
   /** A booking the renter and the lender can both review: confirmed and returned. */
   private val completed =
@@ -181,7 +183,7 @@ class FirebaseReviewRepositoryTest {
   fun laterWriteFailureIsLoggedAndReportedOnce() = runTest {
     val logged = mutableListOf<Exception>()
     val reported = mutableListOf<Exception>()
-    val repository = FirebaseReviewRepository(firestore, auth) { logged += it }
+    val repository = FirebaseReviewRepository(firestore, auth, logWriteFailure = { logged += it })
 
     repository.submitReview(completed, rating = 4, comment = "") { reported += it }
     val failure = IllegalStateException("Review rejected")
@@ -195,7 +197,7 @@ class FirebaseReviewRepositoryTest {
   fun confirmedWriteIsNeitherLoggedNorReported() = runTest {
     val logged = mutableListOf<Exception>()
     val reported = mutableListOf<Exception>()
-    val repository = FirebaseReviewRepository(firestore, auth) { logged += it }
+    val repository = FirebaseReviewRepository(firestore, auth, logWriteFailure = { logged += it })
 
     repository.submitReview(completed, rating = 4, comment = "") { reported += it }
     write.setResult(null)

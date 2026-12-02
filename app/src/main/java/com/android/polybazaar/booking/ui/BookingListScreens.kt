@@ -58,6 +58,7 @@ import com.android.polybazaar.booking.viewmodel.confirmationStage
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.review.model.ReviewRules
 import java.time.LocalDate
+import java.time.ZoneOffset
 
 object BookingListScreenTags {
   const val SCREEN = "booking_list_screen"
@@ -115,7 +116,8 @@ fun RenterBookingsScreen(
  * queued shows "Cancelling…". An error from a cancellation the server rejected shows above the
  * list, which keeps the restored booking; its Retry cancels that booking again instead of
  * reloading. A booking whose days are all before [today] is history and cannot be cancelled. A
- * completed booking shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed.
+ * booking the renter may review on [utcToday] ([ReviewRules.canReview]: completed, or its return
+ * overdue) shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed.
  */
 @Composable
 fun BookingListContent(
@@ -128,6 +130,7 @@ fun BookingListContent(
     onConfirm: (String, ConfirmationAction) -> Unit = { _, _ -> },
     onDismissConfirmation: (String) -> Unit = {},
     onRateLender: (String) -> Unit = {},
+    utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
 ) {
   Column(
       modifier =
@@ -187,6 +190,7 @@ fun BookingListContent(
                   onConfirm = onConfirm,
                   onDismissConfirmation = onDismissConfirmation,
                   onRateLender = onRateLender,
+                  utcToday = utcToday,
               )
             }
           }
@@ -260,8 +264,9 @@ private fun ErrorRow(
  * active (not cancelled, not handed over, not over by [today]), and for a confirmed booking the
  * handover and return step with the action that is [party]'s turn. A confirmation recovered as
  * failed after the app closed can be dismissed with [onDismissConfirmation]. Cancel is disabled
- * unless [cancelEnabled]. For the renter, a completed booking offers "Rate lender" ([onRateLender]
- * with its id) until it is in [BookingUiState.reviewedBookingIds].
+ * unless [cancelEnabled]. For the renter, a booking they may review on [utcToday] (the UTC day of
+ * [ReviewRules.canReview]) offers "Rate lender" ([onRateLender] with its id) until it is in
+ * [BookingUiState.reviewedBookingIds].
  */
 @Composable
 internal fun BookingCard(
@@ -276,6 +281,9 @@ internal fun BookingCard(
     modifier: Modifier = Modifier,
     cancelEnabled: Boolean = true,
     onRateLender: (String) -> Unit = {},
+    // Read at each recomposition: when the day changes while the list is open, the row follows at
+    // the next one (the bookings update live), so no timer is needed.
+    utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
 ) {
   BookingRow(
       booking = booking,
@@ -294,6 +302,7 @@ internal fun BookingCard(
       onConfirm = { action -> onConfirm(booking.id, action) },
       onDismissConfirmation = { onDismissConfirmation(booking.id) },
       reviewed = booking.id in uiState.reviewedBookingIds,
+      renterCanReview = ReviewRules.canReview(booking, booking.renterUid, utcToday),
       onRateLender = { onRateLender(booking.id) },
       modifier = modifier,
   )
@@ -317,6 +326,7 @@ private fun BookingRow(
     onConfirm: (ConfirmationAction) -> Unit,
     onDismissConfirmation: () -> Unit,
     reviewed: Boolean,
+    renterCanReview: Boolean,
     onRateLender: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -386,6 +396,7 @@ private fun BookingRow(
           failure,
           onConfirm,
           reviewed,
+          renterCanReview,
           onRateLender,
       )
     } else if (failure != null) {
@@ -416,6 +427,7 @@ private fun ConfirmationContent(
     failure: ConfirmationFailure?,
     onConfirm: (ConfirmationAction) -> Unit,
     reviewed: Boolean,
+    renterCanReview: Boolean,
     onRateLender: () -> Unit,
 ) {
   val lender = party == BookingParty.LENDER
@@ -540,7 +552,7 @@ private fun ConfirmationContent(
     }
   }
   // Only the renter rates here; the lender's "Rate renter" is another task (#39).
-  if (!lender && ReviewRules.isCompleted(booking)) {
+  if (!lender && renterCanReview) {
     ReviewEntry(
         reviewed = reviewed,
         showRateLender = !observationUnavailable && !isLoadingBookings,
@@ -550,7 +562,7 @@ private fun ConfirmationContent(
 }
 
 /**
- * Under a completed booking: "Review sent" once [reviewed], else "Rate lender" (calling
+ * Under a booking the renter may review: "Review sent" once [reviewed], else "Rate lender" (calling
  * [onRateLender]) while [showRateLender].
  */
 @Composable

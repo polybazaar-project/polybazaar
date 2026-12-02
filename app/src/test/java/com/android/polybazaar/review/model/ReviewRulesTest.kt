@@ -100,21 +100,21 @@ class ReviewRulesTest {
 
   @Test
   fun canReview_partiesOfACompletedBooking_isTrue() {
-    assertTrue(ReviewRules.canReview(completedBooking, RENTER))
-    assertTrue(ReviewRules.canReview(completedBooking, LENDER))
+    assertTrue(ReviewRules.canReview(completedBooking, RENTER, TODAY))
+    assertTrue(ReviewRules.canReview(completedBooking, LENDER, TODAY))
   }
 
   @Test
   fun canReview_stranger_isFalse() {
-    assertFalse(ReviewRules.canReview(completedBooking, STRANGER))
+    assertFalse(ReviewRules.canReview(completedBooking, STRANGER, TODAY))
   }
 
   @Test
   fun canReview_partiesOfABookingNotCompleted_isFalse() {
     val notCompleted = booking(BookingStatus.CONFIRMED, returnConfirmed = false)
 
-    assertFalse(ReviewRules.canReview(notCompleted, RENTER))
-    assertFalse(ReviewRules.canReview(notCompleted, LENDER))
+    assertFalse(ReviewRules.canReview(notCompleted, RENTER, TODAY))
+    assertFalse(ReviewRules.canReview(notCompleted, LENDER, TODAY))
   }
 
   @Test
@@ -159,6 +159,9 @@ class ReviewRulesTest {
 
   private companion object {
     val CREATED_AT: Instant = Instant.parse("2026-11-10T12:00:00Z")
+
+    // The day after the booking: well before its return is overdue.
+    val TODAY: LocalDate = LocalDate.of(2026, 11, 3)
 
     const val RENTER = "renter"
     const val LENDER = "lender"
