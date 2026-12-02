@@ -35,6 +35,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthColors
@@ -294,10 +295,13 @@ class BrowseScreenTest {
     val inLastCategory = listings.first { it.category == lastCategory }
     val inAnotherCategory = listings.first { it.category != lastCategory }
 
+    openThePanel()
     val lastChip = categoryChip(lastCategory)
     lastChip.assertIsNotDisplayed()
 
     lastChip.performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_APPLY).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithText(inLastCategory.title).assertIsDisplayed()
     composeTestRule.onNodeWithText(inAnotherCategory.title).assertDoesNotExist()
@@ -563,8 +567,24 @@ class BrowseScreenTest {
         else -> string(category.displayNameRes)
       }
 
+  /** Opens the filter panel, taps the chip of [category] and taps "Show results". */
   private fun clickCategory(category: String) {
-    categoryChip(category).performClick()
+    inThePanel { categoryChip(category).performScrollTo().performClick() }
+  }
+
+  /** Opens the filter panel, does [choose] in it, then taps "Show results". */
+  private fun inThePanel(choose: () -> Unit) {
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+    choose()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_APPLY).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+  }
+
+  /** Opens the filter panel and leaves it open. */
+  private fun openThePanel() {
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_BUTTON).performClick()
+    composeTestRule.waitForIdle()
   }
 
   private fun jpeg(): ByteArray {
@@ -667,6 +687,7 @@ class BrowseScreenTest {
   @Test
   fun typeSelector_startsOnAll() {
     showEveryCategory()
+    openThePanel()
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SELECTOR).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ALL).assertIsSelected()
@@ -677,6 +698,7 @@ class BrowseScreenTest {
   @Test
   fun chips_tellTalkBackHowTheyChoose() {
     showEveryCategory()
+    openThePanel()
 
     // The type row is one choice among three; a category chip turns off when tapped again.
     composeTestRule
@@ -695,57 +717,71 @@ class BrowseScreenTest {
   @Test
   fun choosingItems_showsOnlyItemsAndTheirCategories() {
     val viewModel = showEveryCategory()
+    openThePanel()
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ITEMS).performClick()
 
+    // The panel offers only the categories of items, before anything is applied.
     composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ITEMS).assertIsSelected()
     composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ALL).assertIsNotSelected()
+    categoryChip("Tools").assertExists()
+    categoryChip("Tutoring").assertDoesNotExist()
+    categoryChip(string(R.string.browse_category_other_services)).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_APPLY).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
     assertTrue(
         viewModel.uiState.value.filteredListings.all { it.category.type == ListingType.ITEM }
     )
     composeTestRule.onNodeWithText("item_tools listing").assertExists()
     composeTestRule.onNodeWithText("service_tutoring listing").assertDoesNotExist()
-    categoryChip("Tools").assertExists()
-    categoryChip("Tutoring").assertDoesNotExist()
-    categoryChip(string(R.string.browse_category_other_services)).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_PILL).assert(hasText("Items"))
   }
 
   @Test
   fun choosingServices_showsOnlyServicesAndTheirCategories() {
     val viewModel = showEveryCategory()
 
-    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SERVICES).performClick()
+    inThePanel {
+      composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SERVICES).performClick()
+      categoryChip("Tutoring").assertExists()
+      categoryChip("Tools").assertDoesNotExist()
+    }
 
     assertTrue(
         viewModel.uiState.value.filteredListings.all { it.category.type == ListingType.SERVICE }
     )
     composeTestRule.onNodeWithText("service_tutoring listing").assertExists()
     composeTestRule.onNodeWithText("item_tools listing").assertDoesNotExist()
-    categoryChip("Tutoring").assertExists()
-    categoryChip("Tools").assertDoesNotExist()
   }
 
   @Test
   fun choosingAllAgain_showsEveryListing() {
     val viewModel = showEveryCategory()
 
-    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SERVICES).performClick()
-    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ALL).performClick()
+    inThePanel { composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SERVICES).performClick() }
+    inThePanel { composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ALL).performClick() }
 
     assertEquals(everyCategory.size, viewModel.uiState.value.filteredListings.size)
-    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ALL).assertIsSelected()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_PILL).assertDoesNotExist()
   }
 
   @Test
   fun theTwoOtherCategories_haveTheirOwnChips() {
     showEveryCategory()
+    openThePanel()
 
     categoryChip(ListingCategory.SERVICE_OTHER).performScrollTo().performClick()
 
-    composeTestRule.onNodeWithText("service_other listing").assertExists()
-    composeTestRule.onNodeWithText("item_other listing").assertDoesNotExist()
     categoryChip(ListingCategory.SERVICE_OTHER).assertIsSelected()
     categoryChip(ListingCategory.ITEM_OTHER).assertIsNotSelected()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_APPLY).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("service_other listing").assertExists()
+    composeTestRule.onNodeWithText("item_other listing").assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.CATEGORY_PILL)
+        .assert(hasText(string(R.string.browse_category_other_services)))
   }
 
   // Max price filter: the drill costs 8, the projector 12 and the hammer 5.
@@ -981,9 +1017,9 @@ class BrowseScreenTest {
     val pill = composeTestRule.onNodeWithTag(BrowseScreenTags.MAX_PRICE_PILL)
 
     pill.assert(hasText("≤ CHF 10"))
-    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ITEMS).performClick()
+    inThePanel { composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ITEMS).performClick() }
     pill.assert(hasText("≤ CHF 10 / day"))
-    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SERVICES).performClick()
+    inThePanel { composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SERVICES).performClick() }
     pill.assert(hasText("≤ CHF 10 / hour"))
   }
 
@@ -997,6 +1033,87 @@ class BrowseScreenTest {
         .onNodeWithText(string(R.string.browse_max_price_label).uppercase())
         .assertIsDisplayed()
     composeTestRule.onNodeWithText(string(R.string.browse_max_price_hint)).assertIsDisplayed()
+  }
+
+  // Type and category in the filter panel.
+
+  @Test
+  fun typeAndCategory_areChosenInThePanel_notOnTheScreen() {
+    showSampleListings()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SELECTOR).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CATEGORY_SELECTOR).assertDoesNotExist()
+    openThePanel()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SELECTOR).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CATEGORY_SELECTOR).assertIsDisplayed()
+  }
+
+  @Test
+  fun aChoiceInThePanel_onlyAppliesWithShowResults() {
+    val viewModel = showSampleListings()
+    openThePanel()
+
+    categoryChip("Tools").performClick()
+    // Closed without "Show results", as with a swipe down or a tap outside.
+    composeTestRule.runOnIdle { Espresso.pressBack() }
+    composeTestRule.waitForIdle()
+
+    assertEquals(BrowseFilters(), viewModel.uiState.value.filters)
+    assertShown("Bosch drill set", "Mini projector", "Claw hammer")
+  }
+
+  @Test
+  fun anotherTypeInThePanel_dropsACategoryOfTheFirstType() {
+    val viewModel = showEveryCategory()
+
+    inThePanel {
+      categoryChip("Tools").performScrollTo().performClick()
+      composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_SERVICES).performClick()
+    }
+
+    assertEquals(ListingType.SERVICE, viewModel.uiState.value.filters.type)
+    assertEquals(null, viewModel.uiState.value.filters.category)
+  }
+
+  @Test
+  fun typeAndCategoryPills_removeTheirFilter_andTheBadgeCountsEveryFilter() {
+    val viewModel = showSampleListings()
+    inThePanel {
+      composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ITEMS).performClick()
+      categoryChip("Tools").performClick()
+      composeTestRule.onNodeWithTag(BrowseScreenTags.MAX_PRICE_FIELD).performTextInput("10")
+    }
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.FILTER_BUTTON)
+        .assert(hasContentDescription("Filters, 3 on"))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_PILL).assert(hasText("Items"))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CATEGORY_PILL).assert(hasText("Tools"))
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CATEGORY_PILL).performClick()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_PILL).performClick()
+
+    assertEquals(BrowseFilters(maxPrice = 10.0), viewModel.uiState.value.filters)
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CATEGORY_PILL).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_PILL).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.FILTER_BUTTON)
+        .assert(hasContentDescription("Filters, 1 on"))
+  }
+
+  @Test
+  fun clearInThePanel_turnsOffTypeCategoryAndPrice_butKeepsTheSearch() {
+    val viewModel = showSampleListings()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("drill")
+    inThePanel {
+      composeTestRule.onNodeWithTag(BrowseScreenTags.TYPE_ITEMS).performClick()
+      categoryChip("Tools").performClick()
+    }
+    openThePanel()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_CLEAR).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(BrowseFilters(query = "drill"), viewModel.uiState.value.filters)
   }
 }
 

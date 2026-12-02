@@ -57,11 +57,11 @@ data class BrowseFilters(
           listing.title.contains(query, ignoreCase = true)
 
   /**
-   * How many filters of the filter panel are on, for the badge on its button. The search text and
-   * the type and category chips are already in sight, so they are not counted.
+   * How many filters of the filter panel are on, for the badge on its button: the type, the
+   * category and the max price. The search text is in sight, so it is not counted.
    */
   val panelFilterCount: Int
-    get() = if (maxPrice != null) 1 else 0
+    get() = listOfNotNull(type, category, maxPrice).size
 }
 
 /**
@@ -81,12 +81,18 @@ data class BrowseUiState(
    * sit side by side.
    */
   val categories: List<ListingCategory>
-    get() =
-        listings
-            .map { it.category }
-            .filter { filters.type == null || it.type == filters.type }
-            .distinct()
-            .sortedWith(compareBy({ it.id.substringAfter('_') }, { it.type != ListingType.ITEM }))
+    get() = categoriesOf(filters.type)
+
+  /**
+   * The categories to offer once [type] is chosen in the filter panel, before it is applied: those
+   * of [type] with at least one listing, or of both types for null, ordered as [categories].
+   */
+  fun categoriesOf(type: ListingType?): List<ListingCategory> =
+      listings
+          .map { it.category }
+          .filter { type == null || it.type == type }
+          .distinct()
+          .sortedWith(compareBy({ it.id.substringAfter('_') }, { it.type != ListingType.ITEM }))
 
   val filteredListings: List<BrowseListing>
     get() = listings.filter(filters::matches)
@@ -220,6 +226,18 @@ class BrowseViewModel(
   /** Shows only listings priced at or below [maxPrice] CHF, or at any price for null. */
   fun setMaxPrice(maxPrice: Double?) {
     _uiState.update { it.copy(filters = it.filters.copy(maxPrice = maxPrice)) }
+  }
+
+  /**
+   * Applies what the renter chose in the filter panel: the [type], the [category] and the
+   * [maxPrice], each null for none. The search text is kept. A category of the other type is
+   * dropped, since it could never match.
+   */
+  fun applyPanelFilters(type: ListingType?, category: ListingCategory?, maxPrice: Double?) {
+    _uiState.update {
+      val kept = category?.takeIf { type == null || it.type == type }
+      it.copy(filters = it.filters.copy(type = type, category = kept, maxPrice = maxPrice))
+    }
   }
 
   /** Turns every filter off, the search text included, so that every listing shows again. */

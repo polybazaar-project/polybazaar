@@ -778,17 +778,70 @@ class BrowseViewModelTest {
   }
 
   @Test
-  fun panelFilterCount_countsOnlyTheMaxPrice() {
+  fun panelFilterCount_countsTheTypeTheCategoryAndTheMaxPrice_notTheSearch() {
     mixedTypes()
     val viewModel = BrowseViewModel(repository, currentUid)
     viewModel.updateQuery("odd")
-    viewModel.selectType(ListingType.ITEM)
-    viewModel.selectCategory(ListingCategory.ITEM_OTHER)
     assertEquals(0, viewModel.uiState.value.filters.panelFilterCount)
 
+    viewModel.selectType(ListingType.ITEM)
+    assertEquals(1, viewModel.uiState.value.filters.panelFilterCount)
+    viewModel.selectCategory(ListingCategory.ITEM_OTHER)
+    assertEquals(2, viewModel.uiState.value.filters.panelFilterCount)
     viewModel.setMaxPrice(5.0)
 
-    assertEquals(1, viewModel.uiState.value.filters.panelFilterCount)
+    assertEquals(3, viewModel.uiState.value.filters.panelFilterCount)
+  }
+
+  @Test
+  fun applyPanelFilters_setsTheTypeCategoryAndMaxPrice_andKeepsTheSearch() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid)
+    viewModel.updateQuery("odd")
+
+    viewModel.applyPanelFilters(ListingType.SERVICE, ListingCategory.SERVICE_OTHER, 10.0)
+
+    assertEquals(
+        BrowseFilters("odd", ListingType.SERVICE, ListingCategory.SERVICE_OTHER, 10.0),
+        viewModel.uiState.value.filters,
+    )
+    assertEquals(listOf("odd-job"), viewModel.shownIds())
+  }
+
+  @Test
+  fun applyPanelFilters_dropsACategoryOfTheOtherType() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid)
+
+    viewModel.applyPanelFilters(ListingType.ITEM, ListingCategory.SERVICE_TUTORING, null)
+
+    assertNull(viewModel.uiState.value.filters.category)
+    assertEquals(listOf("drill", "odd-item"), viewModel.shownIds())
+  }
+
+  @Test
+  fun applyPanelFilters_withNothing_showsEveryListingForTheSearch() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid)
+    viewModel.updateQuery("odd")
+    viewModel.applyPanelFilters(ListingType.ITEM, ListingCategory.ITEM_OTHER, 5.0)
+
+    viewModel.applyPanelFilters(null, null, null)
+
+    assertEquals(BrowseFilters(query = "odd"), viewModel.uiState.value.filters)
+    assertEquals(listOf("odd-item", "odd-job"), viewModel.shownIds())
+  }
+
+  @Test
+  fun categoriesOf_offersTheCategoriesOfATypeBeforeItIsApplied() {
+    mixedTypes()
+    val state = BrowseViewModel(repository, currentUid).uiState.value
+
+    assertEquals(
+        listOf(ListingCategory.SERVICE_OTHER, ListingCategory.SERVICE_TUTORING),
+        state.categoriesOf(ListingType.SERVICE),
+    )
+    assertEquals(state.categories, state.categoriesOf(null))
   }
 
   @Test

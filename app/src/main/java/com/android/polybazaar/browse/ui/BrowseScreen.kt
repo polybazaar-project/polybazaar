@@ -80,6 +80,7 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingRules
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.formatChf
+import com.android.polybazaar.listing.ui.FieldLabel
 import com.android.polybazaar.listing.ui.FormField
 import com.android.polybazaar.listing.ui.FormTextField
 import com.android.polybazaar.photo.rememberPhoto
@@ -106,6 +107,8 @@ object BrowseScreenTags {
   const val FILTER_CLEAR = "browse_filter_clear"
   const val ACTIVE_FILTERS = "browse_active_filters"
   const val MAX_PRICE_PILL = "browse_max_price_pill"
+  const val TYPE_PILL = "browse_type_pill"
+  const val CATEGORY_PILL = "browse_category_pill"
   const val NO_MATCH = "browse_no_match"
   const val CLEAR_FILTERS_BUTTON = "browse_clear_filters_button"
   const val LISTING_CARD = "browse_listing_card"
@@ -114,6 +117,9 @@ object BrowseScreenTags {
   const val ERROR = "browse_error"
   const val RETRY_BUTTON = "browse_retry_button"
 }
+
+/** Side margin of the filter panel's content. */
+private val SHEET_MARGIN = 20.dp
 
 /** Space kept above and below the search field, part of the gaps around it when not pinned. */
 private val SEARCH_PINNED_MARGIN = 8.dp
@@ -131,14 +137,17 @@ fun BrowseScreen(viewModel: BrowseViewModel, onOpenListing: (String) -> Unit = {
       onOpenListing = onOpenListing,
       onMaxPriceChange = viewModel::setMaxPrice,
       onClearFilters = viewModel::clearFilters,
+      onApplyPanel = viewModel::applyPanelFilters,
   )
 }
 
 /**
- * @param onTypeSelected called with the type the user picks, or null for All.
+ * @param onTypeSelected called with the type the user picks, or null for All: its pill removes it.
+ * @param onCategorySelected called with the selected category again when its pill removes it.
  * @param onOpenListing called with a listing's id when the user taps its card.
- * @param onMaxPriceChange called with the max price per day the user sets, or null to remove it.
+ * @param onMaxPriceChange called with null when the max price pill removes it.
  * @param onClearFilters called when the user asks to turn every filter off.
+ * @param onApplyPanel called with the type, category and max price chosen in the filter panel.
  */
 @Composable
 fun BrowseContent(
@@ -150,6 +159,7 @@ fun BrowseContent(
     onOpenListing: (String) -> Unit = {},
     onMaxPriceChange: (Double?) -> Unit = {},
     onClearFilters: () -> Unit = {},
+    onApplyPanel: (ListingType?, ListingCategory?, Double?) -> Unit = { _, _, _ -> },
 ) {
   var showFilters by rememberSaveable { mutableStateOf(false) }
   // Only the search field stays pinned: the full heading would leave the listings no room on a
@@ -182,13 +192,12 @@ fun BrowseContent(
       }
     }
     item {
-      TypeSelector(selectedType = uiState.filters.type, onTypeSelected = onTypeSelected)
-      CategorySelector(
-          categories = uiState.categories,
-          selectedCategory = uiState.filters.category,
-          onCategorySelected = onCategorySelected,
+      ActiveFilters(
+          filters = uiState.filters,
+          onRemoveType = { onTypeSelected(null) },
+          onRemoveCategory = onCategorySelected,
+          onRemoveMaxPrice = { onMaxPriceChange(null) },
       )
-      ActiveFilters(filters = uiState.filters, onRemoveMaxPrice = { onMaxPriceChange(null) })
       Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -237,8 +246,9 @@ fun BrowseContent(
   }
   if (showFilters) {
     BrowseFilterSheet(
-        maxPrice = uiState.filters.maxPrice,
-        onApply = onMaxPriceChange,
+        filters = uiState.filters,
+        categoriesOf = uiState::categoriesOf,
+        onApply = onApplyPanel,
         onDismiss = { showFilters = false },
     )
   }
@@ -419,30 +429,67 @@ internal fun priceUnit(type: ListingType): String =
       ListingType.SERVICE -> stringResource(R.string.browse_price_per_hour)
     }
 
-/** A pill per filter of the panel that is on, which removes that filter when tapped. */
+/**
+ * A pill per filter of the panel that is on (type, category, max price), each removing its filter
+ * when tapped. Nothing when none is on.
+ */
 @Composable
-internal fun ActiveFilters(filters: BrowseFilters, onRemoveMaxPrice: () -> Unit) {
-  val maxPrice = filters.maxPrice ?: return
+internal fun ActiveFilters(
+    filters: BrowseFilters,
+    onRemoveType: () -> Unit,
+    onRemoveCategory: (ListingCategory) -> Unit,
+    onRemoveMaxPrice: () -> Unit,
+) {
+  if (filters.panelFilterCount == 0) return
   Row(
       modifier =
+          // Scrolls, so the three pills stay reachable on a narrow screen.
           Modifier.fillMaxWidth()
-              .padding(horizontal = 24.dp)
+              .horizontalScroll(rememberScrollState())
+              .padding(
+                  start = 24.dp,
+                  end = 24.dp,
+                  top = 12.dp - SEARCH_PINNED_MARGIN,
+                  bottom = 4.dp,
+              )
               .testTag(BrowseScreenTags.ACTIVE_FILTERS),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    FilterPill(
-        // Items are priced per day and services per hour: with both shown, no unit fits.
-        text =
-            filters.type?.let {
+    filters.type?.let { type ->
+      FilterPill(
+          text =
               stringResource(
-                  R.string.browse_max_price_pill_with_unit,
-                  formatChf(maxPrice),
-                  priceUnit(it),
-              )
-            } ?: stringResource(R.string.browse_max_price_pill, formatChf(maxPrice)),
-        onRemove = onRemoveMaxPrice,
-        modifier = Modifier.testTag(BrowseScreenTags.MAX_PRICE_PILL),
-    )
+                  when (type) {
+                    ListingType.ITEM -> R.string.browse_type_items
+                    ListingType.SERVICE -> R.string.browse_type_services
+                  }
+              ),
+          onRemove = onRemoveType,
+          modifier = Modifier.testTag(BrowseScreenTags.TYPE_PILL),
+      )
+    }
+    filters.category?.let { category ->
+      FilterPill(
+          text = chipLabel(category),
+          onRemove = { onRemoveCategory(category) },
+          modifier = Modifier.testTag(BrowseScreenTags.CATEGORY_PILL),
+      )
+    }
+    filters.maxPrice?.let { maxPrice ->
+      FilterPill(
+          // Items are priced per day and services per hour: with both shown, no unit fits.
+          text =
+              filters.type?.let {
+                stringResource(
+                    R.string.browse_max_price_pill_with_unit,
+                    formatChf(maxPrice),
+                    priceUnit(it),
+                )
+              } ?: stringResource(R.string.browse_max_price_pill, formatChf(maxPrice)),
+          onRemove = onRemoveMaxPrice,
+          modifier = Modifier.testTag(BrowseScreenTags.MAX_PRICE_PILL),
+      )
+    }
   }
 }
 
@@ -500,14 +547,18 @@ internal fun NoMatch(onClearFilters: () -> Unit) {
 }
 
 /**
- * The filter panel, sliding up from the bottom. [onApply] gets the max price the user set, or null
- * for none; the sheet then slides away and [onDismiss] is called for the caller to stop showing it.
+ * The filter panel, sliding up from the bottom, opened on [filters]. [onApply] gets the type,
+ * category and max price the user chose, each null for none; the sheet then slides away and
+ * [onDismiss] is called for the caller to stop showing it.
+ *
+ * @param categoriesOf the categories to offer for a type, or for both types given null.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BrowseFilterSheet(
-    maxPrice: Double?,
-    onApply: (Double?) -> Unit,
+    filters: BrowseFilters,
+    categoriesOf: (ListingType?) -> List<ListingCategory>,
+    onApply: (ListingType?, ListingCategory?, Double?) -> Unit,
     onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -524,11 +575,12 @@ internal fun BrowseFilterSheet(
       dragHandle = null,
   ) {
     BrowseFilterSheetContent(
-        maxPrice = maxPrice,
-        onApply = { price ->
+        filters = filters,
+        categoriesOf = categoriesOf,
+        onApply = { type, category, price ->
           // Otherwise the keyboard stays up over Browse while the sheet slides away.
           keyboard?.hide()
-          onApply(price)
+          onApply(type, category, price)
           if (!isClosing) {
             isClosing = true
             scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
@@ -539,27 +591,35 @@ internal fun BrowseFilterSheet(
 }
 
 /**
- * What the filter panel holds: its title with "Clear", the max price field and "Show results". The
- * typed amount only filters the listings once "Show results" is tapped; an empty field means any
- * price.
+ * What the filter panel holds: its title with "Clear", the type, the category, the max price field
+ * and "Show results". What the renter picks only filters the listings once "Show results" is
+ * tapped; an empty price field means any price.
  */
 @Composable
-internal fun BrowseFilterSheetContent(maxPrice: Double?, onApply: (Double?) -> Unit) {
+internal fun BrowseFilterSheetContent(
+    filters: BrowseFilters,
+    categoriesOf: (ListingType?) -> List<ListingCategory>,
+    onApply: (ListingType?, ListingCategory?, Double?) -> Unit,
+) {
+  var type by rememberSaveable { mutableStateOf(filters.type) }
+  var category by rememberSaveable { mutableStateOf(filters.category) }
   var input by rememberSaveable {
-    mutableStateOf(maxPrice?.let(ListingRules::formatAmountInput).orEmpty())
+    mutableStateOf(filters.maxPrice?.let(ListingRules::formatAmountInput).orEmpty())
   }
   val parsed = ListingRules.parsePrice(input)
   val isValid = input.isBlank() || parsed != null
+  // The sheet's sides are padded per row, so the category chips can scroll to its edges.
+  val sides = Modifier.padding(horizontal = SHEET_MARGIN)
   Column(
       modifier =
           Modifier.fillMaxWidth()
               // On a small or sideways screen the sheet is taller than the screen.
               .verticalScroll(rememberScrollState())
-              .padding(horizontal = 20.dp, vertical = 16.dp)
+              .padding(vertical = 16.dp)
               .testTag(BrowseScreenTags.FILTER_SHEET),
       verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = sides, verticalAlignment = Alignment.CenterVertically) {
       Text(
           text = stringResource(R.string.browse_filters_title),
           color = AuthColors.TextPrimary,
@@ -568,7 +628,7 @@ internal fun BrowseFilterSheetContent(maxPrice: Double?, onApply: (Double?) -> U
           modifier = Modifier.weight(1f),
       )
       TextButton(
-          onClick = { onApply(null) },
+          onClick = { onApply(null, null, null) },
           modifier = Modifier.testTag(BrowseScreenTags.FILTER_CLEAR),
       ) {
         Text(
@@ -578,7 +638,29 @@ internal fun BrowseFilterSheetContent(maxPrice: Double?, onApply: (Double?) -> U
         )
       }
     }
-    FormField(label = stringResource(R.string.browse_max_price_label)) {
+    FormField(label = stringResource(R.string.browse_type_label), modifier = sides) {
+      TypeSelector(
+          selectedType = type,
+          onTypeSelected = {
+            type = it
+            // A category of the other type is no longer offered, so it can't stay chosen.
+            category = category?.takeIf { chosen -> it == null || chosen.type == it }
+          },
+      )
+    }
+    val categories = categoriesOf(type)
+    if (categories.isNotEmpty()) {
+      // A FormField's label, kept outside the sides' padding so the chips scroll edge to edge.
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FieldLabel(text = stringResource(R.string.browse_category_label), modifier = sides)
+        CategorySelector(
+            categories = categories,
+            selectedCategory = category,
+            onCategorySelected = { category = if (category == it) null else it },
+        )
+      }
+    }
+    FormField(label = stringResource(R.string.browse_max_price_label), modifier = sides) {
       FormTextField(
           value = input,
           // Same keystrokes as the listing form's price field: digits and up to two decimals.
@@ -593,20 +675,21 @@ internal fun BrowseFilterSheetContent(maxPrice: Double?, onApply: (Double?) -> U
         text = stringResource(R.string.browse_max_price_hint),
         color = AuthColors.TextSecondary,
         fontSize = 12.sp,
+        modifier = sides,
     )
     if (!isValid) {
       Text(
           text = stringResource(R.string.browse_max_price_error),
           color = AuthColors.Danger,
           fontSize = 12.sp,
-          modifier = Modifier.testTag(BrowseScreenTags.MAX_PRICE_ERROR),
+          modifier = sides.testTag(BrowseScreenTags.MAX_PRICE_ERROR),
       )
     }
     AuthPrimaryButton(
         text = stringResource(R.string.browse_filters_apply),
-        onClick = { onApply(parsed) },
+        onClick = { onApply(type, category, parsed) },
         enabled = isValid,
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag(BrowseScreenTags.FILTER_APPLY),
+        modifier = sides.fillMaxWidth().height(48.dp).testTag(BrowseScreenTags.FILTER_APPLY),
     )
   }
 }
@@ -617,7 +700,6 @@ internal fun TypeSelector(selectedType: ListingType?, onTypeSelected: (ListingTy
   Row(
       modifier =
           Modifier.fillMaxWidth()
-              .padding(start = 24.dp, end = 24.dp, top = 20.dp - SEARCH_PINNED_MARGIN)
               // One group of radio buttons, so TalkBack reads the row as one choice among three.
               .selectableGroup()
               .testTag(BrowseScreenTags.TYPE_SELECTOR),
@@ -663,7 +745,7 @@ internal fun CategorySelector(
           // align with the search field at rest but scroll to the screen edge.
           Modifier.fillMaxWidth()
               .horizontalScroll(rememberScrollState())
-              .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 20.dp)
+              .padding(horizontal = SHEET_MARGIN)
               .testTag(BrowseScreenTags.CATEGORY_SELECTOR),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {

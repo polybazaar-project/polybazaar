@@ -151,6 +151,8 @@
     <string name="browse_category_other_items">Other items</string>
     <string name="browse_category_other_services">Other services</string>
     <string name="browse_filters_title">Filters</string>
+    <string name="browse_type_label">Type</string>
+    <string name="browse_category_label">Category</string>
     <string name="browse_max_price_label">Max price</string>
     <string name="browse_max_price_hint">Per day for items, per hour for services</string>
     <string name="browse_max_price_placeholder">Any price</string>
