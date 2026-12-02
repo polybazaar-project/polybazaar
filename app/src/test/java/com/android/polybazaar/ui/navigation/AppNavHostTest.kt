@@ -1700,6 +1700,8 @@ class AppNavHostTest {
             renterUid = user.uid,
             lenderUid = "uid-grace",
             days = setOf(today),
+            // The drill's refund value, its price by default, kept on the booking (#32).
+            agreedCompensation = gracesDrill.refundValue,
         ),
         bookingRepository.requestedBooking,
     )
