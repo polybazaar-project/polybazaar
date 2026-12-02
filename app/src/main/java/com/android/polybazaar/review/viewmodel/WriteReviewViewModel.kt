@@ -30,6 +30,10 @@ import kotlinx.coroutines.launch
  * @property isLoading true while the booking is being loaded.
  * @property error why the booking could not be loaded or the review sent, or null. After a failed
  *   load the screen offers Retry; after a failed send, Send is enabled again.
+ * @property reviewingLender true when the signed-in user reviews the lender of [booking] (they are
+ *   its renter), false when they review its renter (they are its lender), or null until [booking]
+ *   is loaded or when they are not one of its parties. The screen says "Rate lender" or "Rate
+ *   renter" from it.
  * @property isNotReviewable true when [booking] is loaded but the signed-in user may not review it
  *   ([ReviewRules.canReview]): it is not completed, or they are not one of its parties.
  * @property alreadyReviewed true when the signed-in user has already reviewed [booking], a review
@@ -53,6 +57,7 @@ data class WriteReviewUiState(
     val booking: Booking? = null,
     val isLoading: Boolean = false,
     val error: AppError? = null,
+    val reviewingLender: Boolean? = null,
     val isNotReviewable: Boolean = false,
     val alreadyReviewed: Boolean = false,
     val subjectName: String? = null,
@@ -139,8 +144,14 @@ class WriteReviewViewModel(
           return@launch
         }
         val reviewable = ReviewRules.canReview(booking, viewer.uid)
-        _uiState.update { it.copy(booking = booking, isNotReviewable = !reviewable) }
         val subjectUid = ReviewRules.subjectOf(booking, viewer.uid)
+        _uiState.update {
+          it.copy(
+              booking = booking,
+              reviewingLender = subjectUid?.let { uid -> uid == booking.lenderUid },
+              isNotReviewable = !reviewable,
+          )
+        }
         if (reviewable && subjectUid != null && !headerRequested) {
           headerRequested = true
           loadHeader(booking, subjectUid)
