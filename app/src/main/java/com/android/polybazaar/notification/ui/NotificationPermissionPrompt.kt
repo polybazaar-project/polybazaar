@@ -28,13 +28,17 @@ import com.android.polybazaar.notification.model.NotificationPermissionStore
 object NotificationPermissionTags {
   const val DIALOG = "notification_permission_dialog"
   const val TURN_ON = "notification_permission_turn_on"
-  const val NOT_NOW = "notification_permission_not_now"
+  const val NO_THANKS = "notification_permission_no_thanks"
 }
 
 /**
  * Explains why the app shows notifications, then asks Android for the permission, once per device.
  * Shown only from Android 13, which needs the permission, while it is not granted, and only until
- * the user answers: Turn on, Not now, or dismissing the dialog, all remembered in [store].
+ * the user answers: Turn on, No thanks, or dismissing the dialog, all remembered in [store].
+ *
+ * It reads and writes [store] itself, with no ViewModel, on purpose: the state is one flag that
+ * only this dialog uses, read once and written once, so a ViewModel would add a factory and nothing
+ * to test. State that is shared, loaded asynchronously or outlives the screen belongs in one.
  */
 @Composable
 fun NotificationPermissionPrompt(store: NotificationPermissionStore) {
@@ -82,10 +86,10 @@ fun NotificationPermissionPrompt(store: NotificationPermissionStore) {
       dismissButton = {
         TextButton(
             onClick = { answer(false) },
-            modifier = Modifier.testTag(NotificationPermissionTags.NOT_NOW),
+            modifier = Modifier.testTag(NotificationPermissionTags.NO_THANKS),
         ) {
           Text(
-              text = stringResource(R.string.notification_permission_not_now),
+              text = stringResource(R.string.notification_permission_no_thanks),
               color = AuthColors.TextSecondary,
           )
         }

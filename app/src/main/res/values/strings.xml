@@ -574,5 +574,5 @@
     <string name="notification_permission_title">Stay in the loop</string>
     <string name="notification_permission_message">PolyBazaar sends notifications for new messages and booking updates, so you can reply and react quickly.</string>
     <string name="notification_permission_turn_on">Turn on</string>
-    <string name="notification_permission_not_now">Not now</string>
+    <string name="notification_permission_no_thanks">No thanks</string>
 </resources>

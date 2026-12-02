@@ -100,14 +100,14 @@ class NotificationPermissionPromptTest {
   }
 
   @Test
-  fun notNow_isRememberedOnTheNextVisit() {
+  fun noThanks_isRememberedOnTheNextVisit() {
     val store = FakeNotificationPermissionStore()
     setContent(store)
     // Unanswered, a later visit asks again.
     revisit()
     dialog().assertIsDisplayed()
 
-    composeTestRule.onNodeWithTag(NotificationPermissionTags.NOT_NOW).performClick()
+    composeTestRule.onNodeWithTag(NotificationPermissionTags.NO_THANKS).performClick()
     dialog().assertDoesNotExist()
     revisit()
 
@@ -117,7 +117,7 @@ class NotificationPermissionPromptTest {
   }
 
   @Test
-  fun backPress_countsAsNotNow() {
+  fun backPress_countsAsNoThanks() {
     val store = FakeNotificationPermissionStore()
     setContent(store)
 
