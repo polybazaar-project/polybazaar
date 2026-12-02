@@ -62,6 +62,9 @@ enum class AppError {
   /** A change made offline was not saved: someone changed the same document meanwhile. */
   CHANGED_ELSEWHERE,
 
+  /** The device's location can't be read: turned off, no fix, refused, or too slow (#377). */
+  LOCATION_UNAVAILABLE,
+
   /** Any other error. */
   UNKNOWN,
 }
