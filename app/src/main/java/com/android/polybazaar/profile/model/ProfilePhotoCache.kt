@@ -41,28 +41,25 @@ class FileProfilePhotoCache(
         fileOf(uid).takeIf { it.isFile }?.let { runCatching { it.readBytes() }.getOrNull() }
       }
 
-  override suspend fun write(uid: String, photo: ByteArray) {
-    withContext(ioDispatcher) {
-      try {
-        if (!directory.mkdirs() && !directory.isDirectory) {
-          throw IOException("Cannot create $directory")
+  override suspend fun write(uid: String, photo: ByteArray): Unit =
+      withContext(ioDispatcher) {
+        try {
+          if (!directory.mkdirs() && !directory.isDirectory) {
+            throw IOException("Cannot create $directory")
+          }
+          // Written aside then moved over the earlier photo in one step, so a crash never leaves a
+          // half-written one. Unlike File.renameTo, Files.move replaces it on Windows too.
+          val temporary = File(directory, "$uid.tmp")
+          temporary.writeBytes(photo)
+          Files.move(temporary.toPath(), fileOf(uid).toPath(), StandardCopyOption.ATOMIC_MOVE)
+        } catch (exception: IOException) {
+          // Only the offline copy is lost: the photo is downloaded again next time.
+          Log.w(TAG, "Could not keep the profile photo", exception)
         }
-        // Written aside then moved over the earlier photo in one step, so a crash never leaves a
-        // half-written one. Unlike File.renameTo, Files.move replaces it on Windows too.
-        val temporary = File(directory, "$uid.tmp")
-        temporary.writeBytes(photo)
-        Files.move(temporary.toPath(), fileOf(uid).toPath(), StandardCopyOption.ATOMIC_MOVE)
-      } catch (exception: IOException) {
-        // Only the offline copy is lost: the photo is downloaded again next time.
-        Log.w(TAG, "Could not keep the profile photo", exception)
       }
-    }
-  }
 
-  override suspend fun clear(uid: String) {
-    // A copy left behind by a failed delete is harmless: a profile without a photo shows none.
-    withContext(ioDispatcher) { fileOf(uid).delete() }
-  }
+  // A copy left behind by a failed delete is harmless: a profile without a photo shows none.
+  override suspend fun clear(uid: String): Unit = withContext(ioDispatcher) { fileOf(uid).delete() }
 
   private fun fileOf(uid: String) = File(directory, "$uid.jpg")
 
