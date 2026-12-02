@@ -1253,6 +1253,8 @@ describe("reviews", () => {
     lenderReturnConfirmed: true,
   };
   const completedBooking = (overrides = {}) => seed("bookings/b1", { ...completed, ...overrides });
+  /** The server's UTC day, as the rules get it from request.time. */
+  const today = () => Math.floor(Date.now() / 86_400_000);
   /** The six fields FirebaseReviewRepository writes. */
   const review = (author, subject, overrides = {}) => ({
     bookingId: "b1",
@@ -1365,9 +1367,7 @@ describe("reviews", () => {
       await assertFails(submit(verified(ALICE), ALICE, BOB));
     });
 
-    // Ending today: 7 days after the last day, the renter may review without the return (#549).
-    const today = () => Math.floor(Date.now() / 86_400_000);
-
+    // These end today: 7 days after the last day, the renter may review without the return (#549).
     test("a confirmed booking without the return flag cannot be reviewed", async () => {
       // Bookings confirmed before the return flag existed don't have the field at all.
       const { lenderReturnConfirmed, ...withoutFlag } = completed;
@@ -1391,8 +1391,6 @@ describe("reviews", () => {
   });
 
   describe("after 7 days without the return", () => {
-    /** The server's UTC day, as the rules get it from request.time. */
-    const today = () => Math.floor(Date.now() / 86_400_000);
     /** Booking b1, confirmed, whose last day was [daysAgo] days ago and whose return was never confirmed. */
     const unreturnedBooking = (daysAgo, overrides = {}) =>
       completedBooking({ lenderReturnConfirmed: false, days: [today() - daysAgo], ...overrides });
