@@ -81,7 +81,7 @@ class WriteReviewScreenTest {
 
   private fun setContent(
       state: WriteReviewUiState,
-      reviewingLender: Boolean = true,
+      reviewingLender: Boolean? = true,
       onBack: () -> Unit = {},
       onRetry: () -> Unit = {},
       onRatingChange: (Int) -> Unit = {},
@@ -90,8 +90,7 @@ class WriteReviewScreenTest {
   ) {
     composeTestRule.setContent {
       WriteReviewContent(
-          state = state,
-          reviewingLender = reviewingLender,
+          state = state.copy(reviewingLender = reviewingLender),
           onBack = onBack,
           onRetry = onRetry,
           onRatingChange = onRatingChange,
@@ -426,9 +425,7 @@ class WriteReviewScreenTest {
             listingRepository = FakeListingRepository(allListings = listOf(drill)),
         )
     val restoration = StateRestorationTester(composeTestRule)
-    restoration.setContent {
-      WriteReviewScreen(viewModel = viewModel, reviewingLender = true, onBack = {})
-    }
+    restoration.setContent { WriteReviewScreen(viewModel = viewModel, onBack = {}) }
     val announcement = context.getString(R.string.review_sent_snackbar, "Leo")
 
     star(5).performClick()
