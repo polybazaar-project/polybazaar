@@ -1,5 +1,6 @@
 // Portions of this code were generated with the help of Claude Code.
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.compose.ui.test.assertIsEnabled
@@ -10,7 +11,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.FirebaseAuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
@@ -49,6 +52,9 @@ import org.mockito.kotlin.whenever
 class CreateAccountIntegrationTest {
 
   @get:Rule val composeTestRule = createComposeRule()
+
+  private fun string(id: Int) =
+      ApplicationProvider.getApplicationContext<android.content.Context>().getString(id)
 
   private lateinit var mockAuth: FirebaseAuth
   private lateinit var mockAuthResult: AuthResult
@@ -145,7 +151,7 @@ class CreateAccountIntegrationTest {
 
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("An account already exists with this email.")
+        .assertTextEquals(string(R.string.error_email_already_in_use))
     composeTestRule
         .onNodeWithText("The email address is already in use by another account.")
         .assertDoesNotExist()
@@ -162,7 +168,7 @@ class CreateAccountIntegrationTest {
 
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("This username is already taken.")
+        .assertTextEquals(string(R.string.error_username_taken))
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsEnabled()
     verify(mockAuth, never()).createUserWithEmailAndPassword(any(), any())
     verify(mockBatch, never()).commit()
@@ -181,7 +187,7 @@ class CreateAccountIntegrationTest {
     verify(mockUser).delete()
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Something went wrong. Please try again.")
+        .assertTextEquals(string(R.string.error_unknown))
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsEnabled()
     assertNull(viewModel.uiState.value.user)
     assertEquals(0, signedInCount)
@@ -197,7 +203,7 @@ class CreateAccountIntegrationTest {
 
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Something went wrong. Please try again.")
+        .assertTextEquals(string(R.string.error_unknown))
     assertEquals(0, signedInCount)
   }
 

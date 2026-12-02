@@ -121,6 +121,39 @@ class FirebaseBookingRepositoryTest {
   }
 
   @Test
+  fun requestBooking_ofAnItem_storesTheAgreedCompensation() = runTest {
+    whenever(document.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+
+    repository.requestBooking(booking.copy(agreedCompensation = 120.0))
+
+    val stored = argumentCaptor<Map<String, Any>>()
+    verify(document).set(stored.capture())
+    // Kept on the booking, so a damage claim uses what the renter agreed to (#32). A service's
+    // booking has none, and leaves the key out, as the test above shows.
+    assertEquals(120.0, stored.firstValue["agreedCompensation"])
+  }
+
+  @Test
+  fun getBookings_readsTheAgreedCompensation_wholeAmountsIncluded() = runTest {
+    val stored = mock<DocumentSnapshot>()
+    val lender = mock<FirebaseUser>()
+    whenever(lender.uid).thenReturn("lender")
+    whenever(auth.currentUser).thenReturn(lender)
+    whenever(lenderQuery.get()).thenReturn(Tasks.forResult(snapshot))
+    whenever(snapshot.documents).thenReturn(listOf(stored))
+    whenever(stored.getString("listingId")).thenReturn(booking.listingId)
+    whenever(stored.getString("renterUid")).thenReturn(booking.renterUid)
+    whenever(stored.getString("lenderUid")).thenReturn(booking.lenderUid)
+    whenever(stored.get("days")).thenReturn(booking.days.map { it.toEpochDay() })
+    whenever(stored.getString("status")).thenReturn("REQUESTED")
+    whenever(stored.id).thenReturn("booking-id")
+    // Firestore returns a whole number such as 120 as a Long.
+    whenever(stored.get("agreedCompensation")).thenReturn(120L)
+
+    assertEquals(120.0, repository.getBookingsForListing("listing").single().agreedCompensation)
+  }
+
+  @Test
   fun requestBookingReturnsWhileServerConfirmationIsPending() = runTest {
     val pendingWrite = TaskCompletionSource<Void>()
     whenever(document.set(any<Map<String, Any>>())).thenReturn(pendingWrite.task)

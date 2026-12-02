@@ -136,7 +136,7 @@ class WriteReviewViewModelTest {
     assertEquals(booking, state.booking)
     assertFalse(state.isNotReviewable)
     assertFalse(state.isLoading)
-    assertNull(state.error)
+    assertNull(state.loadError)
     assertEquals(0, bookings.lenderLoadCount)
   }
 
@@ -150,7 +150,7 @@ class WriteReviewViewModelTest {
 
     assertEquals(booking, state.booking)
     assertFalse(state.isNotReviewable)
-    assertNull(state.error)
+    assertNull(state.loadError)
   }
 
   @Test
@@ -159,7 +159,7 @@ class WriteReviewViewModelTest {
 
     val state = viewModel().uiState.value
 
-    assertEquals(AppError.NOT_FOUND, state.error)
+    assertEquals(AppError.NOT_FOUND, state.loadError)
     assertNull(state.booking)
     assertFalse(state.isLoading)
     assertFalse(state.canSend)
@@ -171,9 +171,32 @@ class WriteReviewViewModelTest {
 
     val state = viewModel(viewer = null).uiState.value
 
-    assertEquals(AppError.UNAUTHENTICATED, state.error)
+    assertEquals(AppError.UNAUTHENTICATED, state.loadError)
     assertNull(state.booking)
     assertEquals(0, bookings.loadCount)
+  }
+
+  @Test
+  fun loading_offlineBeforeTheUserIsRead_isANetworkError_andLoadAgainFindsTheBooking() {
+    bookings.renterBookings = listOf(completedBooking())
+    var offline = true
+    val auth: AuthRepository = mock {
+      onBlocking { getCurrentUser() } doAnswer
+          {
+            if (offline) throw UnknownHostException() else renter
+          }
+    }
+    val viewModel = WriteReviewViewModel("b1", reviews, bookings, auth, profiles, listings)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.loadError)
+    assertNull(viewModel.uiState.value.booking)
+
+    offline = false
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.loadError)
+    assertEquals(completedBooking(), viewModel.uiState.value.booking)
   }
 
   @Test
@@ -196,14 +219,14 @@ class WriteReviewViewModelTest {
     bookings.renterBookings = listOf(completedBooking())
     bookings.loadFailure = UnknownHostException()
     val viewModel = viewModel()
-    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.loadError)
     assertNull(viewModel.uiState.value.booking)
 
     bookings.loadFailure = null
     viewModel.load()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertNull(viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.loadError)
     assertEquals(completedBooking(), viewModel.uiState.value.booking)
   }
 
@@ -216,8 +239,21 @@ class WriteReviewViewModelTest {
     viewModel.load()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.loadError)
     assertEquals(completedBooking(), viewModel.uiState.value.booking)
+  }
+
+  @Test
+  fun aFailedLoadAgain_isALoadError_notASendError() {
+    bookings.renterBookings = listOf(completedBooking())
+    val viewModel = viewModel()
+
+    bookings.loadFailure = UnknownHostException()
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.loadError)
+    assertNull(viewModel.uiState.value.sendError)
   }
 
   @Test
@@ -243,7 +279,7 @@ class WriteReviewViewModelTest {
 
     assertEquals(booking, state.booking)
     assertTrue(state.isNotReviewable)
-    assertNull(state.error)
+    assertNull(state.loadError)
   }
 
   @Test
@@ -268,7 +304,7 @@ class WriteReviewViewModelTest {
     val state = viewModel(viewer = stranger).uiState.value
 
     assertTrue(state.isNotReviewable)
-    assertNull(state.error)
+    assertNull(state.loadError)
   }
 
   // Which side is reviewed
@@ -291,7 +327,7 @@ class WriteReviewViewModelTest {
 
     val state = viewModel().uiState.value
 
-    assertEquals(AppError.NETWORK, state.error)
+    assertEquals(AppError.NETWORK, state.loadError)
     assertNull(state.reviewingLender)
   }
 
@@ -341,7 +377,7 @@ class WriteReviewViewModelTest {
     viewModel.load()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.loadError)
     assertEquals(false, viewModel.uiState.value.reviewingLender)
   }
 
@@ -379,7 +415,7 @@ class WriteReviewViewModelTest {
     val state = viewModel().uiState.value
 
     assertFalse(state.alreadyReviewed)
-    assertNull(state.error)
+    assertNull(state.loadError)
     assertEquals(completedBooking(), state.booking)
   }
 
@@ -436,7 +472,7 @@ class WriteReviewViewModelTest {
     assertNull(state.subjectPhoto)
     assertTrue(profiles.photoLoads.isEmpty())
     assertEquals("Bosch drill set", state.listingTitle)
-    assertNull(state.error)
+    assertNull(state.loadError)
     assertTrue(state.canSend)
   }
 
@@ -449,7 +485,7 @@ class WriteReviewViewModelTest {
 
     assertEquals("Leo", state.subjectName)
     assertNull(state.subjectPhoto)
-    assertNull(state.error)
+    assertNull(state.loadError)
   }
 
   @Test
@@ -463,7 +499,7 @@ class WriteReviewViewModelTest {
     val state = viewModel.uiState.value
     assertNull(state.listingTitle)
     assertEquals("Leo", state.subjectName)
-    assertNull(state.error)
+    assertNull(state.loadError)
     assertTrue(state.canSend)
   }
 
@@ -495,6 +531,58 @@ class WriteReviewViewModelTest {
     assertEquals("Leo", viewModel.uiState.value.subjectName)
     assertEquals(mapOf(lender.uid to 1), profiles.lookups)
     assertEquals(mapOf("photos/leo" to 1), profiles.photoLoads)
+    assertEquals(1, listings.getListingCalls)
+  }
+
+  @Test
+  fun aHeaderThatFailed_isLoadedAgain_byTheNextLoad() {
+    profiles.failingUids += lender.uid
+    listings.allListings = emptyList()
+    val viewModel = reviewableViewModel()
+    assertNull(viewModel.uiState.value.subjectName)
+    assertNull(viewModel.uiState.value.listingTitle)
+
+    profiles.failingUids.clear()
+    listings.allListings = listOf(drill)
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals("Leo", state.subjectName)
+    assertNotNull(state.subjectPhoto)
+    assertEquals("Bosch drill set", state.listingTitle)
+    assertNull(state.loadError)
+  }
+
+  @Test
+  fun aPhotoThatFailed_isLoadedAgain_byTheNextLoad() {
+    profiles.failingPhotoPaths += "photos/leo"
+    val viewModel = reviewableViewModel()
+    assertNull(viewModel.uiState.value.subjectPhoto)
+
+    profiles.failingPhotoPaths.clear()
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNotNull(viewModel.uiState.value.subjectPhoto)
+    assertEquals(mapOf("photos/leo" to 2), profiles.photoLoads)
+  }
+
+  @Test
+  fun loadingAgain_whileTheHeaderIsLoading_doesNotStartItTwice() {
+    profiles.gate = CompletableDeferred()
+    listings.gate = CompletableDeferred()
+    val viewModel = reviewableViewModel()
+
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+    profiles.gate?.complete(Unit)
+    listings.gate?.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals("Leo", viewModel.uiState.value.subjectName)
+    assertEquals("Bosch drill set", viewModel.uiState.value.listingTitle)
+    assertEquals(mapOf(lender.uid to 1), profiles.lookups)
     assertEquals(1, listings.getListingCalls)
   }
 
@@ -668,7 +756,7 @@ class WriteReviewViewModelTest {
     assertTrue(state.isSent)
     assertFalse(state.isSending)
     assertFalse(state.canSend)
-    assertNull(state.error)
+    assertNull(state.sendError)
   }
 
   @Test
@@ -761,28 +849,40 @@ class WriteReviewViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     val state = viewModel.uiState.value
-    assertEquals(AppError.UNAUTHENTICATED, state.error)
+    assertEquals(AppError.UNAUTHENTICATED, state.sendError)
     assertFalse(state.isSent)
     assertFalse(state.isSending)
     assertTrue(state.canSend)
   }
 
   @Test
-  fun afterAFailedSend_clearErrorThenSendAgain_sendsTheReview() {
+  fun aFailedSend_isASendError_notALoadError() {
+    reviews.submitFailure = AppException(AppError.NETWORK)
+    val viewModel = readyToSend()
+
+    viewModel.send()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.sendError)
+    assertNull(viewModel.uiState.value.loadError)
+  }
+
+  @Test
+  fun afterAFailedSend_clearSendErrorThenSendAgain_sendsTheReview() {
     reviews.submitFailure = AppException(AppError.UNAUTHENTICATED)
     val viewModel = readyToSend()
     viewModel.send()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    viewModel.clearError()
-    assertNull(viewModel.uiState.value.error)
+    viewModel.clearSendError()
+    assertNull(viewModel.uiState.value.sendError)
     reviews.submitFailure = null
     viewModel.send()
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(2, reviews.submitCount)
     assertTrue(viewModel.uiState.value.isSent)
-    assertNull(viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.sendError)
   }
 
   @Test
@@ -797,7 +897,7 @@ class WriteReviewViewModelTest {
     viewModel.send()
     testDispatcher.scheduler.runCurrent()
 
-    assertNull(viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.sendError)
     assertTrue(viewModel.uiState.value.isSending)
   }
 
@@ -810,7 +910,7 @@ class WriteReviewViewModelTest {
     reviews.writeFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
 
     val state = viewModel.uiState.value
-    assertEquals(AppError.PERMISSION_DENIED, state.error)
+    assertEquals(AppError.PERMISSION_DENIED, state.sendError)
     assertFalse(state.isSent)
     assertFalse(state.isSending)
   }
@@ -846,7 +946,7 @@ class WriteReviewViewModelTest {
     val state = viewModel.uiState.value
     assertFalse(state.isSent)
     assertFalse(state.isSending)
-    assertEquals(AppError.PERMISSION_DENIED, state.error)
+    assertEquals(AppError.PERMISSION_DENIED, state.sendError)
   }
 
   @Test
@@ -919,7 +1019,7 @@ class WriteReviewViewModelTest {
     close(viewModel)
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertNull(viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.sendError)
     assertFalse(viewModel.uiState.value.isSent)
     assertFalse(viewModel.uiState.value.isSending)
   }
@@ -933,7 +1033,7 @@ class WriteReviewViewModelTest {
 
     reviews.writeFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
 
-    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.sendError)
     assertEquals(1, reviews.submitCount)
   }
 
@@ -946,7 +1046,7 @@ class WriteReviewViewModelTest {
     close(viewModel)
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertNull(viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.loadError)
     assertFalse(viewModel.uiState.value.isLoading)
     assertNull(viewModel.uiState.value.booking)
   }
@@ -960,7 +1060,7 @@ class WriteReviewViewModelTest {
     close(viewModel)
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertNull(viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.loadError)
     assertNull(viewModel.uiState.value.subjectName)
     assertNull(viewModel.uiState.value.listingTitle)
   }

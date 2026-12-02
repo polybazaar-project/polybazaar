@@ -24,6 +24,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -379,11 +380,18 @@ describe("listings", () => {
       lenderUid: ALICE,
       days: [day0, day0 + 1, day0 + 2],
       status: "REQUESTED",
+      // The item's refund value (itemListing's 100), agreed when requesting it (#32).
+      agreedCompensation: 100,
       ...overrides,
     });
     // Inclusive range of epoch days, stored like a listing's availableDates.
     const days = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
     const offering = (availableDates, overrides = {}) => itemListing({ availableDates, ...overrides });
+    /** assertFails, naming the [label] case when the write was accepted. */
+    const refusedBooking = (label, write) =>
+      assertFails(write).catch((error) => {
+        throw new Error(`${label}: ${error.message}`);
+      });
 
     test("a verified renter can request a booking for an existing listing", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 2)));
@@ -391,6 +399,55 @@ describe("listings", () => {
       await assertFails(setDoc(doc(unverified(BOB), "bookings/b2"), booking()));
       await assertFails(setDoc(doc(outsider(BOB), "bookings/b3"), booking()));
       await assertFails(setDoc(doc(signedOut(), "bookings/b4"), booking()));
+    });
+
+    test("an item's booking keeps the listing's refund value as the agreed compensation", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 2)));
+      const db = verified(BOB);
+      const { agreedCompensation, ...withoutAmount } = booking();
+      await refusedBooking("no agreed compensation", setDoc(doc(db, "bookings/b1"), withoutAmount));
+      await refusedBooking("a lower amount", setDoc(doc(db, "bookings/b2"), booking({ agreedCompensation: 1 })));
+      await refusedBooking("a text amount", setDoc(doc(db, "bookings/b3"), booking({ agreedCompensation: "100" })));
+      await assertSucceeds(setDoc(doc(db, "bookings/b4"), booking()));
+    });
+
+    test("a service's booking has no agreed compensation", async () => {
+      await seed("listings/s1", serviceListing({ availableDates: days(day0, day0 + 2) }));
+      const db = verified(BOB);
+      const { agreedCompensation, ...serviceBooking } = booking({ listingId: "s1" });
+      await refusedBooking(
+        "an amount on a service",
+        setDoc(doc(db, "bookings/b1"), booking({ listingId: "s1", agreedCompensation: 100 })),
+      );
+      await assertSucceeds(setDoc(doc(db, "bookings/b2"), serviceBooking));
+    });
+
+    test("neither party can change the agreed compensation once requested", async () => {
+      // "Frozen" (#32) comes from the update rule, which only lets the status and the handover and
+      // return steps change: this keeps a later change to that rule from silently undoing it. The
+      // amount rides on a cancel, the one status change a party can make alone, so the amount is
+      // the only reason for the refusal (the plain cancels at the end succeed).
+      await seed("bookings/requested", booking());
+      await seed("bookings/confirmed", booking({ status: "CONFIRMED" }));
+      for (const id of ["requested", "confirmed"]) {
+        const lender = doc(verified(ALICE), `bookings/${id}`);
+        const renter = doc(verified(BOB), `bookings/${id}`);
+        await refusedBooking(`${id}: the lender raising it`, updateDoc(lender, { agreedCompensation: 1000 }));
+        await refusedBooking(
+          `${id}: the lender raising it while cancelling`,
+          updateDoc(lender, { status: "CANCELLED", agreedCompensation: 1000 }),
+        );
+        await refusedBooking(
+          `${id}: the renter lowering it while cancelling`,
+          updateDoc(renter, { status: "CANCELLED", agreedCompensation: 1 }),
+        );
+        await refusedBooking(
+          `${id}: the renter removing it while cancelling`,
+          updateDoc(renter, { status: "CANCELLED", agreedCompensation: deleteField() }),
+        );
+      }
+      await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/requested"), { status: "CANCELLED" }));
+      await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/confirmed"), { status: "CANCELLED" }));
     });
 
     test("the renter and lender must match the authenticated user and listing owner", async () => {
@@ -864,7 +921,10 @@ describe("listings", () => {
     await assertSucceeds(updateDoc(listing, { availableDates: deleteField() }));
   });
 
-  const epfl = { latitude: 46.5191, longitude: 6.5668, name: "Rolex Learning Center" };
+  // On the app's 0.02° grid, as ListingLocation.approximate() stores it (#23).
+  const epfl = { latitude: 46.52, longitude: 6.56, name: "Rolex Learning Center" };
+  // The exact point a lender picked, before snapping.
+  const exactRolex = { latitude: 46.5191, longitude: 6.5668, name: "Rolex Learning Center" };
 
   // Every location a listing must not store, on create and on update alike.
   const invalidLocations = {
@@ -923,6 +983,42 @@ describe("listings", () => {
       await refused(label, updateDoc(listing, { location }));
     }
     await assertSucceeds(updateDoc(listing, { location: deleteField() }));
+  });
+
+  test("a new listing can only store the approximate point", async () => {
+    const db = verified(ALICE);
+    await refused("exact point", setDoc(doc(db, "listings/l1"), itemListing({ location: exactRolex })));
+    await refused(
+      "exact longitude",
+      setDoc(doc(db, "listings/s1"), serviceListing({ location: { ...epfl, longitude: 6.5668 } })),
+    );
+    // Whole and negative degrees are on the grid too.
+    await assertSucceeds(
+      setDoc(doc(db, "listings/l2"), itemListing({ location: { latitude: -33.86, longitude: 151.22, name: "Opera" } })),
+    );
+    await assertSucceeds(
+      setDoc(doc(db, "listings/l3"), itemListing({ location: { latitude: 46, longitude: -6, name: "Whole" } })),
+    );
+  });
+
+  test("an edit cannot move the location to an exact point", async () => {
+    await seed("listings/l1", itemListing({ location: epfl }));
+    const listing = doc(verified(ALICE), "listings/l1");
+    await refused("exact point", updateDoc(listing, { location: exactRolex }));
+    await assertSucceeds(
+      updateDoc(listing, { location: { latitude: 46.54, longitude: 6.62, name: "Renens" } }),
+    );
+  });
+
+  test("a listing saved before the grid can still be paused and edited without moving it", async () => {
+    // Written before #23, with the exact point.
+    await seed("listings/old", itemListing({ location: exactRolex }));
+    const listing = doc(verified(ALICE), "listings/old");
+    await assertSucceeds(updateDoc(listing, { paused: true }));
+    await assertSucceeds(updateDoc(listing, { title: "Drill, renamed" }));
+    // Moving it again must snap it, and snapping it is accepted.
+    await refused("another exact point", updateDoc(listing, { location: { ...exactRolex, latitude: 46.5201 } }));
+    await assertSucceeds(updateDoc(listing, { location: epfl }));
   });
 
   test("a listing is an ITEM or a SERVICE", async () => {
@@ -1142,6 +1238,257 @@ describe("listings", () => {
     await seed("listings/l1", itemListing());
     await assertFails(updateDoc(doc(verified(BOB), "listings/l1"), { paused: true }));
     await assertFails(updateDoc(doc(unverified(ALICE), "listings/l1"), { paused: true }));
+  });
+});
+
+// Alice rented Bob's item in booking b1; each of them may review the other once it is completed.
+describe("reviews", () => {
+  /** Booking b1 once the lender confirmed the return. */
+  const completed = {
+    listingId: "l1",
+    renterUid: ALICE,
+    lenderUid: BOB,
+    days: [20000, 20001],
+    status: "CONFIRMED",
+    lenderReturnConfirmed: true,
+  };
+  const completedBooking = (overrides = {}) => seed("bookings/b1", { ...completed, ...overrides });
+  /** The six fields FirebaseReviewRepository writes. */
+  const review = (author, subject, overrides = {}) => ({
+    bookingId: "b1",
+    authorUid: author,
+    subjectUid: subject,
+    rating: 4,
+    comment: "Worked fine.",
+    createdAt: serverTimestamp(),
+    ...overrides,
+  });
+  /** Writes a review as its author, at the id the app uses. */
+  const submit = (db, author, subject, overrides = {}, id = `b1_${author}`) =>
+    setDoc(doc(db, `reviews/${id}`), review(author, subject, overrides));
+
+  describe("writing", () => {
+    beforeEach(() => completedBooking());
+
+    test("the renter can review the lender of a completed booking", async () => {
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the lender can review the renter of a completed booking", async () => {
+      await assertSucceeds(submit(verified(BOB), BOB, ALICE));
+    });
+
+    test("a review can have an empty comment", async () => {
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB, { comment: "" }));
+    });
+
+    test("a review can have a 500-character comment", async () => {
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB, { comment: "a".repeat(500) }));
+    });
+
+    test("a review cannot have a 501-character comment", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { comment: "a".repeat(501) }));
+    });
+
+    test("a review comment must be a string", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { comment: 5 }));
+    });
+
+    test("a review can rate 1 or 5", async () => {
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB, { rating: 1 }));
+      await assertSucceeds(submit(verified(BOB), BOB, ALICE, { rating: 5 }));
+    });
+
+    test("a review cannot rate 0 or 6", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 0 }));
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 6 }));
+    });
+
+    test("a review rating must be a whole number", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 4.5 }));
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: "5" }));
+    });
+
+    test("a review cannot miss a field", async () => {
+      const { comment, ...withoutComment } = review(ALICE, BOB);
+      await assertFails(setDoc(doc(verified(ALICE), `reviews/b1_${ALICE}`), withoutComment));
+    });
+
+    test("a review cannot have a seventh field", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { listingId: "l1" }));
+    });
+
+    test("a review cannot carry a client time as createdAt", async () => {
+      const db = verified(ALICE);
+      await assertFails(submit(db, ALICE, BOB, { createdAt: Timestamp.now() }));
+      await assertFails(submit(db, ALICE, BOB, { createdAt: Timestamp.fromMillis(Date.UTC(2026, 0, 1)) }));
+    });
+
+    test("a review id must name its booking and its author", async () => {
+      const db = verified(ALICE);
+      await assertFails(submit(db, ALICE, BOB, {}, `b1_${BOB}`));
+      await assertFails(submit(db, ALICE, BOB, {}, `b2_${ALICE}`));
+      await assertFails(submit(db, ALICE, BOB, {}, "b1"));
+    });
+
+    test("a review cannot name another author than the one signed in", async () => {
+      await assertFails(submit(verified(ALICE), BOB, ALICE, {}, `b1_${ALICE}`));
+    });
+
+    test("a party cannot review themselves or a stranger", async () => {
+      const db = verified(ALICE);
+      await assertFails(submit(db, ALICE, ALICE));
+      await assertFails(submit(db, ALICE, EVE));
+    });
+
+    test("someone who is not a party cannot review either party", async () => {
+      const db = verified(EVE);
+      await assertFails(submit(db, EVE, BOB));
+      await assertFails(submit(db, EVE, ALICE));
+    });
+
+    test("an unverified, non-EPFL or signed-out user cannot review", async () => {
+      await assertFails(submit(unverified(ALICE), ALICE, BOB));
+      await assertFails(submit(outsider(ALICE), ALICE, BOB));
+      await assertFails(submit(signedOut(), ALICE, BOB));
+    });
+  });
+
+  describe("unfinished bookings", () => {
+    test("a requested booking cannot be reviewed", async () => {
+      await completedBooking({ status: "REQUESTED", lenderReturnConfirmed: false });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a cancelled booking cannot be reviewed", async () => {
+      await completedBooking({ status: "CANCELLED", lenderReturnConfirmed: false });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a confirmed booking without the return flag cannot be reviewed", async () => {
+      // Bookings confirmed before the return flag existed don't have the field at all.
+      const { lenderReturnConfirmed, ...withoutFlag } = completed;
+      await seed("bookings/b1", withoutFlag);
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a confirmed booking whose return is not confirmed cannot be reviewed", async () => {
+      await completedBooking({ lenderReturnConfirmed: false });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a cancelled booking cannot be reviewed even with the return flag set", async () => {
+      await completedBooking({ status: "CANCELLED" });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a booking that does not exist cannot be reviewed", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+  });
+
+  describe("a written review", () => {
+    const REVIEW = `reviews/b1_${ALICE}`;
+    /** Reads the stored review with the rules turned off. */
+    const stored = async () => {
+      let data;
+      await env.withSecurityRulesDisabled(async (context) => {
+        data = (await getDoc(doc(context.firestore(), REVIEW))).data();
+      });
+      return data;
+    };
+
+    beforeEach(async () => {
+      await completedBooking();
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a review cannot be written a second time and the first one stays", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 1, comment: "Changed my mind." }));
+      const data = await stored();
+      assert.equal(data.rating, 4);
+      assert.equal(data.comment, "Worked fine.");
+    });
+
+    test("the author cannot change the rating or the comment", async () => {
+      const db = verified(ALICE);
+      await assertFails(updateDoc(doc(db, REVIEW), { rating: 5 }));
+      await assertFails(updateDoc(doc(db, REVIEW), { comment: "Even better." }));
+    });
+
+    test("the subject cannot change the rating", async () => {
+      await assertFails(updateDoc(doc(verified(BOB), REVIEW), { rating: 5 }));
+    });
+
+    test("neither the author nor the subject can delete a review", async () => {
+      await assertFails(deleteDoc(doc(verified(ALICE), REVIEW)));
+      await assertFails(deleteDoc(doc(verified(BOB), REVIEW)));
+      assert.notEqual(await stored(), undefined);
+    });
+  });
+
+  // Reviews are seeded with a past createdAt, so no test waits for the 7 days to pass.
+  describe("reading", () => {
+    const DAY = 86_400_000;
+    const ALICE_REVIEW = `reviews/b1_${ALICE}`;
+    /** Seeds Alice's review of Bob, written the given number of days ago. */
+    const seedAliceReview = (daysAgo = 0) =>
+      seed(ALICE_REVIEW, review(ALICE, BOB, { createdAt: Timestamp.fromMillis(Date.now() - daysAgo * DAY) }));
+    const seedBobReview = () => seed(`reviews/b1_${BOB}`, review(BOB, ALICE, { createdAt: Timestamp.now() }));
+    const read = (db) => getDoc(doc(db, ALICE_REVIEW));
+
+    test("the author can read their review right away", async () => {
+      await seedAliceReview();
+      await assertSucceeds(read(verified(ALICE)));
+    });
+
+    test("the author can list their reviews, as the app's authorUid query does", async () => {
+      await seedAliceReview();
+      const mine = query(collection(verified(ALICE), "reviews"), where("authorUid", "==", ALICE));
+      const snapshot = await assertSucceeds(getDocs(mine));
+      assert.deepEqual(snapshot.docs.map((d) => d.id), [`b1_${ALICE}`]);
+    });
+
+    test("the subject and a third party cannot read a review before the other side reviews", async () => {
+      await seedAliceReview();
+      await assertFails(read(verified(BOB)));
+      await assertFails(read(verified(EVE)));
+    });
+
+    test("the subject and a third party can read a review once the other side reviewed", async () => {
+      await seedAliceReview();
+      await seedBobReview();
+      await assertSucceeds(read(verified(BOB)));
+      await assertSucceeds(read(verified(EVE)));
+    });
+
+    test("the subject and a third party can read a review 8 days after it was written", async () => {
+      await seedAliceReview(8);
+      await assertSucceeds(read(verified(BOB)));
+      await assertSucceeds(read(verified(EVE)));
+    });
+
+    test("the subject and a third party cannot read a review 6 days after it was written", async () => {
+      await seedAliceReview(6);
+      await assertFails(read(verified(BOB)));
+      await assertFails(read(verified(EVE)));
+    });
+
+    test("an unverified, non-EPFL or signed-out user cannot read even a visible review", async () => {
+      await seedAliceReview(8);
+      await seedBobReview();
+      await assertFails(read(unverified(EVE)));
+      await assertFails(read(outsider(EVE)));
+      await assertFails(read(signedOut()));
+    });
+
+    test("a user cannot list the reviews about them yet, until a profile listing (#40) changes the rule", async () => {
+      // Visible by both conditions, so only the query shape is refused: rules are not filters.
+      await seedAliceReview(8);
+      await seedBobReview();
+      const aboutMe = query(collection(verified(BOB), "reviews"), where("subjectUid", "==", BOB));
+      await assertFails(getDocs(aboutMe));
+    });
   });
 });
 
