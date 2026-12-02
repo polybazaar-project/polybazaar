@@ -107,7 +107,8 @@ service cloud.firestore {
       function validBooking(data) {
         let listing = get(/databases/$(database)/documents/listings/$(data.listingId)).data;
         return data.keys().hasAll(['listingId', 'renterUid', 'lenderUid', 'days', 'status'])
-            && data.keys().hasOnly(['listingId', 'renterUid', 'lenderUid', 'days', 'status', 'agreedCompensation'])
+            && data.keys().hasOnly(['listingId', 'renterUid', 'lenderUid', 'days', 'status', 'agreedCompensation',
+                'paymentMethod', 'agreedPrice'])
             && data.listingId is string && data.listingId.size() > 0
             && data.renterUid == request.auth.uid
             && data.lenderUid is string
@@ -133,8 +134,28 @@ service cloud.firestore {
             // now, so a later change to the listing can't change what a damage claim asks. A
             // service has no refund value, so its booking has none either.
             && ((listing.type == 'ITEM' && data.get('agreedCompensation', null) == listing.refundValue)
-                || (listing.type == 'SERVICE' && !('agreedCompensation' in data)));
+                || (listing.type == 'SERVICE' && !('agreedCompensation' in data)))
+            && validPayment(data, listing);
       }
+
+      // How the renter pays (#557). Cash is the default: a booking without the field, as made
+      // before, is cash. USDC goes through the RentalEscrow contract (contracts/src/RentalEscrow.sol),
+      // and keeps the listing's price as it is now, so the escrow asks what the renter saw. The
+      // escrow's mirror, `payment`, is never written by a user: only the Cloud Functions of #559,
+      // which bypass the rules, write it after reading the chain.
+      function validPayment(data, listing) {
+        return !('payment' in data)
+            && ((data.get('paymentMethod', 'CASH') == 'CASH' && !('agreedPrice' in data))
+                || (data.get('paymentMethod', 'CASH') == 'USDC' && data.get('agreedPrice', null) == listing.price));
+      }
+
+      // Whether a USDC booking's price is in the escrow (RentalEscrow.State.Funded). A cash booking
+      // has nothing to wait for.
+      function isPaidOrCash(data) {
+        return data.get('paymentMethod', 'CASH') != 'USDC'
+            || data.get(['payment', 'state'], '') == 'FUNDED';
+      }
+
 
       // Either party cancels a request, or a confirmed booking before handover. Accepting a
       // request declines the other requests for its days instead, through isDecline().
@@ -145,6 +166,9 @@ service cloud.firestore {
             // cancel the same booking at once, and the second must not fail.
             && (resource.data.status == 'CANCELLED'
                 || (resource.data.status in ['REQUESTED', 'CONFIRMED']
+                    // Money in the escrow would stay locked: the lender refunds it first
+                    // (RentalEscrow.refund), which the mirror shows as REFUNDED (#554).
+                    && resource.data.get(['payment', 'state'], '') != 'FUNDED'
                     && resource.data.get('lenderHandoverConfirmed', false) == false
                     // A finished booking is history. The app stores the days earliest first, so the
                     // last one decides; it must not be before today by server time.
@@ -187,7 +211,8 @@ service cloud.firestore {
       }
 
       function isHandoverOrReturn() {
-        return isConfirmation('lenderHandoverConfirmed', resource.data.lenderUid, true)
+        // A USDC booking is handed over only once paid into the escrow (#557).
+        return isConfirmation('lenderHandoverConfirmed', resource.data.lenderUid, isPaidOrCash(resource.data))
             || isConfirmation('renterHandoverConfirmed', resource.data.renterUid,
                 resource.data.get('lenderHandoverConfirmed', false) == true)
             || isConfirmation('renterReturnConfirmed', resource.data.renterUid,
