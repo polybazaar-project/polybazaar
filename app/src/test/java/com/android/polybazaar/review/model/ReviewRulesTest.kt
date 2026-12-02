@@ -118,6 +118,72 @@ class ReviewRulesTest {
   }
 
   @Test
+  fun canReview_renterSixDaysAfterTheLastDayWithoutReturn_isFalse() {
+    assertFalse(ReviewRules.canReview(unreturned(), RENTER, LAST_DAY.plusDays(6)))
+  }
+
+  @Test
+  fun canReview_renterExactlySevenDaysAfterTheLastDayWithoutReturn_isTrue() {
+    assertTrue(ReviewRules.canReview(unreturned(), RENTER, LAST_DAY.plusDays(7)))
+  }
+
+  @Test
+  fun canReview_renterEightDaysAfterTheLastDayWithoutReturn_isTrue() {
+    assertTrue(ReviewRules.canReview(unreturned(), RENTER, LAST_DAY.plusDays(8)))
+  }
+
+  @Test
+  fun canReview_renterAfterTheDelayWithEveryOtherStepDone_isTrue() {
+    val returnNotified =
+        unreturned()
+            .copy(handoverNotified = true, renterHandoverConfirmed = true, returnNotified = true)
+
+    assertTrue(ReviewRules.canReview(returnNotified, RENTER, LAST_DAY.plusDays(7)))
+  }
+
+  @Test
+  fun canReview_lenderThirtyDaysAfterTheLastDayWithoutReturn_isFalse() {
+    assertFalse(ReviewRules.canReview(unreturned(), LENDER, LAST_DAY.plusDays(30)))
+  }
+
+  @Test
+  fun canReview_strangerThirtyDaysAfterTheLastDayWithoutReturn_isFalse() {
+    assertFalse(ReviewRules.canReview(unreturned(), STRANGER, LAST_DAY.plusDays(30)))
+  }
+
+  @Test
+  fun canReview_renterOfACancelledBookingThirtyDaysAfter_isFalse() {
+    val cancelled = unreturned(BookingStatus.CANCELLED)
+
+    assertFalse(ReviewRules.canReview(cancelled, RENTER, LAST_DAY.plusDays(30)))
+  }
+
+  @Test
+  fun canReview_renterOfADeclinedBookingThirtyDaysAfter_isFalse() {
+    val declined = unreturned(BookingStatus.DECLINED)
+
+    assertFalse(ReviewRules.canReview(declined, RENTER, LAST_DAY.plusDays(30)))
+  }
+
+  @Test
+  fun canReview_partiesOfACompletedBookingThirtyDaysAfter_isTrue() {
+    assertTrue(ReviewRules.canReview(completedBooking, RENTER, LAST_DAY.plusDays(30)))
+    assertTrue(ReviewRules.canReview(completedBooking, LENDER, LAST_DAY.plusDays(30)))
+  }
+
+  @Test
+  fun canReview_nonContiguousDays_countsFromTheLastDay() {
+    val spread = unreturned(days = setOf(LAST_DAY.minusDays(30), LAST_DAY))
+
+    assertFalse(ReviewRules.canReview(spread, RENTER, LAST_DAY.plusDays(6)))
+  }
+
+  @Test
+  fun isReturnOverdue_noDays_isFalse() {
+    assertFalse(ReviewRules.isReturnOverdue(unreturned(days = emptySet()), LAST_DAY.plusDays(30)))
+  }
+
+  @Test
   fun isVisible_counterpartSubmitted_isVisibleRightAfterCreation() {
     assertTrue(ReviewRules.isVisible(review, counterpartSubmitted = true, now = CREATED_AT))
   }
@@ -160,6 +226,9 @@ class ReviewRulesTest {
   private companion object {
     val CREATED_AT: Instant = Instant.parse("2026-11-10T12:00:00Z")
 
+    // The only booked day of the bookings below, unless a test passes others.
+    val LAST_DAY: LocalDate = LocalDate.of(2026, 11, 2)
+
     // The day after the booking: well before its return is overdue.
     val TODAY: LocalDate = LocalDate.of(2026, 11, 3)
 
@@ -169,15 +238,25 @@ class ReviewRulesTest {
 
     val completedBooking = booking(BookingStatus.CONFIRMED, returnConfirmed = true)
 
-    fun booking(status: BookingStatus, returnConfirmed: Boolean) =
+    fun booking(
+        status: BookingStatus,
+        returnConfirmed: Boolean,
+        days: Set<LocalDate> = setOf(LAST_DAY),
+    ) =
         Booking(
             listingId = "listing",
             renterUid = RENTER,
             lenderUid = LENDER,
-            days = setOf(LocalDate.of(2026, 11, 2)),
+            days = days,
             status = status,
             lenderReturnConfirmed = returnConfirmed,
         )
+
+    // A booking whose lender never confirmed the return.
+    fun unreturned(
+        status: BookingStatus = BookingStatus.CONFIRMED,
+        days: Set<LocalDate> = setOf(LAST_DAY),
+    ) = booking(status, returnConfirmed = false, days = days)
 
     val review = review(createdAt = CREATED_AT)
 
