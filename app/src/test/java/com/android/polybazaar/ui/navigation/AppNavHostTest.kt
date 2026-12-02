@@ -11,9 +11,11 @@ import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -29,6 +31,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -37,6 +40,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -45,6 +49,11 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -189,6 +198,9 @@ class AppNavHostTest {
       FilePhotoStorage(ApplicationProvider.getApplicationContext(), FilePhotoStorage.EDIT_FORM)
   private lateinit var navController: NavHostController
 
+  /** The view hosting the app, for the tests that send it window insets. */
+  private lateinit var composeView: View
+
   /** Shows the app, under [lifecycleOwner] when given so a test can pause and resume it. */
   private fun setContent(
       repository: FakeAuthRepository,
@@ -196,6 +208,7 @@ class AppNavHostTest {
   ): AuthViewModel {
     val viewModel = AuthViewModel(repository)
     composeTestRule.setContent {
+      composeView = LocalView.current
       navController = rememberNavController()
       val owner = lifecycleOwner ?: LocalLifecycleOwner.current
       CompositionLocalProvider(
@@ -669,6 +682,54 @@ class AppNavHostTest {
     setContent(FakeAuthRepository(currentUser = null))
 
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  /** Sends [composeView] a navigation bar inset, and a keyboard inset when [keyboard] is set. */
+  private fun sendInsets(navigationBar: Dp, keyboard: Dp? = null) {
+    val px = { dp: Dp -> with(composeTestRule.density) { dp.roundToPx() } }
+    val insets =
+        WindowInsetsCompat.Builder()
+            .setInsets(
+                WindowInsetsCompat.Type.navigationBars(),
+                Insets.of(0, 0, 0, px(navigationBar)),
+            )
+            .setVisible(WindowInsetsCompat.Type.navigationBars(), true)
+    // The keyboard's inset includes the navigation bar it covers, as on a device.
+    keyboard?.let {
+      insets
+          .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px(it)))
+          .setVisible(WindowInsetsCompat.Type.ime(), true)
+    }
+    // Straight to the Compose view: the test activity's window fits system windows, so an inset
+    // sent to it would never reach Compose.
+    composeTestRule.runOnUiThread {
+      ViewCompat.dispatchApplyWindowInsets(composeView, insets.build())
+    }
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  @Config(qualifiers = "w412dp-h924dp")
+  fun signIn_keyboardLeavesTheTaglineInPlaceAboveTheNavigationBar() {
+    // In the real app the keyboard only arrives as an inset: edge-to-edge keeps the window and
+    // the Scaffold full size, so the sign-in page keeps its height and the tagline does not move.
+    setContent(FakeAuthRepository(currentUser = null))
+    val tagline = composeTestRule.onNodeWithText(context.getString(R.string.auth_reassurance))
+    val keyboard = 300.dp
+    sendInsets(navigationBar = 48.dp)
+    val before = tagline.getUnclippedBoundsInRoot()
+
+    sendInsets(navigationBar = 48.dp, keyboard = keyboard)
+
+    assertEquals(before, tagline.getUnclippedBoundsInRoot())
+    // Scrolled to, it ends right on the keyboard: the navigation bar is not counted twice.
+    tagline.performScrollTo()
+    val windowBottom = composeTestRule.onRoot().getUnclippedBoundsInRoot().bottom
+    assertEquals(
+        (windowBottom - keyboard).value,
+        tagline.getUnclippedBoundsInRoot().bottom.value,
+        1f,
+    )
   }
 
   @Test
