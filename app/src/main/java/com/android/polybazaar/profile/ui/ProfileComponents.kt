@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.profile.ui
 
 import android.graphics.ImageDecoder
@@ -26,6 +27,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.polybazaar.R
@@ -75,7 +77,7 @@ internal fun ProfileAvatar(
         painter =
             (decodedSelectedPhoto ?: decodedSavedPhoto)?.let { BitmapPainter(it) }
                 ?: painterResource(R.drawable.default_profile_photo),
-        contentDescription = "Profile photo",
+        contentDescription = stringResource(R.string.profile_photo),
         contentScale = ContentScale.Crop,
         modifier = Modifier.size(size).clip(CircleShape),
     )
