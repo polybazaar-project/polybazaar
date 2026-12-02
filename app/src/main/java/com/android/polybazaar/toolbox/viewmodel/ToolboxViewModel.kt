@@ -11,6 +11,7 @@ import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.listing.model.PendingListing
 import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.withPaused
 import com.android.polybazaar.toolbox.model.ToolboxListingStatus
@@ -23,6 +24,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -31,7 +33,8 @@ import kotlinx.coroutines.launch
  *
  * Only the user's own listings for now; the items they rent will be added once rentals exist.
  *
- * @property listings the signed-in user's listings, in the order the repository returns them.
+ * @property listings the signed-in user's listings: first their drafts not published yet, then the
+ *   others in the order the repository returns them.
  * @property isLoading true while the listings are being loaded.
  * @property error why the last load failed, or null.
  * @property selectedType the type the listings are filtered by, or null to show them all.
@@ -44,6 +47,8 @@ import kotlinx.coroutines.launch
  * @property neverSynced true when the last load answered from the cache but the listings never
  *   loaded from the server on this device: the cache may then hold only some of them, so none are
  *   shown.
+ * @property draftIds the ids of the [listings] that are drafts created offline, not published yet.
+ * @property waitingToSync the ids of the [listings] created or changed offline and not saved yet.
  */
 data class ToolboxUiState(
     val listings: List<Listing> = emptyList(),
@@ -54,6 +59,8 @@ data class ToolboxUiState(
     val lastSyncedAt: Instant? = null,
     val isFromCache: Boolean = false,
     val neverSynced: Boolean = false,
+    val draftIds: Set<String> = emptySet(),
+    val waitingToSync: Set<String> = emptySet(),
 ) {
   /** Whether to say when the listings last loaded: they may be out of date. */
   val showsLastUpdated: Boolean
@@ -61,10 +68,12 @@ data class ToolboxUiState(
 
   /**
    * The status of [listing] on [today], or null when it depends on [bookings] that are not loaded:
-   * a paused listing is known to be paused without them.
+   * a paused listing is known to be paused without them. A draft has no status: it is not
+   * published.
    */
   fun statusOf(listing: Listing, today: LocalDate): ToolboxListingStatus? =
       when {
+        listing.listingId in draftIds -> null
         listing.isPaused -> ToolboxListingStatus.Paused
         bookings == null -> null
         else -> toolboxListingStatus(listing, bookings, today)
@@ -79,8 +88,10 @@ data class ToolboxUiState(
  * Loads the signed-in user's listings for the Toolbox, with the bookings that give their status.
  *
  * @param uid the signed-in user, whose last load from the server [syncLog] records.
- * @param pendingChanges the user's changes made offline and not saved yet. A pending edit, pause or
- *   resume is shown on its listing; a pending delete is not shown yet (#42).
+ * @param pendingChanges the changes made offline and not saved yet. The user's pending edit, pause
+ *   or resume is shown on its listing, and a listing they deleted is hidden.
+ * @param pendingDrafts the listings created offline and not published yet; the user's are listed
+ *   first.
  * @param now the current time, recorded when the listings load from the server.
  */
 class ToolboxViewModel(
@@ -90,6 +101,7 @@ class ToolboxViewModel(
     private val syncLog: ToolboxSyncLog,
     private val pendingChanges: StateFlow<List<PendingListingChange>> =
         MutableStateFlow(emptyList()),
+    private val pendingDrafts: StateFlow<List<PendingListing>> = MutableStateFlow(emptyList()),
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
 
@@ -97,24 +109,42 @@ class ToolboxViewModel(
   private val _uiState = MutableStateFlow(ToolboxUiState(lastSyncedAt = syncLog.lastSyncedAt(uid)))
   val uiState: StateFlow<ToolboxUiState> = _uiState.asStateFlow()
 
-  /** The listings as last loaded, before [pendingChanges] are shown on them. */
+  /** The listings as last loaded, before [pendingDrafts] and [pendingChanges] are shown on them. */
   private var loadedListings: List<Listing> = emptyList()
 
-  /** Set when a change was saved during a load, which may have read its listing before it. */
+  /**
+   * Set when a draft or change left the queue during a load, which may have read before it was
+   * saved: that load's listings are then dropped for the reload that follows.
+   */
   private var reloadAfterLoad = false
+
+  /** The user's drafts and changes still waiting in the queue, as last collected. */
+  private var drafts = emptyList<PendingListing>()
+  private var changes = emptyList<PendingListingChange>()
 
   init {
     loadListings()
     viewModelScope.launch {
-      var previous = emptyList<PendingListingChange>()
-      pendingChanges.collect { changes ->
-        _uiState.update { it.copy(listings = loadedListings.withChanges(changes)) }
-        // Saved or dropped: the listing as Firestore now has it replaces the one shown.
-        if (previous.any { old -> changes.none { it.listingId == old.listingId } }) {
-          if (_uiState.value.isLoading) reloadAfterLoad = true else loadListings()
-        }
-        previous = changes
-      }
+      combine(pendingDrafts, pendingChanges) { allDrafts, allChanges ->
+            allDrafts.filter { it.ownerUid == uid } to allChanges.filter { it.ownerUid == uid }
+          }
+          .collect { (newDrafts, newChanges) ->
+            // Only the sync removes a draft, once published, and a delete, once saved or the
+            // listing gone: until the reload, the listings are shown as Firestore now has them.
+            val published = drafts.filter { old -> newDrafts.none { it.id == old.id } }
+            val left = changes.filter { old -> newChanges.none { it.listingId == old.listingId } }
+            val gone =
+                published.map { it.id }.toSet() + left.filter { it.isDeleted }.map { it.listingId }
+            loadedListings =
+                published.map { it.shown() } + loadedListings.filter { it.listingId !in gone }
+            drafts = newDrafts
+            changes = newChanges
+            _uiState.update { it.withPending() }
+            // Saved or dropped: the listing as Firestore now has it replaces the one shown.
+            if (published.isNotEmpty() || left.isNotEmpty()) {
+              if (_uiState.value.isLoading) reloadAfterLoad = true else loadListings()
+            }
+          }
     }
   }
 
@@ -147,14 +177,15 @@ class ToolboxViewModel(
                   if (fetched.isFromCache) syncLog.lastSyncedAt(uid)
                   else now().also { syncLog.recordSync(uid, it) }
               val neverSynced = lastSyncedAt == null
-              loadedListings = if (neverSynced) emptyList() else fetched.value
+              // Read maybe before a draft or delete was saved: the reload that follows replaces it.
+              if (!reloadAfterLoad) loadedListings = if (neverSynced) emptyList() else fetched.value
               _uiState.update {
                 it.copy(
-                    listings = loadedListings.withChanges(pendingChanges.value),
-                    lastSyncedAt = lastSyncedAt,
-                    isFromCache = fetched.isFromCache,
-                    neverSynced = neverSynced,
-                )
+                        lastSyncedAt = lastSyncedAt,
+                        isFromCache = fetched.isFromCache,
+                        neverSynced = neverSynced,
+                    )
+                    .withPending()
               }
             }
             .onFailure { exception ->
@@ -173,6 +204,28 @@ class ToolboxViewModel(
         loadListings()
       }
     }
+  }
+
+  /** This draft as a listing under the id it will be published with, without its local photos. */
+  private fun PendingListing.shown(): Listing =
+      listing.saved(id, listing.imagePaths, uid, listing.isPaused)
+
+  /**
+   * This state showing the [loadedListings] with the user's [drafts] first, shown from the device
+   * even when the listings never loaded from the server, and their [changes]: a deleted listing is
+   * hidden at once.
+   */
+  private fun ToolboxUiState.withPending(): ToolboxUiState {
+    val draftIds = drafts.map { it.id }.toSet()
+    // A draft just published stays queued until the sync removes it: shown once, as the draft.
+    val hidden = draftIds + changes.filter { it.isDeleted }.map { it.listingId }
+    return copy(
+        listings =
+            drafts.map { it.shown() } +
+                loadedListings.filter { it.listingId !in hidden }.withChanges(changes),
+        draftIds = draftIds,
+        waitingToSync = draftIds + changes.filterNot { it.isDeleted }.map { it.listingId },
+    )
   }
 
   /**
