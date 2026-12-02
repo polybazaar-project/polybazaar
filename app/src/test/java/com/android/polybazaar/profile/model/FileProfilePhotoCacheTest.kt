@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -76,6 +77,17 @@ class FileProfilePhotoCacheTest {
   @Test
   fun read_withAFolderInThePlaceOfThePhoto_isNull() = runTest {
     File(directory, "user-1.jpg").mkdirs()
+
+    assertNull(cache.read("user-1"))
+  }
+
+  @Test
+  fun read_withAnUnreadablePhoto_isNull() = runTest {
+    cache.write("user-1", byteArrayOf(1, 2, 3))
+    val photo = File(directory, "user-1.jpg")
+    photo.setReadable(false)
+    // Windows, or a root user, can still read it.
+    assumeFalse(photo.canRead())
 
     assertNull(cache.read("user-1"))
   }

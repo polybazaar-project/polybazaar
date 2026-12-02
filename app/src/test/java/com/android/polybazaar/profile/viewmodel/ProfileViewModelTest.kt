@@ -278,6 +278,25 @@ class ProfileViewModelTest {
   }
 
   @Test
+  fun observeProfile_again_afterTheObservationFailed_keepsTheShownPhotoOverTheKeptOne() = runTest {
+    val failure = CompletableDeferred<Unit>()
+    repository.observationFlow = flow {
+      emit(profile)
+      failure.await()
+      throw IllegalStateException("Profile unavailable")
+    }
+    observeWithoutEmitting()
+    failure.complete(Unit)
+    testDispatcher.scheduler.runCurrent()
+    photoCache.photos[profile.uid] = byteArrayOf(7, 7)
+    repository.observationFlow = neverEmits()
+
+    observeWithoutEmitting()
+
+    assertSame(repository.photo, viewModel.uiState.value.photo)
+  }
+
+  @Test
   fun reloadPhoto_showsThePhotoThatReplacedTheOldOne() = runTest {
     // A new photo overwrites the same path, so the document is unchanged and only this picks it up.
     observe()
