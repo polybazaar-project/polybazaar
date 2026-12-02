@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -241,11 +242,11 @@ class WriteReviewScreenTest {
   }
 
   @Test
-  fun withFourStars_theFirstFourAreSelected_andTheWordIsVeryGood() {
+  fun withFourStars_onlyTheFourthIsSelected_andTheWordIsVeryGood() {
     setContent(loaded.copy(rating = 4))
 
-    (1..4).forEach { star(it).assertIsSelected() }
-    star(5).assertIsNotSelected()
+    star(4).assertIsSelected()
+    listOf(1, 2, 3, 5).forEach { star(it).assertIsNotSelected() }
     node(WriteReviewScreenTags.RATING_LABEL)
         .assertTextEquals(context.getString(R.string.review_rating_very_good))
   }
@@ -371,13 +372,28 @@ class WriteReviewScreenTest {
     )
 
     node(WriteReviewScreenTags.SEND_ERROR)
-        .assertTextEquals(context.getString(R.string.review_send_error))
+        .assertTextEquals(
+            context.getString(R.string.review_send_error, context.getString(R.string.error_network))
+        )
     node(WriteReviewScreenTags.COMMENT_FIELD).assertTextContains("Great drill")
-    (1..4).forEach { star(it).assertIsSelected() }
+    star(4).assertIsSelected()
     node(WriteReviewScreenTags.SEND_BUTTON)
         .assertTextEquals(context.getString(R.string.review_try_again))
         .performClick()
     assertEquals(1, sends)
+  }
+
+  @Test
+  fun aRefusedSend_saysWhy_insteadOfAskingToTryAgain() {
+    setContent(loaded.copy(rating = 4, sendError = AppError.PERMISSION_DENIED))
+
+    node(WriteReviewScreenTags.SEND_ERROR)
+        .assertTextEquals(
+            context.getString(
+                R.string.review_send_error,
+                context.getString(R.string.error_permission_denied),
+            )
+        )
   }
 
   @Test
@@ -461,7 +477,7 @@ class WriteReviewScreenTest {
   // TalkBack
 
   @Test
-  fun eachStar_isReadAsItsValueOutOfFive_asAButton() {
+  fun eachStar_isReadAsItsValueOutOfFive_asAChoiceInOneGroup() {
     setContent(loaded)
 
     for (value in ReviewRules.MIN_RATING..ReviewRules.MAX_RATING) {
@@ -474,7 +490,8 @@ class WriteReviewScreenTest {
                   ReviewRules.MAX_RATING,
               )
           )
-          .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+          .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+          .assert(hasParent(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)))
     }
   }
 

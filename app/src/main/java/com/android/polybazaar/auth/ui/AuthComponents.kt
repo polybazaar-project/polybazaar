@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Sonnet 5.5)
 // Co-authored-by: Copilot (Auto)
+// Co-authored-by: Copilot (GPT-6 Luna)
 package com.android.polybazaar.auth.ui
 
 import androidx.annotation.DrawableRes
@@ -59,6 +60,7 @@ internal object AuthColors {
   val Wordmark = Color(0xFFB05A2E)
   val TextSecondary = Color(0xFF70756D)
   val Danger = Color(0xFFA63D2B)
+  val OfflineBanner = Color(0xFFBD1D20)
 }
 
 /** The rounded, outlined card holding an auth form. */

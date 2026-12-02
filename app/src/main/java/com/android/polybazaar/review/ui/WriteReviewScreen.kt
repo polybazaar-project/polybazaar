@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -374,14 +375,16 @@ private fun RatingSection(
             if (isSent) R.string.review_rating_label_sent else R.string.review_rating_label
         )
     )
+    // One group of choices, so TalkBack reads "4 of 5" and only the chosen star as selected.
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
       for (value in ReviewRules.MIN_RATING..ReviewRules.MAX_RATING) {
         Star(
             value = value,
-            selected = value <= rating,
+            filled = value <= rating,
+            selected = value == rating,
             enabled = enabled,
             onClick = { onRatingChange(value) },
         )
@@ -401,11 +404,17 @@ private fun RatingSection(
 }
 
 /**
- * The star giving [value] stars: a 48dp touch target, filled when [selected]. TalkBack reads "4 out
- * of 5 stars" and whether it is selected.
+ * The star giving [value] stars: a 48dp touch target, filled up to the rating and [selected] only
+ * when it is the rating, so TalkBack reads "4 out of 5 stars, selected" for that star alone.
  */
 @Composable
-private fun Star(value: Int, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun Star(
+    value: Int,
+    filled: Boolean,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
   val description =
       pluralStringResource(
           R.plurals.review_star,
@@ -419,7 +428,7 @@ private fun Star(value: Int, selected: Boolean, enabled: Boolean, onClick: () ->
               .selectable(
                   selected = selected,
                   enabled = enabled,
-                  role = Role.Button,
+                  role = Role.RadioButton,
                   onClick = onClick,
               )
               .semantics { contentDescription = description }
@@ -429,7 +438,7 @@ private fun Star(value: Int, selected: Boolean, enabled: Boolean, onClick: () ->
     Icon(
         painter = painterResource(R.drawable.ic_star),
         contentDescription = null,
-        tint = if (selected) AuthColors.Accent else AuthColors.Outline,
+        tint = if (filled) AuthColors.Accent else AuthColors.Outline,
         modifier = Modifier.size(32.dp),
     )
   }
@@ -544,10 +553,12 @@ private fun Footer(state: WriteReviewUiState, onSend: () -> Unit) {
       )
       return@Column
     }
-    val sendFailed = state.sendError != null
-    if (sendFailed) {
+    val sendError = state.sendError
+    val sendFailed = sendError != null
+    if (sendError != null) {
+      // Why it failed, so a refusal that retrying can't fix doesn't read as "try again".
       Text(
-          text = stringResource(R.string.review_send_error),
+          text = stringResource(R.string.review_send_error, sendError.message()),
           color = AuthColors.Danger,
           fontSize = 13.sp,
           lineHeight = 18.sp,
