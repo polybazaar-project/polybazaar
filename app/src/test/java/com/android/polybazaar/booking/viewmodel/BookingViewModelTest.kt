@@ -922,6 +922,18 @@ class BookingViewModelTest {
       )
 
   @Test
+  fun observeRenterBookings_beforeTheReviewedBookingIdsArrive_doesNotKnowThem() = runTest {
+    val viewModel = reviewingViewModel(FakeReviewRepository())
+
+    viewModel.observeRenterBookings()
+
+    assertNull(viewModel.uiState.value.reviewedBookingIds)
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(emptySet<String>(), viewModel.uiState.value.reviewedBookingIds)
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
   fun observeRenterBookings_followsTheReviewedBookingIds_includingALateRejection() = runTest {
     val reviews = FakeReviewRepository()
     val viewModel = reviewingViewModel(reviews)
@@ -941,7 +953,7 @@ class BookingViewModelTest {
   }
 
   @Test
-  fun observeRenterBookings_withoutAReviewRepository_hasNoReviewedBooking() = runTest {
+  fun observeRenterBookings_withoutAReviewRepository_neverKnowsTheReviewedBookings() = runTest {
     repository.renterBookings = listOf(completed)
     val viewModel = BookingViewModel(repository)
 
@@ -949,7 +961,7 @@ class BookingViewModelTest {
     testDispatcher.scheduler.runCurrent()
 
     assertEquals(listOf(completed), viewModel.uiState.value.bookings)
-    assertEquals(emptySet<String>(), viewModel.uiState.value.reviewedBookingIds)
+    assertNull(viewModel.uiState.value.reviewedBookingIds)
     viewModel.stopObservingBookings()
   }
 
@@ -962,7 +974,8 @@ class BookingViewModelTest {
     testDispatcher.scheduler.runCurrent()
 
     assertEquals(listOf(completed), viewModel.uiState.value.bookings)
-    assertEquals(emptySet<String>(), viewModel.uiState.value.reviewedBookingIds)
+    // Never read, so still unknown: the list offers no "Rate lender".
+    assertNull(viewModel.uiState.value.reviewedBookingIds)
     assertNull(viewModel.uiState.value.error)
     assertNull(viewModel.uiState.value.observationError)
 
@@ -1033,7 +1046,7 @@ class BookingViewModelTest {
     testDispatcher.scheduler.runCurrent()
 
     assertEquals(listOf(completed), viewModel.uiState.value.bookings)
-    assertEquals(emptySet<String>(), viewModel.uiState.value.reviewedBookingIds)
+    assertNull(viewModel.uiState.value.reviewedBookingIds)
     viewModel.stopObservingBookings()
   }
 }
