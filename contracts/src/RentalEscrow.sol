@@ -108,8 +108,10 @@ contract RentalEscrow {
 
     /// @notice The admin settles a dispute: pays the lender if [payLender], else the renter.
     /// The app only calls it on a disagreement or 3 days after the rental (#554).
-    /// @custom:app Called by an admin with functions/scripts/resolve-dispute.js after the dispute
-    /// notification of #561; mirrored as RELEASED or REFUNDED like the parties' calls.
+    /// @custom:app A dispute is the renter's `renterRefundRequested` with the lender's
+    /// `lenderSatisfied` on the booking (Booking.isDisputed, firestore.rules isEscrowAnswer, #560);
+    /// those two answers stay off-chain. Called by an admin with functions/scripts/resolve-dispute.js
+    /// after the notification of #561; mirrored as RELEASED or REFUNDED like the parties' calls.
     function resolve(bytes32 bookingId, bool payLender) external {
         if (msg.sender != admin) revert NotAdmin();
         _settle(bookingId, _funded(bookingId), payLender);

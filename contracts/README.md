@@ -29,6 +29,7 @@ Where each part of the contract lives in the app, so a payment can be followed f
 | Funded escrow | `isPaidOrCash` (no handover before payment) and `isCancel` (no cancel while funded) in `firestore.rules` | #557 |
 | `release` / `Released` | Renter's "Satisfied" | #560 |
 | `refund` / `Refunded` | Lender's "Refund" | #560 |
+| Answers that move no money | `renterRefundRequested` (renter's "Refund") and `lenderSatisfied` (lender's "Satisfied") on the booking, `isEscrowAnswer` in `firestore.rules`, `Booking.isDisputed` when both are set | #560 |
 | `resolve` | Admin notification and `functions/scripts/resolve-dispute.js` | #561 |
 
 ## Build and test
