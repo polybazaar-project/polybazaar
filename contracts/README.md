@@ -30,7 +30,8 @@ Where each part of the contract lives in the app, so a payment can be followed f
 | `release` / `Released` | Renter's "Satisfied" | #560 |
 | `refund` / `Refunded` | Lender's "Refund" | #560 |
 | Answers that move no money | `renterRefundRequested` (renter's "Refund") and `lenderSatisfied` (lender's "Satisfied") on the booking, `isEscrowAnswer` in `firestore.rules`, `Booking.isDisputed` when both are set | #560 |
-| `resolve` | Admin notification and `functions/scripts/resolve-dispute.js` | #561 |
+| `admin` | The admin's wallet key, used only by `functions/scripts/resolve-dispute.js` (`ADMIN_PRIVATE_KEY`, never committed). The people notified are `admins/{uid}` in Firestore, added with `functions/scripts/add-admin.js` | #561 |
+| `resolve` | `notifyDispute` (on a dispute) and `checkEscrowDeadlines` (daily, 3 days after the rental) in `functions/src/adminNotify.js` notify the admins; `functions/scripts/resolve-dispute.js` calls `resolve` and then mirrors the result | #561 |
 
 ## Build and test
 
