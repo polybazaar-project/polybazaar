@@ -27,7 +27,8 @@ class PushNotifierTest {
       context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
   private var signedIn: String? = LENDER
-  private val notifier = PushNotifier(context) { signedIn }
+  private var openConversation: String? = null
+  private val notifier = PushNotifier(context, { signedIn }, { openConversation })
 
   private val message =
       PushNotification.Message(LENDER, "listing-1", RENTER, "Alice", "Drill", "Is it still free?")
@@ -178,15 +179,86 @@ class PushNotifierTest {
   }
 
   @Test
-  fun aTap_opensTheAppAsTheLauncherDoes_andDismissesTheNotification() {
+  fun aTap_opensMainActivityWithItsTarget_andDismissesTheNotification() {
     notifier.show(message)
 
     val posted = posted(message.tag)
     val intent = shadowOf(posted.contentIntent).savedIntent
     assertEquals(MainActivity::class.java.name, intent.component?.className)
-    assertEquals(Intent.ACTION_MAIN, intent.action)
-    assertTrue(intent.hasCategory(Intent.CATEGORY_LAUNCHER))
+    assertEquals(
+        NotificationTap(LENDER, NotificationTarget.Conversation("listing-1", RENTER)),
+        NotificationTap.from(intent),
+    )
+    // Reuses a running MainActivity, even under the camera, instead of opening a second one.
+    val reuse =
+        Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+    assertEquals(reuse, intent.flags and reuse)
     assertTrue(posted.flags and Notification.FLAG_AUTO_CANCEL != 0)
+  }
+
+  @Test
+  fun tapsOfTwoNotifications_keepTheirOwnTargets() {
+    notifier.show(message)
+    notifier.show(cancelled(recipient = LENDER, wasRequest = false))
+
+    assertEquals(
+        listOf(
+            NotificationTarget.Conversation("listing-1", RENTER),
+            NotificationTarget.ReceivedRequests("listing-1"),
+        ),
+        listOf(message.tag, "booking:$BOOKING").map {
+          NotificationTap.from(shadowOf(posted(it).contentIntent).savedIntent)?.target
+        },
+    )
+  }
+
+  @Test
+  fun aMessage_forTheOpenConversation_isNotPosted_butOneForAnotherIs() {
+    openConversation = "listing-1_renter-1"
+
+    notifier.show(message)
+    assertTrue(manager.activeNotifications.isEmpty())
+
+    notifier.show(message.copy(renterUid = "renter-2"))
+    assertEquals(1, manager.activeNotifications.size)
+  }
+
+  @Test
+  fun aBookingUpdate_isPostedWhileItsConversationIsOpen() {
+    openConversation = "listing-1_renter-1"
+
+    notifier.show(cancelled(recipient = LENDER, wasRequest = false))
+
+    assertEquals(1, manager.activeNotifications.size)
+  }
+
+  @Test
+  fun cancelConversation_removesOnlyThatConversationsNotification() {
+    notifier.show(message)
+    notifier.show(message.copy(renterUid = "renter-2"))
+    notifier.show(cancelled(recipient = LENDER, wasRequest = false))
+
+    PushNotifier.cancelConversation(context, "listing-1_renter-1")
+
+    assertEquals(
+        setOf("message:listing-1_renter-2", "booking:$BOOKING"),
+        manager.activeNotifications.map { it.tag }.toSet(),
+    )
+  }
+
+  @Test
+  fun cancelAllBut_keepsOnlyThatUsersNotifications_orNoneForNobody() {
+    notifier.show(message)
+    signedIn = RENTER
+    notifier.show(PushNotification.BookingConfirmed(RENTER, BOOKING, "listing-1", "Drill"))
+
+    PushNotifier.cancelAllBut(context, RENTER)
+    assertEquals(listOf("booking:$BOOKING"), manager.activeNotifications.map { it.tag })
+
+    PushNotifier.cancelAllBut(context, null)
+    assertTrue(manager.activeNotifications.isEmpty())
   }
 
   @Test

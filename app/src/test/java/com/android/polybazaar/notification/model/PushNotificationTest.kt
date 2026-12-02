@@ -152,4 +152,22 @@ class PushNotificationTest {
     assertNull(PushNotification.parse(cancelled + ("wasRequest" to "yes")))
     assertNull(PushNotification.parse(cancelled + ("wasRequest" to "")))
   }
+
+  @Test
+  fun eachType_opensItsScreen() {
+    assertEquals(
+        listOf(
+            NotificationTarget.Conversation("listing-1", "renter-1"),
+            NotificationTarget.ReceivedRequests("listing-1"),
+            NotificationTarget.RenterBookings,
+            NotificationTarget.RenterBookings,
+            NotificationTarget.ReceivedRequests("listing-1"),
+        ),
+        all.map { PushNotification.parse(it)?.target },
+    )
+    assertEquals(
+        NotificationTarget.RenterBookings,
+        PushNotification.parse(cancelled + ("recipientUid" to "renter-1"))?.target,
+    )
+  }
 }
