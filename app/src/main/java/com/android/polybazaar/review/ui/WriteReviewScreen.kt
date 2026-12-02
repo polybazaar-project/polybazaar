@@ -799,7 +799,7 @@ private val PreviewBooking =
 /** The loaded booking, nothing chosen yet. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewEmptyPreview() {
+internal fun WriteReviewEmptyPreview() {
   WriteReviewContent(
       state =
           WriteReviewUiState(
@@ -830,42 +830,42 @@ private val PreviewFilled =
 /** Four stars and a comment: "Send review" is enabled. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewFilledPreview() {
+internal fun WriteReviewFilledPreview() {
   WriteReviewContent(state = PreviewFilled)
 }
 
 /** A comment of 512 characters: the counter and the limit in red, "Send review" disabled. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewTooLongPreview() {
+internal fun WriteReviewTooLongPreview() {
   WriteReviewContent(state = PreviewFilled.copy(comment = PreviewComment.repeat(5).take(512)))
 }
 
 /** While sending: the inputs disabled, the button with a spinner. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewSendingPreview() {
+internal fun WriteReviewSendingPreview() {
   WriteReviewContent(state = PreviewFilled.copy(isSending = true))
 }
 
 /** After a failed send: the reason in red and "Try again". */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewErrorPreview() {
+internal fun WriteReviewErrorPreview() {
   WriteReviewContent(state = PreviewFilled.copy(sendError = AppError.NETWORK))
 }
 
 /** Once sent: read-only, the confirmation card, no button. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewSentPreview() {
+internal fun WriteReviewSentPreview() {
   WriteReviewContent(state = PreviewFilled.copy(isSent = true))
 }
 
 /** The lender reviewing the renter, whose name is not loaded yet: "Rate renter". */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewLenderPreview() {
+internal fun WriteReviewLenderPreview() {
   WriteReviewContent(
       state =
           WriteReviewUiState(

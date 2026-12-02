@@ -537,6 +537,61 @@ class WriteReviewScreenTest {
         .assertTextEquals(context.getString(R.string.review_title, "Rita"))
   }
 
+  // Previews
+
+  @Test
+  fun emptyPreview_ratesJamesByName() {
+    composeTestRule.setContent { WriteReviewEmptyPreview() }
+
+    node(WriteReviewScreenTags.TITLE)
+        .assertTextEquals(context.getString(R.string.review_title, "James Richard"))
+  }
+
+  @Test
+  fun filledPreview_enablesSendReview() {
+    composeTestRule.setContent { WriteReviewFilledPreview() }
+
+    node(WriteReviewScreenTags.SEND_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun tooLongPreview_disablesSendReview() {
+    composeTestRule.setContent { WriteReviewTooLongPreview() }
+
+    node(WriteReviewScreenTags.COMMENT_TOO_LONG).assertExists()
+    node(WriteReviewScreenTags.SEND_BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
+  fun sendingPreview_showsTheSpinner() {
+    composeTestRule.setContent { WriteReviewSendingPreview() }
+
+    node(WriteReviewScreenTags.SENDING_INDICATOR).assertExists()
+  }
+
+  @Test
+  fun errorPreview_showsTheSendError() {
+    composeTestRule.setContent { WriteReviewErrorPreview() }
+
+    node(WriteReviewScreenTags.SEND_ERROR).assertExists()
+  }
+
+  @Test
+  fun sentPreview_showsTheSentCard_andNoButton() {
+    composeTestRule.setContent { WriteReviewSentPreview() }
+
+    node(WriteReviewScreenTags.SENT_CARD).assertExists()
+    node(WriteReviewScreenTags.SEND_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
+  fun lenderPreview_saysRateRenter() {
+    composeTestRule.setContent { WriteReviewLenderPreview() }
+
+    node(WriteReviewScreenTags.TITLE)
+        .assertTextEquals(context.getString(R.string.review_rate_renter))
+  }
+
   // TalkBack
 
   @Test
