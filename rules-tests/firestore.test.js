@@ -1390,6 +1390,75 @@ describe("reviews", () => {
     });
   });
 
+  describe("after 7 days without the return", () => {
+    /** The server's UTC day, as the rules get it from request.time. */
+    const today = () => Math.floor(Date.now() / 86_400_000);
+    /** Booking b1, confirmed, whose last day was [daysAgo] days ago and whose return was never confirmed. */
+    const unreturnedBooking = (daysAgo, overrides = {}) =>
+      completedBooking({ lenderReturnConfirmed: false, days: [today() - daysAgo], ...overrides });
+
+    test("the renter can review when the last day was 7 days ago", async () => {
+      await unreturnedBooking(7);
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the renter can review when the last day was 8 days ago", async () => {
+      await unreturnedBooking(8);
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the renter cannot review when the last day was 6 days ago", async () => {
+      await unreturnedBooking(6);
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the renter can review a booking without the return flag after 7 days", async () => {
+      // Bookings confirmed before the return flag existed don't have the field at all.
+      const { lenderReturnConfirmed, ...withoutFlag } = completed;
+      await seed("bookings/b1", { ...withoutFlag, days: [today() - 7] });
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the lender cannot review when the last day was 30 days ago", async () => {
+      await unreturnedBooking(30);
+      await assertFails(submit(verified(BOB), BOB, ALICE));
+    });
+
+    test("a cancelled booking cannot be reviewed 30 days after its last day", async () => {
+      await unreturnedBooking(30, { status: "CANCELLED" });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a declined booking cannot be reviewed 30 days after its last day", async () => {
+      await unreturnedBooking(30, { status: "DECLINED" });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the delay counts from the last of days that don't follow each other", async () => {
+      // Stored earliest first, as FirebaseBookingRepository writes them.
+      await unreturnedBooking(3, { days: [today() - 30, today() - 3] });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the renter still cannot review themselves or a stranger", async () => {
+      await unreturnedBooking(7);
+      const db = verified(ALICE);
+      await assertFails(submit(db, ALICE, ALICE));
+      await assertFails(submit(db, ALICE, EVE));
+    });
+
+    test("someone who is not a party still cannot review", async () => {
+      await unreturnedBooking(7);
+      await assertFails(submit(verified(EVE), EVE, BOB));
+    });
+
+    test("the renter's review still needs a rating from 1 to 5", async () => {
+      await unreturnedBooking(7);
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 0 }));
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 6 }));
+    });
+  });
+
   describe("a written review", () => {
     const REVIEW = `reviews/b1_${ALICE}`;
     /** Reads the stored review with the rules turned off. */
