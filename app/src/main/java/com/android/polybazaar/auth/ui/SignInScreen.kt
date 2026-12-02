@@ -5,13 +5,21 @@ package com.android.polybazaar.auth.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -85,14 +93,23 @@ fun SignInContent(
   var password by rememberSaveable { mutableStateOf("") }
   val canSubmit = !uiState.isLoading && email.isNotBlank() && password.isNotEmpty()
 
-  Box(
+  BoxWithConstraints(
       modifier =
           Modifier.fillMaxSize()
               .background(AuthColors.Background)
-              .safeDrawingPadding()
+              .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
               .testTag(SignInScreenTags.SCREEN)
   ) {
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    // At least screen-high, so the reassurance sits at the bottom on tall screens and scrolls
+    // below the card on short ones instead of covering it. The height ignores the keyboard, so
+    // the reassurance stays put under it; only the scroll viewport shrinks for the keyboard.
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+    ) {
       Row(
           modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 18.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -163,12 +180,13 @@ fun SignInContent(
           )
         }
       }
+      Spacer(modifier = Modifier.weight(1f))
+      CommunityReassurance(
+          modifier =
+              Modifier.align(Alignment.CenterHorizontally)
+                  .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
+      )
     }
-    CommunityReassurance(
-        modifier =
-            Modifier.align(Alignment.BottomCenter)
-                .padding(start = 34.dp, end = 34.dp, bottom = 105.dp)
-    )
   }
 }
 
