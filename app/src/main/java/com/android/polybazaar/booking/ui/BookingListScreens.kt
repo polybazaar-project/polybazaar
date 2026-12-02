@@ -265,8 +265,8 @@ private fun ErrorRow(
  * handover and return step with the action that is [party]'s turn. A confirmation recovered as
  * failed after the app closed can be dismissed with [onDismissConfirmation]. Cancel is disabled
  * unless [cancelEnabled]. For the renter, a booking they may review on [utcToday] (the UTC day of
- * [ReviewRules.canReview]) offers "Rate lender" ([onRateLender] with its id) until it is in
- * [BookingUiState.reviewedBookingIds].
+ * [ReviewRules.canReview]) offers "Rate lender" ([onRateLender] with its id) once
+ * [BookingUiState.reviewedBookingIds] is known and does not hold it.
  */
 @Composable
 internal fun BookingCard(
@@ -301,7 +301,7 @@ internal fun BookingCard(
       onCancel = { onCancel(booking.id) },
       onConfirm = { action -> onConfirm(booking.id, action) },
       onDismissConfirmation = { onDismissConfirmation(booking.id) },
-      reviewed = booking.id in uiState.reviewedBookingIds,
+      reviewed = uiState.reviewedBookingIds?.let { booking.id in it },
       renterCanReview = ReviewRules.canReview(booking, booking.renterUid, utcToday),
       onRateLender = { onRateLender(booking.id) },
       modifier = modifier,
@@ -325,7 +325,7 @@ private fun BookingRow(
     onCancel: () -> Unit,
     onConfirm: (ConfirmationAction) -> Unit,
     onDismissConfirmation: () -> Unit,
-    reviewed: Boolean,
+    reviewed: Boolean?,
     renterCanReview: Boolean,
     onRateLender: () -> Unit,
     modifier: Modifier = Modifier,
@@ -426,7 +426,7 @@ private fun ConfirmationContent(
     isLoadingBookings: Boolean,
     failure: ConfirmationFailure?,
     onConfirm: (ConfirmationAction) -> Unit,
-    reviewed: Boolean,
+    reviewed: Boolean?,
     renterCanReview: Boolean,
     onRateLender: () -> Unit,
 ) {
@@ -562,12 +562,13 @@ private fun ConfirmationContent(
 }
 
 /**
- * Under a booking the renter may review: "Review sent" once [reviewed], else "Rate lender" (calling
- * [onRateLender]) while [showRateLender].
+ * Under a booking the renter may review: "Review sent" once [reviewed], "Rate lender" (calling
+ * [onRateLender]) when known not to be and while [showRateLender], and nothing while [reviewed] is
+ * unknown (null).
  */
 @Composable
-private fun ReviewEntry(reviewed: Boolean, showRateLender: Boolean, onRateLender: () -> Unit) {
-  if (reviewed) {
+private fun ReviewEntry(reviewed: Boolean?, showRateLender: Boolean, onRateLender: () -> Unit) {
+  if (reviewed == true) {
     // Merged, so TalkBack reads "Review sent" and its help as one sentence.
     Row(
         modifier =
@@ -598,7 +599,7 @@ private fun ReviewEntry(reviewed: Boolean, showRateLender: Boolean, onRateLender
         )
       }
     }
-  } else if (showRateLender) {
+  } else if (reviewed == false && showRateLender) {
     Button(
         onClick = onRateLender,
         colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Accent),
