@@ -38,6 +38,7 @@ flowchart LR
     BookingRepository([BookingRepository])
     ChatRepository([ChatRepository])
     PushDeviceRepository([PushDeviceRepository])
+    NotificationPermissionStore([NotificationPermissionStore])
     ConnectivityRepository([ConnectivityRepository])
     LocationRepository([LocationRepository])
     PlaceNameRepository([PlaceNameRepository])
@@ -47,7 +48,7 @@ flowchart LR
   end
 
   f_auth --> AuthRepository & PushDeviceRepository
-  f_browse --> ListingRepository
+  f_browse --> ListingRepository & NotificationPermissionStore
   f_listing --> AuthRepository & ProfileRepository & ListingRepository & ConnectivityRepository & PendingListingQueue & PhotoStorage & LocationRepository & PlaceNameRepository
   f_map --> ListingRepository & LocationRepository
   f_chat --> ChatRepository & ListingRepository & ProfileRepository & ConnectivityRepository & PhotoOutbox & PhotoStorage
@@ -68,6 +69,7 @@ flowchart LR
   BookingRepository --> firestore
   BookingRepository --> ConfirmationJournal([ConfirmationJournal]) --> device
   PushDeviceRepository --> firestore
+  NotificationPermissionStore --> device
   PendingListingQueue & PhotoOutbox & PhotoStorage --> device
   ConnectivityRepository & LocationRepository --> android
   PlaceNameRepository --> geocoding
@@ -89,7 +91,7 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 - **`profile/`**: the Profile tab, editing it, and other users' profiles (`LenderProfileScreen`). `ProfileRepository` (`FirebaseProfileRepository`), `ProfileRules`. ViewModels: `ProfileViewModel`, `EditProfileViewModel`, `LenderProfileViewModel`.
 - **`toolbox/`**: the owner's own listings on the Profile tab, each with a `ToolboxListingStatus` derived from its bookings. `ToolboxViewModel` also shows a pause or resume still waiting in `PendingListingQueue`.
 - **`settings/`**: the settings screen, opened from the profile, where the user signs out.
-- **`notification/`**: push notifications. `PushDeviceRepository` (`FirebasePushDeviceRepository`) stores this device under the user, and `PushMessagingService` receives FCM events. Each data message is parsed into a `PushNotification`, which `PushNotifier` shows on the "Messages" or "Booking updates" channel, one per conversation and one per booking, unless it is for another user or for the conversation in `OpenConversation`. A tap opens `MainActivity` with a `NotificationTap`, the `NotificationTarget` and the user it is for. In `ui/`, `OpenConversationEffect` keeps `OpenConversation` up to date, and `SignedInUserNotificationsEffect` clears the notifications of a user who signed out.
+- **`notification/`**: push notifications. `PushDeviceRepository` (`FirebasePushDeviceRepository`) stores this device under the user, and `PushMessagingService` receives FCM events. Each data message is parsed into a `PushNotification`, which `PushNotifier` shows on the "Messages" or "Booking updates" channel, one per conversation and one per booking, unless it is for another user or for the conversation in `OpenConversation`. A tap opens `MainActivity` with a `NotificationTap`, the `NotificationTarget` and the user it is for. In `ui/`, `OpenConversationEffect` keeps `OpenConversation` up to date, `SignedInUserNotificationsEffect` clears the notifications of a user who signed out, and `NotificationPermissionPrompt` asks on Browse, from Android 13, to allow notifications, once per device as remembered by `NotificationPermissionStore` (`SharedPreferencesNotificationPermissionStore`).
 - **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online.
 - **`error/`**: `AppError`, the failures a user can be told about, and their messages (see Errors below).
 - **`photo/`**: `JpegPhotoCompressor`, which shrinks every photo before upload (the repositories and `FilePhotoOutbox` use it), `rememberPhoto`, which decodes a downloaded photo for display, and the `photo.PhotoStorage` object with the JPEG metadata and the 10 MB cap that the Storage rules share. It is unrelated to `listing.model.PhotoStorage`.

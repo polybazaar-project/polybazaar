@@ -570,4 +570,9 @@
     <string name="notification_booking_cancelled_title">Booking cancelled</string>
     <string name="notification_booking_cancelled_by_renter_text">The renter cancelled their booking of %1$s.</string>
     <string name="notification_booking_cancelled_by_lender_text">The lender cancelled your booking of %1$s.</string>
+    <!-- Asked once on Browse, from Android 13, before the system's permission prompt -->
+    <string name="notification_permission_title">Stay in the loop</string>
+    <string name="notification_permission_message">PolyBazaar sends notifications for new messages and booking updates, so you can reply and react quickly.</string>
+    <string name="notification_permission_turn_on">Turn on</string>
+    <string name="notification_permission_not_now">Not now</string>
 </resources>
