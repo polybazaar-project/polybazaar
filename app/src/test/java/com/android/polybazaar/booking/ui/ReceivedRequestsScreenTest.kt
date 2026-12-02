@@ -571,6 +571,40 @@ class ReceivedRequestsScreenTest {
   }
 
   @Test
+  fun aRefusedDamageReport_showsItsError_andConfirmReturnKeepsItsOwnLabel() {
+    // The item came back; the lender's damage report on it was refused (#32).
+    val returned =
+        cy.copy(
+            handoverNotified = true,
+            renterHandoverConfirmed = true,
+            returnNotified = true,
+            agreedCompensation = 120.0,
+        )
+    setContent(
+        ReceivedRequestsUiState(hasLoaded = true),
+        bookings =
+            BookingUiState(
+                bookings = listOf(returned),
+                confirmationFailures =
+                    mapOf(
+                        "cy" to
+                            ConfirmationFailure(
+                                ConfirmationAction.REPORT_DAMAGE,
+                                AppError.PERMISSION_DENIED,
+                            )
+                    ),
+            ),
+    )
+
+    node(BookingListScreenTags.CONFIRMATION_ERROR).assertIsDisplayed()
+    // Not a "Retry": confirming the return closes it without a claim, so it must not look like
+    // sending the report again. Sending it again is the report button's job (#546).
+    node(BookingListScreenTags.CONFIRMATION_RETRY).assertDoesNotExist()
+    node(BookingListScreenTags.CONFIRMATION_ACTION)
+        .assertTextEquals(context.getString(R.string.booking_confirm_return))
+  }
+
+  @Test
   fun liveUpdatesThatStopped_areShownWithRetry_insteadOfTheEmptyMessage() {
     var retries = 0
     setContent(
