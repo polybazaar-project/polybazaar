@@ -43,7 +43,8 @@ android {
     }
   }
 
-  testCoverage { jacocoVersion = "0.8.11" }
+  // 0.8.14+ reads Java 25 classes, which Bouncy Castle (via Reown AppKit, #558) ships.
+  testCoverage { jacocoVersion = "0.8.16" }
 
   buildFeatures {
     compose = true
@@ -212,6 +213,10 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
 
   // --------       Google-Services     ----------
+  // Reown AppKit (WalletConnect): connects the user's own wallet for USDC payments (#558).
+  implementation(platform(libs.reown.bom))
+  implementation(libs.reown.core)
+  implementation(libs.reown.appkit)
   implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
   implementation(libs.firebase.auth)
   implementation(libs.firebase.firestore)
