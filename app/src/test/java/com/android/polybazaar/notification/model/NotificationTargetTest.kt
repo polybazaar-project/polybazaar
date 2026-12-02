@@ -66,4 +66,11 @@ class NotificationTargetTest {
       assertNull(key, NotificationTap.from(Intent(intent).putExtra(key, " ")))
     }
   }
+
+  @Test
+  fun aHomeTap_carriesNoTarget_soTheAppOpensAsFromItsIcon() {
+    val intent = NotificationTap("admin-1", NotificationTarget.Home).putInto(Intent())
+
+    assertNull(NotificationTap.from(intent))
+  }
 }
