@@ -22,6 +22,40 @@ enum class ConfirmationAction {
   CONFIRM_RETURN,
 }
 
+/**
+ * How the renter pays (#554): cash between the two users, as before, or USDC held by the escrow
+ * smart contract `RentalEscrow` (`contracts/src/RentalEscrow.sol`) until they settle.
+ */
+enum class PaymentMethod {
+  CASH,
+  USDC,
+}
+
+/**
+ * Where a booking's escrow is, the same states as `RentalEscrow.State` onchain, without `None`: a
+ * booking without a deposit has no [EscrowPayment] at all.
+ */
+enum class EscrowState {
+  /** `RentalEscrow.deposit` went through: the price waits in the escrow. */
+  FUNDED,
+
+  /** Paid to the lender: the renter's `release`, or the admin's `resolve` for the lender. */
+  RELEASED,
+
+  /** Paid back to the renter: the lender's `refund`, or the admin's `resolve` for the renter. */
+  REFUNDED,
+}
+
+/**
+ * The booking's escrow as read onchain by a Cloud Function (#559). The app only reads it: the rules
+ * refuse any write from a user, so the chain stays the source of truth.
+ *
+ * @property state where the escrow is.
+ * @property amount the USDC held or paid out, the escrow's `amount` without its 6 decimals.
+ * @property txHash the last transaction that changed [state], to find it on the Arc explorer.
+ */
+data class EscrowPayment(val state: EscrowState, val amount: Double, val txHash: String)
+
 fun ConfirmationAction.isRecorded(booking: Booking): Boolean =
     when (this) {
       ConfirmationAction.NOTIFY_HANDOVER -> booking.handoverNotified
@@ -47,6 +81,11 @@ fun ConfirmationAction.isRecorded(booking: Booking): Boolean =
  * @property agreedCompensation for an item, the damage compensation the renter agreed to when
  *   requesting it: the listing's refund value then, kept on the booking so that changing the
  *   listing later doesn't change it (#32). Null for a service, and for a booking made before.
+ * @property paymentMethod cash, the default and what every booking made before #554 used, or USDC
+ *   through the escrow.
+ * @property agreedPrice for a USDC booking, the listing's price when it was requested, so that the
+ *   escrow asks what the renter saw even if the listing changes (#557). Null when paying cash.
+ * @property payment the escrow of a USDC booking once the renter has paid, or null.
  */
 data class Booking(
     val listingId: String,
@@ -60,7 +99,24 @@ data class Booking(
     val returnNotified: Boolean = false,
     val lenderReturnConfirmed: Boolean = false,
     val agreedCompensation: Double? = null,
+    val paymentMethod: PaymentMethod = PaymentMethod.CASH,
+    val agreedPrice: Double? = null,
+    val payment: EscrowPayment? = null,
 )
+
+/**
+ * What the renter pays into the escrow: the agreed price for each booked day, like the total the
+ * request screen shows. Null when paying cash. `RentalEscrow.deposit` gets it in 6-decimal units.
+ */
+val Booking.escrowTotal: Double?
+  get() = agreedPrice?.takeIf { paymentMethod == PaymentMethod.USDC }?.let { it * days.size }
+
+/**
+ * Whether a USDC booking still waits for the renter's deposit. The lender can't notify the handover
+ * before it is paid, and the rules refuse it too, so the item never leaves without the money.
+ */
+val Booking.awaitsPayment: Boolean
+  get() = paymentMethod == PaymentMethod.USDC && payment == null
 
 /** Whether this booking and [other] share at least one day. */
 fun Booking.overlaps(other: Booking): Boolean = days.any { it in other.days }
@@ -70,10 +126,15 @@ fun Booking.isFinished(today: LocalDate): Boolean = days.all { it.isBefore(today
 
 /**
  * Whether the booking can still be cancelled on [today]: a request or a confirmed booking, not yet
- * handed over or over. A cancelled or declined one is already ended.
+ * handed over or over. A cancelled or declined one is already ended. A USDC booking whose price is
+ * in the escrow can't be cancelled either: the money would stay locked, so the lender refunds it
+ * first (`RentalEscrow.refund`), as the rules require.
  */
 fun Booking.canBeCancelled(today: LocalDate): Boolean =
-    !status.isEnded && !handoverNotified && !isFinished(today)
+    !status.isEnded &&
+        !handoverNotified &&
+        !isFinished(today) &&
+        payment?.state != EscrowState.FUNDED
 
 /** Whether a booking with this status will not happen: cancelled, or declined by the lender. */
 val BookingStatus.isEnded: Boolean
