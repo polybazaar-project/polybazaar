@@ -30,6 +30,8 @@ import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.booking.model.DamageClaim
 import com.android.polybazaar.booking.model.DamageClaimRules
+import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.ui.FormTextField
 
@@ -51,6 +53,7 @@ object DamageClaimTags {
  *
  * @param amount the compensation agreed on the booking, which the report claims.
  * @param onSend sends the report with its note.
+ * @param error why the last report was refused, shown above the button and the form, or null.
  */
 @Composable
 internal fun ReportDamageButton(
@@ -59,10 +62,20 @@ internal fun ReportDamageButton(
     retry: Boolean,
     lastNote: String?,
     onSend: (String) -> Unit,
+    error: AppError? = null,
 ) {
   // Saveable and keyed by booking, so the form survives a rotation and never opens on another one.
   var open by rememberSaveable(bookingId) { mutableStateOf(false) }
   var note by rememberSaveable(bookingId, lastNote) { mutableStateOf(lastNote.orEmpty()) }
+  // Same look and tag as the card's other confirmation errors, only placed with the report.
+  error?.let {
+    Text(
+        text = it.message(),
+        color = AuthColors.Danger,
+        fontSize = 13.sp,
+        modifier = Modifier.padding(top = 8.dp).testTag(BookingListScreenTags.CONFIRMATION_ERROR),
+    )
+  }
   if (!open) {
     OutlinedButton(
         onClick = { open = true },

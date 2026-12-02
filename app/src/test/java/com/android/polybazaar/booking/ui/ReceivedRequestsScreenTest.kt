@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -48,6 +49,7 @@ import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.profile.model.FakeProfileRepository
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -613,6 +615,35 @@ class ReceivedRequestsScreenTest {
     node(BookingListScreenTags.CONFIRMATION_RETRY).assertDoesNotExist()
     node(BookingListScreenTags.CONFIRMATION_ACTION)
         .assertTextEquals(context.getString(R.string.booking_confirm_return))
+    // With "Report damage again", below "Confirm return", so it doesn't read as a failed
+    // return confirmation (review on #546).
+    val error = node(BookingListScreenTags.CONFIRMATION_ERROR).getUnclippedBoundsInRoot()
+    val confirm = node(BookingListScreenTags.CONFIRMATION_ACTION).getUnclippedBoundsInRoot()
+    val report = node(DamageClaimTags.REPORT_BUTTON).getUnclippedBoundsInRoot()
+    assertTrue(error.top >= confirm.bottom && error.bottom <= report.top)
+  }
+
+  @Test
+  fun aRefusedReturnConfirmation_keepsItsErrorAboveItsRetry() {
+    setContent(
+        loaded,
+        bookings =
+            acceptedBookings.copy(
+                bookings = listOf(cyReturned),
+                confirmationFailures =
+                    mapOf(
+                        "cy" to
+                            ConfirmationFailure(
+                                ConfirmationAction.CONFIRM_RETURN,
+                                AppError.PERMISSION_DENIED,
+                            )
+                    ),
+            ),
+    )
+
+    val error = node(BookingListScreenTags.CONFIRMATION_ERROR).getUnclippedBoundsInRoot()
+    val retry = node(BookingListScreenTags.CONFIRMATION_RETRY).getUnclippedBoundsInRoot()
+    assertTrue(error.bottom <= retry.top)
   }
 
   @Test
@@ -755,7 +786,7 @@ class ReceivedRequestsScreenTest {
   }
 
   @Test
-  fun damageDialog_cancel_sendsNothing() {
+  fun damageForm_cancel_sendsNothing() {
     var reported = false
     showReturned(actions = ReceivedRequestsActions(onReportDamage = { _, _ -> reported = true }))
 

@@ -484,7 +484,28 @@ private fun ConfirmationContent(
                   else Modifier
               ),
   )
-  if (failure != null && !observationUnavailable && !pending && !submitting && !checking) {
+  // Next to "Confirm return": the lender can close the return by reporting damage instead (#32).
+  val amount = booking.agreedCompensation
+  val canReport =
+      lender &&
+          booking.canReportDamage() &&
+          !observationUnavailable &&
+          !isLoadingBookings &&
+          !pending &&
+          !submitting &&
+          !checking
+  // A refused damage report shows its error next to "Report damage again": above "Confirm return"
+  // it would read as a failed return confirmation. Without that button it stays here.
+  val errorAtReport =
+      canReport && amount != null && failure?.action == ConfirmationAction.REPORT_DAMAGE
+  if (
+      failure != null &&
+          !errorAtReport &&
+          !observationUnavailable &&
+          !pending &&
+          !submitting &&
+          !checking
+  ) {
     Text(
         text = failure.error.message(),
         color = AuthColors.Danger,
@@ -515,16 +536,6 @@ private fun ConfirmationContent(
       Text(stringResource(if (failure?.action == action) R.string.booking_request_retry else label))
     }
   }
-  // Next to "Confirm return": the lender can close the return by reporting damage instead (#32).
-  val canReport =
-      lender &&
-          booking.canReportDamage() &&
-          !observationUnavailable &&
-          !isLoadingBookings &&
-          !pending &&
-          !submitting &&
-          !checking
-  val amount = booking.agreedCompensation
   if (canReport && amount != null) {
     ReportDamageButton(
         bookingId = booking.id,
@@ -532,6 +543,7 @@ private fun ConfirmationContent(
         retry = failure?.action == ConfirmationAction.REPORT_DAMAGE,
         lastNote = damageNote,
         onSend = onReportDamage,
+        error = failure?.error?.takeIf { errorAtReport },
     )
   }
   // Both parties see the claim once it is there.
