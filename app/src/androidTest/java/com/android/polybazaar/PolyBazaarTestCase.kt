@@ -16,6 +16,7 @@ import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
+import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.testing.InMemoryBackend
 import com.android.polybazaar.ui.navigation.AppNavHost
 import com.kaspersky.components.composesupport.config.withComposeSupport
@@ -67,6 +68,7 @@ abstract class PolyBazaarTestCase :
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          profilePhotoCache = FakeProfilePhotoCache(),
           navController = rememberNavController(),
       )
     }

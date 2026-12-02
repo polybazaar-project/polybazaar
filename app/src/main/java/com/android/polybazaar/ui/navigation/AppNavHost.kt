@@ -104,6 +104,7 @@ import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapViewModel
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
+import com.android.polybazaar.profile.model.ProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileActions
 import com.android.polybazaar.profile.ui.EditProfileContent
@@ -151,6 +152,7 @@ object AppNavHostTags {
  *   online, and the photo sender when to send.
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
+ * @param profilePhotoCache keeps the signed-in user's profile photo, shown at once and offline.
  */
 @Composable
 fun AppNavHost(
@@ -167,6 +169,7 @@ fun AppNavHost(
     connectivityRepository: ConnectivityRepository,
     photoOutbox: PhotoOutbox,
     pendingListingQueue: PendingListingQueue,
+    profilePhotoCache: ProfilePhotoCache,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
 ) {
@@ -182,7 +185,7 @@ fun AppNavHost(
   }
 
   val profileViewModelFactory = viewModelFactory {
-    initializer { ProfileViewModel(profileRepository) }
+    initializer { ProfileViewModel(profileRepository, profilePhotoCache) }
   }
 
   LaunchedEffect(Unit) { authViewModel.restoreSession() }

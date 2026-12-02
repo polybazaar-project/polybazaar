@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.net.UnknownHostException
@@ -37,6 +38,7 @@ class ProfileViewModelTest {
   private val testDispatcher = StandardTestDispatcher()
   private lateinit var repository: FakeProfileRepository
   private lateinit var viewModel: ProfileViewModel
+  private lateinit var photoCache: FakeProfilePhotoCache
 
   private val profile =
       User(
@@ -52,7 +54,8 @@ class ProfileViewModelTest {
     ShadowLog.reset()
     Dispatchers.setMain(testDispatcher)
     repository = FakeProfileRepository()
-    viewModel = ProfileViewModel(repository)
+    photoCache = FakeProfilePhotoCache()
+    viewModel = ProfileViewModel(repository, photoCache)
   }
 
   @After
@@ -249,6 +252,20 @@ class ProfileViewModelTest {
   }
 
   @Test
+  fun observeProfile_again_retriesWhenOnlyTheCachedPhotoIsShown() = runTest {
+    // The kept copy may be outdated: a photo changed elsewhere keeps the same Storage path.
+    photoCache.photos[profile.uid] = byteArrayOf(7, 7)
+    repository.photoFailure = UnknownHostException("offline")
+    observe()
+    repository.photoFailure = null
+
+    observe()
+
+    assertSame(repository.photo, viewModel.uiState.value.photo)
+    assertSame(repository.photo, photoCache.photos[profile.uid])
+  }
+
+  @Test
   fun observeProfile_again_afterTheObservationFailed_observesAgain() = runTest {
     repository.observationFlow = flow { throw IllegalStateException("Profile unavailable") }
     observe()
@@ -315,6 +332,111 @@ class ProfileViewModelTest {
     assertEquals(profile, viewModel.uiState.value.profile)
     assertNull(viewModel.uiState.value.photo)
     assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun cachedPhoto_showsBeforeTheProfileArrives() = runTest {
+    // After a restart, the kept photo shows at once, before Firestore answers.
+    val cached = byteArrayOf(7, 7)
+    photoCache.photos[profile.uid] = cached
+    repository.observationFlow = neverEmits()
+
+    observeWithoutEmitting()
+
+    assertSame(cached, viewModel.uiState.value.photo)
+    assertNull(viewModel.uiState.value.profile)
+  }
+
+  @Test
+  fun cachedPhoto_staysWithTheProfileWhenTheDownloadFailsOffline() = runTest {
+    val cached = byteArrayOf(7, 7)
+    photoCache.photos[profile.uid] = cached
+    repository.photoFailure = UnknownHostException("offline")
+
+    observe()
+
+    assertEquals(profile, viewModel.uiState.value.profile)
+    assertSame(cached, viewModel.uiState.value.photo)
+    assertSame(cached, photoCache.photos[profile.uid])
+  }
+
+  @Test
+  fun downloadedPhoto_replacesTheCachedCopy() = runTest {
+    photoCache.photos[profile.uid] = byteArrayOf(7, 7)
+
+    observe()
+
+    assertSame(repository.photo, viewModel.uiState.value.photo)
+    assertSame(repository.photo, photoCache.photos[profile.uid])
+  }
+
+  @Test
+  fun reloadPhoto_downloadsAgainAndUpdatesTheCache() = runTest {
+    observe()
+    val replacement = byteArrayOf(9, 9)
+    repository.photo = replacement
+
+    viewModel.reloadPhoto()
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf(profile.photoPath, profile.photoPath), repository.loadedPhotoPaths)
+    assertSame(replacement, photoCache.photos[profile.uid])
+  }
+
+  @Test
+  fun profileWithoutPhoto_clearsTheCacheAndShowsNoPhoto() = runTest {
+    photoCache.photos[profile.uid] = byteArrayOf(7, 7)
+
+    observe(profile.copy(photoPath = null))
+
+    assertNull(viewModel.uiState.value.photo)
+    assertFalse(photoCache.photos.containsKey(profile.uid))
+  }
+
+  @Test
+  fun missingProfile_keepsTheCachedPhoto() = runTest {
+    // A profile not in Firestore's offline cache yet may still have a photo.
+    val cached = byteArrayOf(7, 7)
+    photoCache.photos[profile.uid] = cached
+
+    observeWithoutEmitting()
+
+    assertNull(viewModel.uiState.value.photo)
+    assertSame(cached, photoCache.photos[profile.uid])
+  }
+
+  @Test
+  fun switchingUser_dropsThePreviousUsersPhoto() = runTest {
+    photoCache.photos[profile.uid] = byteArrayOf(7, 7)
+    repository.observationFlowForUid = { uid ->
+      if (uid == profile.uid) MutableStateFlow(profile) else neverEmits()
+    }
+    observeWithoutEmitting()
+    assertSame(repository.photo, viewModel.uiState.value.photo)
+
+    viewModel.observeProfile("other-user")
+    testDispatcher.scheduler.runCurrent()
+
+    assertNull(viewModel.uiState.value.photo)
+  }
+
+  @Test
+  fun switchingUser_showsTheNewUsersCachedPhoto() = runTest {
+    val otherCached = byteArrayOf(8, 8)
+    photoCache.photos["other-user"] = otherCached
+    repository.observationFlowForUid = { uid ->
+      if (uid == profile.uid) MutableStateFlow(profile) else neverEmits()
+    }
+    observeWithoutEmitting()
+
+    viewModel.observeProfile("other-user")
+    testDispatcher.scheduler.runCurrent()
+
+    assertSame(otherCached, viewModel.uiState.value.photo)
+  }
+
+  private fun neverEmits(): Flow<User?> = flow {
+    suspendCancellableCoroutine<Unit> { continuation -> continuation.invokeOnCancellation {} }
   }
 
   private fun observeWithoutEmitting() {
