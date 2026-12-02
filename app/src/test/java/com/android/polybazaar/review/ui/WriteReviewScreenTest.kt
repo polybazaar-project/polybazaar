@@ -45,6 +45,7 @@ import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.viewmodel.WriteReviewUiState
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -145,6 +146,44 @@ class WriteReviewScreenTest {
 
     node(WriteReviewScreenTags.ROLE)
         .assertTextEquals(context.getString(R.string.review_rate_renter))
+  }
+
+  @Test
+  fun withoutAName_reviewingTheLender_theTitleSaysRateLender() {
+    setContent(loaded.copy(subjectName = null), reviewingLender = true)
+
+    node(WriteReviewScreenTags.TITLE)
+        .assertTextEquals(context.getString(R.string.review_rate_lender))
+  }
+
+  @Test
+  fun withAName_reviewingTheRenter_theTitleRatesThem() {
+    setContent(loaded, reviewingLender = false)
+
+    node(WriteReviewScreenTags.TITLE)
+        .assertTextEquals(context.getString(R.string.review_title, "James Richard"))
+  }
+
+  @Test
+  fun whileTheSideIsUnknown_thereIsNoTitle_onlyTheBackButton() {
+    setContent(WriteReviewUiState(isLoading = true), reviewingLender = null)
+
+    node(WriteReviewScreenTags.TITLE).assertDoesNotExist()
+    node(WriteReviewScreenTags.BACK_BUTTON).assertIsDisplayed()
+    composeTestRule
+        .onAllNodesWithText(context.getString(R.string.review_rate_lender))
+        .assertCountEquals(0)
+    composeTestRule
+        .onAllNodesWithText(context.getString(R.string.review_rate_renter))
+        .assertCountEquals(0)
+  }
+
+  @Test
+  fun withoutASide_theCardHasNoRoleLine() {
+    setContent(loaded, reviewingLender = null)
+
+    node(WriteReviewScreenTags.ROLE).assertDoesNotExist()
+    node(WriteReviewScreenTags.LISTING_TITLE).assertIsDisplayed()
   }
 
   @Test
@@ -444,6 +483,33 @@ class WriteReviewScreenTest {
 
     node(WriteReviewScreenTags.SENT_CARD).assertExists()
     composeTestRule.onAllNodesWithText(announcement).assertCountEquals(0)
+  }
+
+  @Test
+  fun asTheLender_saysRateRenter_thenRatesTheRenterByName() {
+    val profiles =
+        FakeProfileRepository(mapOf(renter.uid to renter)).apply { gate = CompletableDeferred() }
+    val viewModel =
+        WriteReviewViewModel(
+            bookingId = booking.id,
+            reviewRepository = FakeReviewRepository(),
+            bookingRepository = FakeBookingRepository().apply { lenderBookings = listOf(booking) },
+            authRepository = mock { onBlocking { getCurrentUser() } doReturn lender },
+            profileRepository = profiles,
+            listingRepository = FakeListingRepository(),
+        )
+    composeTestRule.setContent { WriteReviewScreen(viewModel = viewModel, onBack = {}) }
+
+    node(WriteReviewScreenTags.TITLE)
+        .assertTextEquals(context.getString(R.string.review_rate_renter))
+    node(WriteReviewScreenTags.ROLE)
+        .assertTextEquals(context.getString(R.string.review_rate_renter))
+
+    profiles.gate?.complete(Unit)
+    composeTestRule.waitForIdle()
+
+    node(WriteReviewScreenTags.TITLE)
+        .assertTextEquals(context.getString(R.string.review_title, "Rita"))
   }
 
   // TalkBack
