@@ -231,6 +231,13 @@ class BookingViewModel(
                 observed.confirmationFailures.mapValues { (_, failure) ->
                   ConfirmationFailure(failure.action, failure.error)
                 },
+        // A refused damage report found again in the journal, for example after a restart, brings
+        // its note back, so "Report damage again" opens with it instead of an empty form (#32).
+        damageNotes =
+            damageNotes +
+                observed.confirmationFailures.mapNotNull { (id, failure) ->
+                  failure.note?.let { id to it }
+                },
     )
   }
 

@@ -562,6 +562,34 @@ class BookingViewModelTest {
   }
 
   @Test
+  fun aDamageReportRefusedBeforeARestart_comesBackWithItsNote() = runTest {
+    // A fresh screen: nothing typed here, only what the journal kept (#32, review on #544).
+    val viewModel = observedByLender(returned)
+    repository.bookingUpdates.emit(
+        ObservedBookings(
+            listOf(returned),
+            confirmationFailures =
+                mapOf(
+                    "a" to
+                        RecoveredConfirmationFailure(
+                            ConfirmationAction.REPORT_DAMAGE,
+                            AppError.PERMISSION_DENIED,
+                            note = "Scratched case",
+                        )
+                ),
+        )
+    )
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(
+        ConfirmationFailure(ConfirmationAction.REPORT_DAMAGE, AppError.PERMISSION_DENIED),
+        viewModel.uiState.value.confirmationFailures["a"],
+    )
+    assertEquals("Scratched case", viewModel.uiState.value.damageNotes["a"])
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
   fun immediateConfirmationFailureCanBeRetried() = runTest {
     val handover = booking.copy(id = "a", status = BookingStatus.CONFIRMED, handoverNotified = true)
     repository.renterBookings = listOf(handover)
