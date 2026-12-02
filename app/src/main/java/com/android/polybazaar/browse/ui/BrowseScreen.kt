@@ -496,7 +496,8 @@ internal fun ActiveFilters(
           modifier = Modifier.testTag(BrowseScreenTags.TYPE_PILL),
       )
     }
-    filters.category?.let { category ->
+    val category = filters.category
+    if (category != null) {
       FilterPill(
           text = chipLabel(category),
           onRemove = { onRemoveCategory(category) },
@@ -677,7 +678,10 @@ internal fun BrowseFilterSheetContent(
           onTypeSelected = {
             type = it
             // A category of the other type is no longer offered, so it can't stay chosen.
-            category = category?.takeIf { chosen -> it == null || chosen.type == it }
+            val selectedCategory = category
+            if (selectedCategory != null && it != null && selectedCategory.type != it) {
+              category = null
+            }
           },
       )
     }

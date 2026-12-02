@@ -1,6 +1,7 @@
 // Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.font.FontWeight
@@ -19,20 +20,23 @@ class PolyBazaarThemeTest {
   @get:Rule val composeTestRule = createComposeRule()
 
   @Test
+  @Config(qualifiers = "+notnight")
   fun lightMode_usesAppPaletteByDefault() {
-    assertAppTheme(darkTheme = false)
+    assertAppTheme(expectedDarkTheme = false)
   }
 
   @Test
+  @Config(qualifiers = "+night")
   fun darkMode_keepsTheAppLightPalette() {
-    assertAppTheme(darkTheme = true)
+    assertAppTheme(expectedDarkTheme = true)
   }
 
-  private fun assertAppTheme(darkTheme: Boolean) {
+  private fun assertAppTheme(expectedDarkTheme: Boolean) {
     composeTestRule.setContent {
-      PolyBazaarTheme(darkTheme = darkTheme) {
+      PolyBazaarTheme {
         val colors = MaterialTheme.colorScheme
         val typography = MaterialTheme.typography
+        assertEquals(expectedDarkTheme, isSystemInDarkTheme())
         assertEquals(AuthColors.Background, colors.background)
         assertEquals(AuthColors.CardBackground, colors.surface)
         assertEquals(AuthColors.Outline, colors.outline)
