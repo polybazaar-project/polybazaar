@@ -215,6 +215,9 @@
     <string name="toolbox_empty_services">You have no service listings.</string>
     <string name="toolbox_status_available">Available</string>
     <string name="toolbox_status_booked_today">Booked today</string>
+    <string name="toolbox_last_updated_today">Last updated today at %1$s</string>
+    <string name="toolbox_last_updated">Last updated %1$s at %2$s</string>
+    <string name="toolbox_never_synced">Connect to the internet once to see your Toolbox offline.</string>
 
     <!-- Forgot password screen -->
     <string name="forgot_password_title">Forgot password</string>
