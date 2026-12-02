@@ -6,16 +6,21 @@
 package com.android.polybazaar.ui.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -30,10 +35,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -121,6 +130,7 @@ object AppNavHostTags {
   const val LOADING = "app_nav_loading"
   const val SESSION_ERROR = "app_nav_session_error"
   const val SESSION_RETRY = "app_nav_session_retry"
+  const val OFFLINE_BANNER = "app_nav_offline_banner"
 }
 
 /**
@@ -171,6 +181,7 @@ fun AppNavHost(
     listingsMap: MapSlot = GoogleListingsMap,
 ) {
   val uiState by authViewModel.uiState.collectAsState()
+  val isOnline by connectivityRepository.isOnline.collectAsState()
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
@@ -221,6 +232,35 @@ fun AppNavHost(
       containerColor = AuthColors.Background,
       // The cutout too, for the screens that do not pad for it themselves: Browse and Map.
       contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+      topBar = {
+        if (!isOnline) {
+          Column(
+              modifier =
+                  Modifier.windowInsetsPadding(
+                      WindowInsets.statusBars.union(WindowInsets.displayCutout)
+                  )
+          ) {
+            Box(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 40.dp)
+                        .background(Color(0xFFBD1D20))
+                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                        .testTag(AppNavHostTags.OFFLINE_BANNER),
+                contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                  text = stringResource(R.string.offline_banner),
+                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                  color = Color.White,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  textAlign = TextAlign.Center,
+              )
+            }
+          }
+        }
+      },
       bottomBar = {
         if (showsBottomBar(currentRoute)) {
           AppBottomBar(currentRoute = currentRoute, onTabSelected = navController::navigateToTab)

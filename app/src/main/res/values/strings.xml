@@ -2,6 +2,7 @@
 <!-- Co-authored-by: Claude Code (Claude Fable 5.2) -->
 <!-- Co-authored-by: Copilot (Auto) -->
 <resources>
+    <string name="offline_banner">No internet connection</string>
     <string name="auth_account_eyebrow">ACCOUNT</string>
     <string name="auth_reassurance">Good tools. Great neighbours.</string>
     <string name="auth_back">Back</string>
