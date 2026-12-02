@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.booking.ui
 
 import android.content.Context
@@ -25,10 +26,12 @@ import com.android.polybazaar.booking.viewmodel.BookingRequestViewModel
 import com.android.polybazaar.booking.viewmodel.BookingUiState
 import com.android.polybazaar.booking.viewmodel.BookingViewModel
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ServiceListing
+import com.android.polybazaar.listing.model.formatChf
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -141,7 +144,10 @@ class BookingRequestScreenTest {
     setContent(drillState(selection = days(13..15)))
 
     composeTestRule.onNodeWithText("13–15 Nov").assertIsDisplayed()
-    node(BookingRequestScreenTags.PRICE_LINE).assertTextEquals("CHF 8 / day × 3 days")
+    node(BookingRequestScreenTags.PRICE_LINE)
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.booking_request_price_line, 3, "CHF 8", 3)
+        )
     node(BookingRequestScreenTags.TOTAL).assertTextEquals("CHF 24")
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertIsEnabled()
   }
@@ -151,7 +157,10 @@ class BookingRequestScreenTest {
     setContent(drillState(selection = setOf(day(13), day(15), day(20))))
 
     composeTestRule.onNodeWithText("13, 15, 20 Nov").assertIsDisplayed()
-    node(BookingRequestScreenTags.PRICE_LINE).assertTextEquals("CHF 8 / day × 3 days")
+    node(BookingRequestScreenTags.PRICE_LINE)
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.booking_request_price_line, 3, "CHF 8", 3)
+        )
     node(BookingRequestScreenTags.TOTAL).assertTextEquals("CHF 24")
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertIsEnabled()
   }
@@ -160,7 +169,10 @@ class BookingRequestScreenTest {
   fun aSingleDay_isWrittenInTheSingular() {
     setContent(drillState(selection = setOf(day(20))))
 
-    node(BookingRequestScreenTags.PRICE_LINE).assertTextEquals("CHF 8 / day × 1 day")
+    node(BookingRequestScreenTags.PRICE_LINE)
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.booking_request_price_line, 1, "CHF 8", 1)
+        )
     node(BookingRequestScreenTags.TOTAL).assertTextEquals("CHF 8")
   }
 
@@ -169,7 +181,7 @@ class BookingRequestScreenTest {
     setContent(drillState())
 
     node(BookingRequestScreenTags.DAMAGE)
-        .assertTextEquals("Damage compensation: CHF 120 if the item is damaged.")
+        .assertTextEquals(context.getString(R.string.booking_request_damage, "CHF 120"))
     node(BookingRequestScreenTags.PAYMENT)
         .assertTextEquals(context.getString(R.string.booking_request_payment))
   }
@@ -205,7 +217,9 @@ class BookingRequestScreenTest {
     setContent(drillState(selection = days(13..16)))
 
     node(BookingRequestScreenTags.DATES_MESSAGE)
-        .assertTextEquals("This item can be kept for at most 3 days.")
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.booking_request_too_long, 3, 3)
+        )
     node(BookingRequestScreenTags.PRICE_LINE).assertDoesNotExist()
     node(BookingRequestScreenTags.TOTAL).assertDoesNotExist()
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertIsNotEnabled()
@@ -289,7 +303,7 @@ class BookingRequestScreenTest {
     )
 
     node(BookingRequestScreenTags.SENT_MESSAGE)
-        .assertTextEquals("You asked for 13, 15–16 Nov. The lender still has to accept it.")
+        .assertTextEquals(context.getString(R.string.booking_request_sent_message, "13, 15–16 Nov"))
   }
 
   @Test
@@ -302,7 +316,7 @@ class BookingRequestScreenTest {
     )
 
     node(BookingRequestScreenTags.SENT_MESSAGE)
-        .assertTextEquals("You asked for 13–15 Nov. The lender still has to accept it.")
+        .assertTextEquals(context.getString(R.string.booking_request_sent_message, "13–15 Nov"))
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertDoesNotExist()
     node(BookingRequestScreenTags.DONE_BUTTON).performClick()
     assertEquals(1, dones)
@@ -366,6 +380,8 @@ class BookingRequestScreenTest {
             renterUid = "renter",
             lenderUid = "lender",
             days = setOf(day(13), day(15), day(20)),
+            // The drill's refund value, as the screen showed it (#32).
+            agreedCompensation = 120.0,
         ),
         bookings.requestedBooking,
     )
@@ -376,5 +392,51 @@ class BookingRequestScreenTest {
     // The confirmation stays while the screen is leaving: the form coming back could be sent again.
     node(BookingRequestScreenTags.SENT_MESSAGE).assertIsDisplayed()
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
+  fun aRefusedRequest_explainsIt_onlyWhenRefused() {
+    setContent(drillState(selection = days(13..15)), BookingUiState(error = AppError.NETWORK))
+    node(BookingRequestScreenTags.REFUSED_HINT).assertDoesNotExist()
+  }
+
+  @Test
+  fun withItsViewModels_aRequestRefusedForANewRefundValue_reloadsIt_andSendsTheNewOne() {
+    val renter =
+        User(uid = "renter", email = "renter@epfl.ch", username = "Rita", isEmailVerified = true)
+    val auth: AuthRepository = mock { onBlocking { getCurrentUser() } doReturn renter }
+    val listings = FakeListingRepository(allListings = listOf(drill))
+    val bookings = FakeBookingRepository()
+    val viewModel =
+        BookingRequestViewModel(
+            listingId = "drill",
+            listingRepository = listings,
+            authRepository = auth,
+            today = day(11),
+        )
+    val bookingViewModel = BookingViewModel(bookings)
+    composeTestRule.setContent { BookingRequestScreen(viewModel, bookingViewModel, onBack = {}) }
+    composeTestRule.waitForIdle()
+    viewModel.updateSelection(setOf(day(13)))
+    node(BookingRequestScreenTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // The lender raised the refund value meanwhile, so the rules refuse the old one.
+    listings.allListings = listOf(drill.copy(refundValue = 150.0))
+    composeTestRule.runOnIdle {
+      bookings.writeFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
+    }
+    composeTestRule.waitUntil {
+      (viewModel.uiState.value.listing as? ItemListing)?.refundValue == 150.0
+    }
+
+    node(BookingRequestScreenTags.REFUSED_HINT).performScrollTo().assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.booking_request_damage, formatChf(150.0)))
+        .assertExists()
+    node(BookingRequestScreenTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(2, bookings.requestCount)
+    assertEquals(150.0, bookings.requestedBooking?.agreedCompensation)
   }
 }

@@ -18,6 +18,8 @@ PolyBazaar is a Kotlin / Jetpack Compose Android app: a peer-to-peer marketplace
 
 - **MVVM, split by feature.** Each feature package, such as `listing/`, holds `model/` (data classes, repository interfaces and their implementations), `viewmodel/` and `ui/` (composables).
 - **ViewModels never import Firebase** or a repository implementation; they depend on repository interfaces. Firebase code lives only in the `model/` packages, `photo/` and `MainActivity`, which constructs the implementations.
+- Composables take user-visible text from string resources in `res/values/`, never hard-coded strings.
+- Composables add no new `Color(0x…)` literals: they take colours from the shared palette (`AuthColors` until it moves into the Material theme in `ui/theme/`), and text styles from `MaterialTheme.typography` where it defines one.
 - Prefer composables and navigation over new Activities.
 - Keep each change focused on its task; do not build for hypothetical future needs.
 
@@ -45,6 +47,7 @@ A `GEOCODING_API_KEY=...` line in `local.properties` (gitignored; get it from a 
 - New behavior comes with tests, in the same PR as the feature.
 - `./gradlew ktfmtCheck` and `./gradlew check` pass locally, and CI is green.
 - `ARCHITECTURE.md` still matches the code: a PR that makes it wrong updates it too, such as one that adds or renames a package, a type it names, a Firestore collection or Storage path, an object that lives for the whole process, an offline mechanism or a Cloud Function.
+- No SonarCloud issue on new code is left open: fix it, or mark it Accepted or False positive in SonarCloud with a comment explaining why.
 - At least one teammate has approved the PR.
 
 ## Git and pull requests
@@ -52,7 +55,7 @@ A `GEOCODING_API_KEY=...` line in `local.properties` (gitignored; get it from a 
 - Branches: `feature/<name>`, `fix/<name>`, `chore/<name>`, `ci/<name>`, `docs/<name>`. Never push to `main`.
 - Commits: Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `ci:`, `chore:`), imperative, small and frequent.
 - Stage only the files you changed; never `git add .` or `git add -A`.
-- One task per PR. Open a draft PR early; mark it ready when tests pass. Use `.github/pull_request_template.md`: a short **Summary** first, then **What**, **Why**, **Validation** and **AI use**.
+- One task per PR. Open a draft PR early; mark it ready when tests pass. Use `.github/pull_request_template.md`: a short **Summary** first, then **What**, **Why**, **Validation**, **Screenshots** for UI changes, optional **Follow-ups** and **AI use**. Set yourself as the assignee.
 - Code reviews and PRs are in English. Review with `.github/skills/code-review/SKILL.md`.
 
 ## Security

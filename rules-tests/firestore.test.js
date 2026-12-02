@@ -380,11 +380,18 @@ describe("listings", () => {
       lenderUid: ALICE,
       days: [day0, day0 + 1, day0 + 2],
       status: "REQUESTED",
+      // The item's refund value (itemListing's 100), agreed when requesting it (#32).
+      agreedCompensation: 100,
       ...overrides,
     });
     // Inclusive range of epoch days, stored like a listing's availableDates.
     const days = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
     const offering = (availableDates, overrides = {}) => itemListing({ availableDates, ...overrides });
+    /** assertFails, naming the [label] case when the write was accepted. */
+    const refusedBooking = (label, write) =>
+      assertFails(write).catch((error) => {
+        throw new Error(`${label}: ${error.message}`);
+      });
 
     test("a verified renter can request a booking for an existing listing", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 2)));
@@ -392,6 +399,55 @@ describe("listings", () => {
       await assertFails(setDoc(doc(unverified(BOB), "bookings/b2"), booking()));
       await assertFails(setDoc(doc(outsider(BOB), "bookings/b3"), booking()));
       await assertFails(setDoc(doc(signedOut(), "bookings/b4"), booking()));
+    });
+
+    test("an item's booking keeps the listing's refund value as the agreed compensation", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 2)));
+      const db = verified(BOB);
+      const { agreedCompensation, ...withoutAmount } = booking();
+      await refusedBooking("no agreed compensation", setDoc(doc(db, "bookings/b1"), withoutAmount));
+      await refusedBooking("a lower amount", setDoc(doc(db, "bookings/b2"), booking({ agreedCompensation: 1 })));
+      await refusedBooking("a text amount", setDoc(doc(db, "bookings/b3"), booking({ agreedCompensation: "100" })));
+      await assertSucceeds(setDoc(doc(db, "bookings/b4"), booking()));
+    });
+
+    test("a service's booking has no agreed compensation", async () => {
+      await seed("listings/s1", serviceListing({ availableDates: days(day0, day0 + 2) }));
+      const db = verified(BOB);
+      const { agreedCompensation, ...serviceBooking } = booking({ listingId: "s1" });
+      await refusedBooking(
+        "an amount on a service",
+        setDoc(doc(db, "bookings/b1"), booking({ listingId: "s1", agreedCompensation: 100 })),
+      );
+      await assertSucceeds(setDoc(doc(db, "bookings/b2"), serviceBooking));
+    });
+
+    test("neither party can change the agreed compensation once requested", async () => {
+      // "Frozen" (#32) comes from the update rule, which only lets the status and the handover and
+      // return steps change: this keeps a later change to that rule from silently undoing it. The
+      // amount rides on a cancel, the one status change a party can make alone, so the amount is
+      // the only reason for the refusal (the plain cancels at the end succeed).
+      await seed("bookings/requested", booking());
+      await seed("bookings/confirmed", booking({ status: "CONFIRMED" }));
+      for (const id of ["requested", "confirmed"]) {
+        const lender = doc(verified(ALICE), `bookings/${id}`);
+        const renter = doc(verified(BOB), `bookings/${id}`);
+        await refusedBooking(`${id}: the lender raising it`, updateDoc(lender, { agreedCompensation: 1000 }));
+        await refusedBooking(
+          `${id}: the lender raising it while cancelling`,
+          updateDoc(lender, { status: "CANCELLED", agreedCompensation: 1000 }),
+        );
+        await refusedBooking(
+          `${id}: the renter lowering it while cancelling`,
+          updateDoc(renter, { status: "CANCELLED", agreedCompensation: 1 }),
+        );
+        await refusedBooking(
+          `${id}: the renter removing it while cancelling`,
+          updateDoc(renter, { status: "CANCELLED", agreedCompensation: deleteField() }),
+        );
+      }
+      await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/requested"), { status: "CANCELLED" }));
+      await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/confirmed"), { status: "CANCELLED" }));
     });
 
     test("the renter and lender must match the authenticated user and listing owner", async () => {
@@ -865,7 +921,10 @@ describe("listings", () => {
     await assertSucceeds(updateDoc(listing, { availableDates: deleteField() }));
   });
 
-  const epfl = { latitude: 46.5191, longitude: 6.5668, name: "Rolex Learning Center" };
+  // On the app's 0.02° grid, as ListingLocation.approximate() stores it (#23).
+  const epfl = { latitude: 46.52, longitude: 6.56, name: "Rolex Learning Center" };
+  // The exact point a lender picked, before snapping.
+  const exactRolex = { latitude: 46.5191, longitude: 6.5668, name: "Rolex Learning Center" };
 
   // Every location a listing must not store, on create and on update alike.
   const invalidLocations = {
@@ -924,6 +983,42 @@ describe("listings", () => {
       await refused(label, updateDoc(listing, { location }));
     }
     await assertSucceeds(updateDoc(listing, { location: deleteField() }));
+  });
+
+  test("a new listing can only store the approximate point", async () => {
+    const db = verified(ALICE);
+    await refused("exact point", setDoc(doc(db, "listings/l1"), itemListing({ location: exactRolex })));
+    await refused(
+      "exact longitude",
+      setDoc(doc(db, "listings/s1"), serviceListing({ location: { ...epfl, longitude: 6.5668 } })),
+    );
+    // Whole and negative degrees are on the grid too.
+    await assertSucceeds(
+      setDoc(doc(db, "listings/l2"), itemListing({ location: { latitude: -33.86, longitude: 151.22, name: "Opera" } })),
+    );
+    await assertSucceeds(
+      setDoc(doc(db, "listings/l3"), itemListing({ location: { latitude: 46, longitude: -6, name: "Whole" } })),
+    );
+  });
+
+  test("an edit cannot move the location to an exact point", async () => {
+    await seed("listings/l1", itemListing({ location: epfl }));
+    const listing = doc(verified(ALICE), "listings/l1");
+    await refused("exact point", updateDoc(listing, { location: exactRolex }));
+    await assertSucceeds(
+      updateDoc(listing, { location: { latitude: 46.54, longitude: 6.62, name: "Renens" } }),
+    );
+  });
+
+  test("a listing saved before the grid can still be paused and edited without moving it", async () => {
+    // Written before #23, with the exact point.
+    await seed("listings/old", itemListing({ location: exactRolex }));
+    const listing = doc(verified(ALICE), "listings/old");
+    await assertSucceeds(updateDoc(listing, { paused: true }));
+    await assertSucceeds(updateDoc(listing, { title: "Drill, renamed" }));
+    // Moving it again must snap it, and snapping it is accepted.
+    await refused("another exact point", updateDoc(listing, { location: { ...exactRolex, latitude: 46.5201 } }));
+    await assertSucceeds(updateDoc(listing, { location: epfl }));
   });
 
   test("a listing is an ITEM or a SERVICE", async () => {

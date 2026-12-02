@@ -1,16 +1,25 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -24,12 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.error.ui.message
@@ -82,47 +93,56 @@ fun SignInContent(
   var password by rememberSaveable { mutableStateOf("") }
   val canSubmit = !uiState.isLoading && email.isNotBlank() && password.isNotEmpty()
 
-  Box(
+  BoxWithConstraints(
       modifier =
           Modifier.fillMaxSize()
               .background(AuthColors.Background)
-              .safeDrawingPadding()
+              .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
               .testTag(SignInScreenTags.SCREEN)
   ) {
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    // At least screen-high, so the reassurance sits at the bottom on tall screens and scrolls
+    // below the card on short ones instead of covering it. The height ignores the keyboard, so
+    // the reassurance stays put under it; only the scroll viewport shrinks for the keyboard.
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+    ) {
       Row(
           modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 18.dp),
           verticalAlignment = Alignment.CenterVertically,
       ) {
-        AuthTitleGroup(title = "Sign in")
+        AuthTitleGroup(title = stringResource(R.string.auth_sign_in))
       }
       AuthCard {
         Text(
-            text = "Sign-in details",
+            text = stringResource(R.string.auth_sign_in_details),
             color = AuthColors.TextPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
         )
         LabeledField(
-            label = "Email",
+            label = stringResource(R.string.common_email_label),
             value = email,
             onValueChange = { email = it },
-            placeholder = "Enter your email",
+            placeholder = stringResource(R.string.common_email_placeholder),
             tag = SignInScreenTags.EMAIL_FIELD,
             keyboardType = KeyboardType.Email,
         )
         LabeledField(
-            label = "Password",
+            label = stringResource(R.string.auth_password),
             value = password,
             onValueChange = { password = it },
-            placeholder = "Enter your password",
+            placeholder = stringResource(R.string.auth_password_placeholder),
             tag = SignInScreenTags.PASSWORD_FIELD,
             keyboardType = KeyboardType.Password,
             visualTransformation = PasswordVisualTransformation(),
         )
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
           AuthLinkButton(
-              text = "Forgot password?",
+              text = stringResource(R.string.auth_forgot_password),
               onClick = onForgotPassword,
               tag = SignInScreenTags.FORGOT_PASSWORD_LINK,
           )
@@ -136,7 +156,7 @@ fun SignInContent(
           )
         }
         AuthPrimaryButton(
-            text = "Sign in",
+            text = stringResource(R.string.auth_sign_in),
             onClick = { onSignIn(email.trim(), password) },
             enabled = canSubmit,
             modifier =
@@ -147,21 +167,26 @@ fun SignInContent(
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(text = "New here?", color = AuthColors.TextSecondary, fontSize = 12.sp)
+          Text(
+              text = stringResource(R.string.auth_new_here),
+              color = AuthColors.TextSecondary,
+              fontSize = 12.sp,
+          )
           AuthLinkButton(
-              text = "Create account",
+              text = stringResource(R.string.auth_create_account),
               onClick = onCreateAccount,
               tag = SignInScreenTags.CREATE_ACCOUNT_LINK,
               enabled = !uiState.isLoading,
           )
         }
       }
+      Spacer(modifier = Modifier.weight(1f))
+      CommunityReassurance(
+          modifier =
+              Modifier.align(Alignment.CenterHorizontally)
+                  .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
+      )
     }
-    CommunityReassurance(
-        modifier =
-            Modifier.align(Alignment.BottomCenter)
-                .padding(start = 34.dp, end = 34.dp, bottom = 105.dp)
-    )
   }
 }
 

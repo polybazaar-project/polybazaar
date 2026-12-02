@@ -2,13 +2,19 @@
 // Co-authored-by: Claude Code (Claude Sonnet 5.5)
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.ui.navigation
 
+import android.Manifest
+import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
+import android.view.View
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,6 +29,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -31,6 +38,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -39,6 +47,11 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -97,6 +110,9 @@ import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.ui.StandInMapTags
 import com.android.polybazaar.map.ui.standInMap
 import com.android.polybazaar.map.viewmodel.MapUiState
+import com.android.polybazaar.notification.model.OpenConversation
+import com.android.polybazaar.notification.model.PushNotification
+import com.android.polybazaar.notification.model.PushNotifier
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.LenderProfileScreenTags
@@ -114,6 +130,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -122,6 +139,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -167,6 +185,9 @@ class AppNavHostTest {
       FilePhotoStorage(ApplicationProvider.getApplicationContext(), FilePhotoStorage.EDIT_FORM)
   private lateinit var navController: NavHostController
 
+  /** The view hosting the app, for the tests that send it window insets. */
+  private lateinit var composeView: View
+
   /** Shows the app, under [lifecycleOwner] when given so a test can pause and resume it. */
   private fun setContent(
       repository: FakeAuthRepository,
@@ -174,6 +195,7 @@ class AppNavHostTest {
   ): AuthViewModel {
     val viewModel = AuthViewModel(repository)
     composeTestRule.setContent {
+      composeView = LocalView.current
       navController = rememberNavController()
       val owner = lifecycleOwner ?: LocalLifecycleOwner.current
       CompositionLocalProvider(
@@ -616,6 +638,54 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
   }
 
+  /** Sends [composeView] a navigation bar inset, and a keyboard inset when [keyboard] is set. */
+  private fun sendInsets(navigationBar: Dp, keyboard: Dp? = null) {
+    val px = { dp: Dp -> with(composeTestRule.density) { dp.roundToPx() } }
+    val insets =
+        WindowInsetsCompat.Builder()
+            .setInsets(
+                WindowInsetsCompat.Type.navigationBars(),
+                Insets.of(0, 0, 0, px(navigationBar)),
+            )
+            .setVisible(WindowInsetsCompat.Type.navigationBars(), true)
+    // The keyboard's inset includes the navigation bar it covers, as on a device.
+    keyboard?.let {
+      insets
+          .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px(it)))
+          .setVisible(WindowInsetsCompat.Type.ime(), true)
+    }
+    // Straight to the Compose view: the test activity's window fits system windows, so an inset
+    // sent to it would never reach Compose.
+    composeTestRule.runOnUiThread {
+      ViewCompat.dispatchApplyWindowInsets(composeView, insets.build())
+    }
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  @Config(qualifiers = "w412dp-h924dp")
+  fun signIn_keyboardLeavesTheTaglineInPlaceAboveTheNavigationBar() {
+    // In the real app the keyboard only arrives as an inset: edge-to-edge keeps the window and
+    // the Scaffold full size, so the sign-in page keeps its height and the tagline does not move.
+    setContent(FakeAuthRepository(currentUser = null))
+    val tagline = composeTestRule.onNodeWithText(context.getString(R.string.auth_reassurance))
+    val keyboard = 300.dp
+    sendInsets(navigationBar = 48.dp)
+    val before = tagline.getUnclippedBoundsInRoot()
+
+    sendInsets(navigationBar = 48.dp, keyboard = keyboard)
+
+    assertEquals(before, tagline.getUnclippedBoundsInRoot())
+    // Scrolled to, it ends right on the keyboard: the navigation bar is not counted twice.
+    tagline.performScrollTo()
+    val windowBottom = composeTestRule.onRoot().getUnclippedBoundsInRoot().bottom
+    assertEquals(
+        (windowBottom - keyboard).value,
+        tagline.getUnclippedBoundsInRoot().bottom.value,
+        1f,
+    )
+  }
+
   @Test
   fun signIn_navigatesToBrowse() {
     val repository = FakeAuthRepository(currentUser = null, signInResult = Result.success(user))
@@ -643,7 +713,7 @@ class AppNavHostTest {
 
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(context.getString(R.string.error_invalid_credentials))
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
   }
 
@@ -678,7 +748,7 @@ class AppNavHostTest {
     submitSignIn()
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(context.getString(R.string.error_invalid_credentials))
   }
 
   /** Opens Create account and submits a valid form, so the repository is reached. */
@@ -706,7 +776,7 @@ class AppNavHostTest {
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.ERROR_MESSAGE)
         .performScrollTo()
-        .assertTextEquals("An account already exists with this email.")
+        .assertTextEquals(context.getString(R.string.error_email_already_in_use))
   }
 
   private fun failSignUp() {
@@ -810,7 +880,7 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.CREATE_ACCOUNT_LINK).assertIsEnabled()
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(context.getString(R.string.error_invalid_credentials))
   }
 
   @Test
@@ -823,7 +893,7 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(context.getString(R.string.error_invalid_credentials))
   }
 
   @Test
@@ -1442,6 +1512,52 @@ class AppNavHostTest {
     assertNull(navController.previousBackStackEntry)
   }
 
+  /** [OpenConversation] outlives a test, so a failing one must not leave its conversation open. */
+  @After
+  fun closeOpenConversation() {
+    OpenConversation.id?.let(OpenConversation::close)
+  }
+
+  @Test
+  fun conversation_isMarkedOpenUntilTheUserLeavesIt() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+
+    messageTheLender("Bosch drill set")
+    composeTestRule.waitForIdle()
+    assertEquals("drill_uid-ada", OpenConversation.id)
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+    assertNull(OpenConversation.id)
+  }
+
+  @Test
+  fun signOut_clearsTheUsersNotifications() {
+    val application = ApplicationProvider.getApplicationContext<Application>()
+    shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+    val manager = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    PushNotifier(application, { user.uid }, { null })
+        .show(
+            PushNotification.Message(
+                recipientUid = user.uid,
+                listingId = "drill",
+                renterUid = user.uid,
+                senderName = "Grace",
+                listingTitle = "Bosch drill set",
+                preview = "Saturday works",
+            )
+        )
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(1, manager.activeNotifications.size)
+
+    viewModel.signOut()
+    composeTestRule.waitForIdle()
+
+    assertEquals(0, manager.activeNotifications.size)
+  }
+
   /** Opens the only listing Browse shows, titled [title], and taps "Choose dates" on its detail. */
   private fun chooseDatesOn(title: String) {
     composeTestRule.onNodeWithTag(BrowseScreenTags.LISTING_CARD).performClick()
@@ -1538,6 +1654,8 @@ class AppNavHostTest {
             renterUid = user.uid,
             lenderUid = "uid-grace",
             days = setOf(today),
+            // The drill's refund value, its price by default, kept on the booking (#32).
+            agreedCompensation = gracesDrill.refundValue,
         ),
         bookingRepository.requestedBooking,
     )

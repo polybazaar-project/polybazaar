@@ -3,6 +3,7 @@ package com.android.polybazaar.map.viewmodel
 
 import androidx.lifecycle.SavedStateHandle
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
@@ -83,13 +84,27 @@ class MapViewModelTest {
 
   @Test
   fun locationUnavailable_asksForACampus() {
-    // Location turned off, or no fix offline.
-    location.failure = IllegalStateException("No location available")
+    // Location turned off, or no fix offline, as the real repository reports it (#377).
+    location.failure = AppException(AppError.LOCATION_UNAVAILABLE)
     val viewModel = viewModel()
 
     viewModel.onPermissionResult(granted = true)
     testDispatcher.scheduler.advanceUntilIdle()
 
+    // The chooser says why the map didn't centre on the renter.
+    assertEquals(
+        MapCentre.NeedsChoice(locationError = AppError.LOCATION_UNAVAILABLE),
+        viewModel.centre(),
+    )
+  }
+
+  @Test
+  fun permissionRefused_asksForACampus_withoutAnError() {
+    val viewModel = viewModel()
+
+    viewModel.onPermissionResult(granted = false)
+
+    // A choice the renter made: nothing went wrong, so nothing to explain.
     assertEquals(MapCentre.NeedsChoice(), viewModel.centre())
   }
 
@@ -144,7 +159,8 @@ class MapViewModelTest {
 
   @Test
   fun locationUnavailable_withACampusChosen_goesBackToIt() {
-    location.failure = IllegalStateException("No location available")
+    // As the real repository reports it (#377), like locationUnavailable_asksForACampus.
+    location.failure = AppException(AppError.LOCATION_UNAVAILABLE)
     val viewModel =
         MapViewModel(
             location,
@@ -349,6 +365,12 @@ class MapViewModelTest {
 
     assertNull(viewModel.uiState.value.error)
     assertFalse(viewModel.uiState.value.isLoading)
+
+    // The guard against overlapping loads was released, so the next one really runs.
+    listings.failure = null
+    viewModel.loadListings()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(2, listings.getAllListingsCalls)
   }
 
   // ---- Marker preview (#342) ----
