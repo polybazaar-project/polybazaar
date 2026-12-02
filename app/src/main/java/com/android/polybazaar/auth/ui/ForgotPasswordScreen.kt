@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -31,11 +33,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordUiState
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordViewModel
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appIntro
 
 object ForgotPasswordScreenTags {
   const val SCREEN = "forgot_password_screen"
@@ -83,7 +87,7 @@ fun ForgotPasswordContent(
   BoxWithConstraints(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(ForgotPasswordScreenTags.SCREEN)
   ) {
@@ -107,14 +111,14 @@ fun ForgotPasswordContent(
       AuthCard {
         Text(
             text = stringResource(R.string.forgot_password_heading),
-            color = AuthColors.TextPrimary,
-            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
             fontWeight = FontWeight.SemiBold,
         )
         Text(
             text = stringResource(R.string.forgot_password_guidance),
-            color = AuthColors.TextSecondary,
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
             lineHeight = 1.4.em,
         )
         LabeledField(
@@ -159,16 +163,16 @@ private fun ResultMessage(uiState: ForgotPasswordUiState) {
     error != null ->
         Text(
             text = error.message(),
-            color = AuthColors.Danger,
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.error,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
             modifier = Modifier.testTag(ForgotPasswordScreenTags.ERROR_MESSAGE),
         )
     uiState.emailSent ->
         Text(
             // The ViewModel sends the trimmed email, so show that one rather than what was typed.
             text = stringResource(R.string.forgot_password_sent_message, uiState.email.trim()),
-            color = AuthColors.TextPrimary,
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
             lineHeight = 1.4.em,
             modifier = Modifier.testTag(ForgotPasswordScreenTags.SENT_MESSAGE),
         )
@@ -187,10 +191,12 @@ internal fun sendButtonText(uiState: ForgotPasswordUiState): Int =
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
 @Composable
 private fun ForgotPasswordContentPreview() {
-  ForgotPasswordContent(
-      uiState = ForgotPasswordUiState(),
-      onEmailChange = {},
-      onSendResetLink = {},
-      onBack = {},
-  )
+  PolyBazaarTheme {
+    ForgotPasswordContent(
+        uiState = ForgotPasswordUiState(),
+        onEmailChange = {},
+        onSendResetLink = {},
+        onBack = {},
+    )
+  }
 }
