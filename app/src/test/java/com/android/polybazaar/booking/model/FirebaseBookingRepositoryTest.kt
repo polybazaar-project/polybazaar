@@ -37,6 +37,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -115,6 +116,8 @@ class FirebaseBookingRepositoryTest {
                             LocalDate.of(2027, 1, 2).toEpochDay(),
                         ),
                     "status" to "REQUESTED",
+                    // Cash by default, written so each booking says how it is paid (#557).
+                    "paymentMethod" to "CASH",
                 )
             )
         )
@@ -151,6 +154,78 @@ class FirebaseBookingRepositoryTest {
     whenever(stored.get("agreedCompensation")).thenReturn(120L)
 
     assertEquals(120.0, repository.getBookingsForListing("listing").single().agreedCompensation)
+  }
+
+  @Test
+  fun requestBooking_inUsdc_storesTheMethodAndTheAgreedPrice() = runTest {
+    whenever(document.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+
+    repository.requestBooking(booking.copy(paymentMethod = PaymentMethod.USDC, agreedPrice = 12.5))
+
+    val stored = argumentCaptor<Map<String, Any>>()
+    verify(document).set(stored.capture())
+    // The rules check the price against the listing; the escrow's mirror is never sent (#557).
+    assertEquals("USDC", stored.firstValue["paymentMethod"])
+    assertEquals(12.5, stored.firstValue["agreedPrice"])
+    assertFalse(stored.firstValue.containsKey("payment"))
+  }
+
+  /** A stored booking read as the lender, with [fields] added to the required ones. */
+  private suspend fun readStoredBooking(fields: Map<String, Any?>): Booking {
+    val stored = mock<DocumentSnapshot>()
+    val lender = mock<FirebaseUser>()
+    whenever(lender.uid).thenReturn("lender")
+    whenever(auth.currentUser).thenReturn(lender)
+    whenever(lenderQuery.get()).thenReturn(Tasks.forResult(snapshot))
+    whenever(snapshot.documents).thenReturn(listOf(stored))
+    whenever(stored.getString("listingId")).thenReturn(booking.listingId)
+    whenever(stored.getString("renterUid")).thenReturn(booking.renterUid)
+    whenever(stored.getString("lenderUid")).thenReturn(booking.lenderUid)
+    whenever(stored.get("days")).thenReturn(booking.days.map { it.toEpochDay() })
+    whenever(stored.getString("status")).thenReturn("CONFIRMED")
+    whenever(stored.id).thenReturn("booking-id")
+    fields.forEach { (key, value) ->
+      whenever(stored.get(key)).thenReturn(value)
+      if (value is String) whenever(stored.getString(key)).thenReturn(value)
+    }
+    return repository.getBookingsForListing("listing").single()
+  }
+
+  @Test
+  fun getBookings_withoutAPaymentMethod_isCash() = runTest {
+    // Every booking made before #557.
+    val read = readStoredBooking(emptyMap())
+
+    assertEquals(PaymentMethod.CASH, read.paymentMethod)
+    assertNull(read.agreedPrice)
+    assertNull(read.payment)
+  }
+
+  @Test
+  fun getBookings_readsTheEscrowMirror() = runTest {
+    val read =
+        readStoredBooking(
+            mapOf(
+                "paymentMethod" to "USDC",
+                // Whole amounts come back as Longs.
+                "agreedPrice" to 15L,
+                "payment" to mapOf("state" to "FUNDED", "amount" to 45L, "txHash" to "0xabc"),
+            )
+        )
+
+    assertEquals(PaymentMethod.USDC, read.paymentMethod)
+    assertEquals(15.0, read.agreedPrice)
+    assertEquals(EscrowPayment(EscrowState.FUNDED, 45.0, "0xabc"), read.payment)
+  }
+
+  @Test
+  fun getBookings_withAnUnreadableMirror_showsItUnpaidInsteadOfFailing() = runTest {
+    val unknownState = mapOf("state" to "LOST", "amount" to 45.0, "txHash" to "0xabc")
+    val noHash = mapOf("state" to "FUNDED", "amount" to 45.0)
+
+    for (payment in listOf(unknownState, noHash, "FUNDED")) {
+      assertNull(readStoredBooking(mapOf("paymentMethod" to "USDC", "payment" to payment)).payment)
+    }
   }
 
   @Test

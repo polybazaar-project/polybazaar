@@ -59,6 +59,10 @@ class FirebaseBookingRepository(
               put(STATUS, booking.status.name)
               // Items only; the rules check it is the listing's refund value (#32).
               booking.agreedCompensation?.let { put(AGREED_COMPENSATION, it) }
+              // Always written, cash included, so each booking says how it is paid (#557).
+              put(PAYMENT_METHOD, booking.paymentMethod.name)
+              // USDC only; the rules check it is the listing's price (#557).
+              booking.agreedPrice?.let { put(AGREED_PRICE, it) }
             }
         )
         .addOnFailureListener(Executor { it.run() }) {
@@ -395,6 +399,11 @@ class FirebaseBookingRepository(
         // Absent on a service and on a booking made before #32. A whole amount comes back as a
         // Long.
         agreedCompensation = (get(AGREED_COMPENSATION) as? Number)?.toDouble(),
+        // Absent on a booking made before #557, which was paid in cash.
+        paymentMethod =
+            getString(PAYMENT_METHOD)?.let(PaymentMethod::valueOf) ?: PaymentMethod.CASH,
+        agreedPrice = (get(AGREED_PRICE) as? Number)?.toDouble(),
+        payment = escrowPayment(get(PAYMENT)),
     )
   }
 
@@ -415,8 +424,30 @@ class FirebaseBookingRepository(
     /** The damage compensation agreed when an item was requested (#32). */
     const val AGREED_COMPENSATION = "agreedCompensation"
 
+    /** Cash or USDC, and the price agreed for a USDC booking (#557). */
+    const val PAYMENT_METHOD = "paymentMethod"
+    const val AGREED_PRICE = "agreedPrice"
+
+    /** The escrow's mirror, written only by Cloud Functions (#559). */
+    const val PAYMENT = "payment"
+
     /** The listings, and their offered days, as FirebaseListingRepository stores them. */
     const val LISTINGS = "listings"
     const val AVAILABLE_DATES = "availableDates"
   }
+}
+
+/**
+ * Reads a booking's `payment` map, the escrow as the Cloud Function of #559 mirrors it from
+ * `RentalEscrow.sol`: `{state, amount, txHash}`. Null when there is none yet, or when the map can't
+ * be read: the booking then shows as unpaid rather than failing to load, and the function writes it
+ * again on the next escrow event.
+ */
+private fun escrowPayment(value: Any?): EscrowPayment? {
+  val map = value as? Map<*, *> ?: return null
+  val state = EscrowState.entries.firstOrNull { it.name == map["state"] } ?: return null
+  // Firestore returns a whole amount such as 45 as a Long.
+  val amount = (map["amount"] as? Number)?.toDouble() ?: return null
+  val txHash = map["txHash"] as? String ?: return null
+  return EscrowPayment(state, amount, txHash)
 }
