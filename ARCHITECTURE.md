@@ -44,6 +44,7 @@ flowchart LR
     PendingListingQueue([PendingListingQueue])
     PhotoOutbox([PhotoOutbox])
     PhotoStorage([PhotoStorage])
+    ProfilePhotoCache([ProfilePhotoCache])
   end
 
   f_auth --> AuthRepository & PushDeviceRepository
@@ -52,7 +53,7 @@ flowchart LR
   f_map --> ListingRepository & LocationRepository
   f_chat --> ChatRepository & ListingRepository & ProfileRepository & ConnectivityRepository & PhotoOutbox & PhotoStorage
   f_booking --> AuthRepository & ProfileRepository & ListingRepository & BookingRepository
-  f_profile --> ProfileRepository & ListingRepository & BookingRepository & PendingListingQueue
+  f_profile --> ProfileRepository & ListingRepository & BookingRepository & PendingListingQueue & ProfilePhotoCache
 
   subgraph backends[Backends]
     auth[(Firebase Auth)]
@@ -68,7 +69,7 @@ flowchart LR
   BookingRepository --> firestore
   BookingRepository --> ConfirmationJournal([ConfirmationJournal]) --> device
   PushDeviceRepository --> firestore
-  PendingListingQueue & PhotoOutbox & PhotoStorage --> device
+  PendingListingQueue & PhotoOutbox & PhotoStorage & ProfilePhotoCache --> device
   ConnectivityRepository & LocationRepository --> android
   PlaceNameRepository --> geocoding
 
@@ -86,7 +87,7 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 - **`chat/`**: the inbox and conversations, with photo messages. `ChatRepository` (`FirebaseChatRepository`). A conversation is per listing and renter, with the id `conversationId(listingId, renterUid)`. `ChatRules` validates messages. `PhotoOutbox` (`FilePhotoOutbox`) keeps photos sent offline. ViewModels: `InboxViewModel`, `ConversationViewModel`, `PhotoOutboxSenderViewModel`. `photoUploadScope` runs uploads for as long as the process lives.
 - **`booking/`**: requesting days, the renter's bookings, and the requests an owner received. `BookingRepository` (`FirebaseBookingRepository`). `DateSelection.kt` holds the pure calendar logic. `ConfirmationJournal` (`SharedPreferencesConfirmationJournal`) records handover and return confirmations. ViewModels: `BookingRequestViewModel`, `BookingViewModel`, `ReceivedRequestsViewModel`.
 - **`review/`**: the reviews the two parties of a completed booking leave about each other. `Review` is one rating and comment, and `ReviewRules` holds the rating and comment limits, who may review a booking (`canReview`: a party, once the lender confirmed the return), and when a review shows (`isVisible`: once the other party reviewed back, or after `VISIBLE_AFTER`).
-- **`profile/`**: the Profile tab, editing it, and other users' profiles (`LenderProfileScreen`). `ProfileRepository` (`FirebaseProfileRepository`), `ProfileRules`. ViewModels: `ProfileViewModel`, `EditProfileViewModel`, `LenderProfileViewModel`.
+- **`profile/`**: the Profile tab, editing it, and other users' profiles (`LenderProfileScreen`). `ProfileRepository` (`FirebaseProfileRepository`), `ProfileRules`. `ProfilePhotoCache` (`FileProfilePhotoCache`) keeps the signed-in user's photo on the device. ViewModels: `ProfileViewModel`, `EditProfileViewModel`, `LenderProfileViewModel`.
 - **`toolbox/`**: the owner's own listings on the Profile tab, each with a `ToolboxListingStatus` derived from its bookings. `ToolboxViewModel` also shows a pause or resume still waiting in `PendingListingQueue`.
 - **`settings/`**: the settings screen, opened from the profile, where the user signs out.
 - **`notification/`**: push notifications. `PushDeviceRepository` (`FirebasePushDeviceRepository`) stores this device under the user, and `PushMessagingService` receives FCM events. Each data message is parsed into a `PushNotification`, which `PushNotifier` shows on the "Messages" or "Booking updates" channel, one per conversation and one per booking, unless it is for another user or for the conversation in `OpenConversation`. A tap opens `MainActivity` with a `NotificationTap`, the `NotificationTarget` and the user it is for. In `ui/`, `OpenConversationEffect` keeps `OpenConversation` up to date, and `SignedInUserNotificationsEffect` clears the notifications of a user who signed out.
@@ -147,6 +148,7 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 - **Firestore** keeps its default on-device cache: reads come from the cache when offline, and writes are queued and sent when the connection returns. Booking requests, cancellations, declines and confirmations, and text messages, are queued without waiting for the server, and a later refusal arrives through an `onWriteFailure` callback. Accepting a booking and sending a photo wait for the server. `ObservedListing.NotCached` marks a listing the cache doesn't have, because the cache alone can't tell that it was deleted.
 - **Listing outbox:** a listing created offline goes to `PendingListingQueue` as a draft, with copies of its photos, under an id from `ListingRepository.newListingId`. A pause, resume or delete made offline goes there too, as one `PendingListingChange` per listing: a later pause or resume wins, and a delete replaces everything. Once online, `ListingOutboxSyncViewModel` publishes each draft under its id, so a retry can't duplicate it, and saves each change, dropping one whose listing was deleted elsewhere.
 - **Chat photos:** a photo sent offline waits in `PhotoOutbox` and `PhotoOutboxSenderViewModel` sends it once online. Online, the message is written first with its photo pending, then uploaded in `photoUploadScope`, so leaving the conversation doesn't cancel the upload.
+- **Profile photo:** Storage can't serve a photo offline, so `ProfilePhotoCache` keeps the last downloaded photo of the signed-in user on the device. `ProfileViewModel` shows it at once, and offline, until a new download replaces it.
 - **Booking confirmations:** `ConfirmationJournal` records each handover or return confirmation until the server has it, so one made offline is recovered after the app closes, or reported as `CONFIRMATION_NOT_SAVED`.
 - **Signed-in user:** `ViewerCache` reads the user once per screen, because every `AuthRepository.getCurrentUser` call also writes the profile document. A user whose session check fails offline stays signed in.
 - **Connectivity:** `ConnectivityRepository.isOnline` decides when the listing form saves a draft and the listing detail queues a change, and starts the background senders.
