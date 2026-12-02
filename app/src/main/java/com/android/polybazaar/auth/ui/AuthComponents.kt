@@ -48,19 +48,19 @@ import com.android.polybazaar.R
 
 /** Colors shared by the "Sign in" and "Create account" Figma frames. */
 internal object AuthColors {
-  val Background = Color(0xFFFFF7F2)
-  val CardBackground = Color(0xFFFFFDF9)
-  val Outline = Color(0xFFF1E1D5)
-  val Accent = Color(0xFFC86A3B)
-  val AccentContainer = Color(0xFFF7E6D8)
+  val Background = com.android.polybazaar.ui.theme.Background
+  val CardBackground = com.android.polybazaar.ui.theme.CardBackground
+  val Outline = com.android.polybazaar.ui.theme.Outline
+  val Accent = com.android.polybazaar.ui.theme.Accent
+  val AccentContainer = com.android.polybazaar.ui.theme.AccentContainer
   /** The fill of a selected pill, such as a Browse category or a Toolbox filter. */
-  val SelectedBackground = Color(0xFFFFE9DC)
-  val TextPrimary = Color(0xFF20231F)
+  val SelectedBackground = com.android.polybazaar.ui.theme.SelectedBackground
+  val TextPrimary = com.android.polybazaar.ui.theme.TextPrimary
   /** The "Bazaar" half of the PolyBazaar wordmark. */
-  val Wordmark = Color(0xFFB05A2E)
-  val TextSecondary = Color(0xFF70756D)
-  val Danger = Color(0xFFA63D2B)
-  val OfflineBanner = Color(0xFFBD1D20)
+  val Wordmark = com.android.polybazaar.ui.theme.Wordmark
+  val TextSecondary = com.android.polybazaar.ui.theme.TextSecondary
+  val Danger = com.android.polybazaar.ui.theme.Danger
+  val OfflineBanner = com.android.polybazaar.ui.theme.OfflineBanner
 }
 
 /** The rounded, outlined card holding an auth form. */
