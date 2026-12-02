@@ -45,6 +45,7 @@ import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.ProfileScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.testing.InMemoryBackend
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
@@ -97,6 +98,7 @@ class EndToEndFlowTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           navController = navController,
       )
     }

@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,6 +53,7 @@ import com.android.polybazaar.toolbox.model.ToolboxListingStatus
 import com.android.polybazaar.toolbox.viewmodel.ToolboxUiState
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
 import java.time.LocalDate
+import java.time.ZoneId
 
 object ToolboxCardTags {
   const val LISTINGS = "toolbox_listings"
@@ -67,6 +69,12 @@ object ToolboxCardTags {
   const val PAUSED_BADGE = "toolbox_paused_badge"
   /** The status of an unpaused listing: available or booked today. */
   const val STATUS_BADGE = "toolbox_status_badge"
+  /** When the listings last loaded from the server, shown while they may be out of date. */
+  const val LAST_UPDATED = "toolbox_last_updated"
+  /** Shown instead of the listings when they never loaded from the server on this device. */
+  const val NEVER_SYNCED = "toolbox_never_synced"
+  /** Reloads the Toolbox from the never-synced state, once the user is back online. */
+  const val NEVER_SYNCED_RETRY_BUTTON = "toolbox_never_synced_retry_button"
 }
 
 /** Green for a listing anyone can book, so it reads apart from the busy ones. */
@@ -96,6 +104,9 @@ fun ToolboxCard(viewModel: ToolboxViewModel, onOpenListing: (String) -> Unit = {
  * Each row shows its listing's status on [today]: paused, booked today or available. A row whose
  * status needs bookings that could not be loaded shows none.
  *
+ * Under the title, when the listings may be out of date, it says when they last loaded from the
+ * server, as a time in [zone], with its date unless that is [today].
+ *
  * @param onOpenListing called with a listing's id when the user taps its row.
  */
 @Composable
@@ -106,6 +117,7 @@ fun ToolboxContent(
     modifier: Modifier = Modifier,
     onOpenListing: (String) -> Unit = {},
     today: LocalDate = LocalDate.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
 ) {
   val shape = RoundedCornerShape(20.dp)
   Column(
@@ -127,6 +139,17 @@ fun ToolboxContent(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
       )
+      val lastSyncedAt = uiState.lastSyncedAt
+      if (uiState.showsLastUpdated && lastSyncedAt != null) {
+        // From the configuration, so the date follows a change of locale.
+        val locale = LocalConfiguration.current.locales[0]
+        Text(
+            text = lastUpdated(lastSyncedAt, today, zone, locale).label(),
+            color = AuthColors.TextSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.testTag(ToolboxCardTags.LAST_UPDATED),
+        )
+      }
       // The filters get their own line, so the title keeps its full width on narrow phones.
       if (uiState.listings.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -178,6 +201,29 @@ fun ToolboxContent(
             color = AuthColors.Accent,
             modifier = Modifier.size(32.dp).testTag(ToolboxCardTags.LOADING_INDICATOR),
         )
+      }
+    } else if (uiState.neverSynced && uiState.listings.isEmpty()) {
+      Column {
+        Text(
+            text = stringResource(R.string.toolbox_never_synced),
+            color = AuthColors.TextSecondary,
+            fontSize = 15.sp,
+            modifier = Modifier.testTag(ToolboxCardTags.NEVER_SYNCED),
+        )
+        // Nothing reloads by itself when the connection returns. With an error shown, its own
+        // Retry is already there.
+        if (uiState.error == null) {
+          TextButton(
+              onClick = onRetry,
+              modifier = Modifier.testTag(ToolboxCardTags.NEVER_SYNCED_RETRY_BUTTON),
+          ) {
+            Text(
+                text = stringResource(R.string.browse_retry),
+                color = AuthColors.Accent,
+                fontWeight = FontWeight.Bold,
+            )
+          }
+        }
       }
     } else if (uiState.listings.isEmpty() && uiState.error == null) {
       Text(

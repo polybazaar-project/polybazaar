@@ -8,6 +8,7 @@ import androidx.core.os.bundleOf
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
+import com.android.polybazaar.connectivity.model.Fetched
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakePendingListingQueue
@@ -1033,7 +1034,8 @@ class ListingFormViewModelTest {
     override suspend fun publishListing(listingId: String, listing: Listing) =
         error("Not used here")
 
-    override suspend fun getMyListings(): Result<List<Listing>> = Result.success(emptyList())
+    override suspend fun getMyListings(): Result<Fetched<List<Listing>>> =
+        Result.success(Fetched(emptyList(), isFromCache = false))
 
     override suspend fun getListingsByOwner(ownerUid: String): Result<List<Listing>> =
         Result.success(emptyList())

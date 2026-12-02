@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
               connectivityRepository = connectivityRepository(),
               photoOutbox = photoOutbox(),
               pendingListingQueue = pendingListingQueue(),
+              toolboxSyncLog = (application as PolyBazaarApplication).toolboxSyncLog,
           )
         }
       }

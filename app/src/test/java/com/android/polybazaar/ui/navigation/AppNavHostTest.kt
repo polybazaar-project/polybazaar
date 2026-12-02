@@ -105,6 +105,7 @@ import com.android.polybazaar.profile.ui.photoPicker
 import com.android.polybazaar.profile.ui.redPhoto
 import com.android.polybazaar.profile.ui.waitForAvatar
 import com.android.polybazaar.settings.ui.SettingsScreenTags
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import java.net.UnknownHostException
 import java.time.Instant
@@ -196,6 +197,7 @@ class AppNavHostTest {
             connectivityRepository = connectivity,
             photoOutbox = photoOutbox,
             pendingListingQueue = pendingQueue,
+            toolboxSyncLog = FakeToolboxSyncLog(),
             navController = navController,
         )
       }
@@ -244,6 +246,7 @@ class AppNavHostTest {
             connectivityRepository = FakeConnectivityRepository(),
             photoOutbox = FakePhotoOutbox(),
             pendingListingQueue = FakePendingListingQueue(),
+            toolboxSyncLog = FakeToolboxSyncLog(),
             navController = navController,
         )
       }
@@ -846,6 +849,7 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           navController = navController,
           listingsMap = mapStandIn,
       )
@@ -1916,6 +1920,7 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           navController = navController,
           listingsMap = mapStandIn,
       )
@@ -1998,6 +2003,7 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           navController = navController,
           listingsMap = mapStandIn,
       )

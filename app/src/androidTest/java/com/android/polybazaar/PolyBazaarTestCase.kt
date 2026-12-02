@@ -17,6 +17,7 @@ import com.android.polybazaar.listing.model.FilePhotoStorage
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
 import com.android.polybazaar.testing.InMemoryBackend
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.ui.navigation.AppNavHost
 import com.kaspersky.components.composesupport.config.withComposeSupport
 import com.kaspersky.kaspresso.kaspresso.Kaspresso
@@ -67,6 +68,7 @@ abstract class PolyBazaarTestCase :
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           navController = rememberNavController(),
       )
     }

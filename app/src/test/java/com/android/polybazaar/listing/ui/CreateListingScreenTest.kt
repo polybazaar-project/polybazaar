@@ -52,6 +52,7 @@ import com.android.polybazaar.R
 import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
+import com.android.polybazaar.connectivity.model.Fetched
 import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
 import com.android.polybazaar.listing.model.ItemListing
@@ -1216,7 +1217,8 @@ class CreateListingScreenTest {
     override suspend fun publishListing(listingId: String, listing: Listing) =
         error("Not used here")
 
-    override suspend fun getMyListings(): Result<List<Listing>> = Result.success(emptyList())
+    override suspend fun getMyListings(): Result<Fetched<List<Listing>>> =
+        Result.success(Fetched(emptyList(), isFromCache = false))
 
     override suspend fun getListingsByOwner(ownerUid: String): Result<List<Listing>> =
         Result.success(emptyList())

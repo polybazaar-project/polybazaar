@@ -110,6 +110,7 @@ import com.android.polybazaar.profile.viewmodel.EditProfileViewModel
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
 import com.android.polybazaar.profile.viewmodel.ProfileViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
+import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
 import kotlinx.coroutines.launch
@@ -148,6 +149,7 @@ object AppNavHostTags {
  *   online, and the photo sender when to send.
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
+ * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
  */
 @Composable
 fun AppNavHost(
@@ -164,6 +166,7 @@ fun AppNavHost(
     connectivityRepository: ConnectivityRepository,
     photoOutbox: PhotoOutbox,
     pendingListingQueue: PendingListingQueue,
+    toolboxSyncLog: ToolboxSyncLog,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
 ) {
@@ -696,6 +699,8 @@ fun AppNavHost(
                           ToolboxViewModel(
                               listingRepository,
                               bookingRepository,
+                              uid,
+                              toolboxSyncLog,
                               pendingListingQueue.changes,
                           )
                         }

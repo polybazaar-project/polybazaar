@@ -774,7 +774,7 @@ class FirebaseListingRepositoryTest {
         ),
     )
 
-    val result = repository.getMyListings().getOrThrow()
+    val result = repository.getMyListings().getOrThrow().value
 
     assertEquals(
         listOf(
@@ -806,7 +806,27 @@ class FirebaseListingRepositoryTest {
   fun getMyListings_withNoListings_returnsAnEmptyList() = runTest {
     givenMyListings()
 
-    assertEquals(emptyList<Listing>(), repository.getMyListings().getOrThrow())
+    assertEquals(emptyList<Listing>(), repository.getMyListings().getOrThrow().value)
+  }
+
+  @Test
+  fun getMyListings_fromTheServer_reportsThatTheyDidNotComeFromTheCache() = runTest {
+    givenMyListings(listingDocument("service-1", myService()), fromCache = false)
+
+    val fetched = repository.getMyListings().getOrThrow()
+
+    assertFalse(fetched.isFromCache)
+    assertEquals(listOf("service-1"), fetched.value.map { it.listingId })
+  }
+
+  @Test
+  fun getMyListings_fromTheCache_reportsIt_withTheCachedListings() = runTest {
+    givenMyListings(listingDocument("service-1", myService()), fromCache = true)
+
+    val fetched = repository.getMyListings().getOrThrow()
+
+    assertTrue(fetched.isFromCache)
+    assertEquals(listOf("service-1"), fetched.value.map { it.listingId })
   }
 
   @Test
@@ -825,10 +845,10 @@ class FirebaseListingRepositoryTest {
                 "imagePaths" to emptyList<String>(),
             ),
         )
-    val snapshot = mock<QuerySnapshot>()
-    whenever(snapshot.documents).thenReturn(listOf(document))
     val query = mock<Query>()
     whenever(listings.whereEqualTo("ownerUid", lenderUid)).thenReturn(query)
+    // Built first: it stubs its own mocks, which must not happen inside another stubbing.
+    val snapshot = querySnapshot(listOf(document))
     whenever(query.get()).thenReturn(Tasks.forResult(snapshot))
 
     val result = repository.getListingsByOwner(lenderUid).getOrThrow()
@@ -869,7 +889,7 @@ class FirebaseListingRepositoryTest {
         listingDocument("valid", valid),
     )
 
-    val result = repository.getMyListings().getOrThrow()
+    val result = repository.getMyListings().getOrThrow().value
 
     assertEquals(listOf("valid"), result.map { it.listingId })
   }
@@ -2186,10 +2206,21 @@ class FirebaseListingRepositoryTest {
     whenever(query.get()).thenReturn(result)
   }
 
-  private fun givenMyListings(vararg documents: DocumentSnapshot) {
+  /** The signed-in user's listings as [documents], from the server unless [fromCache]. */
+  private fun givenMyListings(vararg documents: DocumentSnapshot, fromCache: Boolean = false) {
+    givenQueryResult(Tasks.forResult(querySnapshot(documents.toList(), fromCache)))
+  }
+
+  private fun querySnapshot(
+      documents: List<DocumentSnapshot>,
+      fromCache: Boolean = false,
+  ): QuerySnapshot {
     val snapshot = mock<QuerySnapshot>()
-    whenever(snapshot.documents).thenReturn(documents.toList())
-    givenQueryResult(Tasks.forResult(snapshot))
+    whenever(snapshot.documents).thenReturn(documents)
+    val metadata = mock<SnapshotMetadata>()
+    whenever(metadata.isFromCache).thenReturn(fromCache)
+    whenever(snapshot.metadata).thenReturn(metadata)
+    return snapshot
   }
 
   private fun givenQueryResult(result: com.google.android.gms.tasks.Task<QuerySnapshot>) {
@@ -2197,6 +2228,17 @@ class FirebaseListingRepositoryTest {
     whenever(listings.whereEqualTo("ownerUid", uid)).thenReturn(query)
     whenever(query.get()).thenReturn(result)
   }
+
+  /** The fields of a service listing owned by the signed-in user. */
+  private fun myService(): Map<String, Any> =
+      mapOf(
+          "ownerUid" to uid,
+          "type" to "SERVICE",
+          "category" to "service_tutoring",
+          "price" to 25.0,
+          "title" to "Math tutoring",
+          "description" to "One-hour session",
+      )
 
   /**
    * A stored listing with [fields]. Every listing the rules accept stores "paused", so it is added
