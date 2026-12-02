@@ -43,26 +43,37 @@ forge fmt --check
 forge test
 ```
 
+## Deployed on Arc testnet
+
+| | |
+|---|---|
+| `RentalEscrow` | `0xE0F6baF5C0Bf2C561C3fab5566f1E7169FdaE38F` |
+| Deployment transaction | `0x37b8e2eadb8d03d8110fa817f8725777172f6f908e509839a894aeb3f75ea7cc` |
+| Token | USDC, `0x3600000000000000000000000000000000000000` |
+| Admin | `0xB4Fa236625AbF3b98DFe087963593827D16Ec7E7` (a testnet-only wallet) |
+
+Checked live after deploying: a 0.01 USDC `deposit` (`0x7f8c5638…88b43bf`) and the admin's `resolve` refunding it (`0xdb27c392…0e662e9b`), with the escrow's balance back to 0.
+
 ## Deploy on Arc testnet
 
-Check these values against the [Arc docs](https://docs.arc.network) before deploying:
+Values from the [Arc docs](https://docs.arc.io/arc/references/connect-to-arc):
 
 | | |
 |---|---|
 | Chain id | 5042002 |
-| RPC | `https://rpc.testnet.arc.network` |
-| Explorer | `https://testnet.arcscan.app` |
+| RPC | `https://rpc.testnet.arc.io` |
+| Explorer | `https://explorer.testnet.arc.io` |
 | USDC (ERC-20 interface, 6 decimals) | `0x3600000000000000000000000000000000000000` |
 | Test USDC faucet | `https://faucet.circle.com` |
 
-USDC is also Arc's gas token, so the deployer needs test USDC. Keep the deployer key out of git: put it in `contracts/.env` (ignored) or pass it on the command line.
+USDC is also Arc's gas token (18 decimals natively, 6 through the ERC-20 interface the escrow uses), so the deployer needs test USDC. Keep the deployer key out of git: pass it from the environment.
 
 ```sh
 export TOKEN=0x3600000000000000000000000000000000000000
 export ADMIN=<the admin's wallet address>
 forge script script/DeployRentalEscrow.s.sol \
-  --rpc-url https://rpc.testnet.arc.network \
+  --rpc-url https://rpc.testnet.arc.io \
   --private-key "$DEPLOYER_KEY" --broadcast
 ```
 
-The token and the admin can't be changed after deploying. To use a mock CHF stablecoin instead of USDC, or another admin (a multisig once there are several admins), deploy a new escrow.
+The token and the admin can't be changed after deploying. To use a mock CHF stablecoin instead of USDC, or another admin (a multisig once there are several admins), deploy a new escrow and update this table, `EscrowConfig.ESCROW_ADDRESS` and the functions' `ESCROW_ADDRESS`.
