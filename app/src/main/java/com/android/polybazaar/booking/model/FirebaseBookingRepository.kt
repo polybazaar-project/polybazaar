@@ -155,7 +155,8 @@ class FirebaseBookingRepository(
                     attempt.error
                         ?.takeIf { attempt.token !in activeTokens }
                         ?.let {
-                          attempt.bookingId to RecoveredConfirmationFailure(attempt.action, it)
+                          attempt.bookingId to
+                              RecoveredConfirmationFailure(attempt.action, it, attempt.note)
                         }
                   }
                   .toMap(),
@@ -289,6 +290,7 @@ class FirebaseBookingRepository(
             LENDER_RETURN_CONFIRMED to true,
         ),
         onWriteFailure,
+        note = note.trim(),
     )
   }
 
@@ -304,7 +306,8 @@ class FirebaseBookingRepository(
       action: ConfirmationAction,
       fields: Map<String, Any>,
       onWriteFailure: (Exception) -> Unit,
-  ) = queueConfirmation(id, action, onWriteFailure) { it.update(fields) }
+      note: String? = null,
+  ) = queueConfirmation(id, action, onWriteFailure, note) { it.update(fields) }
 
   /**
    * Runs [update] on booking [id] for [action], through the journal: offline the write is queued
@@ -314,10 +317,11 @@ class FirebaseBookingRepository(
       id: String,
       action: ConfirmationAction,
       onWriteFailure: (Exception) -> Unit,
+      note: String? = null,
       update: (DocumentReference) -> Task<Void>,
   ) {
     val uid = signedInUid("Sign in to confirm a booking")
-    val attempt = ConfirmationAttempt(uid, id, action, UUID.randomUUID().toString())
+    val attempt = ConfirmationAttempt(uid, id, action, UUID.randomUUID().toString(), note = note)
     journal.put(attempt)
     try {
       val write = update(firestore.collection(BOOKINGS).document(id))

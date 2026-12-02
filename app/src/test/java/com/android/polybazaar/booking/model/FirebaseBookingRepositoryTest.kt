@@ -736,6 +736,8 @@ class FirebaseBookingRepositoryTest {
       withTimeout(5_000) { while (journal.attempts.value.singleOrNull()?.error == null) delay(10) }
     }
     assertEquals(AppError.PERMISSION_DENIED, journal.attempts.value.single().error)
+    // Kept trimmed with the failure, so the report can be sent again after a restart.
+    assertEquals("Scratched case", journal.attempts.value.single().note)
   }
 
   @Test

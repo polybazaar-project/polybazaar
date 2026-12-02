@@ -13,7 +13,15 @@ data class ObservedBookings(
     val confirmationFailures: Map<String, RecoveredConfirmationFailure> = emptyMap(),
 )
 
-data class RecoveredConfirmationFailure(val action: ConfirmationAction, val error: AppError)
+/**
+ * A confirmation the server refused, found again in the journal. [note] is the refused damage
+ * report's note (#32), so the lender can send it again without typing it; null for other actions.
+ */
+data class RecoveredConfirmationFailure(
+    val action: ConfirmationAction,
+    val error: AppError,
+    val note: String? = null,
+)
 
 interface BookingRepository {
   /**
