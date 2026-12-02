@@ -177,6 +177,9 @@
     <string name="lender_profile_not_found">This profile no longer exists.</string>
 
     <!-- Create listing screen -->
+    <string name="listing_published">Your listing was published.</string>
+    <string name="listing_publish_failed">Your listing couldn’t be published. %1$s</string>
+    <string name="listing_publish_failed_open">Open</string>
     <string name="listing_saved_offline">Saved offline. Your listing will be published when you’re back online.</string>
     <plurals name="listing_drafts_published">
         <item quantity="one">Your listing created offline was published.</item>

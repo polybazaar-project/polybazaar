@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -180,6 +182,14 @@ fun AppNavHost(
       snackbarHostState.showSnackbar(message)
     }
   }
+  val showMessageWithAction: (String, String, () -> Unit) -> Unit = { message, action, onAction ->
+    scope.launch {
+      snackbarHostState.currentSnackbarData?.dismiss()
+      // Long rather than the default for an action, which stays until dismissed.
+      val result = snackbarHostState.showSnackbar(message, action, duration = SnackbarDuration.Long)
+      if (result == SnackbarResult.ActionPerformed) onAction()
+    }
+  }
 
   val profileViewModelFactory = viewModelFactory {
     initializer { ProfileViewModel(profileRepository) }
@@ -206,10 +216,43 @@ fun AppNavHost(
 
   SignedInUserNotificationsEffect(uiState.sessionChecked, uiState.user?.uid)
 
+  // Outside the NavHost, so a publish still running when the user leaves the form ends wherever
+  // they are, and they hear how it went.
+  val createListingViewModel =
+      createListingViewModel(
+          listingRepository,
+          photoStorage,
+          locationRepository,
+          placeNameRepository,
+          connectivityRepository,
+          pendingListingQueue,
+      )
+  val publishedMessage = stringResource(R.string.listing_published)
+  val queuedMessage = stringResource(R.string.listing_saved_offline)
+  PublishOutcomeOffForm(
+      viewModel = createListingViewModel,
+      isOnForm = currentRoute == Routes.CREATE_LISTING,
+      publishedMessage = publishedMessage,
+      queuedMessage = queuedMessage,
+      showMessage = showMessage,
+      showMessageWithAction = showMessageWithAction,
+      // The snackbar outlives a sign-out that comes after it.
+      openForm = {
+        if (authViewModel.uiState.value.user != null) {
+          navController.navigateToTab(Routes.CREATE_LISTING)
+        }
+      },
+  )
+
   LaunchedEffect(uiState.sessionChecked, uiState.user) {
+    if (!uiState.sessionChecked || uiState.user != null) return@LaunchedEffect
+    // Whatever the route, the next user must not get this user's listing form, nor hear how its
+    // publish ended.
+    createListingViewModel.discard()
+    snackbarHostState.currentSnackbarData?.dismiss()
     val route = navController.currentBackStackEntry?.destination?.route
-    if (uiState.sessionChecked && uiState.user == null && route in signedInRoutes) {
-      // The next user must not inherit this user's saved tabs: their draft listing, for one.
+    if (route in signedInRoutes) {
+      // Nor inherit their saved tabs.
       tabRoutes.forEach { navController.clearBackStack(it) }
       navController.navigate(Routes.SIGN_IN) {
         popUpTo(navController.graph.id) { inclusive = true }
@@ -349,33 +392,19 @@ fun AppNavHost(
           )
         }
         composable(Routes.CREATE_LISTING) {
-          val listingViewModel: ListingFormViewModel =
-              viewModel(
-                  factory =
-                      viewModelFactory {
-                        initializer {
-                          ListingFormViewModel(
-                              listingId = null,
-                              listingRepository = listingRepository,
-                              photoStorage = photoStorage,
-                              savedStateHandle = createSavedStateHandle(),
-                              locationRepository = locationRepository,
-                              placeNameRepository = placeNameRepository,
-                              connectivityRepository = connectivityRepository,
-                              pendingListingQueue = pendingListingQueue,
-                          )
-                        }
-                      }
-              )
           // Leaves like a tab switch, so an unfinished form is still there on coming back.
           BackHandler { navController.navigateToTab(Routes.BROWSE) }
-          val queuedMessage = stringResource(R.string.listing_saved_offline)
+          // The screen stays composed while it animates out after the user has left it: then they
+          // stay where they went, as in PublishOutcomeOffForm.
+          val isOnForm = { navController.currentDestination?.route == Routes.CREATE_LISTING }
           CreateListingScreen(
-              listingViewModel = listingViewModel,
-              onListingCreated = { navController.openNewBrowse() },
+              listingViewModel = createListingViewModel,
+              onListingCreated = {
+                if (isOnForm()) navController.openNewBrowse() else showMessage(publishedMessage)
+              },
               onListingQueued = {
                 showMessage(queuedMessage)
-                navController.openNewBrowse()
+                if (isOnForm()) navController.openNewBrowse()
               },
           )
         }
@@ -871,6 +900,84 @@ private fun NavHostController.navigateToTab(route: String) {
  */
 private fun NavHostController.openNewBrowse() {
   navigate(Routes.BROWSE) { popUpTo(Routes.BROWSE) { inclusive = true } }
+}
+
+/**
+ * The Create listing form's ViewModel, one for the whole activity. Keyed, so that no other
+ * [ListingFormViewModel] built outside the NavHost is mistaken for it.
+ */
+@Composable
+private fun createListingViewModel(
+    listingRepository: ListingRepository,
+    photoStorage: PhotoStorage,
+    locationRepository: LocationRepository,
+    placeNameRepository: PlaceNameRepository,
+    connectivityRepository: ConnectivityRepository,
+    pendingListingQueue: PendingListingQueue,
+): ListingFormViewModel =
+    viewModel(
+        key = "create_listing_form",
+        factory =
+            viewModelFactory {
+              initializer {
+                ListingFormViewModel(
+                    listingId = null,
+                    listingRepository = listingRepository,
+                    photoStorage = photoStorage,
+                    savedStateHandle = createSavedStateHandle(),
+                    locationRepository = locationRepository,
+                    placeNameRepository = placeNameRepository,
+                    connectivityRepository = connectivityRepository,
+                    pendingListingQueue = pendingListingQueue,
+                )
+              }
+            },
+    )
+
+/**
+ * Tells the user how the Create listing form's save ended while they were away from the form, and
+ * leaves them where they are. On the form, the screen handles a saved or queued listing itself and
+ * shows the error.
+ *
+ * @param isOnForm whether the user is on the form.
+ * @param openForm opens the form, offered with a failure: it still holds the listing and the error.
+ */
+@Composable
+private fun PublishOutcomeOffForm(
+    viewModel: ListingFormViewModel,
+    isOnForm: Boolean,
+    publishedMessage: String,
+    queuedMessage: String,
+    showMessage: (String) -> Unit,
+    showMessageWithAction: (String, String, () -> Unit) -> Unit,
+    openForm: () -> Unit,
+) {
+  val state by viewModel.uiState.collectAsState()
+  // Read while composing, so the text follows a configuration change such as the language.
+  val failedMessage =
+      state.saveError?.let { stringResource(R.string.listing_publish_failed, it.message()) }
+  val openAction = stringResource(R.string.listing_publish_failed_open)
+  LaunchedEffect(state.savedListing, state.isQueued, state.isSaveErrorUnseen, isOnForm) {
+    // Read again: the screen may have handled the outcome on its way out, after this composed.
+    val current = viewModel.uiState.value
+    when {
+      current.isSaveErrorUnseen -> {
+        viewModel.acknowledgeSaveError()
+        if (!isOnForm && failedMessage != null) {
+          showMessageWithAction(failedMessage, openAction, openForm)
+        }
+      }
+      isOnForm -> Unit
+      current.savedListing != null -> {
+        viewModel.clearSavedListing()
+        showMessage(publishedMessage)
+      }
+      current.isQueued -> {
+        viewModel.clearQueued()
+        showMessage(queuedMessage)
+      }
+    }
+  }
 }
 
 /**
