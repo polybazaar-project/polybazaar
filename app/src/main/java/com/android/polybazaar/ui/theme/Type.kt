@@ -1,10 +1,27 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.android.polybazaar.R
+
+/**
+ * Space Grotesk (SIL OFL 1.1), the PolyBazaar wordmark's typeface. The bundled variable font
+ * defaults to weight 300, so the variation setting is what makes it SemiBold.
+ */
+val SpaceGrotesk =
+    FontFamily(
+        Font(
+            R.font.space_grotesk,
+            weight = FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600)),
+        )
+    )
 
 // Set of Material typography styles to start with
 val Typography =

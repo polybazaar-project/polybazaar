@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
@@ -9,8 +10,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRepository
+import com.android.polybazaar.auth.model.AuthRules
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
@@ -26,6 +30,27 @@ import org.junit.runner.RunWith
 class CreateAccountScreenTest {
 
   @get:Rule val composeTestRule = createComposeRule()
+  private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+  @Test
+  fun lengthMessagesUseSingularAndPluralForms() {
+    val configuration = android.content.res.Configuration(context.resources.configuration)
+    configuration.setLocale(java.util.Locale.ENGLISH)
+    val resources = context.createConfigurationContext(configuration).resources
+    val messages =
+        listOf(
+            R.plurals.auth_password_rules,
+            R.plurals.auth_username_too_short,
+            R.plurals.auth_username_too_long,
+            R.plurals.auth_email_too_long,
+            R.plurals.auth_password_too_long,
+        )
+    messages.forEach { id ->
+      assertTrue(resources.getQuantityString(id, 1, 1).contains("1 character"))
+      assertFalse(resources.getQuantityString(id, 1, 1).contains("1 characters"))
+      assertTrue(resources.getQuantityString(id, 2, 2).contains("2 characters"))
+    }
+  }
 
   private fun setContent(
       uiState: AuthUiState = AuthUiState(),
@@ -89,7 +114,13 @@ class CreateAccountScreenTest {
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.PASSWORD_TOO_SHORT_MESSAGE)
         .assertIsDisplayed()
-        .assertTextEquals("Use at least 8 characters, including a letter and a number")
+        .assertTextEquals(
+            context.resources.getQuantityString(
+                R.plurals.auth_password_rules,
+                AuthRules.MIN_PASSWORD_LENGTH,
+                AuthRules.MIN_PASSWORD_LENGTH,
+            )
+        )
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
     assertFalse(submitted)
   }
@@ -130,7 +161,7 @@ class CreateAccountScreenTest {
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.PASSWORD_MISMATCH_MESSAGE)
         .assertIsDisplayed()
-        .assertTextEquals("Passwords do not match")
+        .assertTextEquals(context.getString(R.string.auth_password_mismatch))
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.CREATE_BUTTON).assertIsNotEnabled()
     assertFalse(submitted)
   }
@@ -202,7 +233,7 @@ class CreateAccountScreenTest {
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.ERROR_MESSAGE)
         .assertIsDisplayed()
-        .assertTextEquals("An account already exists with this email.")
+        .assertTextEquals(context.getString(R.string.error_email_already_in_use))
   }
 
   @Test
