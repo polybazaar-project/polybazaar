@@ -10,6 +10,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -43,15 +45,26 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
+import androidx.lifecycle.SavedStateViewModelFactory
+import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.enableSavedStateHandles
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -222,8 +235,8 @@ class AppNavHostTest {
 
   /**
    * Rebuilds the UI from its saved state with a new [AuthViewModel] and new ViewModel stores, as
-   * after process death. With [keptAuthViewModel], that one is kept instead, as the activity-scoped
-   * one is on rotation.
+   * after process death: the activity's ViewModels get back their saved state, not themselves. With
+   * [keptAuthViewModel], that one is kept instead, as on rotation; the others are still rebuilt.
    */
   private fun restoreSavedState(
       before: FakeAuthRepository,
@@ -233,7 +246,7 @@ class AppNavHostTest {
   ) {
     val tester = StateRestorationTester(composeTestRule)
     var repository = before
-    var storeOwner = newViewModelStoreOwner()
+    var storeOwner = ActivityStandIn(savedState = null)
     tester.setContent {
       CompositionLocalProvider(LocalViewModelStoreOwner provides storeOwner) {
         val viewModel = keptAuthViewModel ?: remember { AuthViewModel(repository) }
@@ -259,14 +272,47 @@ class AppNavHostTest {
     }
     actions()
     repository = after
-    storeOwner = newViewModelStoreOwner()
+    storeOwner = ActivityStandIn(storeOwner.save())
     tester.emulateSavedInstanceStateRestore()
   }
 
-  private fun newViewModelStoreOwner() =
-      object : ViewModelStoreOwner {
-        override val viewModelStore = ViewModelStore()
-      }
+  /**
+   * The ViewModel store and saved state of an activity, restored from [savedState], so that the
+   * activity's ViewModels can keep a [androidx.lifecycle.SavedStateHandle] like a real one's.
+   */
+  private class ActivityStandIn(savedState: Bundle?) :
+      ViewModelStoreOwner, SavedStateRegistryOwner, HasDefaultViewModelProviderFactory {
+    private val lifecycleRegistry = LifecycleRegistry.createUnsafe(this)
+    private val savedStateController = SavedStateRegistryController.create(this)
+
+    override val lifecycle: Lifecycle
+      get() = lifecycleRegistry
+
+    override val viewModelStore = ViewModelStore()
+
+    override val savedStateRegistry: SavedStateRegistry
+      get() = savedStateController.savedStateRegistry
+
+    override val defaultViewModelProviderFactory: ViewModelProvider.Factory =
+        SavedStateViewModelFactory()
+
+    override val defaultViewModelCreationExtras: CreationExtras
+      get() =
+          MutableCreationExtras().apply {
+            set(SAVED_STATE_REGISTRY_OWNER_KEY, this@ActivityStandIn)
+            set(VIEW_MODEL_STORE_OWNER_KEY, this@ActivityStandIn)
+          }
+
+    init {
+      savedStateController.performAttach()
+      enableSavedStateHandles()
+      savedStateController.performRestore(savedState)
+      lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+    }
+
+    /** The state Android would keep for this activity when killing the app. */
+    fun save(): Bundle = Bundle().also(savedStateController::performSave)
+  }
 
   private fun openProfile() {
     composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).performClick()
@@ -2575,25 +2621,156 @@ class AppNavHostTest {
         .assertTextEquals("Bosch drill set")
   }
 
+  private val publishedMessage
+    get() = context.getString(R.string.listing_published)
+
+  private val publishFailedMessage
+    get() =
+        context.getString(
+            R.string.listing_publish_failed,
+            context.getString(R.string.error_network),
+        )
+
+  /** Starts publishing a listing, held until the returned gate completes, and opens Profile. */
+  private fun publishThenOpenProfile(): CompletableDeferred<Unit> {
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    openCreateListing()
+    val upload = CompletableDeferred<Unit>()
+    listingRepository.gate = upload
+    publishListing("Bosch drill set")
+    openProfile()
+    return upload
+  }
+
   @Test
-  fun publishingFinishedWhileOnAnotherTab_opensBrowseOnComingBack() {
+  fun publishingSucceededWhileOnAnotherTab_saysSoThere_andTheFormIsEmptyOnComingBack() {
+    setContent(FakeAuthRepository(currentUser = user))
+    val upload = publishThenOpenProfile()
+
+    composeTestRule.runOnIdle { upload.complete(Unit) }
+
+    composeTestRule.onNodeWithText(publishedMessage).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).assertIsSelected()
+    assertEquals(user.uid, listingRepository.allListings.single().ownerUid)
+    openCreateListing()
+    assertEquals(Routes.CREATE_LISTING, navController.currentDestination?.route)
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
+  fun publishingSucceededWhileOnBrowse_keepsItsSearch() {
+    setContent(FakeAuthRepository(currentUser = user))
+    val upload = publishThenOpenProfile()
+    openBrowse()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("drill")
+
+    composeTestRule.runOnIdle { upload.complete(Unit) }
+
+    composeTestRule.onNodeWithText(publishedMessage).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BottomBarTags.BROWSE_TAB).assertIsSelected()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
+    // Not rebuilt: the listings were loaded once, on the way in.
+    assertEquals(1, listingRepository.getAllListingsCalls)
+  }
+
+  @Test
+  fun publishingSucceededWhileTheFormAnimatesOut_saysSoOnce_andStaysOnTheNewTab() {
     setContent(FakeAuthRepository(currentUser = user))
     composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
     openCreateListing()
     val upload = CompletableDeferred<Unit>()
     listingRepository.gate = upload
-
     publishListing("Bosch drill set")
+    composeTestRule.waitForIdle()
+    composeTestRule.mainClock.autoAdvance = false
+
+    composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).performClick()
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertExists()
+    composeTestRule.runOnUiThread { upload.complete(Unit) }
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.mainClock.autoAdvance = true
+
+    composeTestRule.onAllNodesWithText(publishedMessage).assertCountEquals(1)
+    composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).assertIsSelected()
+    assertEquals(Routes.PROFILE, navController.currentDestination?.route)
+  }
+
+  @Test
+  fun publishingFailedWhileOnAnotherTab_saysSoThere_andOpenShowsTheFormWithTheError() {
+    setContent(FakeAuthRepository(currentUser = user))
+    val upload = publishThenOpenProfile()
+
+    composeTestRule.runOnIdle {
+      listingRepository.failure = UnknownHostException("Network down")
+      upload.complete(Unit)
+    }
+
+    composeTestRule.onNodeWithText(publishFailedMessage).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).assertIsSelected()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_publish_failed_open))
+        .performClick()
+    composeTestRule.onNodeWithTag(BottomBarTags.CREATE_LISTING_TAB).assertIsSelected()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.ERROR_MESSAGE)
+        .assertTextEquals(context.getString(R.string.error_network))
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assertTextEquals("Bosch drill set")
+    assertTrue(listingRepository.allListings.isEmpty())
+  }
+
+  @Test
+  fun publishingFailedOnTheForm_isNotToldAgainOnLeavingIt() {
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    openCreateListing()
+    listingRepository.failure = UnknownHostException("Network down")
+    publishListing("Bosch drill set")
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.ERROR_MESSAGE).assertIsDisplayed()
+
     openProfile()
+
+    composeTestRule.onAllNodesWithText(publishFailedMessage).assertCountEquals(0)
+  }
+
+  @Test
+  fun signingOut_dismissesTheFailureMessage_soItsOpenCannotBeTapped() {
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    val upload = publishThenOpenProfile()
+    composeTestRule.runOnIdle {
+      listingRepository.failure = UnknownHostException("Network down")
+      upload.complete(Unit)
+    }
+    composeTestRule.onNodeWithText(publishFailedMessage).assertIsDisplayed()
+
+    viewModel.signOut()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onAllNodesWithText(publishFailedMessage).assertCountEquals(0)
+    assertBottomBarHidden()
+  }
+
+  @Test
+  fun signingOutWhilePublishing_cancelsIt_andTheNextSignInGetsAnEmptyForm() {
+    val viewModel =
+        setContent(FakeAuthRepository(currentUser = user, signInResult = Result.success(user)))
+    val upload = publishThenOpenProfile()
+
+    viewModel.signOut()
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule.runOnIdle { upload.complete(Unit) }
-    composeTestRule.onNodeWithTag(BottomBarTags.CREATE_LISTING_TAB).performClick()
+    submitSignIn()
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
-    // Saved as the user's own, so Browse hides it on purpose.
-    assertEquals(user.uid, listingRepository.allListings.single().ownerUid)
+    assertTrue(listingRepository.allListings.isEmpty())
+    composeTestRule.onAllNodesWithText(publishedMessage).assertCountEquals(0)
+    openCreateListing()
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
-    composeTestRule.onNodeWithTag(BottomBarTags.BROWSE_TAB).assertIsSelected()
-    assertNull(navController.previousBackStackEntry)
   }
 
   @Test
