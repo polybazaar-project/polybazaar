@@ -44,6 +44,16 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- The wallet app sends the user back here after connecting or signing (#558); the
+                 scheme matches REDIRECT in AppKitWalletConnection. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="polybazaar-wc" android:host="request" />
+            </intent-filter>
         </activity>
         <!-- FCM sends to this device by its Firebase Installation ID, which replaces the deprecated
              registration token. -->
