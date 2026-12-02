@@ -1365,15 +1365,18 @@ describe("reviews", () => {
       await assertFails(submit(verified(ALICE), ALICE, BOB));
     });
 
+    // Ending today: 7 days after the last day, the renter may review without the return (#549).
+    const today = () => Math.floor(Date.now() / 86_400_000);
+
     test("a confirmed booking without the return flag cannot be reviewed", async () => {
       // Bookings confirmed before the return flag existed don't have the field at all.
       const { lenderReturnConfirmed, ...withoutFlag } = completed;
-      await seed("bookings/b1", withoutFlag);
+      await seed("bookings/b1", { ...withoutFlag, days: [today()] });
       await assertFails(submit(verified(ALICE), ALICE, BOB));
     });
 
     test("a confirmed booking whose return is not confirmed cannot be reviewed", async () => {
-      await completedBooking({ lenderReturnConfirmed: false });
+      await completedBooking({ lenderReturnConfirmed: false, days: [today()] });
       await assertFails(submit(verified(ALICE), ALICE, BOB));
     });
 

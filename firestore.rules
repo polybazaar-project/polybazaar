@@ -224,10 +224,24 @@ service cloud.firestore {
             || (data.authorUid == booking.lenderUid && data.subjectUid == booking.renterUid);
       }
 
+      // Same rule as ReviewRules.isReturnOverdue in the app, for the renter only (#549): from 7
+      // days after the last booked day, included, the renter of a confirmed booking may review it
+      // even if the lender never confirmed the return, whatever the handover steps. A cancelled or
+      // declined booking never qualifies, and the lender still needs the return confirmation. The
+      // days are epoch days, stored earliest first, so the last one is the end of the booking; the
+      // server's day is the UTC day, the app's "today" for this rule.
+      function isReturnOverdueForRenter(data, booking) {
+        return data.authorUid == booking.renterUid
+            && booking.status == 'CONFIRMED'
+            && booking.get('lenderReturnConfirmed', false) == false
+            && request.time.toMillis() / 86400000 >= booking.days[booking.days.size() - 1] + 7;
+      }
+
       // Call after validReview has checked bookingId, so this get names a booking that exists.
       function validReviewOfBooking(data) {
         let booking = get(/databases/$(database)/documents/bookings/$(data.bookingId)).data;
-        return isCompleted(booking) && isPartyReviewingOther(data, booking);
+        return (isCompleted(booking) || isReturnOverdueForRenter(data, booking))
+            && isPartyReviewingOther(data, booking);
       }
 
       function validReview(data) {
