@@ -368,6 +368,42 @@ class AppNavHostTest {
   }
 
   @Test
+  fun offlineBannerFollowsConnectivityAcrossScreens() {
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(AppNavHostTags.OFFLINE_BANNER).assertDoesNotExist()
+
+    composeTestRule.runOnIdle { connectivity.isOnline.value = false }
+    val banner = composeTestRule.onNodeWithTag(AppNavHostTags.OFFLINE_BANNER)
+    banner.assertIsDisplayed().assertTextEquals(context.getString(R.string.offline_banner))
+    assertTrue(
+        banner.getBoundsInRoot().bottom <=
+            composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).getBoundsInRoot().top
+    )
+
+    openProfile()
+    banner.assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ProfileScreenTags.SETTINGS_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+    banner.assertIsDisplayed()
+
+    composeTestRule.runOnIdle { connectivity.isOnline.value = true }
+    banner.assertDoesNotExist()
+  }
+
+  @Test
+  fun offlineBannerIsShownDuringLoadingAndOnSignIn() {
+    val gate = CompletableDeferred<User?>()
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUserGate = gate))
+
+    composeTestRule.onNodeWithTag(AppNavHostTags.LOADING).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(AppNavHostTags.OFFLINE_BANNER).assertIsDisplayed()
+    gate.complete(null)
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(AppNavHostTags.OFFLINE_BANNER).assertIsDisplayed()
+  }
+
+  @Test
   fun browse_showsTheListingsFromTheListingRepository() {
     listingRepository.allListings =
         listOf(
