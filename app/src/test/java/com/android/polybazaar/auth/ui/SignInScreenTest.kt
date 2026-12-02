@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
@@ -10,7 +11,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.viewmodel.AuthUiState
@@ -28,6 +31,9 @@ import org.junit.runner.RunWith
 class SignInScreenTest {
 
   @get:Rule val composeTestRule = createComposeRule()
+
+  private fun string(id: Int) =
+      ApplicationProvider.getApplicationContext<android.content.Context>().getString(id)
 
   private fun setContent(
       uiState: AuthUiState = AuthUiState(),
@@ -114,7 +120,7 @@ class SignInScreenTest {
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
         .assertIsDisplayed()
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(string(R.string.error_invalid_credentials))
   }
 
   @Test
@@ -179,7 +185,7 @@ class SignInScreenTest {
     // An unrecognised exception shows the generic message, never its own text.
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Something went wrong. Please try again.")
+        .assertTextEquals(string(R.string.error_unknown))
     composeTestRule.onNodeWithText("Invalid credentials").assertDoesNotExist()
     assertFalse(signedIn)
     assertNull(viewModel.uiState.value.user)

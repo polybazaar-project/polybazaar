@@ -1,11 +1,13 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2)
 // Co-authored-by: Copilot GPT-5.6 Terra
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.model
 
 import android.net.Uri
 import com.android.polybazaar.auth.model.User
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.util.Locale
 
 /** Constraints a listing must respect, shared by every screen that creates or edits one. */
 object ListingRules {
@@ -44,8 +46,11 @@ object ListingRules {
   fun categoriesFor(type: ListingType): List<ListingCategory> =
       ListingCategory.entries.filter { it.type == type }
 
-  const val PRICE_RANGE_MESSAGE = "Enter a price between CHF 0 and CHF 10,000"
-  const val REFUND_RANGE_MESSAGE = "Enter a refund value between CHF 0 and CHF 100,000"
+  // Repository validation diagnostics; screens use localized resources instead.
+  val PRICE_RANGE_MESSAGE =
+      "Enter a price between CHF 0 and CHF ${formatAmountLimit(MAX_PRICE, Locale.US)}"
+  val REFUND_RANGE_MESSAGE =
+      "Enter a refund value between CHF 0 and CHF ${formatAmountLimit(MAX_REFUND_VALUE, Locale.US)}"
   const val PHOTOS_LIMIT_MESSAGE = "A listing can have at most $MAX_PHOTOS photos"
   const val RENTAL_DAYS_RANGE_MESSAGE =
       "Enter a rental duration between 1 and $MAX_RENTAL_DAYS days"

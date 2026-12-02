@@ -3,6 +3,8 @@ package com.android.polybazaar.map.model
 
 import android.location.Location
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.model.toAppError
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationToken
@@ -57,7 +59,10 @@ class FusedLocationRepositoryTest {
     whenever(client.getCurrentLocation(any<Int>(), any<CancellationToken>()))
         .thenReturn(Tasks.forResult(null))
 
-    assertTrue(repository.currentLocation().isFailure)
+    assertEquals(
+        AppError.LOCATION_UNAVAILABLE,
+        repository.currentLocation().exceptionOrNull()?.toAppError(),
+    )
   }
 
   @Test
@@ -67,7 +72,9 @@ class FusedLocationRepositoryTest {
 
     val result = repository.currentLocation()
 
-    assertTrue(result.exceptionOrNull() is SecurityException)
+    // Wrapped, so the map can say why (#377), with the cause kept for the log.
+    assertEquals(AppError.LOCATION_UNAVAILABLE, result.exceptionOrNull()?.toAppError())
+    assertTrue(result.exceptionOrNull()?.cause is SecurityException)
   }
 
   @Test
@@ -75,7 +82,10 @@ class FusedLocationRepositoryTest {
     whenever(client.getCurrentLocation(any<Int>(), any<CancellationToken>()))
         .thenReturn(Tasks.forException(IllegalStateException("Play Services unavailable")))
 
-    assertTrue(repository.currentLocation().isFailure)
+    assertEquals(
+        AppError.LOCATION_UNAVAILABLE,
+        repository.currentLocation().exceptionOrNull()?.toAppError(),
+    )
   }
 
   @Test
@@ -109,7 +119,7 @@ class FusedLocationRepositoryTest {
     assertNull(result)
     advanceTimeBy(2)
 
-    assertTrue(result!!.isFailure)
+    assertEquals(AppError.LOCATION_UNAVAILABLE, result!!.exceptionOrNull()?.toAppError())
     assertTrue(tokens.firstValue.isCancellationRequested)
   }
 }

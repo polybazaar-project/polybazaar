@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.browse.viewmodel
 
 import androidx.lifecycle.ViewModel
@@ -11,7 +12,6 @@ import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingType
-import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.model.visibleTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 
 /**
  * @property category the listing's category, which also gives its type (item or service).
+ * @property price the listing's price in CHF: per day for an item, per hour for a service.
  * @property photoPath Storage path of the listing's first photo, null when it has none.
  */
 data class BrowseListing(
@@ -29,7 +30,7 @@ data class BrowseListing(
     val title: String,
     val category: ListingCategory,
     val distance: String? = null,
-    val price: String,
+    val price: Double,
     val photoPath: String? = null,
 )
 
@@ -40,16 +41,27 @@ data class BrowseListing(
  * @property type the type listings must have, or null for both items and services.
  * @property category the category listings must be in, or null for any. When [type] is set, it is
  *   one of that type's categories.
+ * @property maxPrice the highest price, in CHF, listings may have, or null for any price. It is
+ *   compared with each listing's own price, per day for items and per hour for services.
  */
 data class BrowseFilters(
     val query: String = "",
     val type: ListingType? = null,
     val category: ListingCategory? = null,
+    val maxPrice: Double? = null,
 ) {
   fun matches(listing: BrowseListing): Boolean =
       (type == null || listing.category.type == type) &&
           (category == null || listing.category == category) &&
+          (maxPrice == null || listing.price <= maxPrice) &&
           listing.title.contains(query, ignoreCase = true)
+
+  /**
+   * How many filters of the filter panel are on, for the badge on its button: the type, the
+   * category and the max price. The search text is in sight, so it is not counted.
+   */
+  val panelFilterCount: Int
+    get() = listOfNotNull(type, category, maxPrice).size
 }
 
 /**
@@ -69,22 +81,34 @@ data class BrowseUiState(
    * sit side by side.
    */
   val categories: List<ListingCategory>
-    get() =
-        listings
-            .map { it.category }
-            .filter { filters.type == null || it.type == filters.type }
-            .distinct()
-            .sortedWith(compareBy({ it.displayName }, { it.type != ListingType.ITEM }))
+    get() = categoriesOf(filters.type)
+
+  /**
+   * The categories to offer once [type] is chosen in the filter panel, before it is applied: those
+   * of [type] with at least one listing, or of both types for null, ordered as [categories].
+   */
+  fun categoriesOf(type: ListingType?): List<ListingCategory> =
+      listings
+          .map { it.category }
+          .filter { type == null || it.type == type }
+          .distinct()
+          .sortedWith(compareBy({ it.id.substringAfter('_') }, { it.type != ListingType.ITEM }))
 
   val filteredListings: List<BrowseListing>
     get() = listings.filter(filters::matches)
+
+  /**
+   * Whether to say that no listing matches and offer to clear the filters: there are listings, but
+   * the search text and filters hide them all.
+   */
+  val isEmptyBecauseOfFilters: Boolean
+    get() = listings.isNotEmpty() && filteredListings.isEmpty()
 }
 
 /**
  * Maps a listing to its Browse card, or returns null for a listing that has not been saved yet.
  *
- * The price is formatted by [formatChf]; the card adds the per-day suffix. There is no location
- * data yet, so the distance is left out.
+ * There is no location data yet, so the distance is left out.
  */
 internal fun Listing.toBrowseListing(): BrowseListing? {
   val id = listingId ?: return null
@@ -92,7 +116,7 @@ internal fun Listing.toBrowseListing(): BrowseListing? {
       id = id,
       title = title,
       category = category,
-      price = formatChf(price),
+      price = price,
       photoPath = imagePaths.firstOrNull(),
   )
 }
@@ -197,6 +221,28 @@ class BrowseViewModel(
           it.filters.category?.takeIf { category -> type == null || category.type == type }
       it.copy(filters = it.filters.copy(type = type, category = category))
     }
+  }
+
+  /** Shows only listings priced at or below [maxPrice] CHF, or at any price for null. */
+  fun setMaxPrice(maxPrice: Double?) {
+    _uiState.update { it.copy(filters = it.filters.copy(maxPrice = maxPrice)) }
+  }
+
+  /**
+   * Applies what the renter chose in the filter panel: the [type], the [category] and the
+   * [maxPrice], each null for none. The search text is kept. A category of the other type is
+   * dropped, since it could never match.
+   */
+  fun applyPanelFilters(type: ListingType?, category: ListingCategory?, maxPrice: Double?) {
+    _uiState.update {
+      val kept = category?.takeIf { type == null || it.type == type }
+      it.copy(filters = it.filters.copy(type = type, category = kept, maxPrice = maxPrice))
+    }
+  }
+
+  /** Turns every filter off, the search text included, so that every listing shows again. */
+  fun clearFilters() {
+    _uiState.update { it.copy(filters = BrowseFilters()) }
   }
 
   /** Selects [category], or clears it when it is already selected. */

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.toolbox.ui
 
 import androidx.compose.foundation.layout.height
@@ -173,16 +174,16 @@ class ToolboxCardTest {
     // Each row is one button, so its texts are merged into it.
     val perDay = string(R.string.browse_price_per_day)
     rows[0].assert(hasText("Bosch drill set"))
-    rows[0].assert(hasText("Tools · "))
+    rows[0].assert(hasText("${string(R.string.category_tools)} · "))
     rows[0].assert(hasText("CHF 8"))
     rows[0].assert(hasText(perDay))
     rows[1].assert(hasText("Math tutoring"))
-    rows[1].assert(hasText("Tutoring · "))
+    rows[1].assert(hasText("${string(R.string.category_tutoring)} · "))
     rows[1].assert(hasText("CHF 25.50"))
     rows[1].assert(hasText(perDay))
     // The listing type is no longer written out on the rows.
-    composeTestRule.onNodeWithText("Item").assertDoesNotExist()
-    composeTestRule.onNodeWithText("Service").assertDoesNotExist()
+    composeTestRule.onNodeWithText(string(R.string.listing_offer_item)).assertDoesNotExist()
+    composeTestRule.onNodeWithText(string(R.string.listing_offer_service)).assertDoesNotExist()
     composeTestRule.onNodeWithTag(ToolboxCardTags.EMPTY).assertDoesNotExist()
   }
 

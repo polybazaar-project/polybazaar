@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.settings.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
@@ -7,7 +8,9 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -73,7 +76,10 @@ class SettingsScreenTest {
     composeTestRule
         .onNodeWithTag(SettingsScreenTags.SIGN_OUT_BUTTON)
         .assertIsNotEnabled()
-        .assertTextEquals("Signing out…")
+        .assertTextEquals(
+            ApplicationProvider.getApplicationContext<android.content.Context>()
+                .getString(R.string.settings_signing_out)
+        )
         .performClick()
 
     composeTestRule.onNodeWithTag(SettingsScreenTags.SIGN_OUT_DIALOG).assertDoesNotExist()

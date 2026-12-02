@@ -57,6 +57,8 @@ import androidx.core.content.ContextCompat
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
+import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.MapViewModel
@@ -66,6 +68,7 @@ object MapLocationTags {
   const val CONTINUE_BUTTON = "map_location_continue_button"
   const val NOT_NOW_BUTTON = "map_location_not_now_button"
   const val CHOOSER_CARD = "map_campus_chooser_card"
+  const val LOCATION_ERROR = "map_location_error"
   const val CANCEL_BUTTON = "map_campus_cancel_button"
   const val LOCATING_PILL = "map_locating_pill"
   const val CAMPUS_PILL = "map_campus_pill"
@@ -157,7 +160,9 @@ fun MapLocationContent(
       is MapCentre.Located -> Unit
       is MapCentre.OnCampus -> CampusPill(centre.campus, actions.onChangeCampus)
       is MapCentre.NeedsChoice ->
-          BottomCard(MapLocationTags.CHOOSER_CARD) { ChooserContent(centre.current, actions) }
+          BottomCard(MapLocationTags.CHOOSER_CARD) {
+            ChooserContent(centre.current, centre.locationError, actions)
+          }
     }
   }
 }
@@ -214,12 +219,25 @@ private fun ColumnScope.ReasonContent(actions: MapLocationActions) {
  * (opened from "Change").
  */
 @Composable
-private fun ColumnScope.ChooserContent(current: Campus?, actions: MapLocationActions) {
+private fun ColumnScope.ChooserContent(
+    current: Campus?,
+    locationError: AppError?,
+    actions: MapLocationActions,
+) {
   CardHeader(
       icon = R.drawable.ic_campus,
       title = R.string.map_campus_title,
       text = R.string.map_campus_text,
   )
+  // Says why the map didn't centre on the renter, who allowed the location (#377).
+  locationError?.let {
+    Text(
+        text = it.message(),
+        color = AuthColors.Danger,
+        fontSize = 13.sp,
+        modifier = Modifier.testTag(MapLocationTags.LOCATION_ERROR),
+    )
+  }
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Campus.entries.forEach { campus ->
       CampusButton(
