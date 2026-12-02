@@ -211,7 +211,7 @@ private fun Body(
 ) {
   Column(modifier = Modifier.fillMaxSize()) {
     Header(state.subjectName, reviewingLender, onBack)
-    val error = state.error
+    val error = state.loadError
     when {
       state.booking == null && error != null -> LoadError(text = error.message(), onRetry = onRetry)
       state.booking == null -> LoadingIndicator()
@@ -544,8 +544,7 @@ private fun Footer(state: WriteReviewUiState, onSend: () -> Unit) {
       )
       return@Column
     }
-    // The form is only shown with a booking, so an error here is a failed send.
-    val sendFailed = state.error != null
+    val sendFailed = state.sendError != null
     if (sendFailed) {
       Text(
           text = stringResource(R.string.review_send_error),
@@ -840,7 +839,10 @@ private fun WriteReviewSendingPreview() {
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
 private fun WriteReviewErrorPreview() {
-  WriteReviewContent(state = PreviewFilled.copy(error = AppError.NETWORK), reviewingLender = true)
+  WriteReviewContent(
+      state = PreviewFilled.copy(sendError = AppError.NETWORK),
+      reviewingLender = true,
+  )
 }
 
 /** Once sent: read-only, the confirmation card, no button. */
