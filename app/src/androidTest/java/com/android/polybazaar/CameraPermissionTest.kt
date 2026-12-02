@@ -68,7 +68,7 @@ class CameraPermissionTest : PolyBazaarTestCase() {
    * Whether the last tap on "Take photo" was lost rather than still being answered: PolyBazaar is
    * in front and isn't showing its own camera dialog. Tapping again while a request is pending
    * would make Android answer the new one at once as cancelled, which the app reads as a refusal
-   * and shows its own dialog for (Lucas, review of #529).
+   * and shows its own dialog for (see the review of #529).
    */
   private fun tapWasLost(): Boolean =
       device.uiDevice.currentPackageName == appPackage &&
