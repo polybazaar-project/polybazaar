@@ -86,8 +86,11 @@ data class BookingUiState(
     val listingTitles: Map<String, String> = emptyMap(),
     /** Usernames of the renters by uid, filled in once read; a missing one is unknown. */
     val renterNames: Map<String, String> = emptyMap(),
-    /** The bookings the signed-in user has reviewed, a review queued offline included. */
-    val reviewedBookingIds: Set<String> = emptySet(),
+    /**
+     * The bookings the signed-in user has reviewed, a review queued offline included, or null while
+     * not known: not read yet, or never read because it failed.
+     */
+    val reviewedBookingIds: Set<String>? = null,
     val error: AppError? = null,
 )
 
@@ -95,7 +98,7 @@ data class BookingUiState(
  * Submits a booking request through [bookingRepository] and lists bookings. [listingRepository] and
  * [profileRepository] only name the bookings (listing titles for a renter, renter usernames for a
  * lender); when a name cannot be read, the booking is listed without it. [reviewRepository] tells
- * which of the renter's bookings they have reviewed; without it, none is.
+ * which of the renter's bookings they have reviewed; without it, that is never known.
  */
 class BookingViewModel(
     private val bookingRepository: BookingRepository,
@@ -209,9 +212,10 @@ class BookingViewModel(
 
   /**
    * Keeps [BookingUiState.reviewedBookingIds] up to date. A failure, signed out for one, is no
-   * error to show and must not stop the bookings: the last known set stays. A set out of date can
-   * at worst offer "Rate lender" for a booking already reviewed, and the review screen then refuses
-   * a second review ("You already reviewed this booking.").
+   * error to show and must not stop the bookings: the last known set stays, or null when none was
+   * ever read, so the list offers no "Rate lender" it cannot check. A set out of date can at worst
+   * offer it for a booking already reviewed, and the review's fixed id and the rules refuse a
+   * second review.
    */
   private suspend fun collectReviewedIds(observe: () -> Flow<Set<String>>) {
     try {

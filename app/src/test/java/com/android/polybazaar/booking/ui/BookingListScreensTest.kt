@@ -663,10 +663,30 @@ class BookingListScreensTest {
   private fun reviewSentRows() =
       composeTestRule.onAllNodesWithTag(BookingListScreenTags.REVIEW_SENT)
 
+  /** [bookings] listed, none of them reviewed, and that is known. */
+  private fun notReviewed(vararg bookings: Booking) =
+      BookingUiState(bookings = bookings.toList(), reviewedBookingIds = emptySet())
+
+  @Test
+  fun rateLender_isHiddenUntilTheReviewedBookingsAreKnown() {
+    var reviewed by mutableStateOf<Set<String>?>(null)
+    composeTestRule.setContent {
+      Bookings(
+          BookingUiState(bookings = listOf(completedBooking("a")), reviewedBookingIds = reviewed),
+          asLender = false,
+      )
+    }
+    rateLenderButtons().assertCountEquals(0)
+    reviewSentRows().assertCountEquals(0)
+
+    composeTestRule.runOnIdle { reviewed = emptySet() }
+    rateLenderButtons().assertCountEquals(1)
+  }
+
   @Test
   fun completedBookingNotReviewed_rateLenderCallsOnRateLenderWithItsId() {
     val rated = mutableListOf<String>()
-    show(BookingUiState(bookings = listOf(completedBooking("a"))), onRateLender = { rated += it })
+    show(notReviewed(completedBooking("a")), onRateLender = { rated += it })
 
     composeTestRule
         .onNodeWithTag(BookingListScreenTags.RATE_LENDER)
@@ -679,7 +699,7 @@ class BookingListScreensTest {
 
   @Test
   fun rateLender_isAtLeast48dpTallAndClickable() {
-    show(BookingUiState(bookings = listOf(completedBooking("a"))))
+    show(notReviewed(completedBooking("a")))
 
     composeTestRule
         .onNodeWithTag(BookingListScreenTags.RATE_LENDER)
@@ -792,12 +812,7 @@ class BookingListScreensTest {
 
   @Test
   fun rateLender_isHiddenWhileUpdatesAreUnavailable() {
-    show(
-        BookingUiState(
-            bookings = listOf(completedBooking("a")),
-            observationError = AppError.NETWORK,
-        )
-    )
+    show(notReviewed(completedBooking("a")).copy(observationError = AppError.NETWORK))
 
     composeTestRule.onNodeWithTag(BookingListScreenTags.OBSERVATION_ERROR).assertIsDisplayed()
     rateLenderButtons().assertCountEquals(0)
@@ -808,7 +823,7 @@ class BookingListScreensTest {
     var loading by mutableStateOf(true)
     composeTestRule.setContent {
       Bookings(
-          BookingUiState(bookings = listOf(completedBooking("a")), isLoadingBookings = loading),
+          notReviewed(completedBooking("a")).copy(isLoadingBookings = loading),
           asLender = false,
       )
     }
