@@ -179,6 +179,11 @@ class ReviewRulesTest {
   }
 
   @Test
+  fun isReturnOverdue_returnConfirmed_isFalse() {
+    assertFalse(ReviewRules.isReturnOverdue(completedBooking, LAST_DAY.plusDays(30)))
+  }
+
+  @Test
   fun isReturnOverdue_noDays_isFalse() {
     assertFalse(ReviewRules.isReturnOverdue(unreturned(days = emptySet()), LAST_DAY.plusDays(30)))
   }
