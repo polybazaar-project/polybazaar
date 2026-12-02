@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,11 +41,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appIntro
 
 object SignInScreenTags {
   const val SCREEN = "sign_in_screen"
@@ -96,7 +100,7 @@ fun SignInContent(
   BoxWithConstraints(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
               .testTag(SignInScreenTags.SCREEN)
   ) {
@@ -119,8 +123,8 @@ fun SignInContent(
       AuthCard {
         Text(
             text = stringResource(R.string.auth_sign_in_details),
-            color = AuthColors.TextPrimary,
-            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(appIntro),
             fontWeight = FontWeight.SemiBold,
         )
         LabeledField(
@@ -150,8 +154,8 @@ fun SignInContent(
         uiState.error?.message()?.let {
           Text(
               text = it,
-              color = AuthColors.Danger,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.error,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               modifier = Modifier.testTag(SignInScreenTags.ERROR_MESSAGE),
           )
         }
@@ -169,8 +173,8 @@ fun SignInContent(
         ) {
           Text(
               text = stringResource(R.string.auth_new_here),
-              color = AuthColors.TextSecondary,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           )
           AuthLinkButton(
               text = stringResource(R.string.auth_create_account),
@@ -193,10 +197,12 @@ fun SignInContent(
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
 @Composable
 private fun SignInContentPreview() {
-  SignInContent(
-      uiState = AuthUiState(),
-      onSignIn = { _, _ -> },
-      onCreateAccount = {},
-      onForgotPassword = {},
-  )
+  PolyBazaarTheme {
+    SignInContent(
+        uiState = AuthUiState(),
+        onSignIn = { _, _ -> },
+        onCreateAccount = {},
+        onForgotPassword = {},
+    )
+  }
 }

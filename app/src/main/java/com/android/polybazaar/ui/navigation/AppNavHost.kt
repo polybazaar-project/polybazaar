@@ -130,6 +130,7 @@ import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
+import com.android.polybazaar.ui.theme.offlineBanner
 import kotlinx.coroutines.launch
 
 object AppNavHostTags {
@@ -877,7 +878,7 @@ private fun OfflineBanner() {
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 40.dp)
-                .background(AuthColors.OfflineBanner)
+                .background(MaterialTheme.colorScheme.offlineBanner)
                 .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
                 .testTag(AppNavHostTags.OFFLINE_BANNER),
         contentAlignment = Alignment.Center,
