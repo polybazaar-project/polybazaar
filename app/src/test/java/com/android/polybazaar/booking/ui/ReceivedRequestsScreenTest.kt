@@ -537,7 +537,11 @@ class ReceivedRequestsScreenTest {
     val afterward = LocalDate.of(2026, 12, 1)
     setContent(
         ReceivedRequestsUiState(hasLoaded = true),
-        bookings = BookingUiState(bookings = listOf(returning, returned, cancelled)),
+        bookings =
+            BookingUiState(
+                bookings = listOf(returning, returned, cancelled),
+                reviewedBookingIds = setOf("cy"),
+            ),
         today = afterward,
     )
 

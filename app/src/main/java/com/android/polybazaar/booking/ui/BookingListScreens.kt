@@ -79,6 +79,7 @@ object BookingListScreenTags {
   const val CONFIRMATION_RETRY = "booking_confirmation_retry"
   const val CONFIRMATION_DISMISS = "booking_confirmation_dismiss"
   const val RATE_LENDER = "booking_list_rate_lender"
+  const val RATE_RENTER = "booking_list_rate_renter"
   const val REVIEW_SENT = "booking_list_review_sent"
 }
 
@@ -186,7 +187,7 @@ fun BookingListContent(
                   onCancel = onCancel,
                   onConfirm = onConfirm,
                   onDismissConfirmation = onDismissConfirmation,
-                  onRateLender = onRateLender,
+                  onReview = onRateLender,
               )
             }
           }
@@ -260,8 +261,9 @@ private fun ErrorRow(
  * active (not cancelled, not handed over, not over by [today]), and for a confirmed booking the
  * handover and return step with the action that is [party]'s turn. A confirmation recovered as
  * failed after the app closed can be dismissed with [onDismissConfirmation]. Cancel is disabled
- * unless [cancelEnabled]. For the renter, a completed booking offers "Rate lender" ([onRateLender]
- * with its id) once [BookingUiState.reviewedBookingIds] is known and does not hold it.
+ * unless [cancelEnabled]. A completed booking offers "Rate lender" to the renter and "Rate renter"
+ * to the lender ([onReview] with its id) once [BookingUiState.reviewedBookingIds] is known and does
+ * not hold it, and "Review sent" once it does.
  */
 @Composable
 internal fun BookingCard(
@@ -275,7 +277,7 @@ internal fun BookingCard(
     onDismissConfirmation: (String) -> Unit,
     modifier: Modifier = Modifier,
     cancelEnabled: Boolean = true,
-    onRateLender: (String) -> Unit = {},
+    onReview: (String) -> Unit = {},
 ) {
   BookingRow(
       booking = booking,
@@ -294,7 +296,7 @@ internal fun BookingCard(
       onConfirm = { action -> onConfirm(booking.id, action) },
       onDismissConfirmation = { onDismissConfirmation(booking.id) },
       reviewed = uiState.reviewedBookingIds?.let { booking.id in it },
-      onRateLender = { onRateLender(booking.id) },
+      onReview = { onReview(booking.id) },
       modifier = modifier,
   )
 }
@@ -317,7 +319,7 @@ private fun BookingRow(
     onConfirm: (ConfirmationAction) -> Unit,
     onDismissConfirmation: () -> Unit,
     reviewed: Boolean?,
-    onRateLender: () -> Unit,
+    onReview: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
   Column(
@@ -386,7 +388,7 @@ private fun BookingRow(
           failure,
           onConfirm,
           reviewed,
-          onRateLender,
+          onReview,
       )
     } else if (failure != null) {
       Text(
@@ -416,7 +418,7 @@ private fun ConfirmationContent(
     failure: ConfirmationFailure?,
     onConfirm: (ConfirmationAction) -> Unit,
     reviewed: Boolean?,
-    onRateLender: () -> Unit,
+    onReview: () -> Unit,
 ) {
   val lender = party == BookingParty.LENDER
   val stage = booking.confirmationStage
@@ -539,22 +541,28 @@ private fun ConfirmationContent(
       Text(stringResource(if (failure?.action == action) R.string.booking_request_retry else label))
     }
   }
-  // Only the renter rates here; the lender's "Rate renter" is another task (#39).
-  if (!lender && ReviewRules.isCompleted(booking)) {
+  if (ReviewRules.isCompleted(booking)) {
     ReviewEntry(
+        party = party,
         reviewed = reviewed,
-        showRateLender = !observationUnavailable && !isLoadingBookings,
-        onRateLender = onRateLender,
+        showRate = !observationUnavailable && !isLoadingBookings,
+        onReview = onReview,
     )
   }
 }
 
 /**
- * Under a completed booking: "Review sent" once [reviewed], "Rate lender" (calling [onRateLender])
- * when known not to be and while [showRateLender], and nothing while [reviewed] is unknown (null).
+ * Under a completed booking: "Review sent" once [reviewed], "Rate lender" for the renter or "Rate
+ * renter" for the lender, as [party] (calling [onReview]), when known not to be and while
+ * [showRate], and nothing while [reviewed] is unknown (null).
  */
 @Composable
-private fun ReviewEntry(reviewed: Boolean?, showRateLender: Boolean, onRateLender: () -> Unit) {
+private fun ReviewEntry(
+    party: BookingParty,
+    reviewed: Boolean?,
+    showRate: Boolean,
+    onReview: () -> Unit,
+) {
   if (reviewed == true) {
     // Merged, so TalkBack reads "Review sent" and its help as one sentence.
     Row(
@@ -586,17 +594,21 @@ private fun ReviewEntry(reviewed: Boolean?, showRateLender: Boolean, onRateLende
         )
       }
     }
-  } else if (reviewed == false && showRateLender) {
+  } else if (reviewed == false && showRate) {
+    val lender = party == BookingParty.LENDER
     Button(
-        onClick = onRateLender,
+        onClick = onReview,
         colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Accent),
         modifier =
             Modifier.fillMaxWidth()
                 .padding(top = 12.dp)
                 .heightIn(min = 48.dp)
-                .testTag(BookingListScreenTags.RATE_LENDER),
+                .testTag(
+                    if (lender) BookingListScreenTags.RATE_RENTER
+                    else BookingListScreenTags.RATE_LENDER
+                ),
     ) {
-      Text(stringResource(R.string.review_rate_lender))
+      Text(stringResource(if (lender) R.string.review_rate_renter else R.string.review_rate_lender))
     }
   }
 }

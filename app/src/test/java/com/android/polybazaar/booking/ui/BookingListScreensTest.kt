@@ -794,7 +794,7 @@ class BookingListScreensTest {
   }
 
   @Test
-  fun lenderCompletedBookings_offerNeitherRateLenderNorReviewSent() {
+  fun lenderCompletedBookings_neverOfferRateLender() {
     show(
         BookingUiState(
             bookings = listOf(completedBooking("a"), completedBooking("b")),
@@ -807,7 +807,7 @@ class BookingListScreensTest {
         .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
         .assertCountEquals(2)
     rateLenderButtons().assertCountEquals(0)
-    reviewSentRows().assertCountEquals(0)
+    reviewSentRows().assertCountEquals(1)
   }
 
   @Test
