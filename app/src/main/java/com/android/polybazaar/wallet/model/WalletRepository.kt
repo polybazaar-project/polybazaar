@@ -6,7 +6,7 @@ package com.android.polybazaar.wallet.model
  * `users/{uid}.walletAddress`. The renter's app reads the lender's to deposit into
  * `RentalEscrow.deposit`, and `functions/src/escrow.js` checks both against the escrow.
  */
-interface WalletRepository {
+fun interface WalletRepository {
 
   /**
    * Saves [address] as [uid]'s wallet, or removes it when null.
