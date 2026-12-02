@@ -1,0 +1,71 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
+// Copies a booking's RentalEscrow (contracts/src/RentalEscrow.sol) into `bookings/{id}.payment`, the
+// mirror the app reads (EscrowPayment in Booking.kt, #557). The chain is the source of truth: users
+// can't write `payment` (firestore.rules), only this function, after reading the escrow (#559).
+import { HttpsError } from "firebase-functions/v2/https";
+import { escrowKey, isNewer, MismatchError, paymentFromEscrow } from "./escrow.js";
+
+// `chain` reads Arc: readEscrow(key) → { renter, amount, lender, state } (RentalEscrow.escrows) and
+// readReceipt(txHash) → { status, to }, so tests can replace it. `uid` is the caller, who must be a
+// party of the booking; `trusted` is for the admin's script (#561), which runs with the admin SDK.
+// `txHash` is the transaction the caller just sent (deposit, release, refund or resolve); it must
+// have succeeded on the escrow contract, so the stored hash always leads to a real escrow call.
+export async function syncEscrowPayment(db, chain, { uid, bookingId, txHash, trusted = false }) {
+  if (typeof bookingId !== "string" || bookingId === "") {
+    throw new HttpsError("invalid-argument", "bookingId is required");
+  }
+  const ref = db.doc(`bookings/${bookingId}`);
+  const snapshot = await ref.get();
+  if (!snapshot.exists) throw new HttpsError("not-found", "No such booking");
+  const booking = snapshot.data();
+  if (!trusted && uid !== booking.renterUid && uid !== booking.lenderUid) {
+    throw new HttpsError("permission-denied", "Only the renter or the lender can sync a payment");
+  }
+  if (booking.paymentMethod !== "USDC") {
+    throw new HttpsError("failed-precondition", "This booking is paid in cash");
+  }
+  if (txHash != null) await checkReceipt(chain, txHash);
+
+  const [escrow, renterWallet, lenderWallet] = await Promise.all([
+    chain.readEscrow(escrowKey(bookingId)),
+    walletOf(db, booking.renterUid),
+    walletOf(db, booking.lenderUid),
+  ]);
+  let payment;
+  try {
+    payment = paymentFromEscrow({
+      booking,
+      escrow,
+      renterWallet,
+      lenderWallet,
+      // Without a new transaction (a refresh), keep the one already stored.
+      txHash: txHash ?? booking.payment?.txHash ?? null,
+    });
+  } catch (error) {
+    if (error instanceof MismatchError) {
+      throw new HttpsError("failed-precondition", `The escrow doesn't match this booking: ${error.message}`);
+    }
+    throw error;
+  }
+  if (payment == null) return { state: "NONE" };
+  // In a transaction, so two syncs at once can't put an older state over a newer one.
+  return db.runTransaction(async (transaction) => {
+    const stored = (await transaction.get(ref)).data().payment;
+    if (!isNewer(stored, payment)) return stored;
+    transaction.update(ref, { payment });
+    return payment;
+  });
+}
+
+async function checkReceipt(chain, txHash) {
+  const receipt = await chain.readReceipt(txHash);
+  if (receipt == null || receipt.status !== "success" || !receipt.toEscrow) {
+    throw new HttpsError("invalid-argument", "Not a successful transaction on the escrow");
+  }
+}
+
+// The wallet the user connected (users/{uid}.walletAddress, written by the app in #558), or null.
+async function walletOf(db, uid) {
+  const user = await db.doc(`users/${uid}`).get();
+  return user.get("walletAddress") ?? null;
+}
