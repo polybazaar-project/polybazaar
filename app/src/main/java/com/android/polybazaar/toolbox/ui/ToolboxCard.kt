@@ -76,6 +76,8 @@ object ToolboxCardTags {
   const val NEVER_SYNCED = "toolbox_never_synced"
   /** Reloads the Toolbox from the never-synced state, once the user is back online. */
   const val NEVER_SYNCED_RETRY_BUTTON = "toolbox_never_synced_retry_button"
+  /** Under a listing created or changed offline and not saved yet. */
+  const val WAITING_TO_SYNC = "toolbox_waiting_to_sync"
 }
 
 /** Green for a listing anyone can book, so it reads apart from the busy ones. */
@@ -103,7 +105,8 @@ fun ToolboxCard(viewModel: ToolboxViewModel, onOpenListing: (String) -> Unit = {
  * needs a bounded height.
  *
  * Each row shows its listing's status on [today]: paused, booked today or available. A row whose
- * status needs bookings that could not be loaded shows none.
+ * status needs bookings that could not be loaded shows none, and so does a draft created offline,
+ * which cannot be opened until it is published. A row not saved yet says it is waiting to sync.
  *
  * Under the title, when the listings may be out of date, it says when they last loaded from the
  * server, as a time in [zone], with its date unless that is [today].
@@ -227,7 +230,8 @@ fun ToolboxContent(
           ToolboxListingRow(
               listing = listing,
               status = uiState.statusOf(listing, today),
-              onClick = id?.let { { onOpenListing(it) } },
+              isWaitingToSync = id in uiState.waitingToSync,
+              onClick = id?.takeIf { it !in uiState.draftIds }?.let { { onOpenListing(it) } },
           )
         }
       }
@@ -309,19 +313,22 @@ private fun TypeFilterButton(
 
 /**
  * @param status what the badge after the title says, or null for no badge.
+ * @param isWaitingToSync whether to say the listing is not saved yet.
  * @param onClick called when the user taps the row, or null for a row that cannot be tapped.
  */
 @Composable
 private fun ToolboxListingRow(
     listing: Listing,
     status: ToolboxListingStatus?,
+    isWaitingToSync: Boolean,
     onClick: (() -> Unit)?,
 ) {
   val shape = RoundedCornerShape(18.dp)
   val openLabel = stringResource(R.string.open_listing)
   // Clipped first, so the ripple follows the row's rounded corners.
   val clickModifier =
-      if (onClick == null) Modifier
+      // Merged, so TalkBack reads a row that cannot be tapped as one item, like the others.
+      if (onClick == null) Modifier.semantics(mergeDescendants = true) {}
       else
           Modifier.clip(shape)
               // Role.Button and the label let TalkBack announce the row as "Open listing".
@@ -369,6 +376,14 @@ private fun ToolboxListingRow(
           text = stringResource(R.string.browse_price_per_day),
           color = AuthColors.TextSecondary,
           fontSize = 15.sp,
+      )
+    }
+    if (isWaitingToSync) {
+      Text(
+          text = stringResource(R.string.toolbox_waiting_to_sync),
+          color = AuthColors.TextSecondary,
+          fontSize = 13.sp,
+          modifier = Modifier.testTag(ToolboxCardTags.WAITING_TO_SYNC),
       )
     }
   }

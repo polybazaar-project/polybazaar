@@ -510,6 +510,61 @@ class ToolboxCardTest {
     composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).assertHasNoClickAction()
   }
 
+  private val draft = ItemListing(ListingCategory.ITEM_BOOKS, 3.0, "Novel", "", listingId = "d1")
+
+  @Test
+  fun waitingRows_sayWaitingToSync_andADraftHasNoBadgeAndCannotBeOpened() {
+    val opened = mutableListOf<String>()
+    setContent(
+        uiState =
+            ToolboxUiState(
+                listings = listOf(draft) + myListings,
+                bookings = emptyList(),
+                draftIds = setOf("d1"),
+                waitingToSync = setOf("d1", "drill"),
+            ),
+        onOpenListing = { opened += it },
+    )
+
+    val waiting = string(R.string.toolbox_waiting_to_sync)
+    composeTestRule
+        .onAllNodesWithTag(ToolboxCardTags.WAITING_TO_SYNC, useUnmergedTree = true)
+        .assertCountEquals(2)[0]
+        .assertTextEquals(waiting)
+    val rows = composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW)
+    rows[0].assert(hasText("Novel")).assert(hasText(waiting)).assertHasNoClickAction()
+    rows[1].assert(hasText("Bosch drill set")).assert(hasText(waiting))
+    rows[2].assert(hasText("Math tutoring")).assert(!hasText(waiting))
+    // Available on the two published listings only, not on the draft.
+    composeTestRule
+        .onAllNodesWithTag(ToolboxCardTags.STATUS_BADGE, useUnmergedTree = true)
+        .assertCountEquals(2)
+    rows[1].performClick()
+    assertEquals(listOf("drill"), opened)
+  }
+
+  @Test
+  fun neverSyncedWithADraft_showsTheDraft_andTheItemsFilterKeepsIt() {
+    setContent(
+        ToolboxUiState(
+            listings = listOf(draft),
+            neverSynced = true,
+            isFromCache = true,
+            selectedType = ListingType.ITEM,
+            draftIds = setOf("d1"),
+            waitingToSync = setOf("d1"),
+        )
+    )
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_ITEMS).assertIsSelected()
+    composeTestRule
+        .onNodeWithTag(ToolboxCardTags.LISTING_ROW)
+        .assertIsDisplayed()
+        .assert(hasText("Novel"))
+    composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_EMPTY).assertDoesNotExist()
+  }
+
   private fun setContent(
       uiState: ToolboxUiState,
       onRetry: () -> Unit = {},
