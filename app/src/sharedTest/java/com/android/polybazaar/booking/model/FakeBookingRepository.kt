@@ -67,6 +67,8 @@ class FakeBookingRepository : BookingRepository {
   var confirmationWriteFailure: ((Exception) -> Unit)? = null
   var immediateConfirmationFailure: Exception? = null
   val dismissedConfirmations = mutableListOf<String>()
+  val refundRequests = mutableListOf<String>()
+  val satisfiedConfirmations = mutableListOf<String>()
   var dismissConfirmationError: Exception? = null
 
   val accepted = mutableListOf<Booking>()
@@ -179,6 +181,14 @@ class FakeBookingRepository : BookingRepository {
   override suspend fun confirmReturn(id: String, onWriteFailure: (Exception) -> Unit) {
     returnConfirmations += id
     recordConfirmationFailure(onWriteFailure)
+  }
+
+  override suspend fun requestRefund(id: String, onWriteFailure: (Exception) -> Unit) {
+    refundRequests += id
+  }
+
+  override suspend fun confirmSatisfied(id: String, onWriteFailure: (Exception) -> Unit) {
+    satisfiedConfirmations += id
   }
 
   override suspend fun dismissConfirmationFailure(id: String) {
