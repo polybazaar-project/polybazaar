@@ -136,10 +136,10 @@ private fun Header(onOpenSettings: () -> Unit) {
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    AuthTitleGroup(title = "My profile")
+    AuthTitleGroup(title = stringResource(R.string.profile_title))
     AuthRoundIconButton(
         iconRes = R.drawable.ic_settings,
-        contentDescription = "Settings",
+        contentDescription = stringResource(R.string.settings_title),
         onClick = onOpenSettings,
         modifier = Modifier.testTag(ProfileScreenTags.SETTINGS_BUTTON),
     )
@@ -238,7 +238,11 @@ private fun EditProfileButton(onClick: () -> Unit, enabled: Boolean) {
         modifier = Modifier.size(19.dp),
     )
     Spacer(modifier = Modifier.size(8.dp))
-    Text(text = "Edit profile", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        text = stringResource(R.string.profile_edit),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
   }
 }
 

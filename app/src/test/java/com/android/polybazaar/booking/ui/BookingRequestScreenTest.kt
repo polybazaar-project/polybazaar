@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.booking.ui
 
 import android.content.Context
@@ -143,7 +144,10 @@ class BookingRequestScreenTest {
     setContent(drillState(selection = days(13..15)))
 
     composeTestRule.onNodeWithText("13–15 Nov").assertIsDisplayed()
-    node(BookingRequestScreenTags.PRICE_LINE).assertTextEquals("CHF 8 / day × 3 days")
+    node(BookingRequestScreenTags.PRICE_LINE)
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.booking_request_price_line, 3, "CHF 8", 3)
+        )
     node(BookingRequestScreenTags.TOTAL).assertTextEquals("CHF 24")
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertIsEnabled()
   }
@@ -153,7 +157,10 @@ class BookingRequestScreenTest {
     setContent(drillState(selection = setOf(day(13), day(15), day(20))))
 
     composeTestRule.onNodeWithText("13, 15, 20 Nov").assertIsDisplayed()
-    node(BookingRequestScreenTags.PRICE_LINE).assertTextEquals("CHF 8 / day × 3 days")
+    node(BookingRequestScreenTags.PRICE_LINE)
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.booking_request_price_line, 3, "CHF 8", 3)
+        )
     node(BookingRequestScreenTags.TOTAL).assertTextEquals("CHF 24")
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertIsEnabled()
   }
@@ -162,7 +169,10 @@ class BookingRequestScreenTest {
   fun aSingleDay_isWrittenInTheSingular() {
     setContent(drillState(selection = setOf(day(20))))
 
-    node(BookingRequestScreenTags.PRICE_LINE).assertTextEquals("CHF 8 / day × 1 day")
+    node(BookingRequestScreenTags.PRICE_LINE)
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.booking_request_price_line, 1, "CHF 8", 1)
+        )
     node(BookingRequestScreenTags.TOTAL).assertTextEquals("CHF 8")
   }
 
@@ -171,7 +181,7 @@ class BookingRequestScreenTest {
     setContent(drillState())
 
     node(BookingRequestScreenTags.DAMAGE)
-        .assertTextEquals("Damage compensation: CHF 120 if the item is damaged.")
+        .assertTextEquals(context.getString(R.string.booking_request_damage, "CHF 120"))
     node(BookingRequestScreenTags.PAYMENT)
         .assertTextEquals(context.getString(R.string.booking_request_payment))
   }
@@ -207,7 +217,9 @@ class BookingRequestScreenTest {
     setContent(drillState(selection = days(13..16)))
 
     node(BookingRequestScreenTags.DATES_MESSAGE)
-        .assertTextEquals("This item can be kept for at most 3 days.")
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.booking_request_too_long, 3, 3)
+        )
     node(BookingRequestScreenTags.PRICE_LINE).assertDoesNotExist()
     node(BookingRequestScreenTags.TOTAL).assertDoesNotExist()
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertIsNotEnabled()
@@ -291,7 +303,7 @@ class BookingRequestScreenTest {
     )
 
     node(BookingRequestScreenTags.SENT_MESSAGE)
-        .assertTextEquals("You asked for 13, 15–16 Nov. The lender still has to accept it.")
+        .assertTextEquals(context.getString(R.string.booking_request_sent_message, "13, 15–16 Nov"))
   }
 
   @Test
@@ -304,7 +316,7 @@ class BookingRequestScreenTest {
     )
 
     node(BookingRequestScreenTags.SENT_MESSAGE)
-        .assertTextEquals("You asked for 13–15 Nov. The lender still has to accept it.")
+        .assertTextEquals(context.getString(R.string.booking_request_sent_message, "13–15 Nov"))
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertDoesNotExist()
     node(BookingRequestScreenTags.DONE_BUTTON).performClick()
     assertEquals(1, dones)

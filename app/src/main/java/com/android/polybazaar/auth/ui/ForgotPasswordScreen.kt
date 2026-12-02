@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.annotation.StringRes
@@ -117,10 +118,10 @@ fun ForgotPasswordContent(
             lineHeight = 1.4.em,
         )
         LabeledField(
-            label = stringResource(R.string.forgot_password_email_label),
+            label = stringResource(R.string.common_email_label),
             value = uiState.email,
             onValueChange = onEmailChange,
-            placeholder = stringResource(R.string.forgot_password_email_placeholder),
+            placeholder = stringResource(R.string.common_email_placeholder),
             tag = ForgotPasswordScreenTags.EMAIL_FIELD,
             keyboardType = KeyboardType.Email,
         )

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.booking.ui
 
 import android.content.Context
@@ -220,7 +221,9 @@ class ReceivedRequestsScreenTest {
 
     node(ReceivedRequestsScreenTags.acceptButton("ann")).performClick()
     node(ReceivedRequestsScreenTags.ACCEPT_DIALOG_TEXT)
-        .assertTextEquals("ann_m gets 20–21 Nov. No one else can request these days.")
+        .assertTextEquals(
+            context.getString(R.string.received_requests_confirm_text, "ann_m", "20–21 Nov")
+        )
     node(ReceivedRequestsScreenTags.ACCEPT_CANCEL).performClick()
 
     node(ReceivedRequestsScreenTags.ACCEPT_DIALOG).assertDoesNotExist()
@@ -274,7 +277,9 @@ class ReceivedRequestsScreenTest {
     setContent(loaded, ReceivedRequestsActions(onDecline = { declined += it }))
 
     node(ReceivedRequestsScreenTags.declineButton("bob")).performClick()
-    node(ReceivedRequestsScreenTags.DECLINE_KEEP).assertTextEquals("Keep request").performClick()
+    node(ReceivedRequestsScreenTags.DECLINE_KEEP)
+        .assertTextEquals(context.getString(R.string.received_requests_keep_request))
+        .performClick()
 
     node(ReceivedRequestsScreenTags.DECLINE_DIALOG).assertDoesNotExist()
     assertEquals(emptyList<Booking>(), declined)
@@ -394,7 +399,7 @@ class ReceivedRequestsScreenTest {
     card(cyCard, "Ready for handover").assertIsDisplayed()
     card(cyCard, "Step 1 of 5").assertIsDisplayed()
     node(BookingListScreenTags.CONFIRMATION_ACTION)
-        .assertTextEquals("Notify handover")
+        .assertTextEquals(context.getString(R.string.booking_notify_handover))
         .performClick()
     node(BookingListScreenTags.CANCEL_BUTTON).performClick()
 

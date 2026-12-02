@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Fable 5.2, Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.content.Context
@@ -130,7 +131,8 @@ class EditListingScreenTest {
     node(CreateListingScreenTags.DESCRIPTION_FIELD).assertTextContains("Cordless, two batteries")
     node(CreateListingScreenTags.PRICE_FIELD).assertTextContains("12")
     node(CreateListingScreenTags.REFUND_FIELD).assertTextContains("150")
-    node(CreateListingScreenTags.CATEGORY_FIELD).assertTextContains("Tools", substring = true)
+    node(CreateListingScreenTags.CATEGORY_FIELD)
+        .assertTextContains(string(R.string.category_tools), substring = true)
     node(EditListingScreenTags.SAVE_BUTTON).assertTextContains(string(R.string.edit_listing_save))
     // Editing a listing never offers to create one.
     node(CreateListingScreenTags.CREATE_BUTTON).assertDoesNotExist()
@@ -217,7 +219,9 @@ class EditListingScreenTest {
 
     node(CreateListingScreenTags.storedPhoto(0)).assertExists()
     node(CreateListingScreenTags.storedPhoto(1)).assertExists()
-    composeTestRule.onNodeWithText("2/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 2, MAX_PHOTOS))
+        .assertIsDisplayed()
     // The empty-form buttons only show when the listing has no photo at all.
     node(CreateListingScreenTags.PHOTO_PICKER).assertDoesNotExist()
   }
@@ -313,7 +317,9 @@ class EditListingScreenTest {
     setContent(repository = repository)
 
     node(CreateListingScreenTags.removeStoredPhoto(0)).performClick()
-    composeTestRule.onNodeWithText("1/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, 1, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
@@ -465,11 +471,15 @@ class EditListingScreenTest {
       )
     }
 
-    composeTestRule.onNodeWithText("$MAX_PHOTOS/$MAX_PHOTOS").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_count_format, MAX_PHOTOS, MAX_PHOTOS))
+        .assertIsDisplayed()
     node(CreateListingScreenTags.ADD_PHOTO).assertDoesNotExist()
     node(CreateListingScreenTags.TAKE_PHOTO).assertDoesNotExist()
     // New photos are numbered after the saved ones, and only they can be retaken.
-    composeTestRule.onNodeWithContentDescription("Remove photo $MAX_PHOTOS").assertExists()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.listing_photo_remove, MAX_PHOTOS))
+        .assertExists()
     node(CreateListingScreenTags.photo(0)).assertExists()
   }
 
@@ -488,6 +498,8 @@ class EditListingScreenTest {
       )
     }
 
-    composeTestRule.onNodeWithContentDescription("Photo 1").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithContentDescription(context.getString(R.string.listing_photo_number, 1))
+        .assertIsDisplayed()
   }
 }
