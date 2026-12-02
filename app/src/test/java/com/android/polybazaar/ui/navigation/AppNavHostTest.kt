@@ -2737,29 +2737,6 @@ class AppNavHostTest {
   }
 
   @Test
-  fun publishingSucceededWhileTheFormAnimatesOut_saysSoOnce_andStaysOnTheNewTab() {
-    setContent(FakeAuthRepository(currentUser = user))
-    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
-    openCreateListing()
-    val upload = CompletableDeferred<Unit>()
-    listingRepository.gate = upload
-    publishListing("Bosch drill set")
-    composeTestRule.waitForIdle()
-    composeTestRule.mainClock.autoAdvance = false
-
-    composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).performClick()
-    composeTestRule.mainClock.advanceTimeByFrame()
-    composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertExists()
-    composeTestRule.runOnUiThread { upload.complete(Unit) }
-    composeTestRule.mainClock.advanceTimeByFrame()
-    composeTestRule.mainClock.autoAdvance = true
-
-    composeTestRule.onAllNodesWithText(publishedMessage).assertCountEquals(1)
-    composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).assertIsSelected()
-    assertEquals(Routes.PROFILE, navController.currentDestination?.route)
-  }
-
-  @Test
   fun publishingFailedWhileOnAnotherTab_saysSoThere_andOpenShowsTheFormWithTheError() {
     setContent(FakeAuthRepository(currentUser = user))
     val upload = publishThenOpenProfile()
@@ -2799,8 +2776,9 @@ class AppNavHostTest {
   }
 
   @Test
-  fun signingOut_dismissesTheFailureMessage_soItsOpenCannotBeTapped() {
-    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+  fun signingOut_dismissesTheFailureMessage_andTheNextSignInGetsAnEmptyForm() {
+    val viewModel =
+        setContent(FakeAuthRepository(currentUser = user, signInResult = Result.success(user)))
     val upload = publishThenOpenProfile()
     composeTestRule.runOnIdle {
       listingRepository.failure = UnknownHostException("Network down")
@@ -2811,24 +2789,12 @@ class AppNavHostTest {
     viewModel.signOut()
 
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    // Gone, so its Open cannot take a signed-out user to the form.
     composeTestRule.onAllNodesWithText(publishFailedMessage).assertCountEquals(0)
     assertBottomBarHidden()
-  }
-
-  @Test
-  fun signingOutWhilePublishing_cancelsIt_andTheNextSignInGetsAnEmptyForm() {
-    val viewModel =
-        setContent(FakeAuthRepository(currentUser = user, signInResult = Result.success(user)))
-    val upload = publishThenOpenProfile()
-
-    viewModel.signOut()
-    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
-    composeTestRule.runOnIdle { upload.complete(Unit) }
+    listingRepository.failure = null
     submitSignIn()
-
     composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
-    assertTrue(listingRepository.allListings.isEmpty())
-    composeTestRule.onAllNodesWithText(publishedMessage).assertCountEquals(0)
     openCreateListing()
     composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()

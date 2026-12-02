@@ -233,7 +233,6 @@ fun AppNavHost(
       viewModel = createListingViewModel,
       isOnForm = currentRoute == Routes.CREATE_LISTING,
       publishedMessage = publishedMessage,
-      queuedMessage = queuedMessage,
       showMessage = showMessage,
       showMessageWithAction = showMessageWithAction,
       // The snackbar outlives a sign-out that comes after it.
@@ -937,7 +936,7 @@ private fun createListingViewModel(
 /**
  * Tells the user how the Create listing form's save ended while they were away from the form, and
  * leaves them where they are. On the form, the screen handles a saved or queued listing itself and
- * shows the error.
+ * shows the error. A listing queued offline is not handled here: queuing takes no time to leave in.
  *
  * @param isOnForm whether the user is on the form.
  * @param openForm opens the form, offered with a failure: it still holds the listing and the error.
@@ -947,7 +946,6 @@ private fun PublishOutcomeOffForm(
     viewModel: ListingFormViewModel,
     isOnForm: Boolean,
     publishedMessage: String,
-    queuedMessage: String,
     showMessage: (String) -> Unit,
     showMessageWithAction: (String, String, () -> Unit) -> Unit,
     openForm: () -> Unit,
@@ -957,24 +955,21 @@ private fun PublishOutcomeOffForm(
   val failedMessage =
       state.saveError?.let { stringResource(R.string.listing_publish_failed, it.message()) }
   val openAction = stringResource(R.string.listing_publish_failed_open)
-  LaunchedEffect(state.savedListing, state.isQueued, state.isSaveErrorUnseen, isOnForm) {
+  LaunchedEffect(state.savedListing, state.isSaveErrorUnseen, isOnForm) {
     // Read again: the screen may have handled the outcome on its way out, after this composed.
     val current = viewModel.uiState.value
     when {
+      isOnForm -> if (current.isSaveErrorUnseen) viewModel.acknowledgeSaveError()
       current.isSaveErrorUnseen -> {
-        viewModel.acknowledgeSaveError()
-        if (!isOnForm && failedMessage != null) {
+        // Left unseen until this composes with the error, which launches this effect again.
+        if (failedMessage != null) {
+          viewModel.acknowledgeSaveError()
           showMessageWithAction(failedMessage, openAction, openForm)
         }
       }
-      isOnForm -> Unit
       current.savedListing != null -> {
         viewModel.clearSavedListing()
         showMessage(publishedMessage)
-      }
-      current.isQueued -> {
-        viewModel.clearQueued()
-        showMessage(queuedMessage)
       }
     }
   }
