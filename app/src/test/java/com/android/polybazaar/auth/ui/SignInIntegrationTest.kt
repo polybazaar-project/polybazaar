@@ -1,5 +1,6 @@
 // Portions of this code were generated with the help of Claude Code.
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.compose.ui.test.assertIsEnabled
@@ -10,7 +11,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.FirebaseAuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
@@ -51,6 +54,9 @@ import org.mockito.kotlin.whenever
 class SignInIntegrationTest {
 
   @get:Rule val composeTestRule = createComposeRule()
+
+  private fun string(id: Int) =
+      ApplicationProvider.getApplicationContext<android.content.Context>().getString(id)
 
   private lateinit var mockAuth: FirebaseAuth
   private lateinit var mockAuthResult: AuthResult
@@ -141,7 +147,7 @@ class SignInIntegrationTest {
 
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(string(R.string.error_invalid_credentials))
     composeTestRule
         .onNodeWithText("The supplied auth credential is incorrect.")
         .assertDoesNotExist()
@@ -166,7 +172,7 @@ class SignInIntegrationTest {
 
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(string(R.string.error_invalid_credentials))
     composeTestRule
         .onNodeWithText("There is no user record corresponding to this identifier.")
         .assertDoesNotExist()
@@ -186,7 +192,7 @@ class SignInIntegrationTest {
 
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("No connection. Check your internet and try again.")
+        .assertTextEquals(string(R.string.error_network))
     composeTestRule
         .onNodeWithText("A network error (such as timeout) has occurred.")
         .assertDoesNotExist()
@@ -207,7 +213,7 @@ class SignInIntegrationTest {
     fillAndSubmit("ada@epfl.ch", "wrong")
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(string(R.string.error_invalid_credentials))
 
     composeTestRule.onNodeWithTag(SignInScreenTags.PASSWORD_FIELD).performTextInput("1")
     composeTestRule.onNodeWithTag(SignInScreenTags.SIGN_IN_BUTTON).performClick()
@@ -227,7 +233,7 @@ class SignInIntegrationTest {
 
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Something went wrong. Please try again.")
+        .assertTextEquals(string(R.string.error_unknown))
     assertEquals(0, signedInCount)
   }
 
@@ -241,7 +247,7 @@ class SignInIntegrationTest {
 
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Something went wrong. Please try again.")
+        .assertTextEquals(string(R.string.error_unknown))
     assertEquals(0, signedInCount)
   }
 

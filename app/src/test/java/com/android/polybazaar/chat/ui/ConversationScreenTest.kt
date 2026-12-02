@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.chat.ui
 
 import android.Manifest
@@ -1465,7 +1466,7 @@ class ConversationScreenTest {
             string(R.string.conversation_summary_spoken_lender, "james")
         )
     text("CHF 8 / day · Renens VD").assertIsDisplayed()
-    pill().assertTextEquals("Rental")
+    pill().assertTextEquals(string(R.string.conversation_status_rental))
   }
 
   @Test
@@ -1483,7 +1484,7 @@ class ConversationScreenTest {
     setContent(loaded.copy(listingTitle = "Calculus tutoring", listing = tutoring))
 
     text("CHF 25").assertIsDisplayed()
-    pill().assertTextEquals("Service")
+    pill().assertTextEquals(string(R.string.conversation_status_service))
   }
 
   @Test
@@ -1492,17 +1493,17 @@ class ConversationScreenTest {
     composeTestRule.setContent {
       ConversationContent(uiState = uiState, zone = ZoneOffset.UTC, now = now)
     }
-    pill().assertTextEquals("Rental")
+    pill().assertTextEquals(string(R.string.conversation_status_rental))
 
     uiState =
         uiState.copy(
             listing = drill.copy(isPaused = true),
             listingStatus = ConversationListingStatus.PAUSED,
         )
-    pill().assertTextEquals("Paused")
+    pill().assertTextEquals(string(R.string.conversation_status_paused))
 
     uiState = uiState.copy(listingStatus = ConversationListingStatus.DELETED)
-    pill().assertTextEquals("Deleted")
+    pill().assertTextEquals(string(R.string.conversation_status_deleted))
   }
 
   @Test
@@ -1515,7 +1516,7 @@ class ConversationScreenTest {
         .assertContentDescriptionEquals(
             string(R.string.conversation_summary_spoken_lender, "james")
         )
-    pill().assertTextEquals("Deleted")
+    pill().assertTextEquals(string(R.string.conversation_status_deleted))
   }
 
   @Test
@@ -1579,8 +1580,8 @@ class ConversationScreenTest {
     fun divider(date: String) = node(ConversationScreenTags.dayDivider(LocalDate.parse(date)))
     divider("2025-12-31").assertTextEquals("31 Dec 2025")
     divider("2026-11-09").assertTextEquals("9 Nov")
-    divider("2026-11-10").assertTextEquals("Yesterday")
-    divider("2026-11-11").assertTextEquals("Today")
+    divider("2026-11-10").assertTextEquals(string(R.string.conversation_day_yesterday))
+    divider("2026-11-11").assertTextEquals(string(R.string.conversation_day_today))
     val above = node(ConversationScreenTags.myMessage("m2")).getBoundsInRoot()
     val yesterday = divider("2026-11-10").getBoundsInRoot()
     val first = node(ConversationScreenTags.myMessage("m3")).getBoundsInRoot()
@@ -1600,7 +1601,8 @@ class ConversationScreenTest {
     setContent(loaded.copy(messages = listOf(question, odd)))
 
     node(ConversationScreenTags.myMessage("day:2026-11-11")).assertIsDisplayed()
-    node(ConversationScreenTags.dayDivider(LocalDate.parse("2026-11-11"))).assertTextEquals("Today")
+    node(ConversationScreenTags.dayDivider(LocalDate.parse("2026-11-11")))
+        .assertTextEquals(string(R.string.conversation_day_today))
   }
 
   @Test

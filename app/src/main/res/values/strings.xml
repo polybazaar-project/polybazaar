@@ -2,6 +2,127 @@
 <!-- Co-authored-by: Claude Code (Claude Fable 5.2) -->
 <!-- Co-authored-by: Copilot (Auto) -->
 <resources>
+    <string name="auth_account_eyebrow">ACCOUNT</string>
+    <string name="auth_reassurance">Good tools. Great neighbours.</string>
+    <string name="auth_back">Back</string>
+    <string name="auth_sign_in">Sign in</string>
+    <string name="auth_sign_in_details">Sign-in details</string>
+    <string name="auth_password">Password</string>
+    <string name="auth_password_placeholder">Enter your password</string>
+    <string name="auth_forgot_password">Forgot password?</string>
+    <string name="auth_new_here">New here?</string>
+    <string name="auth_create_account">Create account</string>
+    <string name="auth_registration_details">Registration details</string>
+    <string name="auth_username">Username</string>
+    <string name="auth_username_placeholder">Enter your username</string>
+    <string name="auth_create_password_placeholder">Create a password</string>
+    <string name="auth_repeat_password_placeholder">Repeat your password</string>
+    <string name="auth_email_epfl">Use your EPFL email (ending in @%1$s)</string>
+    <plurals name="auth_password_rules">
+        <item quantity="one">Use at least %1$d character, including a letter and a number</item>
+        <item quantity="other">Use at least %1$d characters, including a letter and a number</item>
+    </plurals>
+    <string name="auth_password_mismatch">Passwords do not match</string>
+    <string name="auth_username_slash">Username cannot contain /</string>
+    <string name="auth_username_invalid">This username is not allowed</string>
+    <plurals name="auth_username_too_short">
+        <item quantity="one">Username must be at least %1$d character</item>
+        <item quantity="other">Username must be at least %1$d characters</item>
+    </plurals>
+    <plurals name="auth_username_too_long">
+        <item quantity="one">Username must be at most %1$d character</item>
+        <item quantity="other">Username must be at most %1$d characters</item>
+    </plurals>
+    <plurals name="auth_email_too_long">
+        <item quantity="one">Email must be at most %1$d character</item>
+        <item quantity="other">Email must be at most %1$d characters</item>
+    </plurals>
+    <plurals name="auth_password_too_long">
+        <item quantity="one">Password must be at most %1$d character</item>
+        <item quantity="other">Password must be at most %1$d characters</item>
+    </plurals>
+    <string name="verify_email_title">Verify your email</string>
+    <string name="verify_email_heading">Check your inbox</string>
+    <string name="verify_email_sent_to">We sent a verification link to</string>
+    <string name="verify_email_instructions">Open the link, then come back and tap \"I\'ve verified\".</string>
+    <string name="verify_email_check">I\'ve verified</string>
+    <string name="verify_email_resend">Resend email</string>
+    <string name="verify_email_resend_cooldown">Resend email in %1$ds</string>
+    <string name="verify_email_wrong_email">Wrong email?</string>
+    <string name="verify_email_another_account">Use a different account</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_account">Account</string>
+    <string name="settings_sign_out">Sign out</string>
+    <string name="settings_signing_out">Signing out…</string>
+    <string name="settings_sign_out_title">Sign out of PolyBazaar?</string>
+    <string name="settings_sign_out_message">You will need your email and password to sign back in.</string>
+    <string name="profile_title">My profile</string>
+    <string name="profile_edit">Edit profile</string>
+    <string name="profile_edit_eyebrow">EDIT</string>
+    <string name="profile_photo">Profile photo</string>
+    <string name="profile_personal_details">Personal details</string>
+    <string name="profile_bio">Bio</string>
+    <string name="profile_bio_placeholder">Tell your neighbours a bit about yourself</string>
+    <string name="profile_photo_remove">Remove</string>
+    <string name="profile_photo_change">Change</string>
+    <string name="profile_photo_help">Use a clear photo that helps neighbours recognise you.</string>
+    <string name="listing_create_eyebrow">SHARE WITH FELLOW STUDENTS</string>
+    <string name="listing_offer_question">What would you like to offer?</string>
+    <string name="listing_offer_service">Service</string>
+    <string name="listing_offer_service_help">Share your skills</string>
+    <string name="listing_offer_item">Item</string>
+    <string name="listing_offer_item_help">Lend something</string>
+    <string name="listing_title_label">Title</string>
+    <string name="listing_description_label">Description</string>
+    <string name="listing_item_title_placeholder">e.g. Bosch drill set</string>
+    <string name="listing_service_title_placeholder">e.g. Gardening help</string>
+    <string name="listing_item_description_placeholder">Tell fellow students about your item, its condition and what\'s included.</string>
+    <string name="listing_service_description_placeholder">Tell fellow students about your service, your experience and what\'s included.</string>
+    <string name="listing_price_per_day">Price per day</string>
+    <string name="listing_price_per_hour">Price per hour</string>
+    <string name="listing_price_placeholder">0.00</string>
+    <string name="listing_currency">CHF</string>
+    <string name="listing_category_label">Category</string>
+    <string name="listing_category_choose">Choose category</string>
+    <string name="category_tools">Tools</string>
+    <string name="category_electronics">Electronics</string>
+    <string name="category_books">Books</string>
+    <string name="category_sports">Sports</string>
+    <string name="category_kitchen">Kitchen</string>
+    <string name="category_other">Other</string>
+    <string name="category_tutoring">Tutoring</string>
+    <string name="category_repairs">Repairs</string>
+    <string name="category_moving_help">Moving help</string>
+    <string name="category_gardening">Gardening</string>
+    <string name="category_cleaning">Cleaning</string>
+    <string name="listing_creating">Creating…</string>
+    <string name="listing_create_button">"+  Create listing"</string>
+    <string name="listing_create_tagline">A little sharing goes a long way.</string>
+    <string name="listing_refund_label">Refund value</string>
+    <string name="listing_refund_placeholder">Same as the price if left empty</string>
+    <string name="listing_price_range_error">Enter a price between CHF 0 and CHF %1$s</string>
+    <string name="listing_refund_range_error">Enter a refund value between CHF 0 and CHF %1$s</string>
+    <string name="listing_photos_label">Photos</string>
+    <string name="listing_photos_empty_help">A clear photo works best</string>
+    <string name="listing_photo_take">Take photo</string>
+    <string name="listing_photo_take_help">Show its real condition</string>
+    <string name="listing_photo_gallery">Gallery</string>
+    <plurals name="listing_photo_limit">
+        <item quantity="one">Up to %1$d photo</item>
+        <item quantity="other">Up to %1$d photos</item>
+    </plurals>
+    <string name="listing_photo_camera">Camera</string>
+    <string name="listing_photo_retake_help">Tap a photo to retake it</string>
+    <string name="listing_photo_retake_new_help">Tap a new photo to retake it</string>
+    <string name="listing_photo_retake">Retake photo %1$d</string>
+    <string name="listing_photo_number">Photo %1$d</string>
+    <string name="listing_photo_remove">Remove photo %1$d</string>
+    <string name="listing_photo_remove_symbol">×</string>
+    <string name="camera_photo_save_error">Could not save the photo</string>
+    <string name="camera_app_not_found">No camera app found</string>
+    <string name="camera_permission_title">Camera access needed</string>
+    <string name="camera_permission_message">PolyBazaar uses the camera so renters can see your item\'s real condition. You can allow it in the app settings, or choose photos from your gallery.</string>
+    <string name="camera_permission_settings">Open settings</string>
     <string name="app_name">PolyBazaar</string>
     <string name="title_activity_main">PolyBazaar</string>
 
@@ -16,7 +137,7 @@
     <string name="open_listing">Open listing</string>
 
     <!-- Browse screen -->
-    <string name="browse_header_title">Polybazaar</string>
+    <string name="browse_header_title" translatable="false">PolyBazaar</string>
     <string name="browse_header_subtitle">Good tools. Great neighbours.</string>
     <string name="browse_search_placeholder">What would you like to borrow?</string>
     <string name="browse_nearby_title">Near you</string>
@@ -74,6 +195,7 @@
     <string name="listing_detail_service_terms_title">SERVICE TERMS</string>
     <string name="listing_detail_pickup">Pickup: %1$s</string>
     <string name="listing_detail_pickup_pending">Location and timing to be confirmed.</string>
+    <string name="listing_detail_location_approximate">%1$s · area of about 2 km</string>
     <string name="listing_detail_returns">Returns: %1$s</string>
     <string name="listing_detail_returns_pending">Return window to be agreed.</string>
     <string name="listing_detail_cancellation">Cancellation: %1$s</string>
@@ -159,7 +281,7 @@
     <string name="conversation_photo_waiting">Waiting for connection</string>
     <string name="conversation_photo_not_sent">Not sent. %1$s</string>
     <string name="conversation_photo_remove">Remove</string>
-    <string name="conversation_length_counter">%1$d/%2$d</string>
+    <string name="common_count_format">%1$d/%2$d</string>
     <plurals name="conversation_length_too_long">
         <item quantity="one">Message too long: at most %d character</item>
         <item quantity="other">Message too long: at most %d characters</item>
@@ -190,6 +312,7 @@
     <string name="map_preview_skill">Skill</string>
     <string name="map_preview_open">Open %1$s</string>
     <string name="map_preview_close">Close preview</string>
+    <string name="map_preview_approximate">Area of about 2 km</string>
 
     <!-- Edit profile screen -->
     <string name="edit_profile_photo_not_removed">Your bio was saved, but the photo couldn’t be removed. Tap Save to try again.</string>
@@ -200,7 +323,7 @@
     <string name="edit_listing_type_label">What you offer</string>
     <string name="edit_listing_type_locked">A listing’s type can’t be changed. Create a new listing to offer something else.</string>
     <string name="edit_listing_price_hint">A new price only applies to new bookings.</string>
-    <string name="edit_listing_cancel">Cancel</string>
+    <string name="common_cancel">Cancel</string>
     <string name="edit_listing_save">Save changes</string>
     <string name="edit_listing_saving">Saving…</string>
     <string name="edit_listing_retry">Retry</string>
@@ -220,8 +343,8 @@
     <string name="forgot_password_title">Forgot password</string>
     <string name="forgot_password_heading">Reset your password</string>
     <string name="forgot_password_guidance">Enter the email address linked to your account. We’ll send you a link to reset your password.</string>
-    <string name="forgot_password_email_label">Email</string>
-    <string name="forgot_password_email_placeholder">Enter your email</string>
+    <string name="common_email_label">Email</string>
+    <string name="common_email_placeholder">Enter your email</string>
     <string name="forgot_password_send_button">Send reset link</string>
     <string name="forgot_password_sending_button">Sending…</string>
     <string name="forgot_password_resend_button">Resend link</string>
@@ -290,6 +413,10 @@
     <string name="listing_form_availability_description">%1$s: %2$s</string>
     <string name="listing_form_availability_item_title">When can you lend it?</string>
     <string name="listing_form_availability_service_title">When can you offer it?</string>
+    <string name="listing_form_refund_help_description">What is the refund value?</string>
+    <string name="listing_form_refund_help_title">Refund value</string>
+    <string name="listing_form_refund_help_text">The amount the renter pays you if the item is damaged. Left blank, it is the daily price.</string>
+    <string name="listing_form_refund_help_dismiss">Got it</string>
     <string name="listing_location_item_label">Pickup location (optional)</string>
     <string name="listing_location_service_label">Meeting place (optional)</string>
     <string name="listing_location_placeholder">Choose on the map</string>
@@ -301,6 +428,8 @@
     <string name="listing_location_name_error">Give the place a name.</string>
     <string name="listing_location_picker_title">Choose the location</string>
     <string name="listing_location_picker_hint">Move the map to place the pin</string>
+    <string name="listing_location_approximate_hint">Renters only see an area of about 2 km, never this exact spot.</string>
+    <string name="listing_location_name_privacy_hint">Name a public place, not your address.</string>
     <string name="listing_location_offline">Connect to the internet to choose a location</string>
     <string name="listing_location_show_mine">Show my location</string>
     <string name="listing_location_confirm">Confirm location</string>
@@ -457,4 +586,27 @@
     <string name="review_sent_once_per_booking">One review per booking. Sent reviews can’t be edited.</string>
     <string name="review_sent_snackbar">Review sent. %1$s will see it once they’ve reviewed you, or in 7 days.</string>
     <string name="review_sent_snackbar_unnamed">Review sent. The other person will see it once they’ve reviewed you, or in 7 days.</string>
+
+    <!-- Push notifications. The channel names show in the system's notification settings. -->
+    <string name="notification_channel_messages">Messages</string>
+    <string name="notification_channel_bookings">Booking updates</string>
+    <!-- Shown on the lock screen instead of the notification's text -->
+    <string name="notification_public_message">New message</string>
+    <string name="notification_public_booking">Booking update</string>
+    <string name="notification_message_photo">Sent a photo</string>
+    <string name="notification_someone">Someone</string>
+    <string name="notification_your_listing">your listing</string>
+    <string name="notification_a_listing">a listing</string>
+    <string name="notification_booking_requested_title">New booking request</string>
+    <!-- %1$s: the renter's name; %2$s: the listing's title -->
+    <string name="notification_booking_requested_text">%1$s wants to book %2$s.</string>
+    <string name="notification_booking_confirmed_title">Booking accepted</string>
+    <string name="notification_booking_confirmed_text">Your request for %1$s was accepted.</string>
+    <string name="notification_booking_declined_title">Booking declined</string>
+    <string name="notification_booking_declined_text">Your request for %1$s was declined.</string>
+    <string name="notification_booking_withdrawn_title">Request withdrawn</string>
+    <string name="notification_booking_withdrawn_text">A request for %1$s was withdrawn.</string>
+    <string name="notification_booking_cancelled_title">Booking cancelled</string>
+    <string name="notification_booking_cancelled_by_renter_text">The renter cancelled their booking of %1$s.</string>
+    <string name="notification_booking_cancelled_by_lender_text">The lender cancelled your booking of %1$s.</string>
 </resources>

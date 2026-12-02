@@ -4,6 +4,8 @@ package com.android.polybazaar.review.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.AuthRepository
+import com.android.polybazaar.auth.model.NoSessionException
+import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.model.ViewerCache
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
@@ -15,6 +17,7 @@ import com.android.polybazaar.review.model.ReviewRepository
 import com.android.polybazaar.review.model.ReviewRules
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -95,7 +98,7 @@ class WriteReviewViewModel(
     private val bookingId: String,
     private val reviewRepository: ReviewRepository,
     private val bookingRepository: BookingRepository,
-    authRepository: AuthRepository,
+    private val authRepository: AuthRepository,
     private val profileRepository: ProfileRepository,
     private val listingRepository: ListingRepository,
 ) : ViewModel() {
@@ -103,13 +106,23 @@ class WriteReviewViewModel(
   private val _uiState = MutableStateFlow(WriteReviewUiState())
   val uiState: StateFlow<WriteReviewUiState> = _uiState.asStateFlow()
 
-  /** The signed-in user once read, kept for the rest of the screen's life. */
-  private val viewerCache = ViewerCache(authRepository)
-
   /**
-   * Whether [loadHeader] has run, so that a Retry of the booking does not load the header again.
+   * The signed-in user once read, kept for the rest of the screen's life: every
+   * [AuthRepository.getCurrentUser] also writes their profile document. Not [ViewerCache], which
+   * returns null both when nobody is signed in and when the user can't be read offline; this screen
+   * shows a different error for each.
    */
-  private var headerRequested = false
+  private var viewer: User? = null
+
+  /** Whether the reviewed party's name and photo were read, so a Retry does not read them again. */
+  private var subjectLoaded = false
+
+  /** Whether the listing's title was read, so a Retry does not read it again. */
+  private var listingLoaded = false
+
+  /** The reads of the header still running, so a Retry meanwhile does not start them twice. */
+  private var subjectJob: Job? = null
+  private var listingJob: Job? = null
 
   init {
     load()
@@ -125,11 +138,7 @@ class WriteReviewViewModel(
     _uiState.update { it.copy(isLoading = true, error = null) }
     viewModelScope.launch {
       try {
-        val viewer = viewerCache.viewer()
-        if (viewer == null) {
-          _uiState.update { it.copy(error = AppError.UNAUTHENTICATED) }
-          return@launch
-        }
+        val viewer = viewer ?: authRepository.getCurrentUser().also { viewer = it }
         // There is no lookup by id: the booking is one of the user's, as renter or as lender.
         val booking =
             bookingRepository.getBookingsForRenter().find { it.id == bookingId }
@@ -141,14 +150,15 @@ class WriteReviewViewModel(
         val reviewable = ReviewRules.canReview(booking, viewer.uid)
         _uiState.update { it.copy(booking = booking, isNotReviewable = !reviewable) }
         val subjectUid = ReviewRules.subjectOf(booking, viewer.uid)
-        if (reviewable && subjectUid != null && !headerRequested) {
-          headerRequested = true
-          loadHeader(booking, subjectUid)
-        }
+        if (reviewable && subjectUid != null) loadHeader(booking, subjectUid)
       } catch (exception: Exception) {
         // Cancellation means the screen was closed: it is not an error to show.
         if (exception is CancellationException) throw exception
-        _uiState.update { it.copy(error = exception.toAppError()) }
+        // Only a missing session is "signed out"; offline, reading the user fails like the rest.
+        val error =
+            if (exception is NoSessionException) AppError.UNAUTHENTICATED
+            else exception.toAppError()
+        _uiState.update { it.copy(error = error) }
       } finally {
         // Also on cancellation, otherwise the guard above would block every later load.
         _uiState.update { it.copy(isLoading = false) }
@@ -218,20 +228,39 @@ class WriteReviewViewModel(
 
   /**
    * Loads who and what is reviewed: [subjectUid]'s username and photo, and the listing's title.
-   * Each piece that fails stays null without an error: the header is not needed to send.
+   * Each piece that fails stays null without an error, as the header is not needed to send, and is
+   * read again by the next successful [load]. A piece already read or still being read is skipped.
    */
   private fun loadHeader(booking: Booking, subjectUid: String) {
-    viewModelScope.launch {
-      val subject = orNull { profileRepository.observeProfile(subjectUid).first() }
-      _uiState.update { it.copy(subjectName = subject?.username) }
-      val photoPath = subject?.photoPath ?: return@launch
-      val photo = orNull { profileRepository.loadProfilePhoto(photoPath) }
-      _uiState.update { it.copy(subjectPhoto = photo) }
+    if (!subjectLoaded && subjectJob?.isActive != true) {
+      subjectJob = viewModelScope.launch { subjectLoaded = loadSubject(subjectUid) }
     }
-    viewModelScope.launch {
-      val listing = orNull { listingRepository.getListing(booking.listingId).getOrNull() }
-      _uiState.update { it.copy(listingTitle = listing?.title) }
+    if (!listingLoaded && listingJob?.isActive != true) {
+      listingJob = viewModelScope.launch { listingLoaded = loadListingTitle(booking.listingId) }
     }
+  }
+
+  /** Shows [subjectUid]'s username and photo; false when one of them could not be read. */
+  private suspend fun loadSubject(subjectUid: String): Boolean {
+    val subject =
+        try {
+          profileRepository.observeProfile(subjectUid).first()
+        } catch (exception: Exception) {
+          if (exception is CancellationException) throw exception
+          return false
+        }
+    _uiState.update { it.copy(subjectName = subject?.username) }
+    val photoPath = subject?.photoPath ?: return true
+    val photo = orNull { profileRepository.loadProfilePhoto(photoPath) } ?: return false
+    _uiState.update { it.copy(subjectPhoto = photo) }
+    return true
+  }
+
+  /** Shows the title of the listing [listingId]; false when it could not be read. */
+  private suspend fun loadListingTitle(listingId: String): Boolean {
+    val listing = orNull { listingRepository.getListing(listingId).getOrThrow() } ?: return false
+    _uiState.update { it.copy(listingTitle = listing.title) }
+    return true
   }
 
   /** The result of [block], or null when it fails; cancellation still cancels. */

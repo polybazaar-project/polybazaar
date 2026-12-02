@@ -44,6 +44,9 @@ import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.MapMarker
 import com.android.polybazaar.map.viewmodel.MapUiState
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 object MapScreenTags {
   const val SCREEN = "map_screen"
@@ -53,6 +56,7 @@ object MapScreenTags {
   const val EMPTY = "map_no_listings"
   const val PREVIEW = "map_marker_preview"
   const val PREVIEW_CLOSE = "map_marker_preview_close"
+  const val PREVIEW_AREA = "map_marker_preview_area"
 }
 
 /**
@@ -68,7 +72,12 @@ typealias MapSlot = @Composable (uiState: MapUiState, actions: MapActions) -> Un
 
 /** The Google map, the map used in the app. */
 val GoogleListingsMap: MapSlot = { uiState, actions ->
-  ListingsMap(centre = uiState.centre, markers = uiState.markers, actions = actions)
+  ListingsMap(
+      centre = uiState.centre,
+      markers = uiState.markers,
+      actions = actions,
+      selected = uiState.selectedMarker,
+  )
 }
 
 /** Where the map's camera points and how close. */
@@ -107,6 +116,56 @@ internal fun markerIcon(type: ListingType): Int =
       ListingType.ITEM -> R.drawable.ic_marker_item
       ListingType.SERVICE -> R.drawable.ic_marker_service
     }
+
+/**
+ * Closest a marker is drawn to its listing's stored point (#523), so markers sharing one separate.
+ */
+private const val MIN_MARKER_SPREAD_METRES = 40.0
+
+/** Furthest a marker is drawn from its listing's stored point: well inside the 1 km area circle. */
+private const val MAX_MARKER_SPREAD_METRES = 150.0
+
+/** Metres per degree of latitude, everywhere; a degree of longitude shrinks with cos(latitude). */
+private const val METRES_PER_DEGREE = 111_320.0
+
+/**
+ * Where [marker] is drawn (#523): its stored point moved by 40 to 150 m in a direction, both taken
+ * from the listing id. Listings in one grid cell share a stored point (#23), and without this their
+ * markers would sit on top of each other with only the top one tappable.
+ *
+ * Derived from the id, not the lender's spot, so it reveals nothing; and the same on every load, so
+ * a marker doesn't jump between visits. The area circle stays on the stored point.
+ */
+internal fun markerPosition(marker: MapMarker): Coordinates {
+  val hash = mixed(marker.id.hashCode())
+  // Two independent parts of the hash: the low byte for the distance, the next 16 bits for the
+  // angle, so listings at the same distance still spread around the point.
+  val distance =
+      MIN_MARKER_SPREAD_METRES +
+          (hash and 0xFF) / 255.0 * (MAX_MARKER_SPREAD_METRES - MIN_MARKER_SPREAD_METRES)
+  val angle = ((hash ushr 8) and 0xFFFF) / 65_536.0 * 2 * PI
+  val latitude = marker.coordinates.latitude
+  return Coordinates(
+      latitude = latitude + distance * cos(angle) / METRES_PER_DEGREE,
+      longitude =
+          marker.coordinates.longitude +
+              distance * sin(angle) / (METRES_PER_DEGREE * cos(Math.toRadians(latitude))),
+  )
+}
+
+/**
+ * [hash] with its bits mixed (MurmurHash3's finalizer): ids that differ only in their last
+ * character, such as "listing-1" and "listing-2", have String hash codes that differ only in their
+ * low bits, which would put their markers almost on the same spot.
+ */
+private fun mixed(hash: Int): Int {
+  var h = hash
+  h = h xor (h ushr 16)
+  h *= -0x7a143595 // 0x85ebca6b
+  h = h xor (h ushr 13)
+  h *= -0x3d4d51cb // 0xc2b2ae35
+  return h xor (h ushr 16)
+}
 
 /** What TalkBack reads for a marker: its title, whether it's an item or a skill, and its price. */
 @StringRes
