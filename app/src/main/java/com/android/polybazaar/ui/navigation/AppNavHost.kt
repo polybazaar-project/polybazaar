@@ -45,6 +45,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -102,6 +103,7 @@ import com.android.polybazaar.map.ui.GoogleListingsMap
 import com.android.polybazaar.map.ui.MapScreen
 import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
 import com.android.polybazaar.profile.model.ProfileRepository
@@ -144,7 +146,8 @@ object AppNavHostTags {
  * @param editPhotoStorage keeps the photos added to the listing being edited. It must use another
  *   folder than [photoStorage]: opening a form deletes the photos its folder holds for other forms.
  * @param locationRepository reads the device's approximate location: to centre the Map tab on the
- *   renter, and to open the listing form's map picker where the lender is.
+ *   renter, to measure Browse distances from, and to open the listing form's map picker where the
+ *   lender is.
  * @param placeNameRepository suggests the neighbourhood and town as the name of a listing location
  *   off campus.
  * @param connectivityRepository tells the listing forms and the conversations whether the device is
@@ -345,6 +348,7 @@ fun AppNavHost(
               )
           BrowseScreen(
               viewModel = browseViewModel,
+              locationViewModel = navController.renterLocationViewModel(it, locationRepository),
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
           )
         }
@@ -635,6 +639,8 @@ fun AppNavHost(
         composable(Routes.MAP) {
           val uid = uiState.user?.uid ?: return@composable
           // Keyed by uid, like Browse: the map leaves out the signed-in user's own listings.
+          val renterLocationViewModel =
+              navController.renterLocationViewModel(it, locationRepository)
           val mapViewModel: MapViewModel =
               viewModel(
                   key = "map_$uid",
@@ -642,10 +648,9 @@ fun AppNavHost(
                       viewModelFactory {
                         initializer {
                           MapViewModel(
-                              locationRepository = locationRepository,
                               listingRepository = listingRepository,
                               currentUid = uid,
-                              savedStateHandle = createSavedStateHandle(),
+                              centre = renterLocationViewModel.centre,
                           )
                         }
                       },
@@ -655,6 +660,7 @@ fun AppNavHost(
           LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mapViewModel.loadListings() }
           MapScreen(
               viewModel = mapViewModel,
+              locationViewModel = renterLocationViewModel,
               // Back from the detail returns to the map, with the same preview open (#342).
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
               map = listingsMap,
@@ -862,6 +868,28 @@ private fun NavHostController.navigateToTab(route: String) {
     launchSingleTop = true
     restoreState = true
   }
+}
+
+/**
+ * Where the renter is, one for the whole graph, so the Browse and Map tabs share it and ask for it
+ * once (#467). Owned by the graph's own entry, which lives as long as the NavHost and keeps the
+ * campus picked across process death.
+ *
+ * @param entry the back stack entry of the destination asking for it.
+ */
+@Composable
+private fun NavHostController.renterLocationViewModel(
+    entry: NavBackStackEntry,
+    locationRepository: LocationRepository,
+): RenterLocationViewModel {
+  val graphEntry = remember(entry) { getBackStackEntry(graph.id) }
+  return viewModel(
+      viewModelStoreOwner = graphEntry,
+      factory =
+          viewModelFactory {
+            initializer { RenterLocationViewModel(locationRepository, createSavedStateHandle()) }
+          },
+  )
 }
 
 /**

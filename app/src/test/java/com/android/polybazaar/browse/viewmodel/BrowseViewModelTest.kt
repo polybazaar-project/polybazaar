@@ -6,8 +6,11 @@ import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.model.ListingLocation
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.ServiceListing
+import com.android.polybazaar.map.model.Campus
+import com.android.polybazaar.map.model.Coordinates
 import java.net.UnknownHostException
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -210,8 +213,84 @@ class BrowseViewModelTest {
   }
 
   @Test
-  fun toBrowseListing_leavesDistanceOut() {
-    assertNull(priced(8.0).toBrowseListing()?.distance)
+  fun toBrowseListing_keepsTheLocation_withoutADistance() {
+    val listing = priced(8.0).copy(location = ListingLocation(46.52, 6.56, "Ecublens"))
+
+    val card = listing.toBrowseListing()
+
+    assertEquals(Coordinates(46.52, 6.56), card?.location)
+    assertNull(card?.distanceMeters)
+  }
+
+  // ---- Distances (#467) ----
+
+  private fun located(id: String, location: ListingLocation?) =
+      ItemListing(ListingCategory.ITEM_TOOLS, 8.0, id, "", listingId = id, location = location)
+
+  /** In the repository's order: Lausanne, one without a location, Renens, then on campus. */
+  private val spread =
+      listOf(
+          located("lausanne", ListingLocation(46.52, 6.63, "Lausanne")),
+          located("nowhere", null),
+          located("renens", ListingLocation(46.54, 6.58, "Renens")),
+          located("campus", ListingLocation(46.52, 6.56, "EPFL campus")),
+      )
+
+  @Test
+  fun withoutAnOrigin_noDistance_andTheRepositoryOrder() {
+    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid)
+
+    assertEquals(listOf("lausanne", "nowhere", "renens", "campus"), viewModel.shownIds())
+    assertTrue(viewModel.uiState.value.listings.all { it.distanceMeters == null })
+  }
+
+  @Test
+  fun setOrigin_measuresEachListing_nearestFirst_andThoseWithoutALocationLast() {
+    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid)
+
+    viewModel.setOrigin(Campus.EPFL.centre)
+
+    assertEquals(listOf("campus", "renens", "lausanne", "nowhere"), viewModel.shownIds())
+    val distances = viewModel.uiState.value.filteredListings.map { it.distanceMeters }
+    // About 0.5 km to the campus listing, 2.5 km to Renens and 4.8 km to Lausanne.
+    assertEquals(530.0, distances[0]!!, 10.0)
+    assertEquals(2_534.0, distances[1]!!, 10.0)
+    assertEquals(4_837.0, distances[2]!!, 10.0)
+    assertNull(distances[3])
+  }
+
+  @Test
+  fun setOrigin_null_leavesTheDistancesOut_andTheRepositoryOrder() {
+    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid)
+    viewModel.setOrigin(Campus.EPFL.centre)
+
+    viewModel.setOrigin(null)
+
+    assertEquals(listOf("lausanne", "nowhere", "renens", "campus"), viewModel.shownIds())
+    assertTrue(viewModel.uiState.value.listings.all { it.distanceMeters == null })
+  }
+
+  @Test
+  fun reload_measuresTheNewListingsFromTheOrigin() {
+    val repository = FakeListingRepository(spread.take(1))
+    val viewModel = BrowseViewModel(repository, currentUid)
+    viewModel.setOrigin(Campus.EPFL.centre)
+    repository.allListings = spread
+
+    viewModel.loadListings()
+
+    assertEquals(listOf("campus", "renens", "lausanne", "nowhere"), viewModel.shownIds())
+  }
+
+  @Test
+  fun nearestFirst_keepsTheFilters() {
+    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid)
+    viewModel.setOrigin(Campus.UNIL.centre)
+
+    viewModel.updateQuery("n")
+
+    // "renens", "lausanne" and "nowhere" contain an n; "campus" doesn't.
+    assertEquals(listOf("renens", "lausanne", "nowhere"), viewModel.shownIds())
   }
 
   private fun priced(price: Double) =

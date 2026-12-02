@@ -141,7 +141,11 @@
     <string name="browse_header_subtitle">Good tools. Great neighbours.</string>
     <string name="browse_search_placeholder">What would you like to borrow?</string>
     <string name="browse_nearby_title">Near you</string>
-    <string name="browse_nearby_location">Zürich · within 2 km</string>
+    <string name="browse_show_distances">Show distances</string>
+    <string name="browse_distance_from_you">From your location</string>
+    <string name="browse_distance_from_campus">From %1$s</string>
+    <string name="browse_distance_near">Under 2 km</string>
+    <string name="browse_distance_about">About %1$d km</string>
     <string name="browse_price_per_day">/ day</string>
     <string name="browse_retry">Retry</string>
     <string name="browse_type_all">All</string>
@@ -289,11 +293,11 @@
 
     <!-- Map: renter location and campus fallback (#340) -->
     <string name="map_location_reason_title">See what\'s near you</string>
-    <string name="map_location_reason_text">PolyBazaar uses your approximate location only to centre the map on you. It\'s never saved or shared with other students.</string>
+    <string name="map_location_reason_text">PolyBazaar uses your approximate location only to show how far listings are and to centre the map on you. It\'s never saved or shared with other students.</string>
     <string name="map_location_continue">Continue</string>
     <string name="map_location_not_now">Not now</string>
     <string name="map_campus_title">Where are you studying?</string>
-    <string name="map_campus_text">Pick your campus to centre the map. You can change it any time from the map.</string>
+    <string name="map_campus_text">Pick your campus to see what\'s near it. You can change it any time.</string>
     <string name="map_campus_epfl">EPFL</string>
     <string name="map_campus_epfl_area">Écublens</string>
     <string name="map_campus_unil">UNIL</string>

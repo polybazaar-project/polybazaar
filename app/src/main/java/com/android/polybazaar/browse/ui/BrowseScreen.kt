@@ -3,6 +3,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.browse.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,8 +31,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +46,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -61,8 +68,16 @@ import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.map.model.Campus
+import com.android.polybazaar.map.ui.LocationCards
+import com.android.polybazaar.map.ui.rememberLocationActions
+import com.android.polybazaar.map.ui.shownCentre
+import com.android.polybazaar.map.viewmodel.MapCentre
+import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
+import com.android.polybazaar.map.viewmodel.origin
 import com.android.polybazaar.photo.rememberPhoto
 import com.android.polybazaar.ui.theme.SpaceGrotesk
+import kotlin.math.roundToInt
 
 object BrowseScreenTags {
   const val SCREEN = "browse_screen"
@@ -80,28 +95,62 @@ object BrowseScreenTags {
   const val LOADING_INDICATOR = "browse_loading_indicator"
   const val ERROR = "browse_error"
   const val RETRY_BUTTON = "browse_retry_button"
+  const val DISTANCE_ORIGIN = "browse_distance_origin"
+  const val SHOW_DISTANCES_BUTTON = "browse_show_distances_button"
+  const val CHANGE_CAMPUS_BUTTON = "browse_change_campus_button"
 }
 
 /** Space kept above and below the search field, part of the gaps around it when not pinned. */
 private val SEARCH_PINNED_MARGIN = 8.dp
 
-/** @param onOpenListing called with a listing's id when the user taps its card. */
+/**
+ * @param locationViewModel where the renter is, shared with the map: the cards' distances are
+ *   measured from it (#467).
+ * @param onOpenListing called with a listing's id when the user taps its card.
+ */
 @Composable
-fun BrowseScreen(viewModel: BrowseViewModel, onOpenListing: (String) -> Unit = {}) {
+fun BrowseScreen(
+    viewModel: BrowseViewModel,
+    locationViewModel: RenterLocationViewModel,
+    onOpenListing: (String) -> Unit = {},
+) {
   val uiState by viewModel.uiState.collectAsState()
-  BrowseContent(
-      uiState = uiState,
-      onQueryChange = viewModel::updateQuery,
-      onTypeSelected = viewModel::selectType,
-      onCategorySelected = viewModel::selectCategory,
-      onRetry = viewModel::loadListings,
-      onOpenListing = onOpenListing,
-  )
+  val centre = shownCentre(locationViewModel.centre.collectAsState().value)
+  val locationActions = rememberLocationActions(locationViewModel)
+  // Browse is usable without a location, so unlike the map it asks only when the renter taps "Show
+  // distances" or "Change", and the cards go away once there is somewhere to measure from.
+  var askingLocation by rememberSaveable { mutableStateOf(false) }
+  val origin = centre.origin
+  LaunchedEffect(origin) {
+    viewModel.setOrigin(origin)
+    if (origin != null) askingLocation = false
+  }
+  BackHandler(enabled = askingLocation) { askingLocation = false }
+  Box(modifier = Modifier.fillMaxSize()) {
+    BrowseContent(
+        uiState = uiState,
+        onQueryChange = viewModel::updateQuery,
+        onTypeSelected = viewModel::selectType,
+        onCategorySelected = viewModel::selectCategory,
+        onRetry = viewModel::loadListings,
+        onOpenListing = onOpenListing,
+        centre = centre,
+        onShowDistances = { askingLocation = true },
+        onChangeCampus = {
+          askingLocation = true
+          locationActions.onChangeCampus()
+        },
+    )
+    if (askingLocation) LocationCards(centre, locationActions)
+  }
 }
 
 /**
  * @param onTypeSelected called with the type the user picks, or null for All.
  * @param onOpenListing called with a listing's id when the user taps its card.
+ * @param centre where the renter is, which the "Near you" row says.
+ * @param onShowDistances asks where the renter is, while no distance can be measured.
+ * @param onChangeCampus opens the campus chooser, when distances are measured from a campus.
  */
 @Composable
 fun BrowseContent(
@@ -111,6 +160,9 @@ fun BrowseContent(
     onCategorySelected: (ListingCategory) -> Unit,
     onRetry: () -> Unit,
     onOpenListing: (String) -> Unit = {},
+    centre: MapCentre = MapCentre.Undecided,
+    onShowDistances: () -> Unit = {},
+    onChangeCampus: () -> Unit = {},
 ) {
   // Only the search field stays pinned: the full heading would leave the listings no room on a
   // short window, such as a phone in landscape.
@@ -149,12 +201,7 @@ fun BrowseContent(
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
         )
-        Text(
-            text = stringResource(R.string.browse_nearby_location),
-            color = AuthColors.TextSecondary,
-            fontSize = 14.sp,
-        )
-        // The location will be done later using the map etc, for now I would keep it this way.
+        DistanceOrigin(centre, onShowDistances, onChangeCampus)
       }
       uiState.error?.let { BrowseError(error = it, onRetry = onRetry) }
       // Once listings are shown, a reload keeps them on screen instead of a spinner.
@@ -184,6 +231,84 @@ fun BrowseContent(
     }
   }
 }
+
+/**
+ * Where distances are measured from, next to "Near you": the renter's location, their campus with
+ * "Change", "Finding your location…", or "Show distances" while neither is known.
+ */
+@Composable
+private fun DistanceOrigin(
+    centre: MapCentre,
+    onShowDistances: () -> Unit,
+    onChangeCampus: () -> Unit,
+) {
+  Row(
+      modifier = Modifier.testTag(BrowseScreenTags.DISTANCE_ORIGIN),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    when (centre) {
+      is MapCentre.Located -> OriginText(stringResource(R.string.browse_distance_from_you))
+      is MapCentre.OnCampus -> {
+        OriginText(stringResource(R.string.browse_distance_from_campus, campusName(centre.campus)))
+        OriginButton(
+            text = stringResource(R.string.map_change_campus),
+            description = stringResource(R.string.map_change_campus_description),
+            onClick = onChangeCampus,
+            tag = BrowseScreenTags.CHANGE_CAMPUS_BUTTON,
+        )
+      }
+      MapCentre.Locating -> OriginText(stringResource(R.string.map_locating))
+      else ->
+          OriginButton(
+              text = stringResource(R.string.browse_show_distances),
+              onClick = onShowDistances,
+              tag = BrowseScreenTags.SHOW_DISTANCES_BUTTON,
+          )
+    }
+  }
+}
+
+@Composable
+private fun OriginText(text: String) {
+  Text(text = text, color = AuthColors.TextSecondary, fontSize = 14.sp)
+}
+
+@Composable
+private fun OriginButton(
+    text: String,
+    onClick: () -> Unit,
+    tag: String,
+    description: String? = null,
+) {
+  TextButton(
+      onClick = onClick,
+      modifier = Modifier.testTag(tag).semantics { description?.let { contentDescription = it } },
+  ) {
+    Text(text = text, color = AuthColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+  }
+}
+
+/** The campus's short name, as the chooser shows it. */
+@Composable
+private fun campusName(campus: Campus): String =
+    stringResource(
+        when (campus) {
+          Campus.EPFL -> R.string.map_campus_epfl
+          Campus.UNIL -> R.string.map_campus_unil
+        }
+    )
+
+/**
+ * [meters] rounded to what the approximate locations allow (#467): "Under 2 km", since listings are
+ * placed on a grid of about 2 km (#23), and otherwise "About N km" to the nearest kilometer.
+ */
+@Composable
+internal fun distanceLabel(meters: Double): String =
+    if (meters < NEAR_METERS) stringResource(R.string.browse_distance_near)
+    else stringResource(R.string.browse_distance_about, (meters / 1000).roundToInt())
+
+/** Below this, a distance is shown as "Under 2 km": the size of the grid listings are placed on. */
+private const val NEAR_METERS = 2_000.0
 
 @Composable
 internal fun BrowseError(error: AppError, onRetry: () -> Unit) {
@@ -474,7 +599,10 @@ internal fun ListingCard(
       )
       Text(
           text =
-              listOfNotNull(stringResource(listing.category.displayNameRes), listing.distance)
+              listOfNotNull(
+                      stringResource(listing.category.displayNameRes),
+                      listing.distanceMeters?.let { distanceLabel(it) },
+                  )
                   .joinToString(" · "),
           color = AuthColors.TextSecondary,
           fontSize = 15.sp,
