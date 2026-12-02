@@ -196,43 +196,24 @@ fun ToolboxContent(
       }
     }
     // Once listings are shown, a reload keeps them on screen instead of a spinner.
-    if (uiState.isLoading && uiState.listings.isEmpty()) {
-      Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            color = AuthColors.Accent,
-            modifier = Modifier.size(32.dp).testTag(ToolboxCardTags.LOADING_INDICATOR),
-        )
-      }
-    } else if (uiState.neverSynced && uiState.listings.isEmpty()) {
-      Column {
-        Text(
-            text = stringResource(R.string.toolbox_never_synced),
-            color = AuthColors.TextSecondary,
-            fontSize = 15.sp,
-            modifier = Modifier.testTag(ToolboxCardTags.NEVER_SYNCED),
-        )
-        // Nothing reloads by itself when the connection returns. With an error shown, its own
-        // Retry is already there.
-        if (uiState.error == null) {
-          TextButton(
-              onClick = onRetry,
-              modifier = Modifier.testTag(ToolboxCardTags.NEVER_SYNCED_RETRY_BUTTON),
-          ) {
-            Text(
-                text = stringResource(R.string.browse_retry),
+    when {
+      uiState.isLoading && uiState.listings.isEmpty() ->
+          Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
                 color = AuthColors.Accent,
-                fontWeight = FontWeight.Bold,
+                modifier = Modifier.size(32.dp).testTag(ToolboxCardTags.LOADING_INDICATOR),
             )
           }
-        }
-      }
-    } else if (uiState.listings.isEmpty() && uiState.error == null) {
-      Text(
-          text = stringResource(R.string.toolbox_empty),
-          color = AuthColors.TextSecondary,
-          fontSize = 15.sp,
-          modifier = Modifier.testTag(ToolboxCardTags.EMPTY),
-      )
+      uiState.neverSynced && uiState.listings.isEmpty() ->
+          // With an error shown, its own Retry is already there.
+          NeverSyncedMessage(onRetry = onRetry.takeIf { uiState.error == null })
+      uiState.listings.isEmpty() && uiState.error == null ->
+          Text(
+              text = stringResource(R.string.toolbox_empty),
+              color = AuthColors.TextSecondary,
+              fontSize = 15.sp,
+              modifier = Modifier.testTag(ToolboxCardTags.EMPTY),
+          )
     }
     val filteredListings = uiState.filteredListings
     if (filteredListings.isNotEmpty()) {
@@ -264,6 +245,34 @@ fun ToolboxContent(
           fontSize = 15.sp,
           modifier = Modifier.testTag(ToolboxCardTags.FILTER_EMPTY),
       )
+    }
+  }
+}
+
+/**
+ * Says the Toolbox needs one load online before it can show offline. Nothing reloads by itself when
+ * the connection returns, so [onRetry], when not null, adds a Retry button.
+ */
+@Composable
+private fun NeverSyncedMessage(onRetry: (() -> Unit)?) {
+  Column {
+    Text(
+        text = stringResource(R.string.toolbox_never_synced),
+        color = AuthColors.TextSecondary,
+        fontSize = 15.sp,
+        modifier = Modifier.testTag(ToolboxCardTags.NEVER_SYNCED),
+    )
+    onRetry?.let {
+      TextButton(
+          onClick = it,
+          modifier = Modifier.testTag(ToolboxCardTags.NEVER_SYNCED_RETRY_BUTTON),
+      ) {
+        Text(
+            text = stringResource(R.string.browse_retry),
+            color = AuthColors.Accent,
+            fontWeight = FontWeight.Bold,
+        )
+      }
     }
   }
 }
