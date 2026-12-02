@@ -66,7 +66,7 @@ export const onBookingUpdated = onDocumentUpdatedWithAuthContext(
 // The deployed RentalEscrow (contracts/README.md) and Arc's RPC, set per project in functions/.env.
 // Empty until the escrow is deployed: syncing then fails clearly instead of reading a wrong address.
 const ESCROW_ADDRESS = defineString("ESCROW_ADDRESS", { default: "" });
-const ARC_RPC_URL = defineString("ARC_RPC_URL", { default: "https://rpc.testnet.arc.network" });
+const ARC_RPC_URL = defineString("ARC_RPC_URL", { default: "https://rpc.testnet.arc.io" });
 
 // Called by the app after each escrow transaction (deposit, release, refund) and on refresh (#559):
 // reads the escrow and stores it as the booking's `payment`. Signed-in parties only.
