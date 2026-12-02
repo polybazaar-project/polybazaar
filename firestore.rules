@@ -224,13 +224,31 @@ service cloud.firestore {
                 && resource.data.get('renterReturnConfirmed', false) == true);
       }
 
+      // The answers on a funded escrow that move no money (#560): the renter asks for a refund (at
+      // any step), the lender says they are satisfied (once the item is back). Both together are a
+      // dispute the admins settle with RentalEscrow.resolve (#561). Final once given. The other two
+      // answers are onchain calls from the users' wallets: release (renter) and refund (lender).
+      function isEscrowAnswer() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return resource.data.status == 'CONFIRMED'
+            && resource.data.get(['payment', 'state'], '') == 'FUNDED'
+            && ((changed.hasOnly(['renterRefundRequested'])
+                    && request.auth.uid == resource.data.renterUid
+                    && request.resource.data.renterRefundRequested == true)
+                || (changed.hasOnly(['lenderSatisfied'])
+                    && request.auth.uid == resource.data.lenderUid
+                    && resource.data.get('lenderReturnConfirmed', false) == true
+                    && request.resource.data.lenderSatisfied == true));
+      }
+
       allow read: if isVerified()
           && (resource.data.lenderUid == request.auth.uid || resource.data.renterUid == request.auth.uid);
       allow create: if isVerified() && validBooking(request.resource.data);
       allow update: if isVerified()
           && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
               && (isCancel() || isAccept() || isDecline()))
-              || isHandoverOrReturn());
+              || isHandoverOrReturn()
+              || isEscrowAnswer());
       allow delete: if false;
     }
 
