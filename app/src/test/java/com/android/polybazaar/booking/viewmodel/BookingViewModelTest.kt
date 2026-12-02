@@ -1037,7 +1037,7 @@ class BookingViewModelTest {
   }
 
   @Test
-  fun observeListingBookings_doesNotReadTheReviewedBookingIds() = runTest {
+  fun observeListingBookings_readsTheReviewedBookingIds() = runTest {
     val reviews = FakeReviewRepository().apply { reviewedBookingIds.value = setOf("a") }
     repository.listingBookings = listOf(completed)
     val viewModel = BookingViewModel(repository, reviewRepository = reviews)
@@ -1046,7 +1046,7 @@ class BookingViewModelTest {
     testDispatcher.scheduler.runCurrent()
 
     assertEquals(listOf(completed), viewModel.uiState.value.bookings)
-    assertNull(viewModel.uiState.value.reviewedBookingIds)
+    assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
     viewModel.stopObservingBookings()
   }
 }
