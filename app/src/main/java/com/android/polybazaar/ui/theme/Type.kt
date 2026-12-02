@@ -37,7 +37,6 @@ val Typography =
     Typography(
         bodyLarge = BodyStyle,
         titleLarge = BodyStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
-        labelLarge = Typography().labelLarge.copy(fontWeight = FontWeight.SemiBold),
         labelSmall = BodyStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
     )
 
@@ -51,26 +50,20 @@ internal val Typography.appCaption: TextStyle
 internal val Typography.appBody: TextStyle
   get() = TextStyle(fontSize = bodyMedium.fontSize)
 
-internal val Typography.appIntro: TextStyle
-  get() = TextStyle(fontSize = 15.sp)
+internal val appIntro = TextStyle(fontSize = 15.sp)
 
 internal val Typography.appRegular: TextStyle
   get() = TextStyle(fontSize = bodyLarge.fontSize)
 
-internal val Typography.appPrice: TextStyle
-  get() = TextStyle(fontSize = 17.sp)
+internal val appPrice = TextStyle(fontSize = 17.sp)
 
-internal val Typography.appCardTitle: TextStyle
-  get() = TextStyle(fontSize = 18.sp)
+internal val appCardTitle = TextStyle(fontSize = 18.sp)
 
-internal val Typography.appPanelTitle: TextStyle
-  get() = TextStyle(fontSize = 20.sp)
+internal val appPanelTitle = TextStyle(fontSize = 20.sp)
 
 internal val Typography.appHeading: TextStyle
   get() = TextStyle(fontSize = titleLarge.fontSize)
 
-internal val Typography.appSearchGlyph: TextStyle
-  get() = TextStyle(fontSize = 30.sp)
+internal val appSearchGlyph = TextStyle(fontSize = 30.sp)
 
-internal val Typography.appWordmark: TextStyle
-  get() = TextStyle(fontSize = 32.sp)
+internal val appWordmark = TextStyle(fontSize = 32.sp)

@@ -316,7 +316,7 @@ internal fun BrowseHeader() {
           text = wordmark(stringResource(R.string.browse_header_title)),
           fontFamily = SpaceGrotesk,
           fontWeight = FontWeight.SemiBold,
-          style = LocalTextStyle.current.merge(MaterialTheme.typography.appWordmark),
+          style = LocalTextStyle.current.merge(appWordmark),
           letterSpacing = (-0.02).em,
           modifier = Modifier.testTag(BrowseScreenTags.WORDMARK),
       )
@@ -362,7 +362,7 @@ internal fun SearchField(
     Text(
         text = "⌕",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = LocalTextStyle.current.merge(MaterialTheme.typography.appSearchGlyph),
+        style = LocalTextStyle.current.merge(appSearchGlyph),
     )
     Spacer(modifier = Modifier.width(12.dp))
     BasicTextField(
@@ -496,8 +496,7 @@ internal fun ActiveFilters(
           modifier = Modifier.testTag(BrowseScreenTags.TYPE_PILL),
       )
     }
-    val category = filters.category
-    if (category != null) {
+    filters.category?.let { category ->
       FilterPill(
           text = chipLabel(category),
           onRemove = { onRemoveCategory(category) },
@@ -542,7 +541,7 @@ private fun FilterPill(text: String, onRemove: () -> Unit, modifier: Modifier = 
     Text(
         text = text,
         color = MaterialTheme.colorScheme.primary,
-        style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+        style = LocalTextStyle.current.merge(appIntro),
         fontWeight = FontWeight.SemiBold,
     )
     Spacer(modifier = Modifier.width(6.dp))
@@ -657,7 +656,7 @@ internal fun BrowseFilterSheetContent(
       Text(
           text = stringResource(R.string.browse_filters_title),
           color = MaterialTheme.colorScheme.onSurface,
-          style = LocalTextStyle.current.merge(MaterialTheme.typography.appPanelTitle),
+          style = LocalTextStyle.current.merge(appPanelTitle),
           fontWeight = FontWeight.Bold,
           modifier = Modifier.weight(1f),
       )
@@ -678,10 +677,7 @@ internal fun BrowseFilterSheetContent(
           onTypeSelected = {
             type = it
             // A category of the other type is no longer offered, so it can't stay chosen.
-            val selectedCategory = category
-            if (selectedCategory != null && it != null && selectedCategory.type != it) {
-              category = null
-            }
+            category = category?.takeIf { chosen -> it == null || chosen.type == it }
           },
       )
     }
@@ -914,7 +910,7 @@ internal fun ListingCard(
       Text(
           text = listing.title,
           color = MaterialTheme.colorScheme.onSurface,
-          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
+          style = LocalTextStyle.current.merge(appCardTitle),
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -924,21 +920,21 @@ internal fun ListingCard(
               listOfNotNull(stringResource(listing.category.displayNameRes), listing.distance)
                   .joinToString(" · "),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+          style = LocalTextStyle.current.merge(appIntro),
           maxLines = 1,
       )
       Row {
         Text(
             text = formatChf(listing.price),
             color = MaterialTheme.colorScheme.primary,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appPrice),
+            style = LocalTextStyle.current.merge(appPrice),
             fontWeight = FontWeight.Bold,
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = priceUnit(listing.category.type),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appPrice),
+            style = LocalTextStyle.current.merge(appPrice),
         )
       }
     }

@@ -64,7 +64,6 @@ internal object AuthColors {
   val Wordmark = com.android.polybazaar.ui.theme.Wordmark
   val TextSecondary = com.android.polybazaar.ui.theme.TextSecondary
   val Danger = com.android.polybazaar.ui.theme.Danger
-  val OfflineBanner = com.android.polybazaar.ui.theme.OfflineBanner
 }
 
 /** The rounded, outlined card holding an auth form. */

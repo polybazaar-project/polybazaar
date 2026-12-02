@@ -134,7 +134,7 @@ fun ResetPasswordContent(uiState: ResetPasswordUiState, actions: ResetPasswordAc
         Text(
             text = stringResource(R.string.reset_password_heading),
             color = MaterialTheme.colorScheme.onSurface,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+            style = LocalTextStyle.current.merge(appIntro),
             fontWeight = FontWeight.SemiBold,
         )
         GuidanceText(stringResource(R.string.reset_password_guidance))

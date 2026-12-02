@@ -124,7 +124,7 @@ fun SignInContent(
         Text(
             text = stringResource(R.string.auth_sign_in_details),
             color = MaterialTheme.colorScheme.onSurface,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+            style = LocalTextStyle.current.merge(appIntro),
             fontWeight = FontWeight.SemiBold,
         )
         LabeledField(

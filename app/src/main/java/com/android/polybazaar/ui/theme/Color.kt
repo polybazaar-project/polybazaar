@@ -1,8 +1,8 @@
 // Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.ui.theme
 
-import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ColorScheme
 
 internal val Background = Color(0xFFFFF7F2)
 internal val CardBackground = Color(0xFFFFFDF9)

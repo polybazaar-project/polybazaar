@@ -119,7 +119,7 @@ fun VerifyEmailContent(
         Text(
             text = stringResource(R.string.verify_email_heading),
             color = MaterialTheme.colorScheme.onSurface,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+            style = LocalTextStyle.current.merge(appIntro),
             fontWeight = FontWeight.SemiBold,
         )
         Text(
