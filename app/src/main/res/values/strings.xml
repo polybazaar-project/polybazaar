@@ -143,12 +143,29 @@
     <string name="browse_nearby_title">Near you</string>
     <string name="browse_nearby_location">Zürich · within 2 km</string>
     <string name="browse_price_per_day">/ day</string>
+    <string name="browse_price_per_hour">/ hour</string>
     <string name="browse_retry">Retry</string>
     <string name="browse_type_all">All</string>
     <string name="browse_type_items">Items</string>
     <string name="browse_type_services">Services</string>
     <string name="browse_category_other_items">Other items</string>
     <string name="browse_category_other_services">Other services</string>
+    <string name="browse_filters_title">Filters</string>
+    <string name="browse_type_label">Type</string>
+    <string name="browse_category_label">Category</string>
+    <string name="browse_max_price_label">Max price</string>
+    <string name="browse_max_price_hint">Per day for items, per hour for services</string>
+    <string name="browse_max_price_placeholder">Any price</string>
+    <string name="browse_max_price_error">Enter an amount between CHF 0.01 and CHF 10,000</string>
+    <string name="browse_filters_apply">Show results</string>
+    <string name="browse_filters_clear">Clear</string>
+    <string name="browse_max_price_pill">≤ %1$s</string>
+    <string name="browse_max_price_pill_with_unit">≤ %1$s %2$s</string>
+    <string name="browse_remove_filter">Remove filter</string>
+    <string name="browse_no_match">No listings match your search or filters.</string>
+    <string name="browse_clear_filters">Clear filters</string>
+    <string name="browse_filters_button">Filters</string>
+    <string name="browse_filters_button_count">Filters, %1$d on</string>
     <string name="session_retry">Retry</string>
 
     <!-- Lender profile screen -->
