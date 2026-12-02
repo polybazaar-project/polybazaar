@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Opus 5.5
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.activity.OnBackPressedDispatcher
@@ -13,7 +14,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.viewmodel.RESEND_COOLDOWN_SECONDS
@@ -31,6 +34,7 @@ import org.junit.runner.RunWith
 class VerifyEmailScreenTest {
 
   @get:Rule val composeTestRule = createComposeRule()
+  private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
   private val email = "ada@epfl.ch"
 
@@ -61,7 +65,7 @@ class VerifyEmailScreenTest {
     composeTestRule
         .onNodeWithTag(VerifyEmailScreenTags.RESEND_BUTTON)
         .assertIsEnabled()
-        .assert(hasText("Resend email"))
+        .assert(hasText(context.getString(R.string.verify_email_resend)))
     composeTestRule.onNodeWithTag(VerifyEmailScreenTags.ERROR_MESSAGE).assertDoesNotExist()
   }
 
@@ -100,7 +104,7 @@ class VerifyEmailScreenTest {
     composeTestRule
         .onNodeWithTag(VerifyEmailScreenTags.RESEND_BUTTON)
         .assertIsNotEnabled()
-        .assert(hasText("Resend email in 42s"))
+        .assert(hasText(context.getString(R.string.verify_email_resend_cooldown, 42)))
         .performClick()
 
     assertFalse(resent)
@@ -135,7 +139,7 @@ class VerifyEmailScreenTest {
     composeTestRule
         .onNodeWithTag(VerifyEmailScreenTags.ERROR_MESSAGE)
         .assertIsDisplayed()
-        .assertTextEquals("No connection. Check your internet and try again.")
+        .assertTextEquals(context.getString(R.string.error_network))
   }
 
   @Test
@@ -145,9 +149,7 @@ class VerifyEmailScreenTest {
     composeTestRule
         .onNodeWithTag(VerifyEmailScreenTags.ERROR_MESSAGE)
         .assertIsDisplayed()
-        .assertTextEquals(
-            "Your email isn’t verified yet. Open the link we sent you, then try again."
-        )
+        .assertTextEquals(context.getString(R.string.verify_email_not_verified_yet))
   }
 
   @Test
@@ -156,9 +158,9 @@ class VerifyEmailScreenTest {
 
     composeTestRule
         .onNodeWithTag(VerifyEmailScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("No connection. Check your internet and try again.")
+        .assertTextEquals(context.getString(R.string.error_network))
     composeTestRule
-        .onNodeWithText("Your email isn’t verified yet. Open the link we sent you, then try again.")
+        .onNodeWithText(context.getString(R.string.verify_email_not_verified_yet))
         .assertDoesNotExist()
   }
 
@@ -181,7 +183,7 @@ class VerifyEmailScreenTest {
 
     composeTestRule
         .onNodeWithTag(VerifyEmailScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Something went wrong. Please try again.")
+        .assertTextEquals(context.getString(R.string.error_unknown))
     composeTestRule.onNodeWithText("raw text").assertDoesNotExist()
   }
 
@@ -238,9 +240,7 @@ class VerifyEmailScreenTest {
     composeTestRule
         .onNodeWithTag(VerifyEmailScreenTags.ERROR_MESSAGE)
         .assertIsDisplayed()
-        .assertTextEquals(
-            "Your email isn’t verified yet. Open the link we sent you, then try again."
-        )
+        .assertTextEquals(context.getString(R.string.verify_email_not_verified_yet))
   }
 
   @Test
@@ -283,7 +283,11 @@ class VerifyEmailScreenTest {
     composeTestRule
         .onNodeWithTag(VerifyEmailScreenTags.RESEND_BUTTON)
         .assertIsNotEnabled()
-        .assert(hasText("Resend email in ${RESEND_COOLDOWN_SECONDS}s"))
+        .assert(
+            hasText(
+                context.getString(R.string.verify_email_resend_cooldown, RESEND_COOLDOWN_SECONDS)
+            )
+        )
   }
 
   private class FakeAuthRepository(

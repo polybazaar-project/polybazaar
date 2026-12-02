@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Sonnet 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.annotation.DrawableRes
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,6 +55,8 @@ internal object AuthColors {
   /** The fill of a selected pill, such as a Browse category or a Toolbox filter. */
   val SelectedBackground = Color(0xFFFFE9DC)
   val TextPrimary = Color(0xFF20231F)
+  /** The "Bazaar" half of the PolyBazaar wordmark. */
+  val Wordmark = Color(0xFFB05A2E)
   val TextSecondary = Color(0xFF70756D)
   val Danger = Color(0xFFA63D2B)
 }
@@ -189,7 +193,7 @@ internal fun AuthBackButton(
 ) {
   AuthRoundIconButton(
       iconRes = R.drawable.ic_back_arrow,
-      contentDescription = "Back",
+      contentDescription = stringResource(R.string.auth_back),
       onClick = onClick,
       modifier = modifier,
       enabled = enabled,
@@ -201,7 +205,10 @@ private const val DISABLED_ALPHA = 0.45f
 
 /** A screen title with its eyebrow ("ACCOUNT" by default) above it. */
 @Composable
-internal fun AuthTitleGroup(title: String, eyebrow: String = "ACCOUNT") {
+internal fun AuthTitleGroup(
+    title: String,
+    eyebrow: String = stringResource(R.string.auth_account_eyebrow),
+) {
   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
     Text(
         text = eyebrow,
@@ -301,7 +308,7 @@ internal fun CommunityReassurance(modifier: Modifier = Modifier) {
         modifier = Modifier.size(20.dp),
     )
     Text(
-        text = "Good tools. Great neighbours.",
+        text = stringResource(R.string.auth_reassurance),
         color = AuthColors.TextSecondary,
         fontSize = 12.sp,
         lineHeight = 1.4.em,

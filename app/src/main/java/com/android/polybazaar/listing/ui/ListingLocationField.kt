@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.Manifest
@@ -73,6 +74,8 @@ object ListingLocationFieldTags {
   const val REMOVE = "listing_location_remove"
   const val NAME_FIELD = "listing_location_name_field"
   const val NAME_ERROR = "listing_location_name_error"
+  const val NAME_PRIVACY_HINT = "listing_location_name_privacy_hint"
+  const val APPROXIMATE_HINT = "listing_location_approximate_hint"
   const val OFFLINE_HINT = "listing_location_offline_hint"
   const val PICKER = "listing_location_picker"
   const val PICKER_CLOSE = "listing_location_picker_close"
@@ -145,7 +148,14 @@ internal fun ListingLocationField(
   val description = stringResource(R.string.listing_location_description, label, placeholder)
   FormField(
       label = label,
-      counter = location?.let { "${it.name.length}/$MAX_LOCATION_NAME_LENGTH" },
+      counter =
+          location?.let {
+            stringResource(
+                R.string.common_count_format,
+                it.name.length,
+                MAX_LOCATION_NAME_LENGTH,
+            )
+          },
   ) {
     if (location == null) {
       Row(
@@ -207,6 +217,14 @@ internal fun ListingLocationField(
     FieldError(
         text = stringResource(R.string.listing_location_name_error),
         tag = ListingLocationFieldTags.NAME_ERROR,
+    )
+  } else if (location != null) {
+    // The name is shared as typed, unlike the point, which only ever shows as an area (#23).
+    Text(
+        text = stringResource(R.string.listing_location_name_privacy_hint),
+        color = AuthColors.TextSecondary,
+        fontSize = 12.sp,
+        modifier = Modifier.testTag(ListingLocationFieldTags.NAME_PRIVACY_HINT),
     )
   }
   if (!uiState.isOnline) {
@@ -339,6 +357,13 @@ private fun ListingLocationPicker(
             text = stringResource(R.string.listing_location_picker_hint),
             color = AuthColors.TextSecondary,
             fontSize = 13.sp,
+        )
+        // Before confirming, so the lender knows the pin can sit on their home (#23).
+        Text(
+            text = stringResource(R.string.listing_location_approximate_hint),
+            color = AuthColors.TextSecondary,
+            fontSize = 12.sp,
+            modifier = Modifier.testTag(ListingLocationFieldTags.APPROXIMATE_HINT),
         )
         if (!showMyLocation) {
           TextButton(

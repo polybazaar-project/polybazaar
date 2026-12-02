@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Code (Claude Sonnet 5.5)
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.ui.navigation
 
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -144,11 +145,24 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
   }
 
-  /** A category chip on Browse; cards show their category name too, so match inside the row. */
+  /** A category chip in Browse's filter panel; cards show their category name too. */
   private fun chip(name: String): SemanticsNodeInteraction =
       composeTestRule.onNode(
           hasText(name) and hasAnyAncestor(hasTestTag(BrowseScreenTags.CATEGORY_SELECTOR))
       )
+
+  /** Taps [category]'s chip in Browse's filter panel, then "Show results". */
+  private fun chooseCategory(category: ListingCategory) {
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+    chip(
+            ApplicationProvider.getApplicationContext<android.content.Context>()
+                .getString(category.displayNameRes)
+        )
+        .performClick()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_APPLY).performClick()
+    composeTestRule.waitForIdle()
+  }
 
   /** Asserts that Browse shows a card for exactly [shown] among the two test listings. */
   private fun assertBrowseShows(vararg shown: String) {
@@ -207,7 +221,10 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("This username is already taken.")
+        .assertTextEquals(
+            ApplicationProvider.getApplicationContext<android.content.Context>()
+                .getString(com.android.polybazaar.R.string.error_username_taken)
+        )
   }
 
   @Test
@@ -220,7 +237,10 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(
+            ApplicationProvider.getApplicationContext<android.content.Context>()
+                .getString(com.android.polybazaar.R.string.error_invalid_credentials)
+        )
   }
 
   @Test
@@ -337,11 +357,11 @@ class EndToEndFlowTest {
     search.performTextClearance()
     assertBrowseShows(DRILL, TEXTBOOK)
 
-    chip(ListingCategory.ITEM_BOOKS.displayName).performClick()
+    chooseCategory(ListingCategory.ITEM_BOOKS)
     assertBrowseShows(TEXTBOOK)
-    chip(ListingCategory.ITEM_TOOLS.displayName).performClick()
+    chooseCategory(ListingCategory.ITEM_TOOLS)
     assertBrowseShows(DRILL)
-    chip(ListingCategory.ITEM_TOOLS.displayName).performClick()
+    chooseCategory(ListingCategory.ITEM_TOOLS)
     assertBrowseShows(DRILL, TEXTBOOK)
   }
 
