@@ -15,7 +15,7 @@ import { syncEscrowPayment } from "../src/escrowSync.js";
 
 const [bookingId, winner] = process.argv.slice(2);
 const { ADMIN_PRIVATE_KEY, ESCROW_ADDRESS } = process.env;
-const rpcUrl = process.env.ARC_RPC_URL ?? "https://rpc.testnet.arc.network";
+const rpcUrl = process.env.ARC_RPC_URL ?? "https://rpc.testnet.arc.io";
 if (bookingId == null || !["lender", "renter"].includes(winner) || !ADMIN_PRIVATE_KEY || !ESCROW_ADDRESS) {
   console.error("Usage: ADMIN_PRIVATE_KEY=… ESCROW_ADDRESS=… node scripts/resolve-dispute.js <bookingId> lender|renter");
   process.exit(1);
