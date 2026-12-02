@@ -371,13 +371,28 @@ class WriteReviewScreenTest {
     )
 
     node(WriteReviewScreenTags.SEND_ERROR)
-        .assertTextEquals(context.getString(R.string.review_send_error))
+        .assertTextEquals(
+            context.getString(R.string.review_send_error, context.getString(R.string.error_network))
+        )
     node(WriteReviewScreenTags.COMMENT_FIELD).assertTextContains("Great drill")
     (1..4).forEach { star(it).assertIsSelected() }
     node(WriteReviewScreenTags.SEND_BUTTON)
         .assertTextEquals(context.getString(R.string.review_try_again))
         .performClick()
     assertEquals(1, sends)
+  }
+
+  @Test
+  fun aRefusedSend_saysWhy_insteadOfAskingToTryAgain() {
+    setContent(loaded.copy(rating = 4, sendError = AppError.PERMISSION_DENIED))
+
+    node(WriteReviewScreenTags.SEND_ERROR)
+        .assertTextEquals(
+            context.getString(
+                R.string.review_send_error,
+                context.getString(R.string.error_permission_denied),
+            )
+        )
   }
 
   @Test

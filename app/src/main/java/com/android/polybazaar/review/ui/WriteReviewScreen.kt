@@ -544,10 +544,12 @@ private fun Footer(state: WriteReviewUiState, onSend: () -> Unit) {
       )
       return@Column
     }
-    val sendFailed = state.sendError != null
-    if (sendFailed) {
+    val sendError = state.sendError
+    val sendFailed = sendError != null
+    if (sendError != null) {
+      // Why it failed, so a refusal that retrying can't fix doesn't read as "try again".
       Text(
-          text = stringResource(R.string.review_send_error),
+          text = stringResource(R.string.review_send_error, sendError.message()),
           color = AuthColors.Danger,
           fontSize = 13.sp,
           lineHeight = 18.sp,

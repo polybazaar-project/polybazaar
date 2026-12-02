@@ -597,7 +597,7 @@
     <string name="review_send">Send review</string>
     <string name="review_sending">Sending…</string>
     <string name="review_try_again">Try again</string>
-    <string name="review_send_error">Couldn’t send your review. Please try again.</string>
+    <string name="review_send_error">Couldn’t send your review. %1$s</string>
     <string name="review_rating_label_sent">Your rating</string>
     <string name="review_sent_title">Review sent</string>
     <string name="review_sent_message">Thanks for sharing your experience.</string>
