@@ -3,6 +3,7 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 // Co-authored-by: Copilot (Auto)
+// Co-authored-by: Copilot (GPT-6 Luna)
 package com.android.polybazaar.ui.navigation
 
 import androidx.activity.compose.BackHandler
@@ -46,7 +47,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -157,8 +157,9 @@ object AppNavHostTags {
  *   renter, and to open the listing form's map picker where the lender is.
  * @param placeNameRepository suggests the neighbourhood and town as the name of a listing location
  *   off campus.
- * @param connectivityRepository tells the listing forms and the conversations whether the device is
- *   online, and the photo sender when to send.
+ * @param connectivityRepository tells the listing forms and conversations whether the device is
+ *   online, the listing detail when to queue changes, the photo sender when to send, and shows or
+ *   hides the offline banner on every screen.
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
  */
@@ -232,35 +233,7 @@ fun AppNavHost(
       containerColor = AuthColors.Background,
       // The cutout too, for the screens that do not pad for it themselves: Browse and Map.
       contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
-      topBar = {
-        if (!isOnline) {
-          Column(
-              modifier =
-                  Modifier.windowInsetsPadding(
-                      WindowInsets.statusBars.union(WindowInsets.displayCutout)
-                  )
-          ) {
-            Box(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .heightIn(min = 40.dp)
-                        .background(Color(0xFFBD1D20))
-                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                        .testTag(AppNavHostTags.OFFLINE_BANNER),
-                contentAlignment = Alignment.Center,
-            ) {
-              Text(
-                  text = stringResource(R.string.offline_banner),
-                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                  color = Color.White,
-                  fontSize = 13.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  textAlign = TextAlign.Center,
-              )
-            }
-          }
-        }
-      },
+      topBar = { if (!isOnline) OfflineBanner() },
       bottomBar = {
         if (showsBottomBar(currentRoute)) {
           AppBottomBar(currentRoute = currentRoute, onTabSelected = navController::navigateToTab)
@@ -845,6 +818,35 @@ fun AppNavHost(
       SnackbarHost(
           hostState = snackbarHostState,
           modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding(),
+      )
+    }
+  }
+}
+
+@Composable
+private fun OfflineBanner() {
+  Column(
+      modifier =
+          Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+  ) {
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 40.dp)
+                .background(AuthColors.OfflineBanner)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                .testTag(AppNavHostTags.OFFLINE_BANNER),
+        contentAlignment = Alignment.Center,
+    ) {
+      Text(
+          text = stringResource(R.string.offline_banner),
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+          style =
+              MaterialTheme.typography.bodySmall.copy(
+                  color = Color.White,
+                  fontWeight = FontWeight.SemiBold,
+              ),
+          textAlign = TextAlign.Center,
       )
     }
   }
