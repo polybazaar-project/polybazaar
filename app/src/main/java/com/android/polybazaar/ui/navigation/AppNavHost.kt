@@ -74,6 +74,7 @@ import com.android.polybazaar.browse.ui.BrowseScreen
 import com.android.polybazaar.browse.viewmodel.BrowseViewModel
 import com.android.polybazaar.chat.model.ChatRepository
 import com.android.polybazaar.chat.model.PhotoOutbox
+import com.android.polybazaar.chat.model.conversationId
 import com.android.polybazaar.chat.ui.ConversationScreen
 import com.android.polybazaar.chat.ui.InboxScreen
 import com.android.polybazaar.chat.viewmodel.ConversationViewModel
@@ -101,6 +102,8 @@ import com.android.polybazaar.map.ui.GoogleListingsMap
 import com.android.polybazaar.map.ui.MapScreen
 import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.notification.ui.OpenConversationEffect
+import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileActions
 import com.android.polybazaar.profile.ui.EditProfileContent
@@ -203,6 +206,8 @@ fun AppNavHost(
       chatRepository = chatRepository,
       connectivityRepository = connectivityRepository,
   )
+
+  SignedInUserNotificationsEffect(uiState.sessionChecked, uiState.user?.uid)
 
   LaunchedEffect(uiState.sessionChecked, uiState.user) {
     val route = navController.currentBackStackEntry?.destination?.route
@@ -615,6 +620,8 @@ fun AppNavHost(
                         }
                       }
               )
+          // The entry is resumed only while it is on top and the app is visible.
+          OpenConversationEffect(conversationId(listingId, renterUid))
           ConversationScreen(
               viewModel = conversationViewModel,
               onBack = { navController.popBackStack() },

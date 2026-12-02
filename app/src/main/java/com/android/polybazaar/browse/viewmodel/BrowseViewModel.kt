@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.browse.viewmodel
 
 import androidx.lifecycle.ViewModel
@@ -74,7 +75,7 @@ data class BrowseUiState(
             .map { it.category }
             .filter { filters.type == null || it.type == filters.type }
             .distinct()
-            .sortedWith(compareBy({ it.displayName }, { it.type != ListingType.ITEM }))
+            .sortedWith(compareBy({ it.id.substringAfter('_') }, { it.type != ListingType.ITEM }))
 
   val filteredListings: List<BrowseListing>
     get() = listings.filter(filters::matches)

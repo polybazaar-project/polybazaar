@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Code (Claude Sonnet 5.5)
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.ui.navigation
 
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -209,7 +210,10 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(CreateAccountScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(CreateAccountScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("This username is already taken.")
+        .assertTextEquals(
+            ApplicationProvider.getApplicationContext<android.content.Context>()
+                .getString(com.android.polybazaar.R.string.error_username_taken)
+        )
   }
 
   @Test
@@ -222,7 +226,10 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule
         .onNodeWithTag(SignInScreenTags.ERROR_MESSAGE)
-        .assertTextEquals("Incorrect email or password.")
+        .assertTextEquals(
+            ApplicationProvider.getApplicationContext<android.content.Context>()
+                .getString(com.android.polybazaar.R.string.error_invalid_credentials)
+        )
   }
 
   @Test
@@ -339,11 +346,23 @@ class EndToEndFlowTest {
     search.performTextClearance()
     assertBrowseShows(DRILL, TEXTBOOK)
 
-    chip(ListingCategory.ITEM_BOOKS.displayName).performClick()
+    chip(
+            ApplicationProvider.getApplicationContext<android.content.Context>()
+                .getString(ListingCategory.ITEM_BOOKS.displayNameRes)
+        )
+        .performClick()
     assertBrowseShows(TEXTBOOK)
-    chip(ListingCategory.ITEM_TOOLS.displayName).performClick()
+    chip(
+            ApplicationProvider.getApplicationContext<android.content.Context>()
+                .getString(ListingCategory.ITEM_TOOLS.displayNameRes)
+        )
+        .performClick()
     assertBrowseShows(DRILL)
-    chip(ListingCategory.ITEM_TOOLS.displayName).performClick()
+    chip(
+            ApplicationProvider.getApplicationContext<android.content.Context>()
+                .getString(ListingCategory.ITEM_TOOLS.displayNameRes)
+        )
+        .performClick()
     assertBrowseShows(DRILL, TEXTBOOK)
   }
 

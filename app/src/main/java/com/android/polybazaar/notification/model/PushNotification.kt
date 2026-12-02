@@ -14,6 +14,9 @@ sealed interface PushNotification {
   /** Names it on the device, so that the next notification about the same thing replaces it. */
   val tag: String
 
+  /** What a tap opens. */
+  val target: NotificationTarget
+
   /** A new message in a conversation. [preview] is the text's start, empty for a photo. */
   data class Message(
       override val recipientUid: String,
@@ -27,7 +30,10 @@ sealed interface PushNotification {
       get() = conversationId(listingId, renterUid)
 
     override val tag: String
-      get() = "message:$conversationId"
+      get() = messageTag(conversationId)
+
+    override val target: NotificationTarget
+      get() = NotificationTarget.Conversation(listingId, renterUid)
   }
 
   /** A change to the booking [bookingId] of the listing [listingId]. */
@@ -47,7 +53,10 @@ sealed interface PushNotification {
       override val listingId: String,
       override val listingTitle: String,
       val renterName: String,
-  ) : Booking
+  ) : Booking {
+    override val target: NotificationTarget
+      get() = NotificationTarget.ReceivedRequests(listingId)
+  }
 
   /** The lender accepted the renter's request. */
   data class BookingConfirmed(
@@ -55,7 +64,10 @@ sealed interface PushNotification {
       override val bookingId: String,
       override val listingId: String,
       override val listingTitle: String,
-  ) : Booking
+  ) : Booking {
+    override val target: NotificationTarget
+      get() = NotificationTarget.RenterBookings
+  }
 
   /** The lender declined the renter's request, alone or by accepting another for the same days. */
   data class BookingDeclined(
@@ -63,7 +75,10 @@ sealed interface PushNotification {
       override val bookingId: String,
       override val listingId: String,
       override val listingTitle: String,
-  ) : Booking
+  ) : Booking {
+    override val target: NotificationTarget
+      get() = NotificationTarget.RenterBookings
+  }
 
   /**
    * One party cancelled the booking and the other is told. [wasRequest] says whether the lender had
@@ -80,12 +95,20 @@ sealed interface PushNotification {
     /** Whether the renter is told, because the lender cancelled. */
     val toRenter: Boolean
       get() = recipientUid == renterUid
+
+    override val target: NotificationTarget
+      get() =
+          if (toRenter) NotificationTarget.RenterBookings
+          else NotificationTarget.ReceivedRequests(listingId)
   }
 
   companion object {
+    /** The tag of the notification of the conversation [conversationId]. */
+    fun messageTag(conversationId: String) = "message:$conversationId"
+
     /**
      * Reads an FCM data payload, or returns null for an unknown type or a missing field. The ids
-     * must not be blank either, since they identify the conversation or the booking.
+     * must not be blank either, since they name the notification and its target.
      */
     fun parse(data: Map<String, String>): PushNotification? {
       fun id(key: String) = data[key]?.takeIf { it.isNotBlank() }
