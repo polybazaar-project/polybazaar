@@ -15,7 +15,7 @@ class DamageClaimUiTest {
   @get:Rule val composeTestRule = createComposeRule()
 
   @Test
-  fun dialogOpensAlone() {
+  fun formOpensAlone() {
     composeTestRule.setContent {
       ReportDamageButton(
           bookingId = "cy",

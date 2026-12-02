@@ -88,7 +88,7 @@ data class BookingUiState(
     /** Usernames of the renters by uid, filled in once read; a missing one is unknown. */
     val renterNames: Map<String, String> = emptyMap(),
     /**
-     * The note last sent with a damage report, by booking id, to refill the dialog on retry (#32).
+     * The note last sent with a damage report, by booking id, to refill the form on retry (#32).
      */
     val damageNotes: Map<String, String> = emptyMap(),
     val error: AppError? = null,
