@@ -74,6 +74,7 @@ import com.android.polybazaar.auth.ui.SignInScreenTags
 import com.android.polybazaar.auth.ui.VerifyEmailScreenTags
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
@@ -120,6 +121,8 @@ import com.android.polybazaar.profile.ui.ProfileScreenTags
 import com.android.polybazaar.profile.ui.photoPicker
 import com.android.polybazaar.profile.ui.redPhoto
 import com.android.polybazaar.profile.ui.waitForAvatar
+import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import java.net.UnknownHostException
@@ -166,6 +169,7 @@ class AppNavHostTest {
   private val chatRepository = FakeChatRepository()
   private val photoOutbox = FakePhotoOutbox(senderUid = user.uid)
   private val bookingRepository = FakeBookingRepository()
+  private val reviewRepository = FakeReviewRepository()
   private val locationRepository = FakeLocationRepository()
   private val connectivity = FakeConnectivityRepository()
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
@@ -212,6 +216,7 @@ class AppNavHostTest {
             editPhotoStorage = editPhotoStorage,
             chatRepository = chatRepository,
             bookingRepository = bookingRepository,
+            reviewRepository = reviewRepository,
             locationRepository = locationRepository,
             placeNameRepository = FakePlaceNameRepository(),
             listingsMap = mapStandIn,
@@ -260,6 +265,7 @@ class AppNavHostTest {
             editPhotoStorage = editPhotoStorage,
             chatRepository = chatRepository,
             bookingRepository = bookingRepository,
+            reviewRepository = reviewRepository,
             locationRepository = locationRepository,
             placeNameRepository = FakePlaceNameRepository(),
             listingsMap = mapStandIn,
@@ -365,6 +371,42 @@ class AppNavHostTest {
     setContent(FakeAuthRepository(currentUser = user))
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun offlineBannerFollowsConnectivityAcrossScreens() {
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(AppNavHostTags.OFFLINE_BANNER).assertDoesNotExist()
+
+    composeTestRule.runOnIdle { connectivity.isOnline.value = false }
+    val banner = composeTestRule.onNodeWithTag(AppNavHostTags.OFFLINE_BANNER)
+    banner.assertIsDisplayed().assertTextEquals(context.getString(R.string.offline_banner))
+    assertTrue(
+        banner.getBoundsInRoot().bottom <=
+            composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).getBoundsInRoot().top
+    )
+
+    openProfile()
+    banner.assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ProfileScreenTags.SETTINGS_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+    banner.assertIsDisplayed()
+
+    composeTestRule.runOnIdle { connectivity.isOnline.value = true }
+    banner.assertDoesNotExist()
+  }
+
+  @Test
+  fun offlineBannerIsShownDuringLoadingAndOnSignIn() {
+    val gate = CompletableDeferred<User?>()
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUserGate = gate))
+
+    composeTestRule.onNodeWithTag(AppNavHostTags.LOADING).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(AppNavHostTags.OFFLINE_BANNER).assertIsDisplayed()
+    gate.complete(null)
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(AppNavHostTags.OFFLINE_BANNER).assertIsDisplayed()
   }
 
   @Test
@@ -911,6 +953,7 @@ class AppNavHostTest {
           editPhotoStorage = editPhotoStorage,
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
+          reviewRepository = reviewRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
@@ -1590,6 +1633,77 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(ProfileScreenTags.SCREEN).assertIsDisplayed()
   }
 
+  /** Ada's booking of Grace's drill, handed over and returned: Ada can rate Grace. */
+  private val completedDrillBooking =
+      Booking(
+          listingId = "drill",
+          renterUid = user.uid,
+          lenderUid = "uid-grace",
+          days = setOf(LocalDate.of(2026, 11, 20)),
+          status = BookingStatus.CONFIRMED,
+          id = "booking-drill",
+          handoverNotified = true,
+          renterHandoverConfirmed = true,
+          returnNotified = true,
+          lenderReturnConfirmed = true,
+      )
+
+  /** Opens Profile → My bookings, listing [completedDrillBooking]. */
+  private fun openMyBookingsWithACompletedBooking() {
+    listingRepository.allListings = listOf(gracesDrill)
+    bookingRepository.renterBookings = listOf(completedDrillBooking)
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun myBookingsRateLender_opensTheReviewOfThatBooking_asTheLendersReview() {
+    openMyBookingsWithACompletedBooking()
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_LENDER)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.WRITE_REVIEW, Routes.BOOKING_ID, "booking-drill")
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.ROLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_rate_lender))
+    assertBottomBarHidden()
+  }
+
+  @Test
+  fun reviewBack_returnsToMyBookings() {
+    openMyBookingsWithACompletedBooking()
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_LENDER)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.BACK_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(Routes.RENTER_BOOKINGS, navController.currentBackStackEntry?.destination?.route)
+  }
+
+  @Test
+  fun myBookingsRateLender_tappedTwice_opensOneReview() {
+    openMyBookingsWithACompletedBooking()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_LENDER).performScrollTo()
+
+    doubleTap(BookingListScreenTags.RATE_LENDER)
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(Routes.RENTER_BOOKINGS, navController.previousBackStackEntry?.destination?.route)
+  }
+
   @Test
   fun listingDetailChooseDates_opensTheBookingRequestForTheListing() {
     listingRepository.allListings = listOf(gracesDrill)
@@ -2029,6 +2143,7 @@ class AppNavHostTest {
           editPhotoStorage = editPhotoStorage,
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
+          reviewRepository = reviewRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
@@ -2111,6 +2226,7 @@ class AppNavHostTest {
           editPhotoStorage = editPhotoStorage,
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
+          reviewRepository = reviewRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
