@@ -15,6 +15,8 @@ import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.review.model.ReviewRepository
 import com.android.polybazaar.review.model.ReviewRules
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -40,7 +42,8 @@ import kotlinx.coroutines.launch
  *   is loaded or when they are not one of its parties. The screen says "Rate lender" or "Rate
  *   renter" from it.
  * @property isNotReviewable true when [booking] is loaded but the signed-in user may not review it
- *   ([ReviewRules.canReview]): it is not completed, or they are not one of its parties.
+ *   ([ReviewRules.canReview]): it is not completed (nor, for its renter, is the return overdue), or
+ *   they are not one of its parties.
  * @property alreadyReviewed true when the signed-in user has already reviewed [booking], a review
  *   still queued offline included.
  * @property subjectName the username of the party reviewed, or null until loaded or when it could
@@ -109,6 +112,10 @@ class WriteReviewViewModel(
     private val authRepository: AuthRepository,
     private val profileRepository: ProfileRepository,
     private val listingRepository: ListingRepository,
+    // The UTC day, the one the security rules use (ReviewRules.canReview). Read at each load: a
+    // screen opened before UTC midnight of the renter's day + 7 stays not reviewable until
+    // reopened.
+    private val today: () -> LocalDate = { LocalDate.now(ZoneOffset.UTC) },
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(WriteReviewUiState())
@@ -155,7 +162,7 @@ class WriteReviewViewModel(
           _uiState.update { it.copy(loadError = AppError.NOT_FOUND) }
           return@launch
         }
-        val reviewable = ReviewRules.canReview(booking, viewer.uid)
+        val reviewable = ReviewRules.canReview(booking, viewer.uid, today())
         val subjectUid = ReviewRules.subjectOf(booking, viewer.uid)
         _uiState.update {
           it.copy(
