@@ -400,8 +400,7 @@ class ReceivedRequestsScreenTest {
     assertEquals(listOf("cy" to ConfirmationAction.NOTIFY_HANDOVER), confirmed)
     node(ReceivedRequestsScreenTags.CANCEL_DIALOG_TEXT)
         .assertTextEquals(
-            "cy will no longer have 28 Nov. These days stay off your listing: " +
-                "add them back in Edit listing to lend them again."
+            "cy will no longer have 28 Nov. These days will be offered on your listing again."
         )
     assertEquals(emptyList<String>(), cancelled)
     node(ReceivedRequestsScreenTags.CANCEL_CONFIRM).performClick()
@@ -423,8 +422,7 @@ class ReceivedRequestsScreenTest {
     // No name read: the dialog names a renter.
     node(ReceivedRequestsScreenTags.CANCEL_DIALOG_TEXT)
         .assertTextEquals(
-            "A renter will no longer have 28 Nov. These days stay off your listing: " +
-                "add them back in Edit listing to lend them again."
+            "A renter will no longer have 28 Nov. These days will be offered on your listing again."
         )
     node(ReceivedRequestsScreenTags.CANCEL_KEEP).performClick()
 
