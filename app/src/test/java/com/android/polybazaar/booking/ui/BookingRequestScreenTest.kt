@@ -26,10 +26,12 @@ import com.android.polybazaar.booking.viewmodel.BookingRequestViewModel
 import com.android.polybazaar.booking.viewmodel.BookingUiState
 import com.android.polybazaar.booking.viewmodel.BookingViewModel
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ServiceListing
+import com.android.polybazaar.listing.model.formatChf
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -378,6 +380,8 @@ class BookingRequestScreenTest {
             renterUid = "renter",
             lenderUid = "lender",
             days = setOf(day(13), day(15), day(20)),
+            // The drill's refund value, as the screen showed it (#32).
+            agreedCompensation = 120.0,
         ),
         bookings.requestedBooking,
     )
@@ -388,5 +392,51 @@ class BookingRequestScreenTest {
     // The confirmation stays while the screen is leaving: the form coming back could be sent again.
     node(BookingRequestScreenTags.SENT_MESSAGE).assertIsDisplayed()
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
+  fun aRefusedRequest_explainsIt_onlyWhenRefused() {
+    setContent(drillState(selection = days(13..15)), BookingUiState(error = AppError.NETWORK))
+    node(BookingRequestScreenTags.REFUSED_HINT).assertDoesNotExist()
+  }
+
+  @Test
+  fun withItsViewModels_aRequestRefusedForANewRefundValue_reloadsIt_andSendsTheNewOne() {
+    val renter =
+        User(uid = "renter", email = "renter@epfl.ch", username = "Rita", isEmailVerified = true)
+    val auth: AuthRepository = mock { onBlocking { getCurrentUser() } doReturn renter }
+    val listings = FakeListingRepository(allListings = listOf(drill))
+    val bookings = FakeBookingRepository()
+    val viewModel =
+        BookingRequestViewModel(
+            listingId = "drill",
+            listingRepository = listings,
+            authRepository = auth,
+            today = day(11),
+        )
+    val bookingViewModel = BookingViewModel(bookings)
+    composeTestRule.setContent { BookingRequestScreen(viewModel, bookingViewModel, onBack = {}) }
+    composeTestRule.waitForIdle()
+    viewModel.updateSelection(setOf(day(13)))
+    node(BookingRequestScreenTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // The lender raised the refund value meanwhile, so the rules refuse the old one.
+    listings.allListings = listOf(drill.copy(refundValue = 150.0))
+    composeTestRule.runOnIdle {
+      bookings.writeFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
+    }
+    composeTestRule.waitUntil {
+      (viewModel.uiState.value.listing as? ItemListing)?.refundValue == 150.0
+    }
+
+    node(BookingRequestScreenTags.REFUSED_HINT).performScrollTo().assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.booking_request_damage, formatChf(150.0)))
+        .assertExists()
+    node(BookingRequestScreenTags.SUBMIT_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(2, bookings.requestCount)
+    assertEquals(150.0, bookings.requestedBooking?.agreedCompensation)
   }
 }

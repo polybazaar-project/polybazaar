@@ -12,6 +12,7 @@ import {
 } from "@firebase/rules-unit-testing";
 import {
   arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   deleteField,
@@ -411,11 +412,18 @@ describe("listings", () => {
       lenderUid: ALICE,
       days: [day0, day0 + 1, day0 + 2],
       status: "REQUESTED",
+      // The item's refund value (itemListing's 100), agreed when requesting it (#32).
+      agreedCompensation: 100,
       ...overrides,
     });
     // Inclusive range of epoch days, stored like a listing's availableDates.
     const days = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
     const offering = (availableDates, overrides = {}) => itemListing({ availableDates, ...overrides });
+    /** assertFails, naming the [label] case when the write was accepted. */
+    const refusedBooking = (label, write) =>
+      assertFails(write).catch((error) => {
+        throw new Error(`${label}: ${error.message}`);
+      });
 
     test("a verified renter can request a booking for an existing listing", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 2)));
@@ -423,6 +431,55 @@ describe("listings", () => {
       await assertFails(setDoc(doc(unverified(BOB), "bookings/b2"), booking()));
       await assertFails(setDoc(doc(outsider(BOB), "bookings/b3"), booking()));
       await assertFails(setDoc(doc(signedOut(), "bookings/b4"), booking()));
+    });
+
+    test("an item's booking keeps the listing's refund value as the agreed compensation", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 2)));
+      const db = verified(BOB);
+      const { agreedCompensation, ...withoutAmount } = booking();
+      await refusedBooking("no agreed compensation", setDoc(doc(db, "bookings/b1"), withoutAmount));
+      await refusedBooking("a lower amount", setDoc(doc(db, "bookings/b2"), booking({ agreedCompensation: 1 })));
+      await refusedBooking("a text amount", setDoc(doc(db, "bookings/b3"), booking({ agreedCompensation: "100" })));
+      await assertSucceeds(setDoc(doc(db, "bookings/b4"), booking()));
+    });
+
+    test("a service's booking has no agreed compensation", async () => {
+      await seed("listings/s1", serviceListing({ availableDates: days(day0, day0 + 2) }));
+      const db = verified(BOB);
+      const { agreedCompensation, ...serviceBooking } = booking({ listingId: "s1" });
+      await refusedBooking(
+        "an amount on a service",
+        setDoc(doc(db, "bookings/b1"), booking({ listingId: "s1", agreedCompensation: 100 })),
+      );
+      await assertSucceeds(setDoc(doc(db, "bookings/b2"), serviceBooking));
+    });
+
+    test("neither party can change the agreed compensation once requested", async () => {
+      // "Frozen" (#32) comes from the update rule, which only lets the status and the handover and
+      // return steps change: this keeps a later change to that rule from silently undoing it. The
+      // amount rides on a cancel, the one status change a party can make alone, so the amount is
+      // the only reason for the refusal (the plain cancels at the end succeed).
+      await seed("bookings/requested", booking());
+      await seed("bookings/confirmed", booking({ status: "CONFIRMED" }));
+      for (const id of ["requested", "confirmed"]) {
+        const lender = doc(verified(ALICE), `bookings/${id}`);
+        const renter = doc(verified(BOB), `bookings/${id}`);
+        await refusedBooking(`${id}: the lender raising it`, updateDoc(lender, { agreedCompensation: 1000 }));
+        await refusedBooking(
+          `${id}: the lender raising it while cancelling`,
+          updateDoc(lender, { status: "CANCELLED", agreedCompensation: 1000 }),
+        );
+        await refusedBooking(
+          `${id}: the renter lowering it while cancelling`,
+          updateDoc(renter, { status: "CANCELLED", agreedCompensation: 1 }),
+        );
+        await refusedBooking(
+          `${id}: the renter removing it while cancelling`,
+          updateDoc(renter, { status: "CANCELLED", agreedCompensation: deleteField() }),
+        );
+      }
+      await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/requested"), { status: "CANCELLED" }));
+      await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/confirmed"), { status: "CANCELLED" }));
     });
 
     test("the renter and lender must match the authenticated user and listing owner", async () => {
@@ -653,7 +710,23 @@ describe("listings", () => {
       const batch = writeBatch(db);
       batch.update(doc(db, `bookings/${bookingId}`), { status: "CONFIRMED" });
       declinedIds.forEach((id) => batch.update(doc(db, `bookings/${id}`), { status: "DECLINED" }));
-      batch.update(doc(db, "listings/l1"), { availableDates: arrayRemove(...bookedDays) });
+      batch.update(doc(db, "listings/l1"), {
+        availableDates: arrayRemove(...bookedDays),
+        bookedDates: arrayUnion(...bookedDays),
+        bookingId,
+      });
+      return batch.commit();
+    }
+
+    // Cancels the confirmed booking and gives its days back to l1, as the app does (#399).
+    function cancelConfirmed(db, bookingId, bookedDays) {
+      const batch = writeBatch(db);
+      batch.update(doc(db, `bookings/${bookingId}`), { status: "CANCELLED" });
+      batch.update(doc(db, "listings/l1"), {
+        availableDates: arrayUnion(...bookedDays),
+        bookedDates: arrayRemove(...bookedDays),
+        bookingId,
+      });
       return batch.commit();
     }
 
@@ -672,6 +745,7 @@ describe("listings", () => {
       assert.equal(await status("b3"), "REQUESTED");
       const listing = (await getDoc(doc(db, "listings/l1"))).data();
       assert.deepEqual(listing.availableDates, days(day0 + 2, day0 + 5));
+      assert.deepEqual(listing.bookedDates, [day0, day0 + 1]);
       // The accepted days can no longer be requested; the others still can.
       await assertFails(setDoc(doc(verified(BOB), "bookings/b4"), booking({ days: [day0 + 1] })));
       await assertSucceeds(setDoc(doc(verified(BOB), "bookings/b5"), booking({ days: [day0 + 2] })));
@@ -694,12 +768,17 @@ describe("listings", () => {
       assert.equal(await status("b2"), "CANCELLED");
     });
 
-    test("a request is only confirmed when the same write takes all its days off the listing", async () => {
+    test("a request is only confirmed when the same write moves all its days to the booked ones", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 5)));
       await seed("bookings/b1", booking({ days: [day0, day0 + 1] }));
       const db = verified(ALICE);
       await assertFails(updateDoc(doc(db, "bookings/b1"), { status: "CONFIRMED" }));
       await assertFails(accept(db, "b1", [day0]));
+      // Dropping the days without booking them, as before #399, is refused.
+      const dropOnly = writeBatch(db);
+      dropOnly.update(doc(db, "bookings/b1"), { status: "CONFIRMED" });
+      dropOnly.update(doc(db, "listings/l1"), { availableDates: arrayRemove(day0, day0 + 1) });
+      await assertFails(dropOnly.commit());
       await assertSucceeds(accept(db, "b1", [day0, day0 + 1]));
     });
 
@@ -726,6 +805,164 @@ describe("listings", () => {
       await assertFails(accept(verified(ALICE), "confirmed", [day0 + 3]));
       await assertFails(accept(verified(ALICE), "cancelled", [day0 + 4]));
       await assertSucceeds(accept(verified(ALICE), "b1", [day0]));
+    });
+
+    describe("booked days (#399)", () => {
+      // l1 offers day0 to day0 + 5; b1 was accepted for day0 and day0 + 1, which are booked.
+      beforeEach(async () => {
+        await seed("listings/l1", offering(days(day0 + 2, day0 + 5), {
+          bookedDates: [day0, day0 + 1],
+          bookingId: "b1",
+        }));
+        await seed("bookings/b1", booking({ status: "CONFIRMED", days: [day0, day0 + 1] }));
+      });
+      const listingOf = async (db) => (await getDoc(doc(db, "listings/l1"))).data();
+
+      test("the owner cannot offer a booked day again", async () => {
+        const db = verified(ALICE);
+        await assertFails(updateDoc(doc(db, "listings/l1"), { availableDates: days(day0, day0 + 5) }));
+        await assertFails(setDoc(doc(db, "listings/l1"), offering(days(day0 + 1, day0 + 5), {
+          bookedDates: [day0, day0 + 1],
+          bookingId: "b1",
+        })));
+        // Other days can still change.
+        await assertSucceeds(updateDoc(doc(db, "listings/l1"), { availableDates: days(day0 + 2, day0 + 3) }));
+      });
+
+      test("the owner cannot change the booked days or the booking that moved them", async () => {
+        const db = verified(ALICE);
+        await assertFails(updateDoc(doc(db, "listings/l1"), { bookedDates: [day0] }));
+        await assertFails(updateDoc(doc(db, "listings/l1"), { bookedDates: [] , availableDates: days(day0, day0 + 5) }));
+        await assertFails(updateDoc(doc(db, "listings/l1"), { bookingId: "other" }));
+        await assertSucceeds(updateDoc(doc(db, "listings/l1"), { paused: true }));
+      });
+
+      test("a new listing has no booked day", async () => {
+        const db = verified(ALICE);
+        await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ bookedDates: [day0] })));
+        await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ bookingId: "b1" })));
+      });
+
+      test("the renter cancels a confirmed booking and its days are offered again", async () => {
+        const db = verified(BOB);
+        await assertSucceeds(cancelConfirmed(db, "b1", [day0, day0 + 1]));
+
+        assert.equal((await getDoc(doc(db, "bookings/b1"))).data().status, "CANCELLED");
+        const listing = await listingOf(db);
+        assert.deepEqual([...listing.availableDates].sort((a, b) => a - b), days(day0, day0 + 5));
+        assert.deepEqual(listing.bookedDates, []);
+        // The days can be requested again.
+        await assertSucceeds(setDoc(doc(verified(EVE), "bookings/b2"), booking({ renterUid: EVE, days: [day0] })));
+      });
+
+      test("the lender cancels a confirmed booking the same way", async () => {
+        await assertSucceeds(cancelConfirmed(verified(ALICE), "b1", [day0, day0 + 1]));
+        assert.deepEqual((await listingOf(verified(ALICE))).bookedDates, []);
+      });
+
+      test("a confirmed booking cannot be cancelled without giving its days back", async () => {
+        await assertFails(updateDoc(doc(verified(BOB), "bookings/b1"), { status: "CANCELLED" }));
+        await assertFails(cancelConfirmed(verified(BOB), "b1", [day0]));
+      });
+
+      test("only the booking's renter and lender move its days, and only those days", async () => {
+        await assertFails(cancelConfirmed(verified(EVE), "b1", [day0, day0 + 1]));
+        const bob = verified(BOB);
+        // The renter gives back more than was booked.
+        const more = writeBatch(bob);
+        more.update(doc(bob, "bookings/b1"), { status: "CANCELLED" });
+        more.update(doc(bob, "listings/l1"), {
+          availableDates: arrayUnion(day0, day0 + 1, day0 + 9),
+          bookedDates: arrayRemove(day0, day0 + 1),
+          bookingId: "b1",
+        });
+        await assertFails(more.commit());
+        // The renter changes something else on the lender's listing.
+        const other = writeBatch(bob);
+        other.update(doc(bob, "bookings/b1"), { status: "CANCELLED" });
+        other.update(doc(bob, "listings/l1"), {
+          availableDates: arrayUnion(day0, day0 + 1),
+          bookedDates: arrayRemove(day0, day0 + 1),
+          bookingId: "b1",
+          title: "Mine now",
+        });
+        await assertFails(other.commit());
+      });
+
+      test("days cannot be moved without the booking's status changing with them", async () => {
+        await assertFails(updateDoc(doc(verified(BOB), "listings/l1"), {
+          availableDates: arrayUnion(day0, day0 + 1),
+          bookedDates: arrayRemove(day0, day0 + 1),
+          bookingId: "b1",
+        }));
+      });
+
+      test("a confirmed booking on a deleted listing is cancelled without moving days", async () => {
+        await env.withSecurityRulesDisabled((context) => deleteDoc(doc(context.firestore(), "listings/l1")));
+        await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/b1"), { status: "CANCELLED" }));
+      });
+
+      test("the second of two simultaneous cancels succeeds, whoever sends it", async () => {
+        // Each party's app still showed the booking confirmed, so each sends the whole move.
+        await assertSucceeds(cancelConfirmed(verified(ALICE), "b1", [day0, day0 + 1]));
+        await assertSucceeds(cancelConfirmed(verified(BOB), "b1", [day0, day0 + 1]));
+        await assertSucceeds(cancelConfirmed(verified(ALICE), "b1", [day0, day0 + 1]));
+
+        const listing = await listingOf(verified(ALICE));
+        assert.deepEqual([...listing.availableDates].sort((a, b) => a - b), days(day0, day0 + 5));
+        assert.deepEqual(listing.bookedDates, []);
+      });
+
+      test("a late second cancel cannot give back days booked again since", async () => {
+        await assertSucceeds(cancelConfirmed(verified(ALICE), "b1", [day0, day0 + 1]));
+        await seed("bookings/b2", booking({ renterUid: EVE, days: [day0] }));
+        await assertSucceeds(accept(verified(ALICE), "b2", [day0]));
+
+        // The renter's app still showed b1 confirmed.
+        await assertFails(cancelConfirmed(verified(BOB), "b1", [day0, day0 + 1]));
+        assert.deepEqual((await listingOf(verified(ALICE))).bookedDates, [day0]);
+      });
+
+      test("a booking on another listing cannot move this listing's days", async () => {
+        await seed("bookings/elsewhere", booking({ listingId: "l2", status: "CONFIRMED", days: [day0, day0 + 1] }));
+        await assertFails(cancelConfirmed(verified(BOB), "elsewhere", [day0, day0 + 1]));
+      });
+
+      test("a listing recreated under the same id by someone else gets no days from the old booking", async () => {
+        // Clients choose listing ids, so Eve can recreate l1 once Alice deleted it.
+        await env.withSecurityRulesDisabled((context) => deleteDoc(doc(context.firestore(), "listings/l1")));
+        await seed("listings/l1", offering(days(day0 + 2, day0 + 5), { ownerUid: EVE }));
+
+        await assertFails(cancelConfirmed(verified(BOB), "b1", [day0, day0 + 1]));
+        await assertFails(cancelConfirmed(verified(ALICE), "b1", [day0, day0 + 1]));
+        assert.deepEqual((await listingOf(verified(EVE))).availableDates, days(day0 + 2, day0 + 5));
+        // The booking is cancelled as on a deleted listing, without moving any day.
+        await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/b1"), { status: "CANCELLED" }));
+      });
+
+      test("a cancel may give back days past the offered limit, and the owner can still pause", async () => {
+        // A full year is offered besides the two booked days.
+        await seed("listings/l1", offering(days(day0 + 2, day0 + 367), { bookedDates: [day0, day0 + 1], bookingId: "b1" }));
+        const db = verified(ALICE);
+
+        await assertSucceeds(cancelConfirmed(verified(BOB), "b1", [day0, day0 + 1]));
+        assert.equal((await listingOf(db)).availableDates.length, 368);
+
+        await assertSucceeds(updateDoc(doc(db, "listings/l1"), { paused: true }));
+        // Changing the offered days still has to respect the limit.
+        await assertFails(updateDoc(doc(db, "listings/l1"), { availableDates: days(day0 + 1, day0 + 367) }));
+        await assertSucceeds(updateDoc(doc(db, "listings/l1"), { availableDates: days(day0, day0 + 365) }));
+      });
+
+      test("past booked days never stop the owner editing or pausing a busy listing", async () => {
+        // More booked days than a listing may offer: they only ever accumulate.
+        const past = days(day0 - 500, day0 - 101);
+        await seed("listings/l1", offering(days(day0 + 2, day0 + 5), { bookedDates: past, bookingId: "b1" }));
+        const db = verified(ALICE);
+
+        await assertSucceeds(updateDoc(doc(db, "listings/l1"), { paused: true }));
+        await assertSucceeds(updateDoc(doc(db, "listings/l1"), { availableDates: days(day0 + 2, day0 + 3) }));
+      });
     });
 
     test("the lender declines a waiting request, changing nothing else", async () => {

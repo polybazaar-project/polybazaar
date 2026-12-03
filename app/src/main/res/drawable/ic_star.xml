@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
+<!-- A filled star, the shape of the review stars in Figma; tinted in code. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+  <path
+      android:fillColor="#C86A3B"
+      android:pathData="M16,0L20.3261,10.0456L31.2169,11.0557L22.9998,18.2744L25.4046,28.9443L16,23.36L6.5954,28.9443L9.0002,18.2744L0.7831,11.0557L11.6739,10.0456Z" />
+</vector>
