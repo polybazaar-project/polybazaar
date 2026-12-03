@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.booking.model
 
@@ -64,6 +65,29 @@ class ConfirmationJournalTest {
         emptyList<ConfirmationAttempt>(),
         SharedPreferencesConfirmationJournal(context).attempts.value,
     )
+  }
+
+  @Test
+  fun aDamageReportsNote_survivesRecreation() = runTest {
+    // A refused report must come back with its note after a restart, so it can be sent again (#32).
+    val report = attempt.copy(action = ConfirmationAction.REPORT_DAMAGE, note = "Cracked case")
+    SharedPreferencesConfirmationJournal(context).put(report)
+
+    assertEquals(listOf(report), SharedPreferencesConfirmationJournal(context).attempts.value)
+  }
+
+  @Test
+  fun anAttemptSavedWithoutANote_isReadWithNone() = runTest {
+    // Attempts saved before #32 have no "note" key.
+    preferences
+        .edit()
+        .putString(
+            "attempts",
+            """[{"uid":"u","bookingId":"b","action":"CONFIRM_RETURN","token":"t","error":null}]""",
+        )
+        .commit()
+
+    assertEquals(null, SharedPreferencesConfirmationJournal(context).attempts.value.single().note)
   }
 
   @Test
