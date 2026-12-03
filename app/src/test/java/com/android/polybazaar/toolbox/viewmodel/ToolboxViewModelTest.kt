@@ -10,6 +10,7 @@ import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.listing.model.PendingListing
 import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.withPaused
@@ -403,26 +404,165 @@ class ToolboxViewModelTest {
 
   private val pendingChanges = MutableStateFlow<List<PendingListingChange>>(emptyList())
 
-  private fun pausedDrill() = PendingListingChange("drill", "lender", paused = true)
+  private fun pausedDrill() = PendingListingChange("drill", uid, paused = true)
 
   @Test
-  fun keptPause_isShownOnItsListingOnly_andAKeptDeleteIsNot() {
+  fun keptPause_isShownOnItsListing_andAKeptDeleteHidesItsListing() {
     pendingChanges.value =
-        listOf(pausedDrill(), PendingListingChange("math", "lender", isDeleted = true))
+        listOf(pausedDrill(), PendingListingChange("math", uid, isDeleted = true))
 
     val state = ToolboxViewModel(repository, bookings, uid, syncLog, pendingChanges).uiState.value
 
-    assertEquals(listOf(true, false), state.listings.map { it.isPaused })
+    assertEquals(listOf(true), state.listings.map { it.isPaused })
     assertEquals(ToolboxListingStatus.Paused, state.statusOf(state.listings[0], today))
+    // The deleted listing is gone, so it is not waiting to sync either.
+    assertEquals(setOf("drill"), state.waitingToSync)
+  }
+
+  private val pendingDrafts = MutableStateFlow<List<PendingListing>>(emptyList())
+  private val novel = ItemListing(ListingCategory.ITEM_BOOKS, 3.0, "Novel", "")
+  private val myDraft = PendingListing("draft", uid, novel)
+  private val shownDraft = novel.saved("draft", emptyList(), uid, false)
+
+  private fun draftViewModel() =
+      ToolboxViewModel(repository, bookings, uid, syncLog, pendingChanges, pendingDrafts)
+
+  @Test
+  fun myDrafts_showFirstWaitingToSync_andOtherUsersDraftsAndChangesNever() {
+    bookings.lenderBookings = listOf(drillToday)
+    pendingDrafts.value = listOf(myDraft, PendingListing("theirs", "other", novel))
+    pendingChanges.value =
+        listOf(pausedDrill(), PendingListingChange("math", "other", isDeleted = true))
+    val viewModel = draftViewModel()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf(shownDraft, myListings[0].withPaused(true), myListings[1]), state.listings)
+    assertEquals(setOf("draft"), state.draftIds)
+    assertEquals(setOf("draft", "drill"), state.waitingToSync)
+    // Bookings are loaded, but a draft is not published: it has no status.
+    assertNull(state.statusOf(shownDraft, today))
+    assertEquals(ToolboxListingStatus.Available, state.statusOf(myListings[1], today))
+    // The type filters count it.
+    viewModel.selectType(ListingType.ITEM)
+    assertEquals(
+        listOf(shownDraft, myListings[0].withPaused(true)),
+        viewModel.uiState.value.filteredListings,
+    )
+  }
+
+  @Test
+  fun myDraft_showsEvenWhenTheListingsNeverSynced() {
+    repository.myListingsFromCache = true
+    pendingDrafts.value = listOf(myDraft)
+
+    val state = draftViewModel().uiState.value
+
+    assertTrue(state.neverSynced)
+    assertEquals(listOf(shownDraft), state.listings)
+  }
+
+  @Test
+  fun publishedDraft_showsOnceUntilItLeavesTheQueue_thenAsLoaded() {
+    val published = novel.copy(listingId = "draft", ownerUid = uid, description = "From server")
+    repository.myListings = myListings + published
+    pendingDrafts.value = listOf(myDraft)
+    val viewModel = draftViewModel()
+    assertEquals(listOf(shownDraft) + myListings, viewModel.uiState.value.listings)
+
+    pendingDrafts.value = emptyList()
+
+    val state = viewModel.uiState.value
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(myListings + published, state.listings)
+    assertEquals(emptySet<String>(), state.draftIds)
+    assertEquals(emptySet<String>(), state.waitingToSync)
+  }
+
+  @Test
+  fun draftSavedDuringALoad_readsTheListingsAgainOnceAfterIt() {
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    pendingDrafts.value = listOf(myDraft)
+    val viewModel = draftViewModel()
+
+    pendingDrafts.value = emptyList()
+    assertEquals(1, repository.getMyListingsCalls)
+    val published = novel.copy(listingId = "draft", ownerUid = uid)
+    repository.myListings = myListings + published
+    gate.complete(Unit)
+
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(myListings + published, viewModel.uiState.value.listings)
+  }
+
+  @Test
+  fun draftAndDeleteSavedDuringALoad_thenAFailedReload_keepTheLoadedListings() {
+    val firstLoad = CompletableDeferred<Unit>()
+    repository.gate = firstLoad
+    pendingDrafts.value = listOf(myDraft)
+    pendingChanges.value = listOf(PendingListingChange("math", uid, isDeleted = true))
+    val viewModel = draftViewModel()
+
+    // Both saved while the first load waits, which read before: it has the deleted listing only.
+    pendingDrafts.value = emptyList()
+    pendingChanges.value = emptyList()
+    val reload = CompletableDeferred<Unit>()
+    repository.gate = reload
+    firstLoad.complete(Unit)
+    repository.failure = UnknownHostException()
+    reload.complete(Unit)
+
+    val state = viewModel.uiState.value
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(AppError.NETWORK, state.error)
+    // The draft as shown, then the listings the first load read, without the deleted one.
+    assertEquals(listOf(shownDraft, myListings[0]), state.listings)
+  }
+
+  @Test
+  fun savedDelete_staysHidden_whileTheReloadRuns() {
+    pendingChanges.value = listOf(PendingListingChange("math", uid, isDeleted = true))
+    val viewModel = draftViewModel()
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    // Saved by the sync, which then removes it from the queue.
+    repository.myListings = listOf(myListings[0])
+
+    pendingChanges.value = emptyList()
+
+    assertEquals(listOf(myListings[0]), viewModel.uiState.value.listings)
+    gate.complete(Unit)
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(listOf(myListings[0]), viewModel.uiState.value.listings)
+  }
+
+  @Test
+  fun publishedDraft_staysShownWithoutTheMark_whileTheReloadRuns() {
+    pendingDrafts.value = listOf(myDraft)
+    val viewModel = draftViewModel()
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    // Published by the sync, which then removes it from the queue.
+    val published = novel.copy(listingId = "draft", ownerUid = uid, description = "From server")
+    repository.myListings = myListings + published
+
+    pendingDrafts.value = emptyList()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf(shownDraft) + myListings, state.listings)
+    assertEquals(emptySet<String>(), state.waitingToSync)
+    assertEquals(emptySet<String>(), state.draftIds)
+    gate.complete(Unit)
+    assertEquals(myListings + published, viewModel.uiState.value.listings)
   }
 
   @Test
   fun keptEdit_isShownOnItsListing_withItsPause() {
-    val stored = (myListings[0] as ItemListing).copy(ownerUid = "lender", imagePaths = listOf("a"))
+    val stored = (myListings[0] as ItemListing).copy(ownerUid = uid, imagePaths = listOf("a"))
     repository.myListings = listOf(stored, myListings[1])
     val edit = stored.copy(title = "Cordless drill", ownerUid = null)
     pendingChanges.value =
-        listOf(PendingListingChange("drill", "lender", paused = true, edit = edit, base = stored))
+        listOf(PendingListingChange("drill", uid, paused = true, edit = edit, base = stored))
 
     val shown =
         ToolboxViewModel(repository, bookings, uid, syncLog, pendingChanges).uiState.value.listings
