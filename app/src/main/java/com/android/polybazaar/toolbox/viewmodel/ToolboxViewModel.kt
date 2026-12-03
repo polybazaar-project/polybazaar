@@ -115,9 +115,15 @@ class ToolboxViewModel(
 
   /**
    * Set when a draft or change left the queue during a load, which may have read before it was
-   * saved: that load's listings are then dropped for the reload that follows.
+   * saved: the listings are then read again once that load ends.
    */
   private var reloadAfterLoad = false
+
+  /**
+   * The drafts published and listings deleted while a load ran. That load may have read before they
+   * were saved, so it does not replace them: they stay as shown until the reload.
+   */
+  private var goneDuringLoad = emptySet<String>()
 
   /** The user's drafts and changes still waiting in the queue, as last collected. */
   private var drafts = emptyList<PendingListing>()
@@ -143,7 +149,10 @@ class ToolboxViewModel(
             _uiState.update { it.withPending() }
             // Saved or dropped: the listing as Firestore now has it replaces the one shown.
             if (published.isNotEmpty() || left.isNotEmpty()) {
-              if (_uiState.value.isLoading) reloadAfterLoad = true else loadListings()
+              if (_uiState.value.isLoading) {
+                reloadAfterLoad = true
+                goneDuringLoad += gone
+              } else loadListings()
             }
           }
     }
@@ -188,6 +197,7 @@ class ToolboxViewModel(
       }
       if (reloadAfterLoad) {
         reloadAfterLoad = false
+        goneDuringLoad = emptySet()
         loadListings()
       }
     }
@@ -195,15 +205,20 @@ class ToolboxViewModel(
 
   /**
    * Shows the [fetched] listings, recording when they loaded from the server. Listings read from
-   * the cache are dropped if they never loaded from the server on this device.
+   * the cache are dropped if they never loaded from the server on this device. A draft published or
+   * a listing deleted during the load stays as shown: the load may have read before it was saved.
    */
   private fun showLoaded(fetched: Fetched<List<Listing>>) {
     val lastSyncedAt: Instant? =
         if (fetched.isFromCache) syncLog.lastSyncedAt(uid)
         else now().also { syncLog.recordSync(uid, it) }
     val neverSynced = lastSyncedAt == null
-    // Read maybe before a draft or delete was saved: the reload that follows replaces it.
-    if (!reloadAfterLoad) loadedListings = if (neverSynced) emptyList() else fetched.value
+    val loaded = if (neverSynced) emptyList() else fetched.value
+    // Kept even if the reload that follows fails: only the listings it may have read too early are
+    // left as shown. Those still loaded are the published drafts, a deleted listing being gone.
+    loadedListings =
+        loadedListings.filter { it.listingId in goneDuringLoad } +
+            loaded.filter { it.listingId !in goneDuringLoad }
     _uiState.update {
       it.copy(
               lastSyncedAt = lastSyncedAt,

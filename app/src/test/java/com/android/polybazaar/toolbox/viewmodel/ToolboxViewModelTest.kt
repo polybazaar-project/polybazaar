@@ -496,6 +496,30 @@ class ToolboxViewModelTest {
   }
 
   @Test
+  fun draftAndDeleteSavedDuringALoad_thenAFailedReload_keepTheLoadedListings() {
+    val firstLoad = CompletableDeferred<Unit>()
+    repository.gate = firstLoad
+    pendingDrafts.value = listOf(myDraft)
+    pendingChanges.value = listOf(PendingListingChange("math", uid, isDeleted = true))
+    val viewModel = draftViewModel()
+
+    // Both saved while the first load waits, which read before: it has the deleted listing only.
+    pendingDrafts.value = emptyList()
+    pendingChanges.value = emptyList()
+    val reload = CompletableDeferred<Unit>()
+    repository.gate = reload
+    firstLoad.complete(Unit)
+    repository.failure = UnknownHostException()
+    reload.complete(Unit)
+
+    val state = viewModel.uiState.value
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(AppError.NETWORK, state.error)
+    // The draft as shown, then the listings the first load read, without the deleted one.
+    assertEquals(listOf(shownDraft, myListings[0]), state.listings)
+  }
+
+  @Test
   fun savedDelete_staysHidden_whileTheReloadRuns() {
     pendingChanges.value = listOf(PendingListingChange("math", uid, isDeleted = true))
     val viewModel = draftViewModel()
