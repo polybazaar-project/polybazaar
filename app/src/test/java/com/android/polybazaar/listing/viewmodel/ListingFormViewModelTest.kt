@@ -538,6 +538,61 @@ class ListingFormViewModelTest {
   }
 
   @Test
+  fun create_failureStaysUnseenUntilAcknowledged_andTheNextSaveClearsIt() = runTest {
+    repository.failure = UnknownHostException("offline")
+    fillForm()
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.isSaveErrorUnseen)
+    viewModel.acknowledgeSaveError()
+
+    // Told, but still shown on the form.
+    assertFalse(viewModel.uiState.value.isSaveErrorUnseen)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.saveError)
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.isSaveErrorUnseen)
+    repository.failure = null
+    repository.result = listing
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.isSaveErrorUnseen)
+    assertNull(viewModel.uiState.value.saveError)
+  }
+
+  @Test
+  fun discard_whileSaving_stopsTheSaveAndEmptiesTheForm() = runTest {
+    val gate = CompletableDeferred<Listing>()
+    repository.pendingResult = gate
+    fillForm()
+    viewModel.addPhotos(uris(1))
+    viewModel.save()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.discard()
+    gate.complete(listing)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.savedListing)
+    assertFalse(state.isSaving)
+    assertEquals("", state.title)
+    assertTrue(state.photos.isEmpty())
+    assertEquals(emptyList<Uri>(), photoStorage.keptOnCleanup.last())
+    assertEquals("", newForm(null).uiState.value.title)
+  }
+
+  @Test
+  fun discard_ofAnEditForm_fails() {
+    val editForm = newForm("listing-1")
+
+    val failure = runCatching { editForm.discard() }.exceptionOrNull()
+
+    assertTrue(failure is IllegalStateException)
+  }
+
+  @Test
   fun create_retryAfterFailureClearsErrorAndExposesNewListing() = runTest {
     repository.failure = IllegalStateException("Storage unavailable")
     fillForm()

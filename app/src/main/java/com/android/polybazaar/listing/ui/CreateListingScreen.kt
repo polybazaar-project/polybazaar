@@ -215,15 +215,16 @@ fun CreateListingScreen(
   // one: a field that lags behind its input can jump its cursor or drop characters.
   val uiState by listingViewModel.uiState.collectAsState(context = Dispatchers.Main.immediate)
   val actions = remember(listingViewModel) { listingFormActions(listingViewModel) }
+  // Each reads the ViewModel again: whoever else watches it may have handled the outcome already.
   LaunchedEffect(uiState.savedListing) {
-    uiState.savedListing?.let { createdListing ->
+    listingViewModel.uiState.value.savedListing?.let { createdListing ->
       onListingCreated(createdListing)
       // Handled, so recreating the screen (on rotation, say) must not handle it again.
       listingViewModel.clearSavedListing()
     }
   }
   LaunchedEffect(uiState.isQueued) {
-    if (uiState.isQueued) {
+    if (listingViewModel.uiState.value.isQueued) {
       onListingQueued()
       listingViewModel.clearQueued()
     }

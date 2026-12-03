@@ -83,6 +83,8 @@ import kotlinx.coroutines.launch
  * @property isEditQueued whether the edited listing has an edit made offline and not saved yet,
  *   which the form then shows instead of the listing as stored.
  * @property saveError why the last save failed, or null.
+ * @property isSaveErrorUnseen true once a save fails, until the app has told the user, see
+ *   [acknowledgeSaveError]: they may have left the create form while it was saving.
  * @property isOnline whether the device is online, which choosing a location on the map needs.
  *   Followed live, never saved with the form.
  */
@@ -113,6 +115,7 @@ data class ListingFormUiState(
     val isEditQueued: Boolean = false,
     val isSaving: Boolean = false,
     val saveError: AppError? = null,
+    val isSaveErrorUnseen: Boolean = false,
     val isOnline: Boolean = true,
 ) {
   /** Whether this form edits a saved listing rather than creating one. */
@@ -263,6 +266,9 @@ class ListingFormViewModel(
 
   /** The running request for the name of the picked point's town, see [setLocationPoint]. */
   private var geocodeJob: Job? = null
+
+  /** The running save, see [save]. */
+  private var saveJob: Job? = null
 
   /** The photo the camera app is taking, until it closes. */
   private var pendingPhoto: Uri?
@@ -554,9 +560,15 @@ class ListingFormViewModel(
     retakeIndex = null
 
     updateState {
-      it.copy(savedListing = null, isQueued = false, isSaving = true, saveError = null)
+      it.copy(
+          savedListing = null,
+          isQueued = false,
+          isSaving = true,
+          saveError = null,
+          isSaveErrorUnseen = false,
+      )
     }
-    viewModelScope.launch {
+    saveJob = viewModelScope.launch {
       try {
         // Also online while a change to the edited listing is still queued: written now, the sync
         // could save that change after this edit and undo it. Queued, both are saved in order.
@@ -580,7 +592,9 @@ class ListingFormViewModel(
           updateState { it.copy(isSaving = false) }
           throw exception
         }
-        updateState { it.copy(isSaving = false, saveError = exception.toAppError()) }
+        updateState {
+          it.copy(isSaving = false, saveError = exception.toAppError(), isSaveErrorUnseen = true)
+        }
       }
     }
   }
@@ -598,6 +612,24 @@ class ListingFormViewModel(
   fun clearSavedListing() = updateState { it.copy(savedListing = null) }
 
   fun clearQueued() = updateState { it.copy(isQueued = false) }
+
+  /** Records that the user has been told about [ListingFormUiState.saveError]. */
+  fun acknowledgeSaveError() = updateState { it.copy(isSaveErrorUnseen = false) }
+
+  /**
+   * Stops a running save and empties the create form, deleting its camera photos, for example when
+   * its user signs out: the next user must neither inherit the form nor hear how the save ended. A
+   * write Firestore has already queued may still reach the server.
+   */
+  fun discard() {
+    // Emptied, an edit form would turn into a create form.
+    check(listingId == null) { "Only a create form is discarded" }
+    listOfNotNull(saveJob, locateJob, geocodeJob).forEach(Job::cancel)
+    pendingPhoto = null
+    retakeIndex = null
+    photoStorage.deleteAllExcept(emptyList())
+    updateState { ListingFormUiState(today = today(), isOnline = it.isOnline) }
+  }
 
   /** Keeps [listing] on the device for the sync: a new one as a draft, an edit to save later. */
   private suspend fun keepForSync(state: ListingFormUiState, listing: Listing) {
