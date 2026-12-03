@@ -583,6 +583,15 @@ class ListingFormViewModelTest {
   }
 
   @Test
+  fun discard_ofAnEditForm_fails() {
+    val editForm = newForm("listing-1")
+
+    val failure = runCatching { editForm.discard() }.exceptionOrNull()
+
+    assertTrue(failure is IllegalStateException)
+  }
+
+  @Test
   fun create_retryAfterFailureClearsErrorAndExposesNewListing() = runTest {
     repository.failure = IllegalStateException("Storage unavailable")
     fillForm()

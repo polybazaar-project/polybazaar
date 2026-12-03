@@ -604,9 +604,7 @@ class ListingFormViewModel(
   fun discard() {
     // Emptied, an edit form would turn into a create form.
     check(listingId == null) { "Only a create form is discarded" }
-    saveJob?.cancel()
-    locateJob?.cancel()
-    geocodeJob?.cancel()
+    listOfNotNull(saveJob, locateJob, geocodeJob).forEach(Job::cancel)
     pendingPhoto = null
     retakeIndex = null
     photoStorage.deleteAllExcept(emptyList())
