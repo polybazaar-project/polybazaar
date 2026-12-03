@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
+import com.android.polybazaar.connectivity.model.Fetched
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.Listing
@@ -172,22 +173,7 @@ class ToolboxViewModel(
       try {
         listingRepository
             .getMyListings()
-            .onSuccess { fetched ->
-              val lastSyncedAt =
-                  if (fetched.isFromCache) syncLog.lastSyncedAt(uid)
-                  else now().also { syncLog.recordSync(uid, it) }
-              val neverSynced = lastSyncedAt == null
-              // Read maybe before a draft or delete was saved: the reload that follows replaces it.
-              if (!reloadAfterLoad) loadedListings = if (neverSynced) emptyList() else fetched.value
-              _uiState.update {
-                it.copy(
-                        lastSyncedAt = lastSyncedAt,
-                        isFromCache = fetched.isFromCache,
-                        neverSynced = neverSynced,
-                    )
-                    .withPending()
-              }
-            }
+            .onSuccess { showLoaded(it) }
             .onFailure { exception ->
               // Cancellation means the Toolbox was closed: it is not an error to show.
               if (exception is CancellationException) throw exception
@@ -203,6 +189,27 @@ class ToolboxViewModel(
         reloadAfterLoad = false
         loadListings()
       }
+    }
+  }
+
+  /**
+   * Shows the [fetched] listings, recording when they loaded from the server. Listings read from
+   * the cache are dropped if they never loaded from the server on this device.
+   */
+  private fun showLoaded(fetched: Fetched<List<Listing>>) {
+    val lastSyncedAt =
+        if (fetched.isFromCache) syncLog.lastSyncedAt(uid)
+        else now().also { syncLog.recordSync(uid, it) }
+    val neverSynced = lastSyncedAt == null
+    // Read maybe before a draft or delete was saved: the reload that follows replaces it.
+    if (!reloadAfterLoad) loadedListings = if (neverSynced) emptyList() else fetched.value
+    _uiState.update {
+      it.copy(
+              lastSyncedAt = lastSyncedAt,
+              isFromCache = fetched.isFromCache,
+              neverSynced = neverSynced,
+          )
+          .withPending()
     }
   }
 
