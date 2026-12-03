@@ -530,6 +530,7 @@
     <string name="booking_confirm_handover">Confirm handover</string>
     <string name="booking_notify_return">Notify return</string>
     <string name="booking_confirm_return">Confirm return</string>
+    <string name="booking_report_damage">Report damage</string>
     <string name="booking_handover_lender_help">Tell the renter when you hand over the item.</string>
     <string name="booking_handover_renter_wait_help">The lender will notify you when they hand over the item.</string>
     <string name="booking_handover_lender_wait_help">The renter needs to confirm the handover.</string>
