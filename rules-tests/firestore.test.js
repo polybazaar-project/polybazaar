@@ -1683,6 +1683,12 @@ describe("reviews", () => {
       await assertFails(submit(verified(ALICE), ALICE, BOB));
     });
 
+    test("a past day stored after a future one doesn't open the review early", async () => {
+      // A modified client can book a past day the listing still offers after days[0] (#346).
+      await unreturnedBooking(0, { days: [today() + 14, today() - 30] });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
     test("the renter still cannot review themselves or a stranger", async () => {
       await unreturnedBooking(7);
       const db = verified(ALICE);

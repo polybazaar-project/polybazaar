@@ -267,11 +267,18 @@ service cloud.firestore {
       // declined booking never qualifies, and the lender still needs the return confirmation. The
       // days are epoch days, stored earliest first, so the last one is the end of the booking; the
       // server's day is the UTC day, the app's "today" for this rule.
+      // The first day is checked too: creating a booking checks only days[0] against server time,
+      // not the order, so a modified client could put a past day the listing still offers last
+      // (#346) and review before the booking starts. Rules can't loop over the days, so a later day
+      // hidden in the middle is the same accepted limit as #346. Sorted days, as the app stores
+      // them, are not affected; the app's max() is never more lenient than this.
       function isReturnOverdueForRenter(data, booking) {
+        let today = request.time.toMillis() / 86400000;
         return data.authorUid == booking.renterUid
             && booking.status == 'CONFIRMED'
             && booking.get('lenderReturnConfirmed', false) == false
-            && request.time.toMillis() / 86400000 >= booking.days[booking.days.size() - 1] + 7;
+            && today >= booking.days[0] + 7
+            && today >= booking.days[booking.days.size() - 1] + 7;
       }
 
       // Call after validReview has checked bookingId, so this get names a booking that exists.
