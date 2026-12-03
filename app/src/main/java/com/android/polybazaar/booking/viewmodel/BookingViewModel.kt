@@ -295,6 +295,9 @@ class BookingViewModel(
           ConfirmationAction.CONFIRM_HANDOVER -> bookingRepository.confirmHandover(id, ::failed)
           ConfirmationAction.NOTIFY_RETURN -> bookingRepository.notifyReturn(id, ::failed)
           ConfirmationAction.CONFIRM_RETURN -> bookingRepository.confirmReturn(id, ::failed)
+          // Needs the lender's note, so the damage report has its own entry point (#542).
+          ConfirmationAction.REPORT_DAMAGE ->
+              throw IllegalArgumentException("A damage report is sent with its note")
         }
       } catch (exception: Exception) {
         if (exception is CancellationException) throw exception
