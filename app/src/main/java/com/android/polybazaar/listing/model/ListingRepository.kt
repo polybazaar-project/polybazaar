@@ -82,8 +82,12 @@ interface ListingRepository {
    *
    * [Listing.imagePaths] are the stored photos to keep, [Listing.images] the new photos to upload.
    * Stored photos left out are deleted once the changes are saved. The type cannot change.
+   *
+   * [base] is the listing as the edit form loaded it, or null. Days the server started offering
+   * since then, for example given back by a cancelled booking (#399), stay offered: the form never
+   * showed them, so leaving them out is no choice to stop offering them.
    */
-  suspend fun updateListing(listing: Listing): Listing
+  suspend fun updateListing(listing: Listing, base: Listing? = null): Listing
 
   /**
    * Saves [edit], made offline from [base], like [updateListing], once the server confirms the

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
 import androidx.annotation.StringRes
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,13 +36,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRules
 import com.android.polybazaar.auth.viewmodel.ResetPasswordError
 import com.android.polybazaar.auth.viewmodel.ResetPasswordUiState
 import com.android.polybazaar.auth.viewmodel.ResetPasswordViewModel
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appIntro
 
 object ResetPasswordScreenTags {
   const val SCREEN = "reset_password_screen"
@@ -104,7 +109,7 @@ fun ResetPasswordContent(uiState: ResetPasswordUiState, actions: ResetPasswordAc
   BoxWithConstraints(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(ResetPasswordScreenTags.SCREEN)
   ) {
@@ -128,8 +133,8 @@ fun ResetPasswordContent(uiState: ResetPasswordUiState, actions: ResetPasswordAc
       AuthCard {
         Text(
             text = stringResource(R.string.reset_password_heading),
-            color = AuthColors.TextPrimary,
-            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(appIntro),
             fontWeight = FontWeight.SemiBold,
         )
         GuidanceText(stringResource(R.string.reset_password_guidance))
@@ -163,8 +168,8 @@ fun ResetPasswordContent(uiState: ResetPasswordUiState, actions: ResetPasswordAc
         errorText?.let {
           Text(
               text = it,
-              color = AuthColors.Danger,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.error,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               modifier = Modifier.testTag(ResetPasswordScreenTags.ERROR_MESSAGE),
           )
         }
@@ -224,7 +229,12 @@ private fun PasswordField(
 /** Small grey explanatory text, used for the guidance and the password rules. */
 @Composable
 private fun GuidanceText(text: String) {
-  Text(text = text, color = AuthColors.TextSecondary, fontSize = 12.sp, lineHeight = 1.4.em)
+  Text(
+      text = text,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+      lineHeight = 1.4.em,
+  )
 }
 
 /**
@@ -243,5 +253,7 @@ internal fun resetPasswordErrorText(error: ResetPasswordError): Int =
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
 @Composable
 private fun ResetPasswordContentPreview() {
-  ResetPasswordContent(uiState = ResetPasswordUiState(), actions = ResetPasswordActions())
+  PolyBazaarTheme {
+    ResetPasswordContent(uiState = ResetPasswordUiState(), actions = ResetPasswordActions())
+  }
 }

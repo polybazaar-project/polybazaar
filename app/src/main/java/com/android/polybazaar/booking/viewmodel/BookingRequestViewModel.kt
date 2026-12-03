@@ -91,6 +91,8 @@ data class BookingRequestUiState(
           renterUid = renterUid,
           lenderUid = lenderUid,
           days = selection,
+          // What the request screen shows the renter they agree to; services have none (#32).
+          agreedCompensation = (listing as? ItemListing)?.refundValue,
       )
     }
 }

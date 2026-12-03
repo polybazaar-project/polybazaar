@@ -90,20 +90,22 @@ class FirebaseListingRepository(
     }
   }
 
-  override suspend fun updateListing(listing: Listing): Listing {
+  override suspend fun updateListing(listing: Listing, base: Listing?): Listing {
     val ownerUid = auth.currentUser?.uid ?: throw unauthenticated()
     val listingId =
         listing.listingId ?: throw IllegalArgumentException("Only a saved listing can be updated")
     ListingRules.errorFor(listing)?.let { throw IllegalArgumentException(it) }
     val document = firestore.collection(LISTINGS_COLLECTION).document(listingId)
 
-    return update(listing, ownerUid, document, document.get().await())
+    return update(listing, ownerUid, document, document.get().await(), base = base)
   }
 
   /**
    * Saves [listing] over [document], whose stored version is [stored]. With [expected], the write
    * is made only if the listing, as written, is still [expected] at that moment: checked and
-   * written in one transaction, so a change made elsewhere meanwhile is never overwritten.
+   * written in one transaction, so a change made elsewhere meanwhile is never overwritten. With
+   * [base], the days offered on [stored] but not on [base] stay offered, see
+   * [ListingRepository.updateListing].
    */
   private suspend fun update(
       listing: Listing,
@@ -111,6 +113,7 @@ class FirebaseListingRepository(
       document: DocumentReference,
       stored: DocumentSnapshot,
       expected: Map<String, Any>? = null,
+      base: Listing? = null,
   ): Listing {
     val listingId = document.id
     // The stored version says which photos exist, rather than trusting the caller. Checked here
@@ -126,6 +129,12 @@ class FirebaseListingRepository(
     val storedPaths = stored.imagePaths()
     // Only for the listing returned: the edit does not write it, see toFirestoreEdit.
     val storedPaused = stored.get(PAUSED) as? Boolean ?: false
+    // Booked days are never offered again (#399): a form opened before an accept still holds them,
+    // and the rules would refuse the whole edit. The edit does not write the booked days either.
+    val storedBooked = stored.bookedDates()
+    val offeredSince = base?.let { stored.availableDates() - it.availableDates }.orEmpty()
+    val edited =
+        listing.withDates(listing.availableDates + offeredSince - storedBooked, storedBooked)
     val keptPaths = listing.imagePaths
     require(storedPaths.containsAll(keptPaths) && keptPaths.distinct() == keptPaths) {
       "Only the listing's own photos can be kept, each once"
@@ -146,7 +155,7 @@ class FirebaseListingRepository(
         uploadThenSave(listing.images, newPaths, keepOnFailure = removedSlots.toSet()) {
           // update(), not set(): a listing deleted meanwhile is not recreated, and a pause made
           // meanwhile on another device is not overwritten.
-          val fields = listing.toFirestoreEdit(ownerUid, imagePaths)
+          val fields = edited.toFirestoreEdit(ownerUid, imagePaths)
           if (expected == null) {
             document.update(fields).await()
           } else {
@@ -163,7 +172,7 @@ class FirebaseListingRepository(
                     .await()
             if (!written) throw AppException(AppError.CHANGED_ELSEWHERE)
           }
-          listing.saved(listingId, imagePaths, ownerUid, storedPaused)
+          edited.saved(listingId, imagePaths, ownerUid, storedPaused)
         }
     // Only once the listing no longer points to them; a photo left behind is only wasted space.
     deleteImagesQuietly(storedPaths - imagePaths.toSet())
@@ -442,8 +451,13 @@ class FirebaseListingRepository(
    * broken document, but they cannot check each entry of a list, so a wrong one is expected and
    * must not hide the listing from everyone.
    */
-  private fun DocumentSnapshot.availableDates(): Set<LocalDate> =
-      (get(AVAILABLE_DATES) as? List<*>)
+  private fun DocumentSnapshot.availableDates(): Set<LocalDate> = epochDays(AVAILABLE_DATES)
+
+  /** The stored booked days (#399), read like [availableDates]. Absent on older listings. */
+  private fun DocumentSnapshot.bookedDates(): Set<LocalDate> = epochDays(BOOKED_DATES)
+
+  private fun DocumentSnapshot.epochDays(field: String): Set<LocalDate> =
+      (get(field) as? List<*>)
           .orEmpty()
           .filter { it is Long || it is Int }
           .mapNotNull { runCatching { LocalDate.ofEpochDay((it as Number).toLong()) }.getOrNull() }
@@ -498,6 +512,7 @@ class FirebaseListingRepository(
         return null
     val imagePaths = imagePaths()
     val availableDates = availableDates()
+    val bookedDates = bookedDates()
     val location = location()
 
     return when (get("type")) {
@@ -513,6 +528,7 @@ class FirebaseListingRepository(
               isPaused = paused,
               availableDates = availableDates,
               location = location,
+              bookedDates = bookedDates,
           )
       ListingType.ITEM.name -> {
         val refundValue = (get("refundValue") as? Number)?.toDouble() ?: return null
@@ -538,6 +554,7 @@ class FirebaseListingRepository(
             isPaused = paused,
             availableDates = availableDates,
             location = location,
+            bookedDates = bookedDates,
         )
       }
       else -> null
@@ -548,6 +565,7 @@ class FirebaseListingRepository(
     const val LISTINGS_COLLECTION = "listings"
     const val PAUSED = "paused"
     const val AVAILABLE_DATES = "availableDates"
+    const val BOOKED_DATES = "bookedDates"
     const val LOCATION = "location"
     const val LATITUDE = "latitude"
     const val LONGITUDE = "longitude"

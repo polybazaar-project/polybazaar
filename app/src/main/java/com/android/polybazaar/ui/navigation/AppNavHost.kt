@@ -3,20 +3,27 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 // Co-authored-by: Copilot (Auto)
+// Co-authored-by: Copilot (GPT-6 Luna)
 package com.android.polybazaar.ui.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -30,10 +37,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,6 +56,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -112,16 +124,21 @@ import com.android.polybazaar.profile.ui.ProfileContent
 import com.android.polybazaar.profile.viewmodel.EditProfileViewModel
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
 import com.android.polybazaar.profile.viewmodel.ProfileViewModel
+import com.android.polybazaar.review.model.ReviewRepository
+import com.android.polybazaar.review.ui.WriteReviewScreen
+import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
+import com.android.polybazaar.ui.theme.offlineBanner
 import kotlinx.coroutines.launch
 
 object AppNavHostTags {
   const val LOADING = "app_nav_loading"
   const val SESSION_ERROR = "app_nav_session_error"
   const val SESSION_RETRY = "app_nav_session_retry"
+  const val OFFLINE_BANNER = "app_nav_offline_banner"
 }
 
 /**
@@ -139,6 +156,7 @@ object AppNavHostTags {
  * @param chatRepository gives the Conversations screen the signed-in user's conversations.
  * @param bookingRepository sends the booking requests made from a listing's "Choose dates", and
  *   gives a listing's owner the requests on it to accept.
+ * @param reviewRepository sends the renter's review of a completed booking's lender.
  * @param listingsMap draws the Map tab's map: the Google map, or a stand-in in tests, where Google
  *   Maps can't run.
  * @param photoStorage keeps the photos of the listing being created.
@@ -148,8 +166,9 @@ object AppNavHostTags {
  *   renter, and to open the listing form's map picker where the lender is.
  * @param placeNameRepository suggests the neighbourhood and town as the name of a listing location
  *   off campus.
- * @param connectivityRepository tells the listing forms and the conversations whether the device is
- *   online, and the photo sender when to send.
+ * @param connectivityRepository tells the listing forms and conversations whether the device is
+ *   online, the listing detail when to queue changes, the photo sender when to send, and shows or
+ *   hides the offline banner on every screen.
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
  * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
@@ -164,6 +183,7 @@ fun AppNavHost(
     editPhotoStorage: PhotoStorage,
     chatRepository: ChatRepository,
     bookingRepository: BookingRepository,
+    reviewRepository: ReviewRepository,
     locationRepository: LocationRepository,
     placeNameRepository: PlaceNameRepository,
     connectivityRepository: ConnectivityRepository,
@@ -174,6 +194,7 @@ fun AppNavHost(
     listingsMap: MapSlot = GoogleListingsMap,
 ) {
   val uiState by authViewModel.uiState.collectAsState()
+  val isOnline by connectivityRepository.isOnline.collectAsState()
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
@@ -224,6 +245,7 @@ fun AppNavHost(
       containerColor = AuthColors.Background,
       // The cutout too, for the screens that do not pad for it themselves: Browse and Map.
       contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+      topBar = { if (!isOnline) OfflineBanner() },
       bottomBar = {
         if (showsBottomBar(currentRoute)) {
           AppBottomBar(currentRoute = currentRoute, onTabSelected = navController::navigateToTab)
@@ -513,17 +535,53 @@ fun AppNavHost(
               onBack = dropUnlessResumed { navController.popBackStack() },
           )
         }
-        composable(Routes.RENTER_BOOKINGS) {
+        composable(Routes.RENTER_BOOKINGS) { entry ->
           val bookingViewModel: BookingViewModel =
               viewModel(
                   key = "renter_bookings",
                   factory =
                       viewModelFactory {
-                        initializer { BookingViewModel(bookingRepository, listingRepository) }
+                        initializer {
+                          BookingViewModel(
+                              bookingRepository,
+                              listingRepository,
+                              reviewRepository = reviewRepository,
+                          )
+                        }
                       },
               )
           RenterBookingsScreen(
               viewModel = bookingViewModel,
+              onBack = dropUnlessResumed { navController.popBackStack() },
+              onRateLender = { bookingId -> navController.openReview(from = entry, bookingId) },
+          )
+        }
+        composable(
+            route = Routes.WRITE_REVIEW,
+            arguments = listOf(navArgument(Routes.BOOKING_ID) { type = NavType.StringType }),
+        ) { entry ->
+          val bookingId = entry.arguments?.getString(Routes.BOOKING_ID) ?: return@composable
+          val reviewViewModel: WriteReviewViewModel =
+              viewModel(
+                  key = bookingId,
+                  factory =
+                      viewModelFactory {
+                        initializer {
+                          WriteReviewViewModel(
+                              bookingId = bookingId,
+                              reviewRepository = reviewRepository,
+                              bookingRepository = bookingRepository,
+                              authRepository = authRepository,
+                              profileRepository = profileRepository,
+                              listingRepository = listingRepository,
+                          )
+                        }
+                      },
+              )
+          // Opened from "My bookings", so the renter always reviews the lender here.
+          WriteReviewScreen(
+              viewModel = reviewViewModel,
+              reviewingLender = true,
               onBack = dropUnlessResumed { navController.popBackStack() },
           )
         }
@@ -815,6 +873,35 @@ fun AppNavHost(
   }
 }
 
+@Composable
+private fun OfflineBanner() {
+  Column(
+      modifier =
+          Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+  ) {
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 40.dp)
+                .background(MaterialTheme.colorScheme.offlineBanner)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                .testTag(AppNavHostTags.OFFLINE_BANNER),
+        contentAlignment = Alignment.Center,
+    ) {
+      Text(
+          text = stringResource(R.string.offline_banner),
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+          style =
+              MaterialTheme.typography.bodySmall.copy(
+                  color = Color.White,
+                  fontWeight = FontWeight.SemiBold,
+              ),
+          textAlign = TextAlign.Center,
+      )
+    }
+  }
+}
+
 private val signedInRoutes =
     setOf(
         Routes.VERIFY_EMAIL,
@@ -856,6 +943,17 @@ private fun NavHostController.openConversation(listingId: String, renterUid: Str
   val route = Routes.conversation(listingId, renterUid)
   // A route with its arguments filled in only matches the entry with those same arguments.
   if (!popBackStack(route, inclusive = false)) navigate(route) { launchSingleTop = true }
+}
+
+/**
+ * Opens the review of the booking [bookingId] from the list [from], only while that list is resumed
+ * (like `dropUnlessResumed`, which takes no argument): a second tap while the list leaves opens no
+ * second review screen.
+ */
+private fun NavHostController.openReview(from: NavBackStackEntry, bookingId: String) {
+  if (from.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+    navigate(Routes.writeReview(bookingId)) { launchSingleTop = true }
+  }
 }
 
 private fun NavHostController.navigateToTab(route: String) {

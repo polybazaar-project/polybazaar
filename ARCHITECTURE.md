@@ -1,4 +1,5 @@
 <!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
+<!-- Co-authored-by: Copilot (GPT-6 Luna) -->
 # Architecture
 
 How PolyBazaar is put together, for teammates and agents starting a task. It names types and paths to search for rather than linking files, and keeps to what changes rarely. Update it in the same PR as a change that makes it wrong; `ArchitectureDocTest` fails when a package or a Firestore collection is missing, or when a class or constant named alone in backticks is no longer in the code. Other names, such as `ListingRepository.newListingId`, and the diagram are checked only in review.
@@ -85,7 +86,7 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 - **`map/`**: the Map tab. `MapViewModel` shows listings around the user's approximate location (`LocationRepository`, `FusedLocationRepository`) or a `Campus`. `PlaceNameRepository` (`GoogleGeocodingRepository`) suggests a town name for a listing located off campus. `AppNavHost` takes the map as a `MapSlot`, so tests can pass a stand-in where Google Maps can't run.
 - **`chat/`**: the inbox and conversations, with photo messages. `ChatRepository` (`FirebaseChatRepository`). A conversation is per listing and renter, with the id `conversationId(listingId, renterUid)`. `ChatRules` validates messages. `PhotoOutbox` (`FilePhotoOutbox`) keeps photos sent offline. ViewModels: `InboxViewModel`, `ConversationViewModel`, `PhotoOutboxSenderViewModel`. `photoUploadScope` runs uploads for as long as the process lives.
 - **`booking/`**: requesting days, the renter's bookings, and the requests an owner received. `BookingRepository` (`FirebaseBookingRepository`). `DateSelection.kt` holds the pure calendar logic. `ConfirmationJournal` (`SharedPreferencesConfirmationJournal`) records handover and return confirmations. ViewModels: `BookingRequestViewModel`, `BookingViewModel`, `ReceivedRequestsViewModel`.
-- **`review/`**: the reviews the two parties of a completed booking leave about each other. `Review` is one rating and comment, and `ReviewRules` holds the rating and comment limits, who may review a booking (`canReview`: a party, once the lender confirmed the return), and when a review shows (`isVisible`: once the other party reviewed back, or after `VISIBLE_AFTER`).
+- **`review/`**: the reviews the two parties of a completed booking leave about each other. `Review` is one rating and comment, and `ReviewRules` holds the rating and comment limits, who may review a booking (`canReview`: a party, once the lender confirmed the return), and when a review shows (`isVisible`: once the other party reviewed back, or after `VISIBLE_AFTER`). `ReviewRepository` (`FirebaseReviewRepository`) stores them. ViewModel: `WriteReviewViewModel` (either party reviews the other).
 - **`profile/`**: the Profile tab, editing it, and other users' profiles (`LenderProfileScreen`). `ProfileRepository` (`FirebaseProfileRepository`), `ProfileRules`. ViewModels: `ProfileViewModel`, `EditProfileViewModel`, `LenderProfileViewModel`.
 - **`toolbox/`**: the owner's own listings on the Profile tab, each with a `ToolboxListingStatus` derived from its bookings. `ToolboxViewModel` also shows a pause or resume still waiting in `PendingListingQueue`. `ToolboxSyncLog` (`SharedPreferencesToolboxSyncLog`) records when each user's Toolbox last loaded from the server.
 - **`settings/`**: the settings screen, opened from the profile, where the user signs out.
@@ -150,7 +151,7 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 - **Booking confirmations:** `ConfirmationJournal` records each handover or return confirmation until the server has it, so one made offline is recovered after the app closes, or reported as `CONFIRMATION_NOT_SAVED`.
 - **Toolbox:** `ListingRepository.getMyListings` says whether the listings came from the cache. `ToolboxSyncLog` records when the Toolbox last loaded from the server, per user. Offline the Toolbox shows that time, and asks to connect once when it never loaded, since the cache may then hold only some listings.
 - **Signed-in user:** `ViewerCache` reads the user once per screen, because every `AuthRepository.getCurrentUser` call also writes the profile document. A user whose session check fails offline stays signed in.
-- **Connectivity:** `ConnectivityRepository.isOnline` decides when the listing form saves a draft and the listing detail queues a change, and starts the background senders.
+- **Connectivity:** `ConnectivityRepository.isOnline` decides when the listing form saves a draft and the listing detail queues a change, and starts the background senders. `AppNavHost` shows the offline banner on every screen while `isOnline` is false.
 
 ## Errors
 
