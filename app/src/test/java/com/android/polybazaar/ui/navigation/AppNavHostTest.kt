@@ -129,6 +129,7 @@ import com.android.polybazaar.notification.model.OpenConversation
 import com.android.polybazaar.notification.model.PushNotification
 import com.android.polybazaar.notification.model.PushNotifier
 import com.android.polybazaar.notification.ui.NotificationPermissionTags
+import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.LenderProfileScreenTags
@@ -241,6 +242,7 @@ class AppNavHostTest {
             connectivityRepository = connectivity,
             photoOutbox = photoOutbox,
             pendingListingQueue = pendingQueue,
+            profilePhotoCache = FakeProfilePhotoCache(),
             toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
@@ -294,6 +296,7 @@ class AppNavHostTest {
             connectivityRepository = FakeConnectivityRepository(),
             photoOutbox = FakePhotoOutbox(),
             pendingListingQueue = FakePendingListingQueue(),
+            profilePhotoCache = FakeProfilePhotoCache(),
             toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
@@ -1025,6 +1028,7 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          profilePhotoCache = FakeProfilePhotoCache(),
           toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
@@ -2217,6 +2221,7 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          profilePhotoCache = FakeProfilePhotoCache(),
           toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
@@ -2302,6 +2307,7 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          profilePhotoCache = FakeProfilePhotoCache(),
           toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
