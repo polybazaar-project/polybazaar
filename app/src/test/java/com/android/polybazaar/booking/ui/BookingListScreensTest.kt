@@ -997,6 +997,18 @@ class BookingListScreensTest {
   }
 
   @Test
+  fun renterBookingWithAWritePending_hidesRateLenderUntilItIsSettled() {
+    var state by
+        mutableStateOf(notReviewed(completedBooking("a")).copy(pendingBookingIds = setOf("a")))
+    composeTestRule.setContent { Bookings(state, asLender = false) }
+    // The same rule as the lender's: the renter's own write on it may still be refused.
+    rateLenderButtons().assertCountEquals(0)
+
+    composeTestRule.runOnIdle { state = notReviewed(completedBooking("a")) }
+    rateLenderButtons().assertCountEquals(1)
+  }
+
+  @Test
   fun lenderBookingsNotCompleted_offerNeitherRateRenterNorReviewSent() {
     val confirmed = booking("confirmed", BookingStatus.CONFIRMED)
     val handover = confirmed.copy(id = "handover", handoverNotified = true)
