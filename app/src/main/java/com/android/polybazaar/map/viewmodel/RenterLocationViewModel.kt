@@ -45,12 +45,17 @@ sealed interface MapCentre {
       MapCentre
 }
 
-/** The point distances are measured from: the renter's location or their campus, else null. */
+/**
+ * The point distances are measured from: the renter's location or their campus, else null. While
+ * the renter picks another campus it stays the current one, so Browse keeps its distances and order
+ * behind the chooser.
+ */
 val MapCentre.origin: Coordinates?
   get() =
       when (this) {
         is MapCentre.Located -> coordinates
         is MapCentre.OnCampus -> campus.centre
+        is MapCentre.NeedsChoice -> current?.centre
         else -> null
       }
 

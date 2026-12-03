@@ -36,6 +36,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthColors
@@ -52,6 +53,7 @@ import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.ui.MapLocationTags
+import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import com.android.polybazaar.testing.hasClickLabel
 import java.io.ByteArrayOutputStream
@@ -93,7 +95,8 @@ class BrowseScreenTest {
 
   @Test
   fun search_filtersViewModelListings() {
-    val viewModel = BrowseViewModel(FakeListingRepository(sampleListings), currentUid)
+    val viewModel =
+        BrowseViewModel(FakeListingRepository(sampleListings), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
 
     composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
@@ -105,7 +108,8 @@ class BrowseScreenTest {
 
   @Test
   fun categoryFilter_showsOnlyListingsInCategory() {
-    val viewModel = BrowseViewModel(FakeListingRepository(sampleListings), currentUid)
+    val viewModel =
+        BrowseViewModel(FakeListingRepository(sampleListings), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
 
     clickCategory("Tools")
@@ -117,7 +121,8 @@ class BrowseScreenTest {
 
   @Test
   fun categoryToggle_clearsCategoryFilter() {
-    val viewModel = BrowseViewModel(FakeListingRepository(sampleListings), currentUid)
+    val viewModel =
+        BrowseViewModel(FakeListingRepository(sampleListings), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
 
     clickCategory("Tools")
@@ -130,7 +135,8 @@ class BrowseScreenTest {
 
   @Test
   fun searchAndCategoryTogether_showsIntersection() {
-    val viewModel = BrowseViewModel(FakeListingRepository(sampleListings), currentUid)
+    val viewModel =
+        BrowseViewModel(FakeListingRepository(sampleListings), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
 
     clickCategory("Tools")
@@ -294,7 +300,7 @@ class BrowseScreenTest {
             ServiceListing(it, 5.0, "${it.id} listing", "", listingId = it.id)
           }
         }
-    val viewModel = BrowseViewModel(FakeListingRepository(listings), currentUid)
+    val viewModel = BrowseViewModel(FakeListingRepository(listings), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
     composeTestRule.waitForIdle()
     // Read from the ViewModel, not recomputed here, so this still taps the chip the screen shows
@@ -336,7 +342,8 @@ class BrowseScreenTest {
   @Test
   fun emptyListings_displaysPricingFormat() {
     val listing = ItemListing(ListingCategory.ITEM_OTHER, 10.0, "Test Item", "", listingId = "id1")
-    val viewModel = BrowseViewModel(FakeListingRepository(listOf(listing)), currentUid)
+    val viewModel =
+        BrowseViewModel(FakeListingRepository(listOf(listing)), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
 
     composeTestRule.onNodeWithText("Test Item").assertIsDisplayed()
@@ -352,7 +359,8 @@ class BrowseScreenTest {
 
   @Test
   fun multipleListingsDisplay_withCorrectMetadata() {
-    val viewModel = BrowseViewModel(FakeListingRepository(sampleListings), currentUid)
+    val viewModel =
+        BrowseViewModel(FakeListingRepository(sampleListings), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
 
     composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
@@ -362,7 +370,8 @@ class BrowseScreenTest {
 
   @Test
   fun noResultsFound_stillShowsUI() {
-    val viewModel = BrowseViewModel(FakeListingRepository(sampleListings), currentUid)
+    val viewModel =
+        BrowseViewModel(FakeListingRepository(sampleListings), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("nonexistent")
@@ -382,7 +391,7 @@ class BrowseScreenTest {
   fun firstLoad_showsTheLoadingIndicatorUntilListingsArrive() {
     val gate = CompletableDeferred<Unit>()
     val repository = FakeListingRepository(sampleListings).apply { this.gate = gate }
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.LOADING_INDICATOR).assertIsDisplayed()
@@ -468,7 +477,7 @@ class BrowseScreenTest {
   fun retry_reloadsTheListingsAndHidesTheError() {
     val repository =
         FakeListingRepository(sampleListings).apply { failure = UnknownHostException("offline") }
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
     composeTestRule.onNodeWithTag(BrowseScreenTags.ERROR).assertIsDisplayed()
 
@@ -535,7 +544,7 @@ class BrowseScreenTest {
         List(12) {
           ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Listing $it", "", listingId = "listing-$it")
         }
-    val viewModel = BrowseViewModel(FakeListingRepository(listings), currentUid)
+    val viewModel = BrowseViewModel(FakeListingRepository(listings), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
     composeTestRule
         .onNodeWithTag(BrowseScreenTags.SCREEN)
@@ -649,7 +658,7 @@ class BrowseScreenTest {
             )
         )
     repository.images["listings/drill/0"] = jpeg()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
 
     composeTestRule.waitUntil(5_000) {
@@ -673,7 +682,8 @@ class BrowseScreenTest {
       }
 
   private fun showEveryCategory(): BrowseViewModel {
-    val viewModel = BrowseViewModel(FakeListingRepository(everyCategory), currentUid)
+    val viewModel =
+        BrowseViewModel(FakeListingRepository(everyCategory), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
     return viewModel
   }
@@ -784,7 +794,8 @@ class BrowseScreenTest {
       )
 
   private fun showSpreadListings() {
-    val viewModel = BrowseViewModel(FakeListingRepository(spreadListings), currentUid)
+    val viewModel =
+        BrowseViewModel(FakeListingRepository(spreadListings), currentUid, location.centre)
     composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
     composeTestRule.waitForIdle()
   }
@@ -887,6 +898,25 @@ class BrowseScreenTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(MapLocationTags.CHOOSER_CARD).assertDoesNotExist()
+    cardWith("Campus kettle", "Under 2 km").assertIsDisplayed()
+  }
+
+  @Test
+  fun change_thenBack_closesTheChooser_andKeepsTheCampus() {
+    location.chooseCampus(Campus.EPFL)
+    showSpreadListings()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(MapLocationTags.CHOOSER_CARD).assertIsDisplayed()
+    Espresso.pressBack()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(MapLocationTags.CHOOSER_CARD).assertDoesNotExist()
+    // The shared centre is back on the campus too, so the map doesn't open on the chooser.
+    assertEquals(MapCentre.OnCampus(Campus.EPFL), location.centre.value)
+    composeTestRule
+        .onNode(originText(R.string.browse_distance_from_campus, "EPFL"))
+        .assertIsDisplayed()
     cardWith("Campus kettle", "Under 2 km").assertIsDisplayed()
   }
 

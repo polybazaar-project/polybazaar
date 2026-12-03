@@ -339,16 +339,22 @@ fun AppNavHost(
         }
         composable(Routes.BROWSE) {
           val uid = uiState.user?.uid ?: return@composable
+          val renterLocationViewModel =
+              navController.renterLocationViewModel(it, uid, locationRepository)
           // Keyed by uid: Browse hides the signed-in user's own listings.
           val browseViewModel: BrowseViewModel =
               viewModel(
                   key = "browse_$uid",
                   factory =
-                      viewModelFactory { initializer { BrowseViewModel(listingRepository, uid) } },
+                      viewModelFactory {
+                        initializer {
+                          BrowseViewModel(listingRepository, uid, renterLocationViewModel.centre)
+                        }
+                      },
               )
           BrowseScreen(
               viewModel = browseViewModel,
-              locationViewModel = navController.renterLocationViewModel(it, locationRepository),
+              locationViewModel = renterLocationViewModel,
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
           )
         }
@@ -640,7 +646,7 @@ fun AppNavHost(
           val uid = uiState.user?.uid ?: return@composable
           // Keyed by uid, like Browse: the map leaves out the signed-in user's own listings.
           val renterLocationViewModel =
-              navController.renterLocationViewModel(it, locationRepository)
+              navController.renterLocationViewModel(it, uid, locationRepository)
           val mapViewModel: MapViewModel =
               viewModel(
                   key = "map_$uid",
@@ -876,15 +882,19 @@ private fun NavHostController.navigateToTab(route: String) {
  * campus picked across process death.
  *
  * @param entry the back stack entry of the destination asking for it.
+ * @param uid the signed-in user. Keyed by it, like the ViewModels that read it, so a user who signs
+ *   in after another doesn't start from their campus.
  */
 @Composable
 private fun NavHostController.renterLocationViewModel(
     entry: NavBackStackEntry,
+    uid: String,
     locationRepository: LocationRepository,
 ): RenterLocationViewModel {
   val graphEntry = remember(entry) { getBackStackEntry(graph.id) }
   return viewModel(
       viewModelStoreOwner = graphEntry,
+      key = "renter_location_$uid",
       factory =
           viewModelFactory {
             initializer { RenterLocationViewModel(locationRepository, createSavedStateHandle()) }

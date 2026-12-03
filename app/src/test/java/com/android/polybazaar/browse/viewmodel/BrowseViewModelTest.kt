@@ -11,12 +11,14 @@ import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.model.Coordinates
+import com.android.polybazaar.map.viewmodel.MapCentre
 import java.net.UnknownHostException
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -33,6 +35,9 @@ import org.junit.Test
 class BrowseViewModelTest {
 
   private val currentUid = "uid-me"
+
+  /** Where the renter is, as the shared location ViewModel would say. */
+  private val centre = MutableStateFlow<MapCentre>(MapCentre.Undecided)
   private val otherUid = "uid-other"
 
   // The cards the repository's listings below map to.
@@ -87,7 +92,7 @@ class BrowseViewModelTest {
 
   @Test
   fun updateQuery_filtersListings() {
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.updateQuery("projector")
 
@@ -96,7 +101,7 @@ class BrowseViewModelTest {
 
   @Test
   fun selectCategory_filtersListings() {
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
 
@@ -105,7 +110,7 @@ class BrowseViewModelTest {
 
   @Test
   fun clearingCategory_resetsFilter() {
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
     viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
@@ -115,7 +120,7 @@ class BrowseViewModelTest {
 
   @Test
   fun queryAndCategory_filterListingsTogether() {
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.updateQuery("projector")
     viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
@@ -125,7 +130,7 @@ class BrowseViewModelTest {
 
   @Test
   fun clearingQuery_restoresListings() {
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.updateQuery("projector")
     viewModel.updateQuery("")
@@ -238,17 +243,17 @@ class BrowseViewModelTest {
 
   @Test
   fun withoutAnOrigin_noDistance_andTheRepositoryOrder() {
-    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid)
+    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid, centre)
 
     assertEquals(listOf("lausanne", "nowhere", "renens", "campus"), viewModel.shownIds())
     assertTrue(viewModel.uiState.value.listings.all { it.distanceMeters == null })
   }
 
   @Test
-  fun setOrigin_measuresEachListing_nearestFirst_andThoseWithoutALocationLast() {
-    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid)
+  fun aCampus_measuresEachListing_nearestFirst_andThoseWithoutALocationLast() {
+    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid, centre)
 
-    viewModel.setOrigin(Campus.EPFL.centre)
+    centre.value = MapCentre.OnCampus(Campus.EPFL)
 
     assertEquals(listOf("campus", "renens", "lausanne", "nowhere"), viewModel.shownIds())
     val distances = viewModel.uiState.value.filteredListings.map { it.distanceMeters }
@@ -260,21 +265,31 @@ class BrowseViewModelTest {
   }
 
   @Test
-  fun setOrigin_null_leavesTheDistancesOut_andTheRepositoryOrder() {
-    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid)
-    viewModel.setOrigin(Campus.EPFL.centre)
+  fun noOrigin_leavesTheDistancesOut_andTheRepositoryOrder() {
+    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid, centre)
+    centre.value = MapCentre.OnCampus(Campus.EPFL)
 
-    viewModel.setOrigin(null)
+    centre.value = MapCentre.NeedsChoice()
 
     assertEquals(listOf("lausanne", "nowhere", "renens", "campus"), viewModel.shownIds())
     assertTrue(viewModel.uiState.value.listings.all { it.distanceMeters == null })
   }
 
   @Test
+  fun choosingAnotherCampus_keepsTheDistancesFromTheCurrentOne() {
+    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid, centre)
+    centre.value = MapCentre.OnCampus(Campus.EPFL)
+
+    centre.value = MapCentre.NeedsChoice(current = Campus.EPFL)
+
+    assertEquals(listOf("campus", "renens", "lausanne", "nowhere"), viewModel.shownIds())
+  }
+
+  @Test
   fun reload_measuresTheNewListingsFromTheOrigin() {
     val repository = FakeListingRepository(spread.take(1))
-    val viewModel = BrowseViewModel(repository, currentUid)
-    viewModel.setOrigin(Campus.EPFL.centre)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
+    centre.value = MapCentre.OnCampus(Campus.EPFL)
     repository.allListings = spread
 
     viewModel.loadListings()
@@ -284,8 +299,8 @@ class BrowseViewModelTest {
 
   @Test
   fun nearestFirst_keepsTheFilters() {
-    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid)
-    viewModel.setOrigin(Campus.UNIL.centre)
+    val viewModel = BrowseViewModel(FakeListingRepository(spread), currentUid, centre)
+    centre.value = MapCentre.OnCampus(Campus.UNIL)
 
     viewModel.updateQuery("n")
 
@@ -298,7 +313,7 @@ class BrowseViewModelTest {
 
   @Test
   fun init_loadsTheRepositoryListings() {
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     val state = viewModel.uiState.value
     assertEquals(listings, state.listings)
@@ -315,7 +330,7 @@ class BrowseViewModelTest {
   fun loadListings_dropsListingsWithoutAnId() {
     repository.allListings += ItemListing(ListingCategory.ITEM_BOOKS, 3.0, "Unsaved book", "")
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     assertEquals(listings, viewModel.uiState.value.listings)
     assertEquals(
@@ -334,7 +349,7 @@ class BrowseViewModelTest {
             ItemListing(ListingCategory.ITEM_TOOLS, 5.0, "Hammer", "", listingId = "hammer"),
         )
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     assertEquals(
         listOf(
@@ -351,7 +366,7 @@ class BrowseViewModelTest {
     val gate = CompletableDeferred<Unit>()
     repository.gate = gate
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     assertTrue(viewModel.uiState.value.isLoading)
     assertEquals(emptyList<BrowseListing>(), viewModel.uiState.value.listings)
 
@@ -366,7 +381,7 @@ class BrowseViewModelTest {
     repository.gate = gate
     repository.failure = UnknownHostException("offline")
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     assertTrue(viewModel.uiState.value.isLoading)
 
     gate.complete(Unit)
@@ -378,7 +393,7 @@ class BrowseViewModelTest {
 
   @Test
   fun loadListings_onFailure_keepsTheListingsAlreadyShown() {
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     repository.failure = UnknownHostException("offline")
 
     viewModel.loadListings()
@@ -395,7 +410,7 @@ class BrowseViewModelTest {
   @Test
   fun loadListings_retryAfterFailure_clearsTheErrorAndShowsTheListings() {
     repository.failure = UnknownHostException("offline")
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
 
     val gate = CompletableDeferred<Unit>()
@@ -416,7 +431,7 @@ class BrowseViewModelTest {
   fun loadListings_whenCancelled_reportsNoErrorAndStopsLoading() {
     repository.failure = CancellationException("left the screen")
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     assertNull(viewModel.uiState.value.error)
     assertFalse(viewModel.uiState.value.isLoading)
@@ -424,7 +439,7 @@ class BrowseViewModelTest {
 
   @Test
   fun loadListings_clearsASelectedCategoryThatNoLongerExists() {
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     viewModel.selectCategory(ListingCategory.ITEM_ELECTRONICS)
     repository.allListings =
         repository.allListings.filter { it.category == ListingCategory.ITEM_TOOLS }
@@ -437,7 +452,7 @@ class BrowseViewModelTest {
 
   @Test
   fun loadListings_keepsASelectedCategoryThatStillExists() {
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
     viewModel.updateQuery("drill")
 
@@ -455,7 +470,7 @@ class BrowseViewModelTest {
   fun loadListings_hidesTheUsersOwnListingsAndShowsOthers() {
     repository.allListings += own(ListingCategory.ITEM_TOOLS, "My saw", "saw")
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     assertEquals(listings, viewModel.uiState.value.listings)
   }
@@ -465,7 +480,7 @@ class BrowseViewModelTest {
     repository.allListings +=
         ItemListing(ListingCategory.ITEM_BOOKS, 3.0, "Novel", "", listingId = "novel")
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     val novel =
         BrowseListing(
@@ -493,7 +508,7 @@ class BrowseViewModelTest {
             own(ListingCategory.ITEM_BOOKS, "My novel", "novel"),
         )
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     val state = viewModel.uiState.value
     assertEquals(emptyList<BrowseListing>(), state.listings)
@@ -506,7 +521,7 @@ class BrowseViewModelTest {
   fun loadListings_leavesOutACategoryMadeOnlyOfOwnListings() {
     repository.allListings += own(ListingCategory.ITEM_BOOKS, "My novel", "novel")
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     assertEquals(
         listOf(ListingCategory.ITEM_ELECTRONICS, ListingCategory.ITEM_TOOLS),
@@ -516,7 +531,7 @@ class BrowseViewModelTest {
 
   @Test
   fun loadListings_clearsASelectedCategoryLeftWithOnlyOwnListings() {
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     viewModel.selectCategory(ListingCategory.ITEM_ELECTRONICS)
     // The projector now belongs to the signed-in user.
     repository.allListings =
@@ -536,7 +551,7 @@ class BrowseViewModelTest {
   @Test
   fun searchAndCategory_stillApplyOnTopOfHidingOwnListings() {
     repository.allListings += own(ListingCategory.ITEM_TOOLS, "My drill", "my-drill")
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
     viewModel.updateQuery("drill")
@@ -574,7 +589,7 @@ class BrowseViewModelTest {
     drillWithPhotos("listings/drill/0", "listings/drill/1")
     repository.images["listings/drill/0"] = byteArrayOf(1, 2, 3)
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     // Only the first photo is downloaded, and nothing for the projector, which has none.
     assertEquals(listOf("listings/drill/0"), repository.loadedImagePaths)
@@ -587,7 +602,7 @@ class BrowseViewModelTest {
     val imageGate = CompletableDeferred<Unit>()
     repository.imageGate = imageGate
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     assertEquals(2, viewModel.uiState.value.listings.size)
     assertFalse(viewModel.uiState.value.isLoading)
     assertTrue(viewModel.uiState.value.photos.isEmpty())
@@ -601,7 +616,7 @@ class BrowseViewModelTest {
     drillWithPhotos("listings/drill/0")
     repository.imageFailure = UnknownHostException("offline")
 
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     assertTrue(viewModel.uiState.value.photos.isEmpty())
     assertNull(viewModel.uiState.value.error)
@@ -611,7 +626,7 @@ class BrowseViewModelTest {
   fun loadListings_triesAFailedPhotoAgainOnTheNextLoad() {
     drillWithPhotos("listings/drill/0")
     repository.imageFailure = UnknownHostException("offline")
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     repository.imageFailure = null
     repository.images["listings/drill/0"] = byteArrayOf(7)
@@ -623,7 +638,7 @@ class BrowseViewModelTest {
   @Test
   fun loadListings_dropsThePhotoOfACardThatIsGone() {
     drillWithPhotos("listings/drill/0")
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     assertTrue("listings/drill/0" in viewModel.uiState.value.photos)
 
     repository.allListings = repository.allListings.filter { it.listingId != "drill" }
@@ -637,7 +652,7 @@ class BrowseViewModelTest {
     drillWithPhotos("listings/drill/0")
     val imageGate = CompletableDeferred<Unit>()
     repository.imageGate = imageGate
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     repository.allListings = repository.allListings.filter { it.listingId != "drill" }
     viewModel.loadListings()
@@ -668,7 +683,7 @@ class BrowseViewModelTest {
   @Test
   fun filters_startWithEverythingShown() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     assertEquals(BrowseFilters(), viewModel.uiState.value.filters)
     assertEquals(listOf("drill", "odd-item", "math", "odd-job"), viewModel.shownIds())
@@ -677,7 +692,7 @@ class BrowseViewModelTest {
   @Test
   fun selectType_item_showsOnlyItems() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.selectType(ListingType.ITEM)
 
@@ -687,7 +702,7 @@ class BrowseViewModelTest {
   @Test
   fun selectType_service_showsOnlyServices() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.selectType(ListingType.SERVICE)
 
@@ -697,7 +712,7 @@ class BrowseViewModelTest {
   @Test
   fun selectType_null_showsBothTypesAgain() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.selectType(ListingType.SERVICE)
     viewModel.selectType(null)
@@ -708,7 +723,7 @@ class BrowseViewModelTest {
   @Test
   fun categories_onlyOfferTheSelectedType() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.selectType(ListingType.ITEM)
     assertEquals(
@@ -726,7 +741,7 @@ class BrowseViewModelTest {
   @Test
   fun categories_keepBothOthers_itemFirst() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     assertEquals(
         listOf(
@@ -742,7 +757,7 @@ class BrowseViewModelTest {
   @Test
   fun selectCategory_itemOther_doesNotShowTheOtherServices() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.selectCategory(ListingCategory.ITEM_OTHER)
     assertEquals(listOf("odd-item"), viewModel.shownIds())
@@ -754,7 +769,7 @@ class BrowseViewModelTest {
   @Test
   fun selectType_clearsACategoryOfTheOtherType() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
 
     viewModel.selectType(ListingType.SERVICE)
@@ -766,7 +781,7 @@ class BrowseViewModelTest {
   @Test
   fun selectType_keepsACategoryOfTheSameType() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
 
     viewModel.selectType(ListingType.ITEM)
@@ -778,7 +793,7 @@ class BrowseViewModelTest {
   @Test
   fun selectType_all_keepsTheCategory() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     viewModel.selectType(ListingType.SERVICE)
     viewModel.selectCategory(ListingCategory.SERVICE_TUTORING)
 
@@ -791,7 +806,7 @@ class BrowseViewModelTest {
   @Test
   fun typeCategoryAndQuery_applyTogether() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
 
     viewModel.selectType(ListingType.SERVICE)
     viewModel.updateQuery("odd")
@@ -804,7 +819,7 @@ class BrowseViewModelTest {
   @Test
   fun loadListings_keepsTheSelectedType() {
     mixedTypes()
-    val viewModel = BrowseViewModel(repository, currentUid)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
     viewModel.selectType(ListingType.SERVICE)
 
     viewModel.loadListings()

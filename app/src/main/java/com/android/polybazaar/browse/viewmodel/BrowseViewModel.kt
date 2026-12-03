@@ -15,6 +15,9 @@ import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.model.visibleTo
 import com.android.polybazaar.map.model.Coordinates
+import com.android.polybazaar.map.viewmodel.MapCentre
+import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
+import com.android.polybazaar.map.viewmodel.origin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -124,10 +127,14 @@ internal fun Listing.toBrowseListing(): BrowseListing? {
  * Holds the Browse screen: the listings other users offer, with the renter's [BrowseFilters].
  * [currentUid] is the signed-in user, whose own listings are left out because they cannot rent from
  * themselves.
+ *
+ * @param centre where the renter is, from the [RenterLocationViewModel] shared with the map: the
+ *   distances are measured from its [origin] (#467).
  */
 class BrowseViewModel(
     private val listingRepository: ListingRepository,
     private val currentUid: String,
+    centre: StateFlow<MapCentre>,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BrowseUiState())
@@ -137,6 +144,7 @@ class BrowseViewModel(
   private val photosDownloading = mutableSetOf<String>()
 
   init {
+    viewModelScope.launch { centre.collect { setOrigin(it.origin) } }
     loadListings()
   }
 
@@ -208,9 +216,9 @@ class BrowseViewModel(
 
   /**
    * Measures the distances from [origin], the renter's approximate location or campus, or leaves
-   * them out for null. The screen passes where the shared location ViewModel says the renter is.
+   * them out for null.
    */
-  fun setOrigin(origin: Coordinates?) {
+  private fun setOrigin(origin: Coordinates?) {
     _uiState.update {
       if (it.origin == origin) it
       else it.copy(origin = origin, listings = it.listings.measuredFrom(origin))

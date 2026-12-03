@@ -74,7 +74,6 @@ import com.android.polybazaar.map.ui.rememberLocationActions
 import com.android.polybazaar.map.ui.shownCentre
 import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
-import com.android.polybazaar.map.viewmodel.origin
 import com.android.polybazaar.photo.rememberPhoto
 import com.android.polybazaar.ui.theme.SpaceGrotesk
 import kotlin.math.roundToInt
@@ -120,12 +119,17 @@ fun BrowseScreen(
   // Browse is usable without a location, so unlike the map it asks only when the renter taps "Show
   // distances" or "Change", and the cards go away once there is somewhere to measure from.
   var askingLocation by rememberSaveable { mutableStateOf(false) }
-  val origin = centre.origin
-  LaunchedEffect(origin) {
-    viewModel.setOrigin(origin)
-    if (origin != null) askingLocation = false
+  // Keyed on the centre, not the origin: Change then Cancel keeps the same origin, and must still
+  // close the chooser.
+  LaunchedEffect(centre) {
+    if (centre is MapCentre.Located || centre is MapCentre.OnCampus) askingLocation = false
   }
-  BackHandler(enabled = askingLocation) { askingLocation = false }
+  BackHandler(enabled = askingLocation) {
+    // Back leaves the chooser like Cancel. Only hiding it would leave the shared centre waiting for
+    // a campus, and the map would open on the chooser.
+    locationActions.onCancelChoice()
+    askingLocation = false
+  }
   Box(modifier = Modifier.fillMaxSize()) {
     BrowseContent(
         uiState = uiState,
