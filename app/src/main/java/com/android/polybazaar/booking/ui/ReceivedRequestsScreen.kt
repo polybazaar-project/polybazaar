@@ -107,6 +107,8 @@ object ReceivedRequestsScreenTags {
  *   again after the cancellation failed.
  * @property onConfirm records the lender's handover or return step on the booking with this id.
  * @property onDismissConfirmation hides the failed confirmation of the booking with this id.
+ * @property onReportDamage reports damage with this note on the returned booking with this id
+ *   (#32).
  */
 class ReceivedRequestsActions(
     val onBack: () -> Unit = {},
@@ -117,6 +119,7 @@ class ReceivedRequestsActions(
     val onCancel: (String) -> Unit = {},
     val onConfirm: (String, ConfirmationAction) -> Unit = { _, _ -> },
     val onDismissConfirmation: (String) -> Unit = {},
+    val onReportDamage: (String, String) -> Unit = { _, _ -> },
 )
 
 /**
@@ -152,6 +155,7 @@ fun ReceivedRequestsScreen(
               onCancel = bookingsViewModel::cancelBooking,
               onConfirm = bookingsViewModel::confirmBooking,
               onDismissConfirmation = bookingsViewModel::dismissConfirmationFailure,
+              onReportDamage = bookingsViewModel::reportDamage,
           ),
   )
 }
@@ -341,6 +345,7 @@ private fun RequestLists(
             onDismissConfirmation = actions.onDismissConfirmation,
             modifier = Modifier.testTag(ReceivedRequestsScreenTags.accepted(booking.id)),
             cancelEnabled = !answering,
+            onReportDamage = actions.onReportDamage,
         )
       }
     }
