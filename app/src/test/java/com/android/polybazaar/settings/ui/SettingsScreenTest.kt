@@ -2,19 +2,31 @@
 // Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.settings.ui
 
+import android.app.Application
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(AndroidJUnit4::class)
 class SettingsScreenTest {
@@ -29,12 +41,68 @@ class SettingsScreenTest {
   }
 
   @Test
-  fun displaysSignOutWithoutDialog() {
+  fun displaysNotificationsAndSignOutWithoutDialog() {
     setContent()
 
     composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.NOTIFICATIONS_ROW).assertIsDisplayed()
     composeTestRule.onNodeWithTag(SettingsScreenTags.SIGN_OUT_BUTTON).assertIsDisplayed()
     composeTestRule.onNodeWithTag(SettingsScreenTags.SIGN_OUT_DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun notificationsRow_opensTheAppNotificationSettings() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    setContent()
+
+    composeTestRule.onNodeWithTag(SettingsScreenTags.NOTIFICATIONS_ROW).performClick()
+
+    val intent = shadowOf(app).nextStartedActivity
+    assertNotNull("No activity was started", intent)
+    assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, intent.action)
+    assertEquals(app.packageName, intent.getStringExtra(Settings.EXTRA_APP_PACKAGE))
+  }
+
+  @Test
+  fun notificationsRow_withoutANotificationSettingsScreen_opensTheAppDetails() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val appDetails =
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", app.packageName, null),
+        )
+    shadowOf(app).checkActivities(true)
+    shadowOf(app.packageManager)
+        .addResolveInfoForIntent(
+            appDetails,
+            ResolveInfo().apply {
+              activityInfo =
+                  ActivityInfo().apply {
+                    packageName = "com.android.settings"
+                    name = "AppDetails"
+                  }
+            },
+        )
+    setContent()
+
+    composeTestRule.onNodeWithTag(SettingsScreenTags.NOTIFICATIONS_ROW).performClick()
+
+    val intent = shadowOf(app).nextStartedActivity
+    assertNotNull("No activity was started", intent)
+    assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent.action)
+    assertEquals("package:${app.packageName}", intent.dataString)
+  }
+
+  @Test
+  fun sectionTitles_areHeadings() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    setContent()
+
+    for (title in listOf(R.string.settings_notifications, R.string.settings_account)) {
+      composeTestRule
+          .onNodeWithText(app.getString(title))
+          .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+    }
   }
 
   @Test
