@@ -59,6 +59,7 @@ import com.android.polybazaar.booking.viewmodel.confirmationStage
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.review.model.ReviewRules
 import java.time.LocalDate
+import java.time.ZoneOffset
 
 object BookingListScreenTags {
   const val SCREEN = "booking_list_screen"
@@ -117,7 +118,8 @@ fun RenterBookingsScreen(
  * queued shows "Cancelling…". An error from a cancellation the server rejected shows above the
  * list, which keeps the restored booking; its Retry cancels that booking again instead of
  * reloading. A booking whose days are all before [today] is history and cannot be cancelled. A
- * completed booking shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed.
+ * booking the renter may review on [utcToday] ([ReviewRules.canReview]: completed, or its return
+ * overdue) shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed.
  */
 @Composable
 fun BookingListContent(
@@ -130,6 +132,7 @@ fun BookingListContent(
     onConfirm: (String, ConfirmationAction) -> Unit = { _, _ -> },
     onDismissConfirmation: (String) -> Unit = {},
     onRateLender: (String) -> Unit = {},
+    utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
 ) {
   Column(
       modifier =
@@ -189,6 +192,7 @@ fun BookingListContent(
                   onConfirm = onConfirm,
                   onDismissConfirmation = onDismissConfirmation,
                   onReview = onRateLender,
+                  utcToday = utcToday,
               )
             }
           }
@@ -262,9 +266,10 @@ private fun ErrorRow(
  * active (not cancelled, not handed over, not over by [today]), and for a confirmed booking the
  * handover and return step with the action that is [party]'s turn. A confirmation recovered as
  * failed after the app closed can be dismissed with [onDismissConfirmation]. Cancel is disabled
- * unless [cancelEnabled]. A completed booking offers "Rate lender" to the renter and "Rate renter"
- * to the lender ([onReview] with its id) once [BookingUiState.reviewedBookingIds] is known and does
- * not hold it, and "Review sent" once it does.
+ * unless [cancelEnabled]. A booking [party] may review on [utcToday] ([ReviewRules.canReview], the
+ * UTC day) offers "Rate lender" to the renter and "Rate renter" to the lender ([onReview] with its
+ * id) once [BookingUiState.reviewedBookingIds] is known and does not hold it, and "Review sent"
+ * once it does.
  */
 @Composable
 internal fun BookingCard(
@@ -280,6 +285,9 @@ internal fun BookingCard(
     cancelEnabled: Boolean = true,
     onReportDamage: (String, String) -> Unit = { _, _ -> },
     onReview: (String) -> Unit = {},
+    // Read at each recomposition: when the day changes while the list is open, the row follows at
+    // the next one (the bookings update live), so no timer is needed.
+    utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
 ) {
   BookingRow(
       booking = booking,
@@ -300,6 +308,12 @@ internal fun BookingCard(
       damageNote = uiState.damageNotes[booking.id],
       onReportDamage = { note -> onReportDamage(booking.id, note) },
       reviewed = uiState.reviewedBookingIds?.let { booking.id in it },
+      canReview =
+          ReviewRules.canReview(
+              booking,
+              if (party == BookingParty.LENDER) booking.lenderUid else booking.renterUid,
+              utcToday,
+          ),
       onReview = { onReview(booking.id) },
       modifier = modifier,
   )
@@ -325,6 +339,7 @@ private fun BookingRow(
     damageNote: String?,
     onReportDamage: (String) -> Unit,
     reviewed: Boolean?,
+    canReview: Boolean,
     onReview: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -396,6 +411,7 @@ private fun BookingRow(
           damageNote,
           onReportDamage,
           reviewed,
+          canReview,
           onReview,
       )
     } else if (failure != null) {
@@ -428,6 +444,7 @@ private fun ConfirmationContent(
     damageNote: String?,
     onReportDamage: (String) -> Unit,
     reviewed: Boolean?,
+    canReview: Boolean,
     onReview: () -> Unit,
 ) {
   val lender = party == BookingParty.LENDER
@@ -578,7 +595,7 @@ private fun ConfirmationContent(
   }
   // Both parties see the claim once it is there.
   booking.damageClaim?.let { DamageClaimSummary(it) }
-  if (ReviewRules.isCompleted(booking)) {
+  if (canReview) {
     ReviewEntry(
         party = party,
         reviewed = reviewed,
@@ -589,8 +606,8 @@ private fun ConfirmationContent(
 }
 
 /**
- * Under a completed booking: "Review sent" once [reviewed], "Rate lender" for the renter or "Rate
- * renter" for the lender, as [party] (calling [onReview]), when known not to be and while
+ * Under a booking the user may review: "Review sent" once [reviewed], "Rate lender" for the renter
+ * or "Rate renter" for the lender, as [party] (calling [onReview]), when known not to be and while
  * [showRate], and nothing while [reviewed] is unknown (null).
  */
 @Composable

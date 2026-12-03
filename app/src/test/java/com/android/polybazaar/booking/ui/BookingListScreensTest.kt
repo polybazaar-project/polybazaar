@@ -27,6 +27,7 @@ import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.DamageClaim
 import com.android.polybazaar.booking.model.FakeBookingRepository
+import com.android.polybazaar.booking.viewmodel.BookingParty
 import com.android.polybazaar.booking.viewmodel.BookingUiState
 import com.android.polybazaar.booking.viewmodel.BookingViewModel
 import com.android.polybazaar.booking.viewmodel.ConfirmationFailure
@@ -1060,5 +1061,105 @@ class BookingListScreensTest {
 
     rateLenderButtons().assertCountEquals(1)
     rateRenterButtons().assertCountEquals(0)
+  }
+
+  // "Rate lender" 7 days after the last day when the lender never confirmed the return (#549).
+
+  /** Booking [id], returned by the renter on [LAST_DAY] but never confirmed by the lender. */
+  private fun unreturnedBooking(id: String) =
+      completedBooking(id).copy(days = setOf(LAST_DAY), lenderReturnConfirmed = false)
+
+  /** [state] on the renter's "My bookings" on the UTC day [utcToday], also the device's day. */
+  private fun showRenterOn(utcToday: LocalDate, state: BookingUiState) {
+    composeTestRule.setContent { RenterBookingsOn(utcToday, state) }
+  }
+
+  @Composable
+  private fun RenterBookingsOn(utcToday: LocalDate, state: BookingUiState) {
+    BookingListContent(
+        title = "My bookings",
+        uiState = state,
+        onBack = {},
+        onRetry = {},
+        onCancel = {},
+        today = utcToday,
+        utcToday = utcToday,
+    )
+  }
+
+  @Test
+  fun unreturnedBookingSevenDaysAfterItsLastDay_offersRateLender() {
+    showRenterOn(LAST_DAY.plusDays(7), notReviewed(unreturnedBooking("a")))
+
+    rateLenderButtons().assertCountEquals(1)
+    reviewSentRows().assertCountEquals(0)
+  }
+
+  @Test
+  fun unreturnedBookingSixDaysAfterItsLastDay_offersNoRateLender() {
+    showRenterOn(LAST_DAY.plusDays(6), notReviewed(unreturnedBooking("a")))
+
+    statuses().assertCountEquals(1)
+    rateLenderButtons().assertCountEquals(0)
+  }
+
+  @Test
+  fun unreturnedBookingAfterTheDelay_keepsItsReturnStepText() {
+    showRenterOn(LAST_DAY.plusDays(7), notReviewed(unreturnedBooking("a")))
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals(context.getString(R.string.booking_wait_lender))
+    composeTestRule.onNodeWithText(context.getString(R.string.booking_step, 4)).assertIsDisplayed()
+  }
+
+  @Test
+  fun unreturnedBookingReviewedAfterTheDelay_showsReviewSentWithoutRateLender() {
+    showRenterOn(
+        LAST_DAY.plusDays(7),
+        BookingUiState(bookings = listOf(unreturnedBooking("a")), reviewedBookingIds = setOf("a")),
+    )
+
+    reviewSentRows().assertCountEquals(1)
+    rateLenderButtons().assertCountEquals(0)
+  }
+
+  @Test
+  fun utcDayReachingTheDelayWhileTheListIsOpen_showsRateLender() {
+    var utcToday by mutableStateOf(LAST_DAY.plusDays(6))
+    composeTestRule.setContent { RenterBookingsOn(utcToday, notReviewed(unreturnedBooking("a"))) }
+    rateLenderButtons().assertCountEquals(0)
+
+    composeTestRule.runOnIdle { utcToday = LAST_DAY.plusDays(7) }
+    rateLenderButtons().assertCountEquals(1)
+  }
+
+  @Test
+  fun lenderCardOfAnUnreturnedBookingAfterTheDelay_offersNeitherRateLenderNorReviewSent() {
+    val utcToday = LAST_DAY.plusDays(30)
+    composeTestRule.setContent {
+      BookingCard(
+          booking = unreturnedBooking("a"),
+          uiState = notReviewed(unreturnedBooking("a")),
+          party = BookingParty.LENDER,
+          label = null,
+          today = utcToday,
+          onCancel = {},
+          onConfirm = { _, _ -> },
+          onDismissConfirmation = {},
+          utcToday = utcToday,
+      )
+    }
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals(context.getString(R.string.booking_return_notified))
+    rateLenderButtons().assertCountEquals(0)
+    reviewSentRows().assertCountEquals(0)
+  }
+
+  private companion object {
+    // The last booked day of an unreturned booking, a fixed day so no test reads the clock.
+    val LAST_DAY: LocalDate = LocalDate.of(2026, 11, 20)
   }
 }
