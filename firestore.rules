@@ -139,6 +139,7 @@ service cloud.firestore {
       // Either party cancels a request, or a confirmed booking before handover. Accepting a
       // request declines the other requests for its days instead, through isDecline().
       function isCancel() {
+        let listingPath = /databases/$(database)/documents/listings/$(resource.data.listingId);
         return (resource.data.lenderUid == request.auth.uid || resource.data.renterUid == request.auth.uid)
             && request.resource.data.status == 'CANCELLED'
             // Cancelling a cancelled booking changes nothing, so it is allowed: both parties may
@@ -148,7 +149,16 @@ service cloud.firestore {
                     && resource.data.get('lenderHandoverConfirmed', false) == false
                     // A finished booking is history. The app stores the days earliest first, so the
                     // last one decides; it must not be before today by server time.
-                    && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000));
+                    && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000))
+            // A confirmed booking gives its days back to its listing in the same write (#399): they
+            // are offered again and no longer booked. The listing's rules check the move itself. A
+            // listing deleted since has nothing to give back, nor one recreated under its id by
+            // someone else, since clients choose listing ids.
+            && (resource.data.status != 'CONFIRMED'
+                || !existsAfter(listingPath)
+                || getAfter(listingPath).data.ownerUid != resource.data.lenderUid
+                || (getAfter(listingPath).data.get('availableDates', []).hasAll(resource.data.days)
+                    && !getAfter(listingPath).data.get('bookedDates', []).hasAny(resource.data.days)));
       }
 
       // The lender turns a request down (#398), alone or while accepting another request for the
@@ -163,17 +173,19 @@ service cloud.firestore {
                     && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000));
       }
 
-      // The lender accepts a request once. Accepting takes the booked days off the listing in the
-      // same write, so no one can request them again. They must still be offered before it, so two
-      // requests sharing a day can never both be accepted, even when accepted at the same time: the
-      // second sees the day gone.
+      // The lender accepts a request once. Accepting moves the booked days from the listing's
+      // offered days to its booked ones in the same write, so no one can request them again. They
+      // must still be offered before it, so two requests sharing a day can never both be accepted,
+      // even when accepted at the same time: the second sees the day gone.
       function isAccept() {
         let listingPath = /databases/$(database)/documents/listings/$(resource.data.listingId);
         return resource.data.lenderUid == request.auth.uid
             && resource.data.status == 'REQUESTED'
             && request.resource.data.status == 'CONFIRMED'
             && get(listingPath).data.get('availableDates', []).hasAll(resource.data.days)
-            && !getAfter(listingPath).data.get('availableDates', []).hasAny(resource.data.days);
+            && !getAfter(listingPath).data.get('availableDates', []).hasAny(resource.data.days)
+            // Moved to the booked days rather than dropped, so they cannot be offered again (#399).
+            && getAfter(listingPath).data.get('bookedDates', []).hasAll(resource.data.days);
       }
 
       // Each party can only set its own step to true, in order. Missing fields on older bookings
@@ -491,7 +503,7 @@ service cloud.firestore {
 
       function validListing(data) {
         return data.keys().hasAll(['ownerUid', 'category', 'price', 'type', 'title', 'description', 'imagePaths', 'paused'])
-            && data.keys().hasOnly(['ownerUid', 'category', 'price', 'type', 'title', 'description', 'imagePaths', 'paused', 'refundValue', 'maxRentalDays', 'availableDates', 'location'])
+            && data.keys().hasOnly(['ownerUid', 'category', 'price', 'type', 'title', 'description', 'imagePaths', 'paused', 'refundValue', 'maxRentalDays', 'availableDates', 'location', 'bookedDates', 'bookingId'])
             && data.ownerUid == request.auth.uid
             // Required, because Browse queries paused == false and a listing without it would never
             // show. Only the owner can change it, through the update rule below.
@@ -516,26 +528,90 @@ service cloud.firestore {
             // cannot loop, so the entries themselves are checked by the app when it reads them.
             && (!('availableDates' in data)
                 || (data.availableDates is list
-                    && data.availableDates.size() <= 366
+                    // A cancelled booking may give back days past the limit (#399): refusing it
+                    // would make the booking impossible to cancel. A write that leaves the days
+                    // as they are, a pause for example, is then still allowed.
+                    && (data.availableDates.size() <= 366
+                        || (request.method == 'update'
+                            && data.availableDates == resource.data.get('availableDates', [])))
                     && data.availableDates.toSet().size() == data.availableDates.size()))
             // Optional place the listing is offered at, as a map rather than a GeoPoint. Same name
             // limit as ListingRules.MAX_LOCATION_NAME_LENGTH in the app.
-            && (!('location' in data) || validLocation(data.location));
+            && (!('location' in data) || validLocation(data.location))
+            && validBookedDates(data);
+      }
+
+      // The days of the listing's confirmed bookings (#399), as epoch days, kept apart from the
+      // offered ones: a booked day can never be offered again, whether by an edit, a form opened
+      // before an accept, or a modified client.
+      // No size limit, unlike the offered days: past booked days stay, and nobody may remove them,
+      // so a limit would one day refuse every edit and pause of a busy listing. The document size
+      // limit bounds them.
+      function validBookedDates(data) {
+        return (!('bookedDates' in data)
+                || (data.bookedDates is list
+                    && data.bookedDates.toSet().size() == data.bookedDates.size()))
+            && (!('bookingId' in data) || data.bookingId is string)
+            && !data.get('availableDates', []).hasAny(data.get('bookedDates', []));
+      }
+
+      // The owner edits or pauses the listing. The booked days, and the booking that last moved
+      // them, are not theirs to change: only a booking's accept or cancel moves days.
+      function isOwnerEdit() {
+        return resource.data.ownerUid == request.auth.uid
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            // The type decides whether refundValue exists, so a listing keeps the type it was created with.
+            && request.resource.data.type == resource.data.type
+            && request.resource.data.get('bookedDates', []) == resource.data.get('bookedDates', [])
+            && request.resource.data.get('bookingId', '') == resource.data.get('bookingId', '')
+            && validListing(request.resource.data)
+            && locationSetOnGrid(request.resource.data, resource.data);
+      }
+
+      // Accepting or cancelling a confirmed booking moves its days between the offered and the
+      // booked ones (#399), in the same write as the booking's status. The renter of a confirmed
+      // booking can cancel it, so its renter and lender may write exactly this move on the listing,
+      // and nothing else. The listing names the booking whose days it moves, to check them. When
+      // both parties cancel at once, the second cancel moves nothing, so it is allowed as long as
+      // the days stay as they are, as isCancel() allows the second status write.
+      function isBookingMove() {
+        let after = request.resource.data;
+        let bookingPath = /databases/$(database)/documents/bookings/$(after.get('bookingId', 'none'));
+        let booking = get(bookingPath).data;
+        let status = getAfter(bookingPath).data.status;
+        let days = booking.days.toSet();
+        let offered = resource.data.get('availableDates', []).toSet();
+        let booked = resource.data.get('bookedDates', []).toSet();
+        let offeredAfter = after.get('availableDates', []);
+        let bookedAfter = after.get('bookedDates', []);
+        return after.diff(resource.data).affectedKeys().hasOnly(['availableDates', 'bookedDates', 'bookingId'])
+            && booking.listingId == listingId
+            // A listing recreated under a deleted one's id by someone else is not the booking's.
+            && booking.lenderUid == resource.data.ownerUid
+            && request.auth.uid in [booking.renterUid, booking.lenderUid]
+            && offeredAfter.toSet().size() == offeredAfter.size()
+            && bookedAfter.toSet().size() == bookedAfter.size()
+            && ((booking.status == 'REQUESTED' && status == 'CONFIRMED'
+                    && offeredAfter.toSet() == offered.difference(days)
+                    && bookedAfter.toSet() == booked.union(days))
+                || (booking.status == 'CONFIRMED' && status == 'CANCELLED'
+                    && offeredAfter.toSet() == offered.union(days)
+                    && bookedAfter.toSet() == booked.difference(days))
+                || (booking.status == 'CANCELLED' && status == 'CANCELLED'
+                    && offeredAfter.toSet() == offered
+                    && bookedAfter.toSet() == booked));
       }
 
       allow read: if isVerified();
 
+      // A new listing has no booking yet, so no booked day.
       allow create: if isVerified()
           && validListing(request.resource.data)
-          && locationSetOnGrid(request.resource.data, {});
+          && locationSetOnGrid(request.resource.data, {})
+          && !('bookedDates' in request.resource.data)
+          && !('bookingId' in request.resource.data);
 
-      allow update: if isVerified()
-          && resource.data.ownerUid == request.auth.uid
-          && request.resource.data.ownerUid == resource.data.ownerUid
-          // The type decides whether refundValue exists, so a listing keeps the type it was created with.
-          && request.resource.data.type == resource.data.type
-          && validListing(request.resource.data)
-          && locationSetOnGrid(request.resource.data, resource.data);
+      allow update: if isVerified() && (isOwnerEdit() || isBookingMove());
 
       allow delete: if isVerified() && resource.data.ownerUid == request.auth.uid;
     }
