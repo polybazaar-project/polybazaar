@@ -76,6 +76,7 @@ import com.android.polybazaar.photo.rememberPhoto
 import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.viewmodel.WriteReviewUiState
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import java.time.LocalDate
 
 object WriteReviewScreenTags {
@@ -801,15 +802,17 @@ private val PreviewBooking =
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
 internal fun WriteReviewEmptyPreview() {
-  WriteReviewContent(
-      state =
-          WriteReviewUiState(
-              booking = PreviewBooking,
-              reviewingLender = true,
-              subjectName = "James Richard",
-              listingTitle = "Bosch drill set",
-          )
-  )
+  PolyBazaarTheme {
+    WriteReviewContent(
+        state =
+            WriteReviewUiState(
+                booking = PreviewBooking,
+                reviewingLender = true,
+                subjectName = "James Richard",
+                listingTitle = "Bosch drill set",
+            )
+    )
+  }
 }
 
 /** The comment of the Figma frames, 126 characters long. */
@@ -832,47 +835,51 @@ private val PreviewFilled =
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
 internal fun WriteReviewFilledPreview() {
-  WriteReviewContent(state = PreviewFilled)
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled) }
 }
 
 /** A comment of 512 characters: the counter and the limit in red, "Send review" disabled. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
 internal fun WriteReviewTooLongPreview() {
-  WriteReviewContent(state = PreviewFilled.copy(comment = PreviewComment.repeat(5).take(512)))
+  PolyBazaarTheme {
+    WriteReviewContent(state = PreviewFilled.copy(comment = PreviewComment.repeat(5).take(512)))
+  }
 }
 
 /** While sending: the inputs disabled, the button with a spinner. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
 internal fun WriteReviewSendingPreview() {
-  WriteReviewContent(state = PreviewFilled.copy(isSending = true))
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled.copy(isSending = true)) }
 }
 
 /** After a failed send: the reason in red and "Try again". */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
 internal fun WriteReviewErrorPreview() {
-  WriteReviewContent(state = PreviewFilled.copy(sendError = AppError.NETWORK))
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled.copy(sendError = AppError.NETWORK)) }
 }
 
 /** Once sent: read-only, the confirmation card, no button. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
 internal fun WriteReviewSentPreview() {
-  WriteReviewContent(state = PreviewFilled.copy(isSent = true))
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled.copy(isSent = true)) }
 }
 
 /** The lender reviewing the renter, whose name is not loaded yet: "Rate renter". */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
 internal fun WriteReviewLenderPreview() {
-  WriteReviewContent(
-      state =
-          WriteReviewUiState(
-              booking = PreviewBooking,
-              reviewingLender = false,
-              listingTitle = "Bosch drill set",
-          )
-  )
+  PolyBazaarTheme {
+    WriteReviewContent(
+        state =
+            WriteReviewUiState(
+                booking = PreviewBooking,
+                reviewingLender = false,
+                listingTitle = "Bosch drill set",
+            )
+    )
+  }
 }
