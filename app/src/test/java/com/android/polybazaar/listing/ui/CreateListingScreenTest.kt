@@ -53,6 +53,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
+import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
 import com.android.polybazaar.booking.ui.CalendarDayState
@@ -128,6 +129,7 @@ class CreateListingScreenTest {
           FakePlaceNameRepository(),
           connectivity,
           queue,
+          FakeBookingRepository(),
           today,
       )
 
