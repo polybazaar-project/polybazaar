@@ -72,7 +72,7 @@ object ToolboxCardTags {
   const val STATUS_BADGE = "toolbox_status_badge"
   /** When the listings last loaded from the server, shown while they may be out of date. */
   const val LAST_UPDATED = "toolbox_last_updated"
-  /** Shown instead of the listings when they never loaded from the server on this device. */
+  /** Shown, above any draft, when the listings never loaded from the server on this device. */
   const val NEVER_SYNCED = "toolbox_never_synced"
   /** Reloads the Toolbox from the never-synced state, once the user is back online. */
   const val NEVER_SYNCED_RETRY_BUTTON = "toolbox_never_synced_retry_button"
@@ -198,16 +198,19 @@ fun ToolboxContent(
         }
       }
     }
-    // Once listings are shown, a reload keeps them on screen instead of a spinner.
+    // Once listings are shown, a reload keeps them on screen instead of a spinner. Drafts created
+    // offline do not count: shown from the device, they say nothing of the listings loaded.
+    val onlyDrafts = uiState.listings.all { it.listingId in uiState.draftIds }
     when {
-      uiState.isLoading && uiState.listings.isEmpty() ->
+      uiState.isLoading && onlyDrafts ->
           Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(
                 color = AuthColors.Accent,
                 modifier = Modifier.size(32.dp).testTag(ToolboxCardTags.LOADING_INDICATOR),
             )
           }
-      uiState.neverSynced && uiState.listings.isEmpty() ->
+      // Above any draft, so the user does not take the drafts for all their listings.
+      uiState.neverSynced ->
           // With an error shown, its own Retry is already there.
           NeverSyncedMessage(onRetry = onRetry.takeIf { uiState.error == null })
       uiState.listings.isEmpty() && uiState.error == null ->

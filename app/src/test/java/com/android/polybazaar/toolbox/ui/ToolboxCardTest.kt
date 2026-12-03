@@ -544,7 +544,7 @@ class ToolboxCardTest {
   }
 
   @Test
-  fun neverSyncedWithADraft_showsTheDraft_andTheItemsFilterKeepsIt() {
+  fun neverSyncedWithADraft_showsTheDraftUnderTheConnectOnceMessage_andTheItemsFilterKeepsIt() {
     setContent(
         ToolboxUiState(
             listings = listOf(draft),
@@ -556,13 +556,44 @@ class ToolboxCardTest {
         )
     )
 
-    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED).assertDoesNotExist()
+    // Otherwise the draft would look like the user's only listing.
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_ITEMS).assertIsSelected()
     composeTestRule
         .onNodeWithTag(ToolboxCardTags.LISTING_ROW)
         .assertIsDisplayed()
         .assert(hasText("Novel"))
     composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_EMPTY).assertDoesNotExist()
+  }
+
+  @Test
+  fun firstLoadWithADraft_showsTheSpinnerAboveTheDraft() {
+    setContent(
+        ToolboxUiState(
+            listings = listOf(draft),
+            isLoading = true,
+            draftIds = setOf("d1"),
+            waitingToSync = setOf("d1"),
+        )
+    )
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LOADING_INDICATOR).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).assert(hasText("Novel"))
+  }
+
+  @Test
+  fun reloadWithADraftAndLoadedListings_keepsThemWithoutTheSpinner() {
+    setContent(
+        ToolboxUiState(
+            listings = listOf(draft) + myListings,
+            isLoading = true,
+            draftIds = setOf("d1"),
+            waitingToSync = setOf("d1"),
+        )
+    )
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LOADING_INDICATOR).assertDoesNotExist()
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(3)
   }
 
   private fun setContent(
