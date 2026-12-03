@@ -130,7 +130,8 @@ class ReceivedRequestsActions(
  * them; both ask for confirmation first, and accepting says how many other requests for the same
  * days it declines. [bookingsViewModel] keeps the accepted bookings up to date while the screen is
  * shown, with their handover and return steps and Cancel, which also asks for confirmation. A
- * completed booking offers "Rate renter", which calls [onRateRenter] with its id, until reviewed.
+ * completed booking offers "Rate renter", which calls [onRateRenter] with its id. Once reviewed, a
+ * booking with a day still to come shows "Review sent", and a past one leaves the list.
  */
 @Composable
 fun ReceivedRequestsScreen(
