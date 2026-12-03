@@ -52,6 +52,9 @@
     <string name="verify_email_wrong_email">Wrong email?</string>
     <string name="verify_email_another_account">Use a different account</string>
     <string name="settings_title">Settings</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_open">Notification settings</string>
+    <string name="settings_notifications_unavailable">Couldn\'t open notification settings</string>
     <string name="settings_account">Account</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_signing_out">Signing out…</string>
@@ -261,12 +264,8 @@
     <string name="listing_detail_renter_paused_text">The lender isn\'t taking bookings right now.</string>
 
     <!-- Conversation screen -->
-    <string name="conversation_other_username">@%1$s · %2$s</string>
     <string name="conversation_role_lender">Lender</string>
     <string name="conversation_role_renter">Renter</string>
-    <string name="conversation_summary_you">You</string>
-    <string name="conversation_summary_spoken_lender">Listing by %1$s</string>
-    <string name="conversation_summary_spoken_mine">Your listing</string>
     <string name="conversation_open_profile">Open profile</string>
     <string name="conversation_status_rental">Rental</string>
     <string name="conversation_status_service">Service</string>
@@ -366,6 +365,7 @@
     <string name="toolbox_last_updated_today">Last updated today at %1$s</string>
     <string name="toolbox_last_updated">Last updated %1$s at %2$s</string>
     <string name="toolbox_never_synced">Connect to the internet once to see your Toolbox offline.</string>
+    <string name="toolbox_waiting_to_sync">Waiting to sync</string>
 
     <!-- Forgot password screen -->
     <string name="forgot_password_title">Forgot password</string>

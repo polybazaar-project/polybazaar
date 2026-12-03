@@ -7,6 +7,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.concurrent.Executor
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -19,6 +21,8 @@ class FirebaseReviewRepository(
     private val logWriteFailure: (Exception) -> Unit = {
       Log.e("ReviewRepository", "Review write failed", it)
     },
+    // The UTC day, the one the security rules get from request.time (ReviewRules.canReview).
+    private val today: () -> LocalDate = { LocalDate.now(ZoneOffset.UTC) },
 ) : ReviewRepository {
 
   override suspend fun submitReview(
@@ -33,8 +37,8 @@ class FirebaseReviewRepository(
     require(booking.id.isNotBlank() && '/' !in booking.id) {
       "A review needs the id of a stored booking"
     }
-    require(ReviewRules.canReview(booking, authorUid)) {
-      "Only a party of a completed booking can review it"
+    require(ReviewRules.canReview(booking, authorUid, today())) {
+      "Only a party of a completed booking, or its renter 7 days after the last day, can review it"
     }
     require(ReviewRules.isValidRating(rating)) {
       "A rating must be from ${ReviewRules.MIN_RATING} to ${ReviewRules.MAX_RATING} stars"

@@ -97,7 +97,7 @@ class WriteReviewViewModelTest {
           listingId = drill.listingId!!,
           renterUid = renterUid,
           lenderUid = lenderUid,
-          days = setOf(LocalDate.of(2026, 11, 20)),
+          days = setOf(LAST_DAY),
           status = BookingStatus.CONFIRMED,
           id = id,
           handoverNotified = true,
@@ -106,8 +106,15 @@ class WriteReviewViewModelTest {
           lenderReturnConfirmed = true,
       )
 
-  /** Creates the ViewModel for [bookingId] signed in as [viewer], without running anything. */
-  private fun newViewModel(bookingId: String = "b1", viewer: User? = renter) =
+  /**
+   * Creates the ViewModel for [bookingId] signed in as [viewer], without running anything. By
+   * default [today] is the day after the booking's: its return is not overdue yet.
+   */
+  private fun newViewModel(
+      bookingId: String = "b1",
+      viewer: User? = renter,
+      today: () -> LocalDate = { LAST_DAY.plusDays(1) },
+  ) =
       WriteReviewViewModel(
           bookingId,
           reviews,
@@ -115,11 +122,16 @@ class WriteReviewViewModelTest {
           signedInAs(viewer),
           profiles,
           listings,
+          today,
       )
 
   /** Creates the ViewModel and runs its first load to the end. */
-  private fun viewModel(bookingId: String = "b1", viewer: User? = renter): WriteReviewViewModel {
-    val viewModel = newViewModel(bookingId, viewer)
+  private fun viewModel(
+      bookingId: String = "b1",
+      viewer: User? = renter,
+      today: () -> LocalDate = { LAST_DAY.plusDays(1) },
+  ): WriteReviewViewModel {
+    val viewModel = newViewModel(bookingId, viewer, today)
     testDispatcher.scheduler.advanceUntilIdle()
     return viewModel
   }
@@ -297,6 +309,49 @@ class WriteReviewViewModelTest {
   }
 
   @Test
+  fun aRentersBookingSevenDaysAfterTheLastDayWithoutTheReturn_isReviewable() {
+    bookings.renterBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+
+    val state = viewModel(today = { LAST_DAY.plusDays(7) }).uiState.value
+
+    assertFalse(state.isNotReviewable)
+    assertEquals("Leo", state.subjectName)
+  }
+
+  @Test
+  fun aRentersBookingSixDaysAfterTheLastDayWithoutTheReturn_isNotReviewable() {
+    bookings.renterBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+
+    val state = viewModel(today = { LAST_DAY.plusDays(6) }).uiState.value
+
+    assertTrue(state.isNotReviewable)
+    assertNull(state.subjectName)
+  }
+
+  @Test
+  fun loadAgainOnceTheDelayIsOver_isReviewable() {
+    bookings.renterBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+    var today = LAST_DAY.plusDays(6)
+    val viewModel = viewModel(today = { today })
+    assertTrue(viewModel.uiState.value.isNotReviewable)
+
+    today = LAST_DAY.plusDays(7)
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.isNotReviewable)
+  }
+
+  @Test
+  fun aLendersBookingThirtyDaysAfterTheLastDayWithoutTheReturn_isNotReviewable() {
+    bookings.lenderBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+
+    val state = viewModel(viewer = lender, today = { LAST_DAY.plusDays(30) }).uiState.value
+
+    assertTrue(state.isNotReviewable)
+  }
+
+  @Test
   fun aBookingIAmNotAPartyOf_isNotReviewable() {
     // The repository should not return it, but the ViewModel must not trust that.
     bookings.renterBookings = listOf(completedBooking())
@@ -305,6 +360,80 @@ class WriteReviewViewModelTest {
 
     assertTrue(state.isNotReviewable)
     assertNull(state.loadError)
+  }
+
+  // Which side is reviewed
+
+  @Test
+  fun reviewingLender_isNull_whileTheBookingIsLoading() {
+    bookings.renterBookings = listOf(completedBooking())
+    bookings.pendingLoad = CompletableDeferred()
+
+    val viewModel = viewModel()
+
+    assertTrue(viewModel.uiState.value.isLoading)
+    assertNull(viewModel.uiState.value.reviewingLender)
+  }
+
+  @Test
+  fun reviewingLender_isNull_afterAFailedFirstLoad() {
+    bookings.renterBookings = listOf(completedBooking())
+    bookings.loadFailure = UnknownHostException()
+
+    val state = viewModel().uiState.value
+
+    assertEquals(AppError.NETWORK, state.loadError)
+    assertNull(state.reviewingLender)
+  }
+
+  @Test
+  fun reviewingLender_isTrue_asTheRenter() {
+    bookings.renterBookings = listOf(completedBooking())
+
+    assertEquals(true, viewModel().uiState.value.reviewingLender)
+  }
+
+  @Test
+  fun reviewingLender_isFalse_asTheLender() {
+    bookings.lenderBookings = listOf(completedBooking())
+
+    val state = viewModel(viewer = lender).uiState.value
+
+    assertEquals(completedBooking(), state.booking)
+    assertEquals(false, state.reviewingLender)
+  }
+
+  @Test
+  fun reviewingLender_isNull_whenIAmNotAParty() {
+    bookings.renterBookings = listOf(completedBooking())
+
+    val state = viewModel(viewer = stranger).uiState.value
+
+    assertEquals(completedBooking(), state.booking)
+    assertNull(state.reviewingLender)
+  }
+
+  @Test
+  fun reviewingLender_isKnown_evenWhenTheBookingIsNotCompleted() {
+    bookings.lenderBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+
+    val state = viewModel(viewer = lender).uiState.value
+
+    assertTrue(state.isNotReviewable)
+    assertEquals(false, state.reviewingLender)
+  }
+
+  @Test
+  fun aFailedLoadAgain_keepsTheSideAlreadyShown() {
+    bookings.lenderBookings = listOf(completedBooking())
+    val viewModel = viewModel(viewer = lender)
+
+    bookings.loadFailure = UnknownHostException()
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.loadError)
+    assertEquals(false, viewModel.uiState.value.reviewingLender)
   }
 
   // Already reviewed
@@ -989,5 +1118,10 @@ class WriteReviewViewModelTest {
     assertNull(viewModel.uiState.value.loadError)
     assertNull(viewModel.uiState.value.subjectName)
     assertNull(viewModel.uiState.value.listingTitle)
+  }
+
+  private companion object {
+    // The only booked day of the bookings here.
+    val LAST_DAY: LocalDate = LocalDate.of(2026, 11, 20)
   }
 }
