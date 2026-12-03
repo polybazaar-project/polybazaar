@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -63,6 +66,10 @@ object EditListingScreenTags {
   const val CANCEL_BUTTON = "edit_listing_cancel_button"
   const val SAVE_BUTTON = "edit_listing_save_button"
   const val SYNC_BADGE = "edit_listing_sync_badge"
+  const val DECLINE_DIALOG = "edit_listing_decline_dialog"
+  const val DECLINE_TEXT = "edit_listing_decline_text"
+  const val DECLINE_CONFIRM = "edit_listing_decline_confirm"
+  const val DECLINE_DISMISS = "edit_listing_decline_dismiss"
 }
 
 /**
@@ -109,6 +116,8 @@ fun EditListingScreen(
       onBack = onBack,
       onRetry = listingViewModel::loadListing,
       storedPhotoBytes = storedPhotoBytes,
+      onConfirmDecline = listingViewModel::confirmDecline,
+      onDismissDecline = listingViewModel::dismissDecline,
   )
 }
 
@@ -121,6 +130,9 @@ fun EditListingScreen(
  * @param storedPhotoBytes the saved photos downloaded so far, by Storage path, for their
  *   thumbnails.
  * @param locationMap the location picker's map, replaced in tests.
+ * @param onConfirmDecline saves the edit and declines the requests
+ *   [ListingFormUiState.requestsToDecline] counts.
+ * @param onDismissDecline closes that dialog without saving.
  */
 @Composable
 fun EditListingContent(
@@ -130,7 +142,16 @@ fun EditListingContent(
     onRetry: () -> Unit,
     storedPhotoBytes: Map<String, ByteArray> = emptyMap(),
     locationMap: ListingLocationMap = DefaultListingLocationMap,
+    onConfirmDecline: () -> Unit = {},
+    onDismissDecline: () -> Unit = {},
 ) {
+  if (uiState.requestsToDecline > 0) {
+    DeclineRequestsDialog(
+        count = uiState.requestsToDecline,
+        onConfirm = onConfirmDecline,
+        onDismiss = onDismissDecline,
+    )
+  }
   Column(
       modifier =
           Modifier.fillMaxSize()
@@ -247,6 +268,63 @@ private fun EditListingFooter(
         modifier = Modifier.weight(1f).fillMaxSize().testTag(EditListingScreenTags.SAVE_BUTTON),
     )
   }
+}
+
+/**
+ * Asks the lender to confirm saving, which declines [count] waiting requests asking for days they
+ * no longer offer (#402). Dismissing saves nothing.
+ */
+@Composable
+private fun DeclineRequestsDialog(count: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      containerColor = AuthColors.CardBackground,
+      shape = RoundedCornerShape(20.dp),
+      modifier = Modifier.testTag(EditListingScreenTags.DECLINE_DIALOG),
+      title = {
+        Text(
+            text = stringResource(R.string.edit_listing_decline_title),
+            color = AuthColors.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+        )
+      },
+      text = {
+        Text(
+            text = pluralStringResource(R.plurals.edit_listing_decline_text, count, count),
+            color = AuthColors.TextSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.testTag(EditListingScreenTags.DECLINE_TEXT),
+        )
+      },
+      confirmButton = {
+        TextButton(
+            onClick = onConfirm,
+            modifier = Modifier.testTag(EditListingScreenTags.DECLINE_CONFIRM),
+        ) {
+          Text(
+              text = stringResource(R.string.edit_listing_decline_confirm),
+              color = AuthColors.Danger,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag(EditListingScreenTags.DECLINE_DISMISS),
+        ) {
+          Text(
+              text = stringResource(R.string.common_cancel),
+              color = AuthColors.TextSecondary,
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+          )
+        }
+      },
+  )
 }
 
 @Composable

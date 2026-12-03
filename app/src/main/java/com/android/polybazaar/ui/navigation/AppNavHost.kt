@@ -385,6 +385,7 @@ fun AppNavHost(
                               placeNameRepository = placeNameRepository,
                               connectivityRepository = connectivityRepository,
                               pendingListingQueue = pendingListingQueue,
+                              bookingRepository = bookingRepository,
                           )
                         }
                       }
@@ -420,6 +421,7 @@ fun AppNavHost(
                               placeNameRepository = placeNameRepository,
                               connectivityRepository = connectivityRepository,
                               pendingListingQueue = pendingListingQueue,
+                              bookingRepository = bookingRepository,
                           )
                         }
                       }

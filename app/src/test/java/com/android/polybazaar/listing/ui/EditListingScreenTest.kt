@@ -25,6 +25,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
@@ -94,6 +96,7 @@ class EditListingScreenTest {
       online: Boolean = true,
       queue: FakePendingListingQueue = FakePendingListingQueue(),
       onListingQueued: () -> Unit = {},
+      bookings: FakeBookingRepository = FakeBookingRepository(),
   ): ListingFormViewModel {
     val viewModel =
         ListingFormViewModel(
@@ -105,6 +108,7 @@ class EditListingScreenTest {
             FakePlaceNameRepository(),
             FakeConnectivityRepository(online),
             queue,
+            bookings,
         )
     composeTestRule.setContent {
       EditListingScreen(
@@ -295,6 +299,97 @@ class EditListingScreenTest {
     assertEquals(days, repository.updatedListings.single().availableDates)
   }
 
+  /**
+   * The drill offered tomorrow, with [count] waiting requests for the day after, which it does not
+   * offer: saving it declines them (#402).
+   */
+  private fun setContentWithRequestsForADayNotOffered(
+      count: Int,
+      bookings: FakeBookingRepository = FakeBookingRepository(),
+      repository: FakeListingRepository =
+          FakeListingRepository(
+              myListings = listOf(drill.copy(availableDates = setOf(LocalDate.now().plusDays(1))))
+          ),
+  ) {
+    bookings.listingBookings =
+        (1..count).map {
+          Booking(
+              listingId = drill.listingId!!,
+              renterUid = "renter-$it",
+              lenderUid = "uid-ada",
+              days = setOf(LocalDate.now().plusDays(2)),
+              id = "request-$it",
+          )
+        }
+    setContent(repository = repository, bookings = bookings)
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun savingWithRequestsForDaysNoLongerOffered_asksFirst_andConfirmingDeclinesThem() {
+    val bookings = FakeBookingRepository()
+    val repository =
+        FakeListingRepository(
+            myListings = listOf(drill.copy(availableDates = setOf(LocalDate.now().plusDays(1))))
+        )
+    setContentWithRequestsForADayNotOffered(2, bookings, repository)
+
+    node(EditListingScreenTags.DECLINE_DIALOG).assertIsDisplayed()
+    node(EditListingScreenTags.DECLINE_TEXT)
+        .assertTextContains(
+            context.resources.getQuantityString(R.plurals.edit_listing_decline_text, 2, 2)
+        )
+    assertTrue(repository.updatedListings.isEmpty())
+
+    node(EditListingScreenTags.DECLINE_CONFIRM).performClick()
+    composeTestRule.waitForIdle()
+
+    node(EditListingScreenTags.DECLINE_DIALOG).assertDoesNotExist()
+    assertEquals(1, repository.updatedListings.size)
+    assertEquals(listOf("request-1", "request-2"), bookings.declinedIds)
+  }
+
+  @Test
+  fun declineDialog_namesASingleRequest() {
+    setContentWithRequestsForADayNotOffered(1)
+
+    node(EditListingScreenTags.DECLINE_TEXT)
+        .assertTextContains(
+            context.resources.getQuantityString(R.plurals.edit_listing_decline_text, 1, 1)
+        )
+  }
+
+  @Test
+  fun cancellingTheDeclineDialog_savesNothing() {
+    val bookings = FakeBookingRepository()
+    val repository =
+        FakeListingRepository(
+            myListings = listOf(drill.copy(availableDates = setOf(LocalDate.now().plusDays(1))))
+        )
+    setContentWithRequestsForADayNotOffered(1, bookings, repository)
+
+    node(EditListingScreenTags.DECLINE_DISMISS).performClick()
+    composeTestRule.waitForIdle()
+
+    node(EditListingScreenTags.DECLINE_DIALOG).assertDoesNotExist()
+    assertTrue(repository.updatedListings.isEmpty())
+    assertTrue(bookings.declinedIds.isEmpty())
+    node(EditListingScreenTags.SAVE_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun savingWithoutAffectedRequests_showsNoDialog() {
+    val repository = FakeListingRepository(myListings = listOf(drill))
+    setContent(repository = repository)
+
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    node(EditListingScreenTags.DECLINE_DIALOG).assertDoesNotExist()
+    assertEquals(1, repository.updatedListings.size)
+  }
+
   @Test
   fun whileSaving_theAvailableDaysCannotBeChanged() {
     val repository = FakeListingRepository(myListings = listOf(drill))
@@ -390,6 +485,7 @@ class EditListingScreenTest {
             FakePlaceNameRepository(),
             FakeConnectivityRepository(),
             FakePendingListingQueue(),
+            FakeBookingRepository(),
         )
     composeTestRule.setContent {
       dispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
