@@ -14,7 +14,9 @@ import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.withPaused
 import com.android.polybazaar.toolbox.model.ToolboxListingStatus
+import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.model.toolboxListingStatus
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -36,6 +38,12 @@ import kotlinx.coroutines.launch
  * @property bookings the bookings of all the user's listings, or null until they are first loaded
  *   and after the last load of them failed: the listings then show only whether they are paused,
  *   since bookings from an earlier load may be out of date.
+ * @property lastSyncedAt when the listings last loaded from the server on this device, or null if
+ *   they never did.
+ * @property isFromCache true when the last load answered from the on-device cache, as offline.
+ * @property neverSynced true when the last load answered from the cache but the listings never
+ *   loaded from the server on this device: the cache may then hold only some of them, so none are
+ *   shown.
  */
 data class ToolboxUiState(
     val listings: List<Listing> = emptyList(),
@@ -43,7 +51,14 @@ data class ToolboxUiState(
     val error: AppError? = null,
     val selectedType: ListingType? = null,
     val bookings: List<Booking>? = null,
+    val lastSyncedAt: Instant? = null,
+    val isFromCache: Boolean = false,
+    val neverSynced: Boolean = false,
 ) {
+  /** Whether to say when the listings last loaded: they may be out of date. */
+  val showsLastUpdated: Boolean
+    get() = lastSyncedAt != null && (isFromCache || error != null)
+
   /**
    * The status of [listing] on [today], or null when it depends on [bookings] that are not loaded:
    * a paused listing is known to be paused without them.
@@ -63,17 +78,23 @@ data class ToolboxUiState(
 /**
  * Loads the signed-in user's listings for the Toolbox, with the bookings that give their status.
  *
+ * @param uid the signed-in user, whose last load from the server [syncLog] records.
  * @param pendingChanges the user's changes made offline and not saved yet. A pending edit, pause or
  *   resume is shown on its listing; a pending delete is not shown yet (#42).
+ * @param now the current time, recorded when the listings load from the server.
  */
 class ToolboxViewModel(
     private val listingRepository: ListingRepository,
     private val bookingRepository: BookingRepository,
+    private val uid: String,
+    private val syncLog: ToolboxSyncLog,
     private val pendingChanges: StateFlow<List<PendingListingChange>> =
         MutableStateFlow(emptyList()),
+    private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(ToolboxUiState())
+  // Read up front, so a first load that fails can still say when the listings last loaded.
+  private val _uiState = MutableStateFlow(ToolboxUiState(lastSyncedAt = syncLog.lastSyncedAt(uid)))
   val uiState: StateFlow<ToolboxUiState> = _uiState.asStateFlow()
 
   /** The listings as last loaded, before [pendingChanges] are shown on them. */
@@ -106,8 +127,10 @@ class ToolboxViewModel(
    * Loads the user's listings and their bookings, for example again after a failure (Retry) or
    * after creating one. Ignored while a load is already running. On failure the listings already
    * shown are kept, so a reload while offline does not empty the Toolbox, and the error says they
-   * may be out of date. A failure of the bookings shows no error, as the listings are still worth
-   * showing, so the bookings are dropped instead: a status from an earlier load would look current.
+   * may be out of date. Listings read from the cache are shown only if they once loaded from the
+   * server on this device, as the cache may otherwise hold only some of them. A failure of the
+   * bookings shows no error, as the listings are still worth showing, so the bookings are dropped
+   * instead: a status from an earlier load would look current.
    */
   fun loadListings() {
     // Two loads at once could finish in any order, and the older answer would overwrite the newer.
@@ -119,9 +142,20 @@ class ToolboxViewModel(
       try {
         listingRepository
             .getMyListings()
-            .onSuccess { listings ->
-              loadedListings = listings
-              _uiState.update { it.copy(listings = listings.withChanges(pendingChanges.value)) }
+            .onSuccess { fetched ->
+              val lastSyncedAt =
+                  if (fetched.isFromCache) syncLog.lastSyncedAt(uid)
+                  else now().also { syncLog.recordSync(uid, it) }
+              val neverSynced = lastSyncedAt == null
+              loadedListings = if (neverSynced) emptyList() else fetched.value
+              _uiState.update {
+                it.copy(
+                    listings = loadedListings.withChanges(pendingChanges.value),
+                    lastSyncedAt = lastSyncedAt,
+                    isFromCache = fetched.isFromCache,
+                    neverSynced = neverSynced,
+                )
+              }
             }
             .onFailure { exception ->
               // Cancellation means the Toolbox was closed: it is not an error to show.

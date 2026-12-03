@@ -4,6 +4,7 @@
 package com.android.polybazaar.listing.model
 
 import android.net.Uri
+import com.android.polybazaar.connectivity.model.Fetched
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.error.model.attempt
@@ -276,18 +277,24 @@ class FirebaseListingRepository(
       // Metadata changes alone, such as a pending write being confirmed, repeat the same value.
       .distinctUntilChanged()
 
-  override suspend fun getMyListings(): Result<List<Listing>> {
+  override suspend fun getMyListings(): Result<Fetched<List<Listing>>> {
     // A Firestore UNAUTHENTICATED error, so toAppError() reports it like an expired session.
     val ownerUid = auth.currentUser?.uid ?: return Result.failure(unauthenticated())
-    return getListingsByOwner(ownerUid)
+    return fetchListingsByOwner(ownerUid)
   }
 
-  override suspend fun getListingsByOwner(ownerUid: String): Result<List<Listing>> {
+  override suspend fun getListingsByOwner(ownerUid: String): Result<List<Listing>> =
+      fetchListingsByOwner(ownerUid).map { it.value }
+
+  /** The listings of [ownerUid], and whether Firestore read them from its cache. */
+  private suspend fun fetchListingsByOwner(ownerUid: String): Result<Fetched<List<Listing>>> {
     return try {
       // Offline, get() answers from the local cache, so listings already seen stay visible.
       val snapshot =
           firestore.collection(LISTINGS_COLLECTION).whereEqualTo("ownerUid", ownerUid).get().await()
-      Result.success(snapshot.documents.mapNotNull { it.toListing() })
+      Result.success(
+          Fetched(snapshot.documents.mapNotNull { it.toListing() }, snapshot.metadata.isFromCache)
+      )
     } catch (e: Exception) {
       if (e is CancellationException) throw e
       Result.failure(e)
