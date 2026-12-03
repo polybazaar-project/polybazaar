@@ -33,6 +33,7 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.booking.ui.BookingListScreenTags
+import com.android.polybazaar.booking.ui.ReceivedRequestsScreenTags
 import com.android.polybazaar.browse.ui.BrowseScreenTags
 import com.android.polybazaar.chat.model.FakeChatRepository
 import com.android.polybazaar.chat.model.FakePhotoOutbox
@@ -43,14 +44,17 @@ import com.android.polybazaar.listing.model.FilePhotoStorage
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.ui.CreateListingScreenTags
+import com.android.polybazaar.listing.ui.ListingDetailScreenTags
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.ProfileScreenTags
 import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.testing.InMemoryBackend
+import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -433,6 +437,73 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BookingListScreenTags.REVIEW_SENT).assertExists()
     composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_LENDER).assertDoesNotExist()
+  }
+
+  @Test
+  fun lenderWithACompletedBooking_ratesTheRenter_andTheRequestsSayReviewSent() {
+    val ada = backend.register(email = "ada@epfl.ch", password = "secret123", username = "ada")
+    val grace =
+        backend.register(email = "grace@epfl.ch", password = "secret456", username = "grace")
+    listingRepository.myListings =
+        listOf(
+            ItemListing(
+                category = ListingCategory.ITEM_TOOLS,
+                price = 8.0,
+                title = DRILL,
+                description = "Comes with bits",
+                listingId = "drill",
+                ownerUid = ada.uid,
+            )
+        )
+    // Returned on its last day, today: it stays in "Accepted" once reviewed, with "Review sent".
+    val booking =
+        Booking(
+            listingId = "drill",
+            renterUid = grace.uid,
+            lenderUid = ada.uid,
+            days = setOf(LocalDate.now()),
+            status = BookingStatus.CONFIRMED,
+            id = "booking-lent",
+            handoverNotified = true,
+            renterHandoverConfirmed = true,
+            returnNotified = true,
+            lenderReturnConfirmed = true,
+        )
+    bookingRepository.listingBookings = listOf(booking)
+    bookingRepository.lenderBookings = listOf(booking)
+    backend.setSignedIn(ada.uid)
+    launchApp()
+    openProfileFromBrowse()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.SCREEN).assertIsDisplayed()
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_RENTER)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.star(4)).performClick()
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.COMMENT_FIELD)
+        .performTextInput("Brought it back clean.")
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SEND_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SENT_CARD).assertExists()
+    assertEquals(
+        listOf(FakeReviewRepository.Submitted(booking, 4, "Brought it back clean.")),
+        reviewRepository.submitted,
+    )
+    // Ada, the lender, reviewed Grace, the renter.
+    assertEquals(
+        grace.uid,
+        ReviewRules.subjectOf(reviewRepository.submitted.single().booking, ada.uid),
+    )
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.REVIEW_SENT).assertExists()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_RENTER).assertDoesNotExist()
   }
 
   private companion object {
