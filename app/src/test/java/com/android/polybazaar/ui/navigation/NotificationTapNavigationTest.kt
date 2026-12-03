@@ -43,6 +43,7 @@ class NotificationTapNavigationTest {
         for (route in
             listOf(
                 Routes.LOADING,
+                Routes.SIGN_IN,
                 Routes.BROWSE,
                 Routes.PROFILE,
                 Routes.CONVERSATION,
@@ -203,6 +204,35 @@ class NotificationTapNavigationTest {
 
     assertEquals(Routes.CONVERSATION, currentRoute())
     assertEquals(Routes.EDIT_LISTING, navController.previousBackStackEntry?.destination?.route)
+  }
+
+  @Test
+  fun aMessageTap_forTheConversationOnScreen_staysOnIt() {
+    setContent()
+    composeTestRule.runOnIdle { navController.navigate(Routes.conversation("drill", "uid-grace")) }
+    val conversation = navController.currentBackStackEntry?.id
+
+    tapFor(NotificationTarget.Conversation("drill", "uid-grace"))
+
+    assertEquals(conversation, navController.currentBackStackEntry?.id)
+    assertEquals(Routes.BROWSE, navController.previousBackStackEntry?.destination?.route)
+    assertEquals(1, handled)
+  }
+
+  @Test
+  fun aTapJustAfterSigningIn_waitsForBrowse() {
+    setContent(start = Routes.SIGN_IN)
+
+    tapFor(NotificationTarget.RenterBookings)
+    assertEquals(Routes.SIGN_IN, currentRoute())
+    assertEquals(0, handled)
+
+    composeTestRule.runOnIdle {
+      navController.navigate(Routes.BROWSE) { popUpTo(Routes.SIGN_IN) { inclusive = true } }
+    }
+    composeTestRule.waitForIdle()
+    assertEquals(Routes.RENTER_BOOKINGS, currentRoute())
+    assertEquals(1, handled)
   }
 
   @Test
