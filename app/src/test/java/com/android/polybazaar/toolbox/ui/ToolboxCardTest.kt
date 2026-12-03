@@ -210,7 +210,7 @@ class ToolboxCardTest {
     val listings = listOf((myListings[0] as ItemListing).copy(isPaused = true), myListings[1])
     // The app's theme, since its line height is what sets the title's height.
     composeTestRule.setContent {
-      PolyBazaarTheme(dynamicColor = false) {
+      PolyBazaarTheme {
         ToolboxContent(
             uiState = ToolboxUiState(listings = listings),
             onRetry = {},
@@ -587,7 +587,7 @@ class ToolboxCardTest {
   @GraphicsMode(GraphicsMode.Mode.NATIVE) // Measures the text for real, so heights are real.
   fun everyStatus_keepsTheRowsTheSameHeight() {
     composeTestRule.setContent {
-      PolyBazaarTheme(dynamicColor = false) {
+      PolyBazaarTheme {
         ToolboxContent(
             uiState = ToolboxUiState(listings = statusListings, bookings = statusBookings),
             onRetry = {},

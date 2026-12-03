@@ -2,6 +2,7 @@
 <!-- Co-authored-by: Claude Code (Claude Fable 5.2) -->
 <!-- Co-authored-by: Copilot (Auto) -->
 <resources>
+    <string name="offline_banner">No internet connection</string>
     <string name="auth_account_eyebrow">ACCOUNT</string>
     <string name="auth_reassurance">Good tools. Great neighbours.</string>
     <string name="auth_back">Back</string>
@@ -426,6 +427,7 @@
     <!-- Listing form -->
     <string name="listing_form_availability_label">Availability</string>
     <string name="listing_form_availability_placeholder">Choose the days it is available</string>
+    <string name="listing_form_booked_days">Booked by renters: %1$s. These days cannot be offered again.</string>
     <!-- What TalkBack reads for the field: its label, then the days chosen or the placeholder. -->
     <string name="listing_form_availability_description">%1$s: %2$s</string>
     <string name="listing_form_availability_item_title">When can you lend it?</string>
@@ -459,6 +461,8 @@
     <string name="calendar_day_available">Available</string>
     <string name="calendar_day_not_selected">Not selected</string>
     <string name="calendar_day_selected">Selected</string>
+    <string name="calendar_day_booked">Booked</string>
+    <string name="calendar_legend_booked">Booked by a renter: cannot be offered</string>
     <string name="calendar_day_range_start">Start of a range. Tap another day to select the days in between.</string>
     <string name="calendar_day_selected_range_start">Selected, and start of a range. Tap another day to select the days in between.</string>
     <!-- Lower case: TalkBack reads it after "Double-tap and hold to". -->
@@ -496,6 +500,7 @@
     <string name="renter_bookings_title">My bookings</string>
     <string name="bookings_empty">No bookings yet.</string>
     <string name="bookings_cancel">Cancel</string>
+    <string name="bookings_review_sent_help">Sent reviews can’t be edited.</string>
     <string name="bookings_cancelling">Cancelling…</string>
     <string name="bookings_status_requested">Requested</string>
     <string name="bookings_status_confirmed">Confirmed</string>
@@ -562,7 +567,7 @@
     <string name="received_requests_unavailable">Some of these days are no longer offered, so this request can\'t be accepted.</string>
     <string name="received_requests_cancel">Cancel</string>
     <string name="received_requests_cancel_title">Cancel this booking?</string>
-    <string name="received_requests_cancel_text">%1$s will no longer have %2$s. These days stay off your listing: add them back in Edit listing to lend them again.</string>
+    <string name="received_requests_cancel_text">%1$s will no longer have %2$s. These days will be offered on your listing again.</string>
     <string name="received_requests_cancel_booking">Cancel booking</string>
     <string name="received_requests_keep">Keep booking</string>
     <string name="received_requests_confirm_title">Accept this request?</string>
@@ -575,6 +580,45 @@
     <string name="received_requests_decline_title">Decline this request?</string>
     <string name="received_requests_keep_request">Keep request</string>
     <string name="received_requests_decline_text">Decline the request of %1$s for %2$s? They will see it as declined.</string>
+
+    <!-- Review screen (#441) -->
+    <string name="review_title">Rate %1$s</string>
+    <string name="review_rate_lender">Rate lender</string>
+    <string name="review_rate_renter">Rate renter</string>
+    <string name="review_booking_days">%1$s · Booking completed</string>
+    <string name="review_retry">Retry</string>
+    <string name="review_not_reviewable">This booking can’t be reviewed.</string>
+    <string name="review_already_reviewed">You already reviewed this booking.</string>
+    <string name="review_rating_label">Your rating *</string>
+    <string name="review_rating_none">Tap to rate</string>
+    <string name="review_rating_poor">Poor</string>
+    <string name="review_rating_fair">Fair</string>
+    <string name="review_rating_good">Good</string>
+    <string name="review_rating_very_good">Very good</string>
+    <string name="review_rating_excellent">Excellent</string>
+    <plurals name="review_star">
+        <item quantity="one">%1$d out of %2$d star</item>
+        <item quantity="other">%1$d out of %2$d stars</item>
+    </plurals>
+    <string name="review_comment_label">Comment (optional)</string>
+    <string name="review_comment_placeholder">Tell others how it went (optional)</string>
+    <string name="review_comment_counter">%1$d / %2$d</string>
+    <plurals name="review_comment_too_long">
+        <item quantity="one">Keep your comment to %d character or fewer.</item>
+        <item quantity="other">Keep your comment to %d characters or fewer.</item>
+    </plurals>
+    <string name="review_visibility">Visible after you both review, or after 7 days.</string>
+    <string name="review_once_per_booking">One review per completed booking. Sent reviews can’t be edited.</string>
+    <string name="review_send">Send review</string>
+    <string name="review_sending">Sending…</string>
+    <string name="review_try_again">Try again</string>
+    <string name="review_send_error">Couldn’t send your review. %1$s</string>
+    <string name="review_rating_label_sent">Your rating</string>
+    <string name="review_sent_title">Review sent</string>
+    <string name="review_sent_message">Thanks for sharing your experience.</string>
+    <string name="review_sent_once_per_booking">One review per booking. Sent reviews can’t be edited.</string>
+    <string name="review_sent_snackbar">Review sent. %1$s will see it once they’ve reviewed you, or in 7 days.</string>
+    <string name="review_sent_snackbar_unnamed">Review sent. The other person will see it once they’ve reviewed you, or in 7 days.</string>
 
     <!-- Push notifications. The channel names show in the system's notification settings. -->
     <string name="notification_channel_messages">Messages</string>
