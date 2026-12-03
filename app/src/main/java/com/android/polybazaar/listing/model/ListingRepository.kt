@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.listing.model
 
+import com.android.polybazaar.connectivity.model.Fetched
 import kotlinx.coroutines.flow.Flow
 
 interface ListingRepository {
@@ -28,12 +29,13 @@ interface ListingRepository {
   suspend fun publishListing(listingId: String, listing: Listing)
 
   /**
-   * Returns the listings created by the signed-in user, for the Toolbox (#20).
+   * Returns the listings created by the signed-in user, for the Toolbox (#20), and whether they
+   * came from the on-device cache, for the Toolbox to say how old they are offline (#534).
    *
    * Fails when nobody is signed in or Firestore cannot answer; the caller maps the failure with
    * `toAppError()`.
    */
-  suspend fun getMyListings(): Result<List<Listing>>
+  suspend fun getMyListings(): Result<Fetched<List<Listing>>>
 
   /**
    * Returns the listings created by [ownerUid], for a lender's profile. Paused listings are

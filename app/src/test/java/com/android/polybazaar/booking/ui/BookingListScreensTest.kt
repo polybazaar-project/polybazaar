@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,6 +25,7 @@ import com.android.polybazaar.R
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
+import com.android.polybazaar.booking.model.DamageClaim
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.booking.viewmodel.BookingUiState
 import com.android.polybazaar.booking.viewmodel.BookingViewModel
@@ -31,6 +33,7 @@ import com.android.polybazaar.booking.viewmodel.ConfirmationFailure
 import com.android.polybazaar.booking.viewmodel.ReceivedRequestsUiState
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
+import com.android.polybazaar.listing.model.formatChf
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -643,6 +646,50 @@ class BookingListScreensTest {
     gate.complete(Unit)
     composeTestRule.waitUntil { viewModel.uiState.value.cancellingBookingIds.isEmpty() }
     composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCELLING).assertCountEquals(0)
+  }
+
+  private fun string(id: Int, vararg args: Any): String =
+      ApplicationProvider.getApplicationContext<Context>().getString(id, *args)
+
+  // ---- Damage reports (#32), seen by the renter ----
+
+  @Test
+  fun renter_seesTheDamageClaim_butCannotReportDamage() {
+    val claimed =
+        booking("a", BookingStatus.CONFIRMED)
+            .copy(
+                handoverNotified = true,
+                renterHandoverConfirmed = true,
+                returnNotified = true,
+                lenderReturnConfirmed = true,
+                agreedCompensation = 120.0,
+                damageClaim = DamageClaim(120.0, "Scratched case"),
+            )
+    show(BookingUiState(bookings = listOf(claimed)))
+
+    composeTestRule.onNodeWithTag(DamageClaimTags.SUMMARY).performScrollTo().assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(string(R.string.booking_damage_reported_amount, formatChf(120.0)))
+        .assertExists()
+    composeTestRule.onNodeWithText("Scratched case").assertExists()
+    composeTestRule.onNodeWithText(string(R.string.booking_damage_payment)).assertExists()
+    composeTestRule.onNodeWithTag(DamageClaimTags.REPORT_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
+  fun renter_cannotReportDamage_evenWhileTheReturnIsOpen() {
+    val returned =
+        booking("a", BookingStatus.CONFIRMED)
+            .copy(
+                handoverNotified = true,
+                renterHandoverConfirmed = true,
+                returnNotified = true,
+                agreedCompensation = 120.0,
+            )
+    show(BookingUiState(bookings = listOf(returned)))
+
+    // Reporting damage is the lender's, at their step of the return.
+    composeTestRule.onNodeWithTag(DamageClaimTags.REPORT_BUTTON).assertDoesNotExist()
   }
 
   @Test

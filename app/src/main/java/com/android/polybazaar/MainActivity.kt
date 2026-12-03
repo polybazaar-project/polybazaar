@@ -34,6 +34,7 @@ import com.android.polybazaar.listing.model.PendingListingQueue
 import com.android.polybazaar.map.model.FusedLocationRepository
 import com.android.polybazaar.map.model.GoogleGeocodingRepository
 import com.android.polybazaar.notification.model.FirebasePushDeviceRepository
+import com.android.polybazaar.notification.model.SharedPreferencesNotificationPermissionStore
 import com.android.polybazaar.photo.JpegPhotoCompressor
 import com.android.polybazaar.profile.model.FilePendingProfileEditStore
 import com.android.polybazaar.profile.model.FileProfilePhotoCache
@@ -117,6 +118,9 @@ class MainActivity : ComponentActivity() {
                     FileProfilePhotoCache(File(applicationContext.filesDir, "profile_photo"))
                   },
               pendingProfileEdits = pendingProfileEditStore(),
+              toolboxSyncLog = (application as PolyBazaarApplication).toolboxSyncLog,
+              notificationPermissionStore =
+                  remember { SharedPreferencesNotificationPermissionStore(applicationContext) },
           )
         }
       }

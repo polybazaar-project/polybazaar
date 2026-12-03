@@ -114,6 +114,8 @@ import com.android.polybazaar.map.ui.GoogleListingsMap
 import com.android.polybazaar.map.ui.MapScreen
 import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.notification.model.NotificationPermissionStore
+import com.android.polybazaar.notification.ui.NotificationPermissionPrompt
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
 import com.android.polybazaar.profile.model.PendingProfileEditStore
@@ -130,6 +132,7 @@ import com.android.polybazaar.review.model.ReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
+import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
 import com.android.polybazaar.ui.theme.offlineBanner
@@ -174,6 +177,8 @@ object AppNavHostTags {
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
  * @param profilePhotoCache keeps the signed-in user's profile photo, shown at once and offline.
  * @param pendingProfileEdits keeps the profile edits saved offline, shown on the profile.
+ * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
+ * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
  */
 @Composable
 fun AppNavHost(
@@ -193,6 +198,8 @@ fun AppNavHost(
     pendingListingQueue: PendingListingQueue,
     profilePhotoCache: ProfilePhotoCache,
     pendingProfileEdits: PendingProfileEditStore,
+    toolboxSyncLog: ToolboxSyncLog,
+    notificationPermissionStore: NotificationPermissionStore,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
 ) {
@@ -374,6 +381,7 @@ fun AppNavHost(
               viewModel = browseViewModel,
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
           )
+          NotificationPermissionPrompt(notificationPermissionStore)
         }
         composable(Routes.CREATE_LISTING) {
           val listingViewModel: ListingFormViewModel =
@@ -766,6 +774,8 @@ fun AppNavHost(
                           ToolboxViewModel(
                               listingRepository,
                               bookingRepository,
+                              uid,
+                              toolboxSyncLog,
                               pendingListingQueue.changes,
                           )
                         }

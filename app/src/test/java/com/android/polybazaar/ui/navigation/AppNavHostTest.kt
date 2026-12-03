@@ -111,9 +111,11 @@ import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.ui.StandInMapTags
 import com.android.polybazaar.map.ui.standInMap
 import com.android.polybazaar.map.viewmodel.MapUiState
+import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
 import com.android.polybazaar.notification.model.OpenConversation
 import com.android.polybazaar.notification.model.PushNotification
 import com.android.polybazaar.notification.model.PushNotifier
+import com.android.polybazaar.notification.ui.NotificationPermissionTags
 import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
@@ -126,6 +128,7 @@ import com.android.polybazaar.profile.ui.waitForAvatar
 import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import java.net.UnknownHostException
 import java.time.Instant
@@ -176,6 +179,8 @@ class AppNavHostTest {
   private val connectivity = FakeConnectivityRepository()
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
   private val pendingQueue = FakePendingListingQueue(ownerUid = user.uid)
+  // Already asked, so the notification permission dialog stays off Browse unless a test wants it.
+  private val notificationPermissionStore = FakeNotificationPermissionStore(asked = true)
 
   /** What the Map tab last gave its map, recorded by [mapStandIn]. */
   private var mapState: MapUiState? = null
@@ -227,6 +232,8 @@ class AppNavHostTest {
             pendingListingQueue = pendingQueue,
             profilePhotoCache = FakeProfilePhotoCache(),
             pendingProfileEdits = FakePendingProfileEditStore(),
+            toolboxSyncLog = FakeToolboxSyncLog(),
+            notificationPermissionStore = notificationPermissionStore,
             navController = navController,
         )
       }
@@ -278,6 +285,8 @@ class AppNavHostTest {
             pendingListingQueue = FakePendingListingQueue(),
             profilePhotoCache = FakeProfilePhotoCache(),
             pendingProfileEdits = FakePendingProfileEditStore(),
+            toolboxSyncLog = FakeToolboxSyncLog(),
+            notificationPermissionStore = notificationPermissionStore,
             navController = navController,
         )
       }
@@ -377,6 +386,15 @@ class AppNavHostTest {
     setContent(FakeAuthRepository(currentUser = user))
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(sdk = [33])
+  fun browse_asksForNotificationsWhenNotAskedYet() {
+    notificationPermissionStore.asked = false
+    setContent(FakeAuthRepository(currentUser = user))
+
+    composeTestRule.onNodeWithTag(NotificationPermissionTags.DIALOG).assertIsDisplayed()
   }
 
   @Test
@@ -967,6 +985,8 @@ class AppNavHostTest {
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
           pendingProfileEdits = FakePendingProfileEditStore(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
+          notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
       )
@@ -2159,6 +2179,8 @@ class AppNavHostTest {
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
           pendingProfileEdits = FakePendingProfileEditStore(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
+          notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
       )
@@ -2244,6 +2266,8 @@ class AppNavHostTest {
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
           pendingProfileEdits = FakePendingProfileEditStore(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
+          notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
       )
