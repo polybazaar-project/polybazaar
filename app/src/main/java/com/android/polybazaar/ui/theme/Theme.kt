@@ -1,51 +1,52 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.ui.theme
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme =
-    darkColorScheme(primary = Purple80, secondary = PurpleGrey80, tertiary = Pink80)
-
-private val LightColorScheme =
+private val PolyBazaarColorScheme =
     lightColorScheme(
-        primary = Purple40,
-        secondary = PurpleGrey40,
-        tertiary = Pink40,
-
-        /* Other default colors to override
-        background = Color(0xFFFFFBFE),
-        surface = Color(0xFFFFFBFE),
+        primary = Accent,
         onPrimary = Color.White,
+        primaryContainer = AccentContainer,
+        onPrimaryContainer = Accent,
+        secondary = Accent,
         onSecondary = Color.White,
+        secondaryContainer = SelectedBackground,
+        onSecondaryContainer = TextPrimary,
+        tertiary = Wordmark,
         onTertiary = Color.White,
-        onBackground = Color(0xFF1C1B1F),
-        onSurface = Color(0xFF1C1B1F),
-        */
+        tertiaryContainer = AccentContainer,
+        onTertiaryContainer = Wordmark,
+        background = Background,
+        onBackground = TextPrimary,
+        surface = CardBackground,
+        onSurface = TextPrimary,
+        surfaceDim = Background,
+        surfaceBright = CardBackground,
+        surfaceContainerLowest = CardBackground,
+        surfaceContainerLow = CardBackground,
+        surfaceContainer = CardBackground,
+        surfaceContainerHigh = CardBackground,
+        surfaceContainerHighest = CardBackground,
+        surfaceVariant = AccentContainer,
+        onSurfaceVariant = TextSecondary,
+        outline = Outline,
+        outlineVariant = Outline,
+        error = Danger,
+        onError = Color.White,
+        errorContainer = AccentContainer,
+        onErrorContainer = Danger,
+        inverseSurface = TextPrimary,
+        inverseOnSurface = CardBackground,
+        inversePrimary = AccentContainer,
+        surfaceTint = Accent,
     )
 
 @Composable
-fun PolyBazaarTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-  val colorScheme =
-      when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-          val context = LocalContext.current
-          if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-      }
-  MaterialTheme(colorScheme = colorScheme, typography = Typography, content = content)
+fun PolyBazaarTheme(content: @Composable () -> Unit) {
+  MaterialTheme(colorScheme = PolyBazaarColorScheme, typography = Typography, content = content)
 }

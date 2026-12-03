@@ -461,6 +461,105 @@ class FirebaseListingRepositoryTest {
   }
 
   @Test
+  fun updateListing_neverOffersABookedDay_andKeepsTheBookedDaysAsStored() = runTest {
+    // The 20771st day was booked after the form was opened, which still offers it.
+    givenStoredListing(
+        itemFields +
+            ("availableDates" to listOf(20770L)) +
+            ("bookedDates" to listOf(20771L)) +
+            ("bookingId" to "b1")
+    )
+    whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    val staleForm =
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            "Bosch drill set",
+            "With bits",
+            refundValue = 120.0,
+            listingId = listingId,
+            availableDates = setOf(LocalDate.ofEpochDay(20770), LocalDate.ofEpochDay(20771)),
+        )
+
+    val saved = repository.updateListing(staleForm)
+
+    val written = argumentCaptor<Map<String, Any>>()
+    verify(document).update(written.capture())
+    assertEquals(listOf(20770L), written.firstValue["availableDates"])
+    // The edit leaves the booked days and the booking to the booking flow (#399).
+    assertFalse(written.firstValue.containsKey("bookedDates"))
+    assertFalse(written.firstValue.containsKey("bookingId"))
+    assertEquals(setOf(LocalDate.ofEpochDay(20770)), saved.availableDates)
+    assertEquals(setOf(LocalDate.ofEpochDay(20771)), saved.bookedDates)
+  }
+
+  @Test
+  fun updateListing_keepsTheDaysOfferedSinceTheFormLoaded_andDropsThoseTheOwnerRemoved() = runTest {
+    // The form loaded the listing offering 20770 and 20771, with 20772 booked. A cancel then gave
+    // 20772 back; the owner removed 20771 and added 20773.
+    givenStoredListing(itemFields + ("availableDates" to listOf(20770L, 20771L, 20772L)))
+    whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    fun drill(vararg days: Long) =
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            "Bosch drill set",
+            "With bits",
+            refundValue = 120.0,
+            listingId = listingId,
+            availableDates = days.mapTo(mutableSetOf()) { LocalDate.ofEpochDay(it) },
+        )
+    val loaded = drill(20770, 20771).copy(bookedDates = setOf(LocalDate.ofEpochDay(20772)))
+
+    val saved = repository.updateListing(drill(20770, 20773), base = loaded)
+
+    val written = argumentCaptor<Map<String, Any>>()
+    verify(document).update(written.capture())
+    assertEquals(listOf(20770L, 20772L, 20773L), written.firstValue["availableDates"])
+    assertEquals(
+        setOf(20770L, 20772L, 20773L).mapTo(mutableSetOf()) { LocalDate.ofEpochDay(it) },
+        saved.availableDates,
+    )
+  }
+
+  @Test
+  fun getAllListings_readsTheBookedDays_absentOnOlderListings() = runTest {
+    givenAllListings(
+        listingDocument("booked", itemFields + ("bookedDates" to listOf(20771L))),
+        listingDocument("older", itemFields),
+    )
+
+    val result = repository.getAllListings().getOrThrow()
+
+    assertEquals(
+        listOf("booked" to setOf(LocalDate.ofEpochDay(20771)), "older" to emptySet()),
+        result.map { it.listingId to it.bookedDates },
+    )
+  }
+
+  @Test
+  fun createListing_writesNoBookedDays() = runTest {
+    whenever(newDocument.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    val drill =
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            "Drill",
+            "With bits",
+            availableDates = setOf(LocalDate.ofEpochDay(20770)),
+            // Ignored: a new listing has no booking yet.
+            bookedDates = setOf(LocalDate.ofEpochDay(20771)),
+        )
+
+    repository.createListing(drill)
+
+    val created = argumentCaptor<Map<String, Any>>()
+    verify(newDocument).set(created.capture())
+    assertFalse(created.firstValue.containsKey("bookedDates"))
+    assertFalse(created.firstValue.containsKey("bookingId"))
+  }
+
+  @Test
   fun getAllListings_readsTheAvailableDays_andLeavesOutWhatIsNotADay() = runTest {
     givenAllListings(
         // Firestore returns whole numbers as Long.
@@ -774,7 +873,7 @@ class FirebaseListingRepositoryTest {
         ),
     )
 
-    val result = repository.getMyListings().getOrThrow()
+    val result = repository.getMyListings().getOrThrow().value
 
     assertEquals(
         listOf(
@@ -806,7 +905,27 @@ class FirebaseListingRepositoryTest {
   fun getMyListings_withNoListings_returnsAnEmptyList() = runTest {
     givenMyListings()
 
-    assertEquals(emptyList<Listing>(), repository.getMyListings().getOrThrow())
+    assertEquals(emptyList<Listing>(), repository.getMyListings().getOrThrow().value)
+  }
+
+  @Test
+  fun getMyListings_fromTheServer_reportsThatTheyDidNotComeFromTheCache() = runTest {
+    givenMyListings(listingDocument("service-1", myService()), fromCache = false)
+
+    val fetched = repository.getMyListings().getOrThrow()
+
+    assertFalse(fetched.isFromCache)
+    assertEquals(listOf("service-1"), fetched.value.map { it.listingId })
+  }
+
+  @Test
+  fun getMyListings_fromTheCache_reportsIt_withTheCachedListings() = runTest {
+    givenMyListings(listingDocument("service-1", myService()), fromCache = true)
+
+    val fetched = repository.getMyListings().getOrThrow()
+
+    assertTrue(fetched.isFromCache)
+    assertEquals(listOf("service-1"), fetched.value.map { it.listingId })
   }
 
   @Test
@@ -825,10 +944,10 @@ class FirebaseListingRepositoryTest {
                 "imagePaths" to emptyList<String>(),
             ),
         )
-    val snapshot = mock<QuerySnapshot>()
-    whenever(snapshot.documents).thenReturn(listOf(document))
     val query = mock<Query>()
     whenever(listings.whereEqualTo("ownerUid", lenderUid)).thenReturn(query)
+    // Built first: it stubs its own mocks, which must not happen inside another stubbing.
+    val snapshot = querySnapshot(listOf(document))
     whenever(query.get()).thenReturn(Tasks.forResult(snapshot))
 
     val result = repository.getListingsByOwner(lenderUid).getOrThrow()
@@ -869,7 +988,7 @@ class FirebaseListingRepositoryTest {
         listingDocument("valid", valid),
     )
 
-    val result = repository.getMyListings().getOrThrow()
+    val result = repository.getMyListings().getOrThrow().value
 
     assertEquals(listOf("valid"), result.map { it.listingId })
   }
@@ -2186,10 +2305,21 @@ class FirebaseListingRepositoryTest {
     whenever(query.get()).thenReturn(result)
   }
 
-  private fun givenMyListings(vararg documents: DocumentSnapshot) {
+  /** The signed-in user's listings as [documents], from the server unless [fromCache]. */
+  private fun givenMyListings(vararg documents: DocumentSnapshot, fromCache: Boolean = false) {
+    givenQueryResult(Tasks.forResult(querySnapshot(documents.toList(), fromCache)))
+  }
+
+  private fun querySnapshot(
+      documents: List<DocumentSnapshot>,
+      fromCache: Boolean = false,
+  ): QuerySnapshot {
     val snapshot = mock<QuerySnapshot>()
-    whenever(snapshot.documents).thenReturn(documents.toList())
-    givenQueryResult(Tasks.forResult(snapshot))
+    whenever(snapshot.documents).thenReturn(documents)
+    val metadata = mock<SnapshotMetadata>()
+    whenever(metadata.isFromCache).thenReturn(fromCache)
+    whenever(snapshot.metadata).thenReturn(metadata)
+    return snapshot
   }
 
   private fun givenQueryResult(result: com.google.android.gms.tasks.Task<QuerySnapshot>) {
@@ -2197,6 +2327,17 @@ class FirebaseListingRepositoryTest {
     whenever(listings.whereEqualTo("ownerUid", uid)).thenReturn(query)
     whenever(query.get()).thenReturn(result)
   }
+
+  /** The fields of a service listing owned by the signed-in user. */
+  private fun myService(): Map<String, Any> =
+      mapOf(
+          "ownerUid" to uid,
+          "type" to "SERVICE",
+          "category" to "service_tutoring",
+          "price" to 25.0,
+          "title" to "Math tutoring",
+          "description" to "One-hour session",
+      )
 
   /**
    * A stored listing with [fields]. Every listing the rules accept stores "paused", so it is added

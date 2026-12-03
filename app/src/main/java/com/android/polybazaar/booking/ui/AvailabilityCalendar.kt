@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 package com.android.polybazaar.booking.ui
 
@@ -5,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
@@ -59,6 +62,9 @@ internal object AvailabilityCalendarTags {
 
   /** The tag of [date] where it only fills a week of the month before or after its own. */
   fun outsideDay(date: LocalDate) = "availability_calendar_outside_day_$date"
+
+  /** The legend's line explaining [mark]. */
+  fun legend(mark: CalendarDayState) = "availability_calendar_legend_${mark.name.lowercase()}"
 }
 
 /** What the calendar shows for one day. */
@@ -69,19 +75,36 @@ internal enum class CalendarDayState {
   SELECTABLE,
   /** Chosen by the user of this calendar. */
   SELECTED,
+  /** Booked by a renter, so it cannot be offered or chosen (#399). A mark, see [isMark]. */
+  BOOKED;
+
+  /** Whether the day can be tapped, to choose it or to unchoose it. */
+  val canBeChosen: Boolean
+    get() = this == SELECTABLE || this == SELECTED
+
+  /**
+   * Whether this state marks a day for a reason the calendar explains in its legend
+   * ([CalendarLegend]), rather than only whether it can be chosen.
+   */
+  val isMark: Boolean
+    get() = this == BOOKED
 }
 
 /**
- * The state of [day] while choosing days: selected, free to choose, or disabled. See [isSelectable]
- * for [today] and [selectableDays].
+ * The state of [day] while choosing days: marked, selected, free to choose, or disabled. See
+ * [isSelectable] for [today] and [selectableDays].
+ *
+ * @param marks the days marked for a reason, such as booked, which cannot be chosen.
  */
 internal fun selectionDayState(
     day: LocalDate,
     selection: Set<LocalDate>,
     today: LocalDate,
     selectableDays: Set<LocalDate>? = null,
+    marks: Map<LocalDate, CalendarDayState> = emptyMap(),
 ): CalendarDayState =
     when {
+      day in marks -> marks.getValue(day)
       day in selection -> CalendarDayState.SELECTED
       isSelectable(day, today, selectableDays) -> CalendarDayState.SELECTABLE
       else -> CalendarDayState.DISABLED
@@ -272,7 +295,7 @@ private fun DayCell(
     onLongClick: ((LocalDate) -> Unit)?,
     modifier: Modifier,
 ) {
-  val canBeChosen = state != CalendarDayState.DISABLED
+  val canBeChosen = state.canBeChosen
   val description = fullDate.format(day)
   val stateText =
       stringResource(
@@ -281,6 +304,7 @@ private fun DayCell(
             isRangeAnchor && state == CalendarDayState.SELECTED ->
                 R.string.calendar_day_selected_range_start
             isRangeAnchor -> R.string.calendar_day_range_start
+            state.isMark -> state.labelRes
             state == CalendarDayState.DISABLED -> R.string.calendar_day_unavailable
             state == CalendarDayState.SELECTED -> R.string.calendar_day_selected
             // While choosing, a free day is one not chosen yet; when only looking, it is on offer.
@@ -313,6 +337,8 @@ private fun DayCell(
           color = dayTextColor(state, isRangeAnchor),
           fontSize = 14.sp,
           fontWeight = if (state == CalendarDayState.SELECTED) FontWeight.Bold else null,
+          // A marked day is told apart without colour too: crossed out.
+          textDecoration = if (state.isMark) TextDecoration.LineThrough else null,
           // The cell already says the full date.
           modifier = Modifier.clearAndSetSemantics {},
       )
@@ -335,6 +361,7 @@ private fun Modifier.dayShape(state: CalendarDayState, isRangeAnchor: Boolean): 
           background(AuthColors.AccentContainer, CircleShape)
               .border(2.dp, AuthColors.Accent, CircleShape)
       state == CalendarDayState.SELECTED -> background(AuthColors.Accent, CircleShape)
+      state.isMark -> background(state.markColor, CircleShape)
       else -> this
     }
 
@@ -343,7 +370,68 @@ private fun dayTextColor(state: CalendarDayState, isRangeAnchor: Boolean): Color
       state == CalendarDayState.SELECTED -> Color.White
       // The start of a range sits on a light circle, where a selected day's white would not show.
       isRangeAnchor -> AuthColors.Accent
+      state.isMark -> AuthColors.TextSecondary
       state == CalendarDayState.DISABLED -> AuthColors.TextSecondary.copy(alpha = 0.45f)
       state == CalendarDayState.SELECTABLE -> AuthColors.TextPrimary
       else -> Color.White
     }
+
+/** How TalkBack and the legend name a marked day. */
+private val CalendarDayState.labelRes: Int
+  get() =
+      when (this) {
+        CalendarDayState.BOOKED -> R.string.calendar_day_booked
+        else -> R.string.calendar_day_unavailable
+      }
+
+/** What the legend says a marked day means. */
+private val CalendarDayState.legendRes: Int
+  get() =
+      when (this) {
+        CalendarDayState.BOOKED -> R.string.calendar_legend_booked
+        else -> R.string.calendar_day_unavailable
+      }
+
+/** The circle behind a marked day. */
+private val CalendarDayState.markColor: Color
+  get() = AuthColors.Outline
+
+/**
+ * What each of the [marks] shown in the calendar means: a sample day drawn as the calendar draws
+ * it, and its meaning. Nothing when there is no mark.
+ */
+@Composable
+internal fun CalendarLegend(marks: Set<CalendarDayState>, modifier: Modifier = Modifier) {
+  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    CalendarDayState.entries
+        .filter { it.isMark && it in marks }
+        .forEach { mark ->
+          Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.testTag(AvailabilityCalendarTags.legend(mark)),
+          ) {
+            Box(
+                modifier =
+                    Modifier.size(22.dp)
+                        .dayShape(mark, isRangeAnchor = false)
+                        .clearAndSetSemantics {},
+                contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                  text = "1",
+                  color = dayTextColor(mark, isRangeAnchor = false),
+                  fontSize = 11.sp,
+                  textDecoration = TextDecoration.LineThrough,
+              )
+            }
+            Text(
+                text = stringResource(mark.legendRes),
+                color = AuthColors.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+          }
+        }
+  }
+}

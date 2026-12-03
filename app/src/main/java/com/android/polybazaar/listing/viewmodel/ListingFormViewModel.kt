@@ -34,6 +34,7 @@ import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.PendingListingQueue
 import com.android.polybazaar.listing.model.PhotoStorage
+import com.android.polybazaar.listing.model.withDates
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.model.LocationRepository
@@ -67,6 +68,9 @@ import kotlinx.coroutines.launch
  * @property suggestedPoint where the map picker opens: the chosen location, else the lender's
  *   position once found, else EPFL.
  * @property availableDates the days the owner offers the listing on, chosen in the calendar.
+ * @property bookedDates the edited listing's days to come that renters booked (#399). Shown in the
+ *   calendar, they can never be offered: [availableDates] never holds one. The form never saves
+ *   them, only the booking flow changes them.
  * @property today the day earlier days cannot be offered from, for the calendar to use as well.
  *   Always given, so that building a state never reads the clock.
  * @property isLoading true while the edited listing is being loaded into the form.
@@ -79,6 +83,8 @@ import kotlinx.coroutines.launch
  * @property isEditQueued whether the edited listing has an edit made offline and not saved yet,
  *   which the form then shows instead of the listing as stored.
  * @property saveError why the last save failed, or null.
+ * @property isSaveErrorUnseen true once a save fails, until the app has told the user, see
+ *   [acknowledgeSaveError]: they may have left the create form while it was saving.
  * @property isOnline whether the device is online, which choosing a location on the map needs.
  *   Followed live, never saved with the form.
  */
@@ -101,6 +107,7 @@ data class ListingFormUiState(
     val locationNameSuggested: Boolean = false,
     val suggestedPoint: Coordinates = Campus.EPFL.centre,
     val availableDates: Set<LocalDate> = emptySet(),
+    val bookedDates: Set<LocalDate> = emptySet(),
     val isLoading: Boolean = false,
     val loadError: AppError? = null,
     val savedListing: Listing? = null,
@@ -108,6 +115,7 @@ data class ListingFormUiState(
     val isEditQueued: Boolean = false,
     val isSaving: Boolean = false,
     val saveError: AppError? = null,
+    val isSaveErrorUnseen: Boolean = false,
     val isOnline: Boolean = true,
 ) {
   /** Whether this form edits a saved listing rather than creating one. */
@@ -175,8 +183,8 @@ private fun showAmountError(touched: Boolean, input: String, max: Double = MAX_P
     touched && input.isNotEmpty() && parsePrice(input, max) == null
 
 /**
- * The form filled with the saved [listing], ready to edit. Its available days before [today] are
- * left out: they can no longer be offered, and the calendar could not show them to remove them.
+ * The form filled with the saved [listing], ready to edit. Its available and booked days before
+ * [today] are left out: they can no longer be offered, and the calendar could not show them.
  */
 private fun formFor(listing: Listing, today: LocalDate) =
     ListingFormUiState(
@@ -193,7 +201,8 @@ private fun formFor(listing: Listing, today: LocalDate) =
         location = listing.location,
         suggestedPoint =
             listing.location?.let { Coordinates(it.latitude, it.longitude) } ?: Campus.EPFL.centre,
-        availableDates = upcomingDays(listing.availableDates, today),
+        availableDates = upcomingDays(listing.availableDates - listing.bookedDates, today),
+        bookedDates = upcomingDays(listing.bookedDates, today),
         today = today,
     )
 
@@ -258,6 +267,9 @@ class ListingFormViewModel(
   /** The running request for the name of the picked point's town, see [setLocationPoint]. */
   private var geocodeJob: Job? = null
 
+  /** The running save, see [save]. */
+  private var saveJob: Job? = null
+
   /** The photo the camera app is taking, until it closes. */
   private var pendingPhoto: Uri?
     get() = savedStateHandle[PENDING_PHOTO]
@@ -305,8 +317,11 @@ class ListingFormViewModel(
               loadedListing = listing
               // The owner's edit made offline, until it is saved, is what they edit again.
               val queuedEdit = queuedChange()?.takeIf { it.ownerUid == listing.ownerUid }?.edit
+              // Its booked days come from the listing just read: only bookings change them, and
+              // the queue does not keep them (#399).
+              val edited = queuedEdit?.let { it.withDates(it.availableDates, listing.bookedDates) }
               updateState {
-                formFor(queuedEdit ?: listing, today())
+                formFor(edited ?: listing, today())
                     .copy(
                         isLoading = true,
                         isOnline = it.isOnline,
@@ -364,7 +379,10 @@ class ListingFormViewModel(
   fun selectCategory(category: ListingCategory) = changeForm { it.copy(category = category) }
 
   /** Replaces the days the listing is offered on with those chosen in the calendar. */
-  fun updateAvailableDates(days: Set<LocalDate>) = changeForm { it.copy(availableDates = days) }
+  fun updateAvailableDates(days: Set<LocalDate>) = changeForm {
+    // A booked day cannot be offered again (#399); the calendar does not let it be chosen either.
+    it.copy(availableDates = days - it.bookedDates)
+  }
 
   /**
    * Opens the map picker where the lender is, when the form has no location yet. If their position
@@ -542,9 +560,15 @@ class ListingFormViewModel(
     retakeIndex = null
 
     updateState {
-      it.copy(savedListing = null, isQueued = false, isSaving = true, saveError = null)
+      it.copy(
+          savedListing = null,
+          isQueued = false,
+          isSaving = true,
+          saveError = null,
+          isSaveErrorUnseen = false,
+      )
     }
-    viewModelScope.launch {
+    saveJob = viewModelScope.launch {
       try {
         // Also online while a change to the edited listing is still queued: written now, the sync
         // could save that change after this edit and undo it. Queued, both are saved in order.
@@ -552,9 +576,7 @@ class ListingFormViewModel(
           keepForSync(state, listing)
           return@launch
         }
-        val savedListing =
-            if (state.isEditing) listingRepository.updateListing(listing)
-            else listingRepository.createListing(listing)
+        val savedListing = saveOnline(state, listing)
         // Uploaded, so the camera photos are no longer needed on the phone.
         listing.images.forEach(photoStorage::delete)
         // A fresh form, so coming back to it cannot create the same listing twice. An edit form
@@ -570,14 +592,44 @@ class ListingFormViewModel(
           updateState { it.copy(isSaving = false) }
           throw exception
         }
-        updateState { it.copy(isSaving = false, saveError = exception.toAppError()) }
+        updateState {
+          it.copy(isSaving = false, saveError = exception.toAppError(), isSaveErrorUnseen = true)
+        }
       }
     }
   }
 
+  /**
+   * Creates [listing], or saves the edit with the listing as loaded as its base, which keeps the
+   * days offered since, for example given back by a cancelled booking (#399). The saved edit is the
+   * base of the next save from this form.
+   */
+  private suspend fun saveOnline(state: ListingFormUiState, listing: Listing): Listing =
+      if (!state.isEditing) listingRepository.createListing(listing)
+      else
+          listingRepository.updateListing(listing, base = loadedListing).also { loadedListing = it }
+
   fun clearSavedListing() = updateState { it.copy(savedListing = null) }
 
   fun clearQueued() = updateState { it.copy(isQueued = false) }
+
+  /** Records that the user has been told about [ListingFormUiState.saveError]. */
+  fun acknowledgeSaveError() = updateState { it.copy(isSaveErrorUnseen = false) }
+
+  /**
+   * Stops a running save and empties the create form, deleting its camera photos, for example when
+   * its user signs out: the next user must neither inherit the form nor hear how the save ended. A
+   * write Firestore has already queued may still reach the server.
+   */
+  fun discard() {
+    // Emptied, an edit form would turn into a create form.
+    check(listingId == null) { "Only a create form is discarded" }
+    listOfNotNull(saveJob, locateJob, geocodeJob).forEach(Job::cancel)
+    pendingPhoto = null
+    retakeIndex = null
+    photoStorage.deleteAllExcept(emptyList())
+    updateState { ListingFormUiState(today = today(), isOnline = it.isOnline) }
+  }
 
   /** Keeps [listing] on the device for the sync: a new one as a draft, an edit to save later. */
   private suspend fun keepForSync(state: ListingFormUiState, listing: Listing) {
@@ -643,6 +695,7 @@ class ListingFormViewModel(
     const val PHOTOS = "photos"
     const val MAX_RENTAL_DAYS = "maxRentalDays"
     const val AVAILABLE_DATES = "availableDates"
+    const val BOOKED_DATES = "bookedDates"
     const val LOCATION_LATITUDE = "locationLatitude"
     const val LOCATION_LONGITUDE = "locationLongitude"
     const val LOCATION_NAME = "locationName"
@@ -680,6 +733,7 @@ class ListingFormViewModel(
       set(SUGGESTED_LONGITUDE, state.suggestedPoint.longitude)
       // As days since 1970: a LongArray survives the app being killed, a set of dates might not.
       set(AVAILABLE_DATES, state.availableDates.map { it.toEpochDay() }.toLongArray())
+      set(BOOKED_DATES, state.bookedDates.map { it.toEpochDay() }.toLongArray())
     }
 
     /** The saved location, or null when the form had none. */
@@ -722,6 +776,11 @@ class ListingFormViewModel(
             availableDates =
                 upcomingDays(
                     get<LongArray>(AVAILABLE_DATES)?.map(LocalDate::ofEpochDay)?.toSet().orEmpty(),
+                    today,
+                ),
+            bookedDates =
+                upcomingDays(
+                    get<LongArray>(BOOKED_DATES)?.map(LocalDate::ofEpochDay)?.toSet().orEmpty(),
                     today,
                 ),
             today = today,

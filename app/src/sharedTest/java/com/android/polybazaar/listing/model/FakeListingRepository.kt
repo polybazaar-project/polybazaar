@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.listing.model
 
+import com.android.polybazaar.connectivity.model.Fetched
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -15,17 +16,18 @@ import kotlinx.coroutines.flow.flow
  * A [ListingRepository] for tests.
  *
  * [getAllListings] answers with the [allListings] that are not paused, like the real repository,
- * and [getMyListings] with [myListings]. [createListing] adds to [allListings], owned by [ownerUid]
- * like the real repository stores the creator's uid (leave it null when the owner does not matter),
- * [getListing] looks the id up in both lists and fails with a Firestore `NOT_FOUND` error like the
- * real repository when neither has it, [publishListing] adds to [allListings] under the given id
- * unless a listing already has it, recording each id in [publishedListingIds], and fails for the
- * ids in [failingPublishIds], [updateListing] replaces the listing in both, [deleteListing] removes
- * it from both, and [setPaused] changes its pause state in both. [applyQueuedEdit] fails with a
- * Firestore `NOT_FOUND` error when neither list has the listing, with [AppError.CHANGED_ELSEWHERE]
- * when it differs from the base, its pause state aside, and updates it like [updateListing]
- * otherwise. Every call except [loadListingImage] fails with [failure] when it is set. Set [gate]
- * to keep any of these calls waiting until the test completes it, to look at one in progress.
+ * and [getMyListings] with [myListings], read from the cache while [myListingsFromCache] is set.
+ * [createListing] adds to [allListings], owned by [ownerUid] like the real repository stores the
+ * creator's uid (leave it null when the owner does not matter), [getListing] looks the id up in
+ * both lists and fails with a Firestore `NOT_FOUND` error like the real repository when neither has
+ * it, [publishListing] adds to [allListings] under the given id unless a listing already has it,
+ * recording each id in [publishedListingIds], and fails for the ids in [failingPublishIds],
+ * [updateListing] replaces the listing in both, [deleteListing] removes it from both, and
+ * [setPaused] changes its pause state in both. [applyQueuedEdit] fails with a Firestore `NOT_FOUND`
+ * error when neither list has the listing, with [AppError.CHANGED_ELSEWHERE] when it differs from
+ * the base, its pause state aside, and updates it like [updateListing] otherwise. Every call except
+ * [loadListingImage] fails with [failure] when it is set. Set [gate] to keep any of these calls
+ * waiting until the test completes it, to look at one in progress.
  *
  * [observeListing] follows the listing in both lists, emitting `Missing` while neither has it, like
  * the real repository once the server says it does not exist. Changing either list emits again, and
@@ -75,6 +77,8 @@ class FakeListingRepository(
       notCachedFlow.value = value
     }
 
+  var myListingsFromCache = false
+
   var gate: CompletableDeferred<Unit>? = null
   var getAllListingsCalls = 0
     private set
@@ -90,6 +94,8 @@ class FakeListingRepository(
 
   /** The listings passed to [updateListing], in order. */
   val updatedListings = mutableListOf<Listing>()
+  /** The base each [updateListing] call was given, in order. */
+  val updateBases = mutableListOf<Listing?>()
 
   /** The ids passed to [deleteListing], in order. */
   val deletedListingIds = mutableListOf<String>()
@@ -141,9 +147,9 @@ class FakeListingRepository(
     }
   }
 
-  override suspend fun getMyListings(): Result<List<Listing>> {
+  override suspend fun getMyListings(): Result<Fetched<List<Listing>>> {
     getMyListingsCalls++
-    return answer(myListings)
+    return answer(Fetched(myListings, myListingsFromCache))
   }
 
   override suspend fun getListingsByOwner(ownerUid: String): Result<List<Listing>> =
@@ -186,16 +192,25 @@ class FakeListingRepository(
   }
 
   /** Stores the new photos under fake paths after the kept ones, like the real repository. */
-  override suspend fun updateListing(listing: Listing): Listing {
+  override suspend fun updateListing(listing: Listing, base: Listing?): Listing {
     answer(Unit).getOrThrow()
     updatedListings += listing
+    updateBases += base
     val newPaths = listing.images.indices.map { "fake/${listing.listingId}/new-$it" }
+    // As the real repository: the stored booked days stay, and are never offered again, and days
+    // offered since base stay offered.
+    val stored = allListings.find { it.listingId == listing.listingId }
+    val booked = stored?.bookedDates.orEmpty()
+    val offeredSince =
+        if (stored != null && base != null) stored.availableDates - base.availableDates
+        else emptySet()
+    val edited = listing.withDates(listing.availableDates + offeredSince - booked, booked)
     val saved =
-        when (listing) {
+        when (edited) {
           is ServiceListing ->
-              listing.copy(images = emptyList(), imagePaths = listing.imagePaths + newPaths)
+              edited.copy(images = emptyList(), imagePaths = edited.imagePaths + newPaths)
           is ItemListing ->
-              listing.copy(images = emptyList(), imagePaths = listing.imagePaths + newPaths)
+              edited.copy(images = emptyList(), imagePaths = edited.imagePaths + newPaths)
         }
     allListings = allListings.map { if (it.listingId == saved.listingId) saved else it }
     myListings = myListings.map { if (it.listingId == saved.listingId) saved else it }

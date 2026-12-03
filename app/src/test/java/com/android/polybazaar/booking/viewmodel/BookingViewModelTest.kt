@@ -474,6 +474,122 @@ class BookingViewModelTest {
     viewModel.stopObservingBookings()
   }
 
+  // ---- Damage reports (#32) ----
+
+  /** An item handed over and brought back, waiting for the lender to close the return. */
+  private val returned =
+      booking.copy(
+          id = "a",
+          status = BookingStatus.CONFIRMED,
+          handoverNotified = true,
+          renterHandoverConfirmed = true,
+          returnNotified = true,
+          agreedCompensation = 120.0,
+      )
+
+  private fun observedByLender(vararg bookings: Booking): BookingViewModel {
+    repository.listingBookings = bookings.toList()
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    return viewModel
+  }
+
+  @Test
+  fun reportDamage_sendsTheNote_andShowsItIsSaving() = runTest {
+    val viewModel = observedByLender(returned)
+
+    viewModel.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf("a" to "Scratched case"), repository.damageReports)
+    assertEquals(
+        ConfirmationAction.REPORT_DAMAGE,
+        viewModel.uiState.value.submittingConfirmations["a"],
+    )
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun reportDamage_isIgnored_forTheRenter_anEmptyNote_orABookingThatCantBeClaimed() = runTest {
+    val asLender = observedByLender(returned.copy(agreedCompensation = null))
+    asLender.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+    asLender.stopObservingBookings()
+
+    val stillOut = observedByLender(returned.copy(returnNotified = false))
+    stillOut.reportDamage("a", "Scratched case")
+    stillOut.reportDamage("a", "Dent")
+    testDispatcher.scheduler.runCurrent()
+    stillOut.stopObservingBookings()
+
+    val emptyNote = observedByLender(returned)
+    emptyNote.reportDamage("a", "   ")
+    testDispatcher.scheduler.runCurrent()
+    emptyNote.stopObservingBookings()
+
+    repository.renterBookings = listOf(returned)
+    val asRenter = BookingViewModel(repository)
+    asRenter.observeRenterBookings()
+    testDispatcher.scheduler.runCurrent()
+    asRenter.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+    asRenter.stopObservingBookings()
+
+    assertTrue(repository.damageReports.isEmpty())
+  }
+
+  @Test
+  fun reportDamage_thatFails_keepsTheNoteForTheRetry() = runTest {
+    repository.immediateConfirmationFailure = AppException(AppError.NETWORK)
+    val viewModel = observedByLender(returned)
+
+    viewModel.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(
+        ConfirmationFailure(ConfirmationAction.REPORT_DAMAGE, AppError.NETWORK),
+        viewModel.uiState.value.confirmationFailures["a"],
+    )
+    assertEquals("Scratched case", viewModel.uiState.value.damageNotes["a"])
+    assertTrue(viewModel.uiState.value.submittingConfirmations.isEmpty())
+
+    repository.immediateConfirmationFailure = null
+    viewModel.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(2, repository.damageReports.size)
+    assertTrue(viewModel.uiState.value.confirmationFailures.isEmpty())
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun aDamageReportRefusedBeforeARestart_comesBackWithItsNote() = runTest {
+    // A fresh screen: nothing typed here, only what the journal kept (#32, review on #544).
+    val viewModel = observedByLender(returned)
+    repository.bookingUpdates.emit(
+        ObservedBookings(
+            listOf(returned),
+            confirmationFailures =
+                mapOf(
+                    "a" to
+                        RecoveredConfirmationFailure(
+                            ConfirmationAction.REPORT_DAMAGE,
+                            AppError.PERMISSION_DENIED,
+                            note = "Scratched case",
+                        )
+                ),
+        )
+    )
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(
+        ConfirmationFailure(ConfirmationAction.REPORT_DAMAGE, AppError.PERMISSION_DENIED),
+        viewModel.uiState.value.confirmationFailures["a"],
+    )
+    assertEquals("Scratched case", viewModel.uiState.value.damageNotes["a"])
+    viewModel.stopObservingBookings()
+  }
+
   @Test
   fun immediateConfirmationFailureCanBeRetried() = runTest {
     val handover = booking.copy(id = "a", status = BookingStatus.CONFIRMED, handoverNotified = true)
@@ -741,6 +857,22 @@ class BookingViewModelTest {
   }
 
   @Test
+  fun cancelBooking_givesTheBookingAsShown_soAConfirmedOneGivesItsDaysBack() = runTest {
+    // The repository gives a confirmed booking's days back to the listing (#399): it needs the
+    // status the booking had when it was cancelled.
+    val confirmed = booking.copy(id = "confirmed", status = BookingStatus.CONFIRMED)
+    repository.renterBookings = listOf(confirmed)
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.cancelBooking("confirmed")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(confirmed), repository.cancelledBookings)
+  }
+
+  @Test
   fun aCancelRefusedAfterTheRequestShowsDeclined_keepsItDeclined_withNoErrorToRetry() = runTest {
     repository.renterBookings = listOf(booking.copy(id = "a"))
     val viewModel = BookingViewModel(repository)
@@ -830,6 +962,10 @@ class BookingViewModelTest {
     val viewModel = BookingViewModel(repository)
     val viewModelStore = ViewModelStore()
     viewModelStore.put("booking", viewModel)
+    // Only a listed booking can be cancelled: the repository needs the booking itself (#399).
+    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
 
     viewModel.cancelBooking("booking-id")
     testDispatcher.scheduler.advanceUntilIdle()
@@ -839,6 +975,17 @@ class BookingViewModelTest {
 
     assertTrue(viewModel.uiState.value.cancellingBookingIds.isEmpty())
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun cancelBooking_ignoresABookingNotListed() = runTest {
+    val viewModel = BookingViewModel(repository)
+
+    viewModel.cancelBooking("unknown")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(0, repository.cancellationCount)
+    assertTrue(viewModel.uiState.value.cancellingBookingIds.isEmpty())
   }
 
   @Test
@@ -876,6 +1023,10 @@ class BookingViewModelTest {
   fun cancelBooking_exposesRepositoryFailureAndAllowsRetry() = runTest {
     repository.cancelFailure = AppException(AppError.PERMISSION_DENIED)
     val viewModel = BookingViewModel(repository)
+    // Only a listed booking can be cancelled: the repository needs the booking itself (#399).
+    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
 
     viewModel.cancelBooking("booking-id")
     testDispatcher.scheduler.advanceUntilIdle()
@@ -895,6 +1046,10 @@ class BookingViewModelTest {
   fun cancelBooking_cancellationIsNotExposedAsAnAppError() = runTest {
     repository.cancelFailure = CancellationException("screen closed")
     val viewModel = BookingViewModel(repository)
+    // Only a listed booking can be cancelled: the repository needs the booking itself (#399).
+    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
 
     viewModel.cancelBooking("booking-id")
     testDispatcher.scheduler.advanceUntilIdle()

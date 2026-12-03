@@ -178,6 +178,9 @@
     <string name="lender_profile_not_found">This profile no longer exists.</string>
 
     <!-- Create listing screen -->
+    <string name="listing_published">Your listing was published.</string>
+    <string name="listing_publish_failed">Your listing couldn’t be published. %1$s</string>
+    <string name="listing_publish_failed_open">Open</string>
     <string name="listing_saved_offline">Saved offline. Your listing will be published when you’re back online.</string>
     <plurals name="listing_drafts_published">
         <item quantity="one">Your listing created offline was published.</item>
@@ -254,12 +257,8 @@
     <string name="listing_detail_renter_paused_text">The lender isn\'t taking bookings right now.</string>
 
     <!-- Conversation screen -->
-    <string name="conversation_other_username">@%1$s · %2$s</string>
     <string name="conversation_role_lender">Lender</string>
     <string name="conversation_role_renter">Renter</string>
-    <string name="conversation_summary_you">You</string>
-    <string name="conversation_summary_spoken_lender">Listing by %1$s</string>
-    <string name="conversation_summary_spoken_mine">Your listing</string>
     <string name="conversation_open_profile">Open profile</string>
     <string name="conversation_status_rental">Rental</string>
     <string name="conversation_status_service">Service</string>
@@ -356,6 +355,9 @@
     <string name="toolbox_empty_services">You have no service listings.</string>
     <string name="toolbox_status_available">Available</string>
     <string name="toolbox_status_booked_today">Booked today</string>
+    <string name="toolbox_last_updated_today">Last updated today at %1$s</string>
+    <string name="toolbox_last_updated">Last updated %1$s at %2$s</string>
+    <string name="toolbox_never_synced">Connect to the internet once to see your Toolbox offline.</string>
 
     <!-- Forgot password screen -->
     <string name="forgot_password_title">Forgot password</string>
@@ -427,6 +429,7 @@
     <!-- Listing form -->
     <string name="listing_form_availability_label">Availability</string>
     <string name="listing_form_availability_placeholder">Choose the days it is available</string>
+    <string name="listing_form_booked_days">Booked by renters: %1$s. These days cannot be offered again.</string>
     <!-- What TalkBack reads for the field: its label, then the days chosen or the placeholder. -->
     <string name="listing_form_availability_description">%1$s: %2$s</string>
     <string name="listing_form_availability_item_title">When can you lend it?</string>
@@ -460,6 +463,8 @@
     <string name="calendar_day_available">Available</string>
     <string name="calendar_day_not_selected">Not selected</string>
     <string name="calendar_day_selected">Selected</string>
+    <string name="calendar_day_booked">Booked</string>
+    <string name="calendar_legend_booked">Booked by a renter: cannot be offered</string>
     <string name="calendar_day_range_start">Start of a range. Tap another day to select the days in between.</string>
     <string name="calendar_day_selected_range_start">Selected, and start of a range. Tap another day to select the days in between.</string>
     <!-- Lower case: TalkBack reads it after "Double-tap and hold to". -->
@@ -524,6 +529,16 @@
     <string name="booking_confirm_handover">Confirm handover</string>
     <string name="booking_notify_return">Notify return</string>
     <string name="booking_confirm_return">Confirm return</string>
+    <string name="booking_report_damage">Report damage</string>
+    <string name="booking_damage_report_again">Report damage again</string>
+    <string name="booking_damage_form_text">You claim the compensation agreed for this booking: %1$s. Describe what was damaged; the renter will see it. This also confirms the return.</string>
+    <string name="booking_damage_note_placeholder">What was damaged?</string>
+    <string name="booking_damage_note_counter">%1$d/%2$d</string>
+    <string name="booking_damage_send">Send report</string>
+    <string name="booking_damage_cancel">Cancel</string>
+    <string name="booking_damage_payment">Settle the payment directly with each other: PolyBazaar doesn\'t handle money.</string>
+    <string name="booking_damage_reported_title">Damage reported</string>
+    <string name="booking_damage_reported_amount">%1$s claimed</string>
     <string name="booking_handover_lender_help">Tell the renter when you hand over the item.</string>
     <string name="booking_handover_renter_wait_help">The lender will notify you when they hand over the item.</string>
     <string name="booking_handover_lender_wait_help">The renter needs to confirm the handover.</string>
@@ -554,7 +569,7 @@
     <string name="received_requests_unavailable">Some of these days are no longer offered, so this request can\'t be accepted.</string>
     <string name="received_requests_cancel">Cancel</string>
     <string name="received_requests_cancel_title">Cancel this booking?</string>
-    <string name="received_requests_cancel_text">%1$s will no longer have %2$s. These days stay off your listing: add them back in Edit listing to lend them again.</string>
+    <string name="received_requests_cancel_text">%1$s will no longer have %2$s. These days will be offered on your listing again.</string>
     <string name="received_requests_cancel_booking">Cancel booking</string>
     <string name="received_requests_keep">Keep booking</string>
     <string name="received_requests_confirm_title">Accept this request?</string>
@@ -629,4 +644,9 @@
     <string name="notification_booking_cancelled_title">Booking cancelled</string>
     <string name="notification_booking_cancelled_by_renter_text">The renter cancelled their booking of %1$s.</string>
     <string name="notification_booking_cancelled_by_lender_text">The lender cancelled your booking of %1$s.</string>
+    <!-- Asked once on Browse, from Android 13, before the system's permission prompt -->
+    <string name="notification_permission_title">Stay in the loop</string>
+    <string name="notification_permission_message">PolyBazaar sends notifications for new messages and booking updates, so you can reply and react quickly.</string>
+    <string name="notification_permission_turn_on">Turn on</string>
+    <string name="notification_permission_no_thanks">No thanks</string>
 </resources>

@@ -8,6 +8,7 @@ import androidx.core.os.bundleOf
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
+import com.android.polybazaar.connectivity.model.Fetched
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakePendingListingQueue
@@ -537,6 +538,61 @@ class ListingFormViewModelTest {
   }
 
   @Test
+  fun create_failureStaysUnseenUntilAcknowledged_andTheNextSaveClearsIt() = runTest {
+    repository.failure = UnknownHostException("offline")
+    fillForm()
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.isSaveErrorUnseen)
+    viewModel.acknowledgeSaveError()
+
+    // Told, but still shown on the form.
+    assertFalse(viewModel.uiState.value.isSaveErrorUnseen)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.saveError)
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.isSaveErrorUnseen)
+    repository.failure = null
+    repository.result = listing
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.isSaveErrorUnseen)
+    assertNull(viewModel.uiState.value.saveError)
+  }
+
+  @Test
+  fun discard_whileSaving_stopsTheSaveAndEmptiesTheForm() = runTest {
+    val gate = CompletableDeferred<Listing>()
+    repository.pendingResult = gate
+    fillForm()
+    viewModel.addPhotos(uris(1))
+    viewModel.save()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.discard()
+    gate.complete(listing)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.savedListing)
+    assertFalse(state.isSaving)
+    assertEquals("", state.title)
+    assertTrue(state.photos.isEmpty())
+    assertEquals(emptyList<Uri>(), photoStorage.keptOnCleanup.last())
+    assertEquals("", newForm(null).uiState.value.title)
+  }
+
+  @Test
+  fun discard_ofAnEditForm_fails() {
+    val editForm = newForm("listing-1")
+
+    val failure = runCatching { editForm.discard() }.exceptionOrNull()
+
+    assertTrue(failure is IllegalStateException)
+  }
+
+  @Test
   fun create_retryAfterFailureClearsErrorAndExposesNewListing() = runTest {
     repository.failure = IllegalStateException("Storage unavailable")
     fillForm()
@@ -804,6 +860,49 @@ class ListingFormViewModelTest {
     assertEquals(7, restored.uiState.value.maxRentalDays)
   }
 
+  /**
+   * [storedItem] offered on the 3rd and 4th day from [today] and booked on the 1st and 2nd, and on
+   * the day before today. A function: [today] is declared further down, so a property would read it
+   * before it is set.
+   */
+  private fun bookedItem() =
+      storedItem.copy(
+          availableDates = setOf(today.plusDays(3), today.plusDays(4)),
+          bookedDates = setOf(today.minusDays(1), today.plusDays(1), today.plusDays(2)),
+      )
+
+  /** An edit form for [bookedItem], after its load has finished. */
+  private fun bookedEditForm(handle: SavedStateHandle = savedStateHandle): ListingFormViewModel {
+    repository.storedListing = bookedItem()
+    return newForm("l1", handle) { today }.also { testDispatcher.scheduler.advanceUntilIdle() }
+  }
+
+  @Test
+  fun edit_showsTheBookedDaysToCome_apartFromTheOfferedOnes() = runTest {
+    val state = bookedEditForm().uiState.value
+
+    assertEquals(setOf(today.plusDays(1), today.plusDays(2)), state.bookedDates)
+    assertEquals(setOf(today.plusDays(3), today.plusDays(4)), state.availableDates)
+  }
+
+  @Test
+  fun edit_aBookedDayCannotBeOffered() = runTest {
+    val form = bookedEditForm()
+
+    form.updateAvailableDates(setOf(today.plusDays(1), today.plusDays(3), today.plusDays(5)))
+
+    assertEquals(setOf(today.plusDays(3), today.plusDays(5)), form.uiState.value.availableDates)
+  }
+
+  @Test
+  fun edit_theBookedDaysSurviveTheAppBeingKilled() = runTest {
+    bookedEditForm()
+
+    val restored = bookedEditForm(afterAppKilled(savedStateHandle))
+
+    assertEquals(setOf(today.plusDays(1), today.plusDays(2)), restored.uiState.value.bookedDates)
+  }
+
   // The security rules refuse a type change, so the form does not offer it.
   @Test
   fun edit_cannotChangeTheType() = runTest {
@@ -857,6 +956,23 @@ class ListingFormViewModelTest {
     assertTrue(state.photos.isEmpty())
     assertTrue(state.isEditing)
     assertEquals(uris(1), photoStorage.deleted)
+  }
+
+  @Test
+  fun edit_savedOnline_isSentWithTheListingAsLoaded_thenWithTheListingAsSaved() = runTest {
+    // The repository keeps the days offered since the base, for example given back by a cancel.
+    val editViewModel = editForm()
+    val saved = storedItem.copy(price = 15.0)
+    repository.result = saved
+    editViewModel.updatePrice("15")
+
+    editViewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    editViewModel.updatePrice("16")
+    editViewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(storedItem, saved), repository.updateBases)
   }
 
   @Test
@@ -1033,7 +1149,8 @@ class ListingFormViewModelTest {
     override suspend fun publishListing(listingId: String, listing: Listing) =
         error("Not used here")
 
-    override suspend fun getMyListings(): Result<List<Listing>> = Result.success(emptyList())
+    override suspend fun getMyListings(): Result<Fetched<List<Listing>>> =
+        Result.success(Fetched(emptyList(), isFromCache = false))
 
     override suspend fun getListingsByOwner(ownerUid: String): Result<List<Listing>> =
         Result.success(emptyList())
@@ -1046,6 +1163,7 @@ class ListingFormViewModelTest {
     var pendingLoad: CompletableDeferred<Unit>? = null
     var getListingCalls = 0
     val updatedListings = mutableListOf<Listing>()
+    val updateBases = mutableListOf<Listing?>()
 
     override suspend fun getListing(listingId: String): Result<Listing> {
       getListingCalls++
@@ -1058,8 +1176,9 @@ class ListingFormViewModelTest {
 
     override fun observeListing(listingId: String): Flow<ObservedListing> = error("Not used here")
 
-    override suspend fun updateListing(listing: Listing): Listing {
+    override suspend fun updateListing(listing: Listing, base: Listing?): Listing {
       updatedListings += listing
+      updateBases += base
       calls++
       failure?.let { throw it }
       return pendingResult?.await() ?: requireNotNull(result) { "Set a result before saving" }
@@ -1905,6 +2024,27 @@ class ListingFormViewModelTest {
     assertEquals(storedItem, change.base)
     assertEquals(uris(1), photoStorage.deleted)
     assertEquals("Final drill", editViewModel.uiState.value.title)
+  }
+
+  @Test
+  fun edit_fromAQueuedEdit_takesTheBookedDaysFromTheListingRead() = runTest {
+    // The queue keeps the edit without booked days, and one of its offered days was booked since.
+    pendingQueue.enqueueChange(
+        "l1",
+        null,
+        edit =
+            storedItem.copy(
+                title = "Queued drill",
+                availableDates = setOf(today.plusDays(1), today.plusDays(3)),
+            ),
+        base = storedItem,
+    )
+
+    val state = bookedEditForm().uiState.value
+
+    assertEquals("Queued drill", state.title)
+    assertEquals(setOf(today.plusDays(1), today.plusDays(2)), state.bookedDates)
+    assertEquals(setOf(today.plusDays(3)), state.availableDates)
   }
 
   @Test

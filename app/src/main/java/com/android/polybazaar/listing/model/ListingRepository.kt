@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.listing.model
 
+import com.android.polybazaar.connectivity.model.Fetched
 import kotlinx.coroutines.flow.Flow
 
 interface ListingRepository {
@@ -28,12 +29,13 @@ interface ListingRepository {
   suspend fun publishListing(listingId: String, listing: Listing)
 
   /**
-   * Returns the listings created by the signed-in user, for the Toolbox (#20).
+   * Returns the listings created by the signed-in user, for the Toolbox (#20), and whether they
+   * came from the on-device cache, for the Toolbox to say how old they are offline (#534).
    *
    * Fails when nobody is signed in or Firestore cannot answer; the caller maps the failure with
    * `toAppError()`.
    */
-  suspend fun getMyListings(): Result<List<Listing>>
+  suspend fun getMyListings(): Result<Fetched<List<Listing>>>
 
   /**
    * Returns the listings created by [ownerUid], for a lender's profile. Paused listings are
@@ -80,8 +82,12 @@ interface ListingRepository {
    *
    * [Listing.imagePaths] are the stored photos to keep, [Listing.images] the new photos to upload.
    * Stored photos left out are deleted once the changes are saved. The type cannot change.
+   *
+   * [base] is the listing as the edit form loaded it, or null. Days the server started offering
+   * since then, for example given back by a cancelled booking (#399), stay offered: the form never
+   * showed them, so leaving them out is no choice to stop offering them.
    */
-  suspend fun updateListing(listing: Listing): Listing
+  suspend fun updateListing(listing: Listing, base: Listing? = null): Listing
 
   /**
    * Saves [edit], made offline from [base], like [updateListing], once the server confirms the
