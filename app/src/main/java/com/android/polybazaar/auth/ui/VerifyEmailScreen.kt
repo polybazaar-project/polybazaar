@@ -20,6 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,11 +35,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.viewmodel.VerifyEmailUiState
 import com.android.polybazaar.auth.viewmodel.VerifyEmailViewModel
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appIntro
 
 object VerifyEmailScreenTags {
   const val SCREEN = "verify_email_screen"
@@ -91,7 +96,7 @@ fun VerifyEmailContent(
   BoxWithConstraints(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(VerifyEmailScreenTags.SCREEN)
   ) {
@@ -113,26 +118,26 @@ fun VerifyEmailContent(
       AuthCard {
         Text(
             text = stringResource(R.string.verify_email_heading),
-            color = AuthColors.TextPrimary,
-            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(appIntro),
             fontWeight = FontWeight.SemiBold,
         )
         Text(
             text = stringResource(R.string.verify_email_sent_to),
-            color = AuthColors.TextSecondary,
-            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         )
         Text(
             text = email,
-            color = AuthColors.TextPrimary,
-            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.testTag(VerifyEmailScreenTags.EMAIL_TEXT),
         )
         Text(
             text = stringResource(R.string.verify_email_instructions),
-            color = AuthColors.TextSecondary,
-            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         )
         val message =
             uiState.error?.message()
@@ -142,8 +147,8 @@ fun VerifyEmailContent(
         message?.let {
           Text(
               text = it,
-              color = AuthColors.Danger,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.error,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               modifier = Modifier.testTag(VerifyEmailScreenTags.ERROR_MESSAGE),
           )
         }
@@ -160,9 +165,11 @@ fun VerifyEmailContent(
             modifier =
                 Modifier.fillMaxWidth().height(48.dp).testTag(VerifyEmailScreenTags.RESEND_BUTTON),
             shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, AuthColors.Outline),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             colors =
-                ButtonDefaults.outlinedButtonColors(containerColor = AuthColors.CardBackground),
+                ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
         ) {
           Text(
               text =
@@ -172,8 +179,10 @@ fun VerifyEmailContent(
                           uiState.resendCooldownSeconds,
                       )
                   else stringResource(R.string.verify_email_resend),
-              color = if (canResend) AuthColors.Accent else AuthColors.TextSecondary,
-              fontSize = 14.sp,
+              color =
+                  if (canResend) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -184,8 +193,8 @@ fun VerifyEmailContent(
         ) {
           Text(
               text = stringResource(R.string.verify_email_wrong_email),
-              color = AuthColors.TextSecondary,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           )
           AuthLinkButton(
               text = stringResource(R.string.verify_email_another_account),
@@ -207,11 +216,13 @@ fun VerifyEmailContent(
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
 @Composable
 private fun VerifyEmailContentPreview() {
-  VerifyEmailContent(
-      uiState = VerifyEmailUiState(resendCooldownSeconds = 42),
-      email = "ada.lovelace@epfl.ch",
-      onCheckVerified = {},
-      onResend = {},
-      onUseAnotherAccount = {},
-  )
+  PolyBazaarTheme {
+    VerifyEmailContent(
+        uiState = VerifyEmailUiState(resendCooldownSeconds = 42),
+        email = "ada.lovelace@epfl.ch",
+        onCheckVerified = {},
+        onResend = {},
+        onUseAnotherAccount = {},
+    )
+  }
 }
