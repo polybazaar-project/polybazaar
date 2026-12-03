@@ -917,9 +917,6 @@ private val signedInRoutes =
     )
 
 /**
- * Where a signed-in [user] belongs: Browse once their email is verified, the verify screen before.
- */
-/**
  * Built outside the composable, which would otherwise memoize the initializer for nothing: the
  * Profile tab's ViewModel is created once and kept.
  */
@@ -928,6 +925,9 @@ private fun profileViewModelFactory(
     profilePhotoCache: ProfilePhotoCache,
 ) = viewModelFactory { initializer { ProfileViewModel(profileRepository, profilePhotoCache) } }
 
+/**
+ * Where a signed-in [user] belongs: Browse once their email is verified, the verify screen before.
+ */
 private fun signedInRoute(user: User): String =
     if (user.isEmailVerified) Routes.BROWSE else Routes.VERIFY_EMAIL
 
