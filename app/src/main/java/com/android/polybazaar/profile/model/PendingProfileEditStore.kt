@@ -204,7 +204,7 @@ class FilePendingProfileEditStore(
     const val PHOTO_PREFIX = "photo_"
     const val LOG_TAG = "PendingProfileEdits"
 
-    /** Firebase Auth's uids are letters and digits; no separator or dot can sneak in. */
+    /** Letters, digits, `_` and `-`, which covers Firebase Auth's uids; no separator or dot. */
     val SAFE_ID = Regex("[A-Za-z0-9_-]+")
 
     const val BIO = "bio"
