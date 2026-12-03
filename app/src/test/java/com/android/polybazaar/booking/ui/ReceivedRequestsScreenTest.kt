@@ -11,7 +11,9 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -19,7 +21,10 @@ import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
@@ -27,6 +32,7 @@ import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
+import com.android.polybazaar.booking.model.DamageClaim
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.booking.model.ObservedBookings
 import com.android.polybazaar.booking.viewmodel.BookingUiState
@@ -39,9 +45,11 @@ import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.profile.model.FakeProfileRepository
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -574,6 +582,69 @@ class ReceivedRequestsScreenTest {
   }
 
   @Test
+  fun aRefusedDamageReport_showsItsError_andConfirmReturnKeepsItsOwnLabel() {
+    // The item came back; the lender's damage report on it was refused (#32).
+    val returned =
+        cy.copy(
+            handoverNotified = true,
+            renterHandoverConfirmed = true,
+            returnNotified = true,
+            agreedCompensation = 120.0,
+        )
+    setContent(
+        ReceivedRequestsUiState(hasLoaded = true),
+        bookings =
+            BookingUiState(
+                bookings = listOf(returned),
+                confirmationFailures =
+                    mapOf(
+                        "cy" to
+                            ConfirmationFailure(
+                                ConfirmationAction.REPORT_DAMAGE,
+                                AppError.PERMISSION_DENIED,
+                            )
+                    ),
+            ),
+    )
+
+    node(BookingListScreenTags.CONFIRMATION_ERROR).assertIsDisplayed()
+    // Not a "Retry": confirming the return closes it without a claim, so it must not look like
+    // sending the report again. Sending it again is the report button's job (#546).
+    node(BookingListScreenTags.CONFIRMATION_RETRY).assertDoesNotExist()
+    node(BookingListScreenTags.CONFIRMATION_ACTION)
+        .assertTextEquals(context.getString(R.string.booking_confirm_return))
+    // With "Report damage again", below "Confirm return", so it doesn't read as a failed
+    // return confirmation (review on #546).
+    val error = node(BookingListScreenTags.CONFIRMATION_ERROR).getUnclippedBoundsInRoot()
+    val confirm = node(BookingListScreenTags.CONFIRMATION_ACTION).getUnclippedBoundsInRoot()
+    val report = node(DamageClaimTags.REPORT_BUTTON).getUnclippedBoundsInRoot()
+    assertTrue(error.top >= confirm.bottom && error.bottom <= report.top)
+  }
+
+  @Test
+  fun aRefusedReturnConfirmation_keepsItsErrorAboveItsRetry() {
+    setContent(
+        loaded,
+        bookings =
+            acceptedBookings.copy(
+                bookings = listOf(cyReturned),
+                confirmationFailures =
+                    mapOf(
+                        "cy" to
+                            ConfirmationFailure(
+                                ConfirmationAction.CONFIRM_RETURN,
+                                AppError.PERMISSION_DENIED,
+                            )
+                    ),
+            ),
+    )
+
+    val error = node(BookingListScreenTags.CONFIRMATION_ERROR).getUnclippedBoundsInRoot()
+    val retry = node(BookingListScreenTags.CONFIRMATION_RETRY).getUnclippedBoundsInRoot()
+    assertTrue(error.bottom <= retry.top)
+  }
+
+  @Test
   fun liveUpdatesThatStopped_areShownWithRetry_insteadOfTheEmptyMessage() {
     var retries = 0
     setContent(
@@ -662,5 +733,121 @@ class ReceivedRequestsScreenTest {
     node(BookingListScreenTags.RETRY_BUTTON).performClick()
     composeTestRule.waitUntil { bookings.cancellationCount == 2 }
     node(ReceivedRequestsScreenTags.CANCEL_DIALOG).assertDoesNotExist()
+  }
+
+  // ---- Damage reports (#32) ----
+
+  /** Cy brought the drill back; the lender hasn't closed the return yet. */
+  private val cyReturned =
+      cy.copy(
+          handoverNotified = true,
+          renterHandoverConfirmed = true,
+          returnNotified = true,
+          agreedCompensation = 120.0,
+      )
+
+  private fun showReturned(
+      booking: Booking = cyReturned,
+      actions: ReceivedRequestsActions = ReceivedRequestsActions(),
+  ) =
+      setContent(
+          loaded,
+          actions = actions,
+          bookings = acceptedBookings.copy(bookings = listOf(booking)),
+      )
+
+  @Test
+  fun returnedItem_offersToReportDamage_withTheAgreedAmount() {
+    var reported: Pair<String, String>? = null
+    showReturned(
+        actions = ReceivedRequestsActions(onReportDamage = { id, note -> reported = id to note })
+    )
+
+    node(DamageClaimTags.REPORT_BUTTON).performScrollTo().performClick()
+
+    node(DamageClaimTags.FORM).performScrollTo().assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.booking_damage_form_text, formatChf(120.0)))
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.booking_damage_payment))
+        .assertIsDisplayed()
+    // Nothing written yet: the note is required, as the rules require it.
+    node(DamageClaimTags.SEND).assertIsNotEnabled()
+
+    node(DamageClaimTags.NOTE_FIELD).performTextInput("Scratched case")
+    node(DamageClaimTags.SEND).performScrollTo().assertIsEnabled().performClick()
+
+    assertEquals("cy" to "Scratched case", reported)
+    // Sent: the form folds away.
+    node(DamageClaimTags.FORM).assertDoesNotExist()
+  }
+
+  @Test
+  fun damageForm_cancel_sendsNothing() {
+    var reported = false
+    showReturned(actions = ReceivedRequestsActions(onReportDamage = { _, _ -> reported = true }))
+
+    node(DamageClaimTags.REPORT_BUTTON).performScrollTo().performClick()
+    node(DamageClaimTags.NOTE_FIELD).performTextInput("Scratched case")
+    node(DamageClaimTags.CANCEL).performScrollTo().performClick()
+
+    node(DamageClaimTags.FORM).assertDoesNotExist()
+    assertEquals(false, reported)
+  }
+
+  @Test
+  fun damage_cantBeReported_beforeTheReturn_orWithoutAnAgreedAmount() {
+    showReturned(booking = cyReturned.copy(agreedCompensation = null))
+
+    // A service, or a booking made before #32: Confirm return only.
+    node(BookingListScreenTags.CONFIRMATION_ACTION).assertExists()
+    node(DamageClaimTags.REPORT_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
+  fun failedDamageReport_offersToReportAgain_withItsNote() {
+    setContent(
+        loaded,
+        bookings =
+            acceptedBookings.copy(
+                bookings = listOf(cyReturned),
+                confirmationFailures =
+                    mapOf(
+                        "cy" to
+                            ConfirmationFailure(ConfirmationAction.REPORT_DAMAGE, AppError.NETWORK)
+                    ),
+                damageNotes = mapOf("cy" to "Scratched case"),
+            ),
+    )
+
+    node(DamageClaimTags.REPORT_BUTTON)
+        .performScrollTo()
+        .assertTextEquals(context.getString(R.string.booking_damage_report_again))
+        .performClick()
+
+    // The note sent before comes back, so the lender only retries.
+    node(DamageClaimTags.NOTE_FIELD).assertTextContains("Scratched case")
+  }
+
+  @Test
+  fun reportedDamage_showsTheClaim_withThePaymentNote() {
+    showReturned(
+        booking =
+            cyReturned.copy(
+                lenderReturnConfirmed = true,
+                damageClaim = DamageClaim(120.0, "Scratched case"),
+            )
+    )
+
+    node(DamageClaimTags.SUMMARY).performScrollTo().assertIsDisplayed()
+    card(
+            DamageClaimTags.SUMMARY,
+            context.getString(R.string.booking_damage_reported_amount, formatChf(120.0)),
+        )
+        .assertExists()
+    card(DamageClaimTags.SUMMARY, "Scratched case").assertExists()
+    // Closed: nothing more to report.
+    node(DamageClaimTags.REPORT_BUTTON).assertDoesNotExist()
   }
 }
