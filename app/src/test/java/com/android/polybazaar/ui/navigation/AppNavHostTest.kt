@@ -2527,6 +2527,26 @@ class AppNavHostTest {
   }
 
   @Test
+  fun campusPickedOnTheMap_isUsedByBrowse_withoutAskingAgain() {
+    listingRepository.allListings =
+        listOf(
+            gracesDrill.copy(location = ListingLocation(46.5185, 6.5683, "Rolex Learning Center"))
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    openMap()
+    composeTestRule.onNodeWithTag(MapLocationTags.NOT_NOW_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(MapLocationTags.campusButton(Campus.EPFL)).performClick()
+
+    openBrowse()
+    composeTestRule.waitForIdle()
+
+    // One place says where the renter is (#467): Browse measures from the campus picked on the map.
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Under 2 km", substring = true).assertIsDisplayed()
+  }
+
+  @Test
   fun mapTab_markerPreview_opensTheListingDetail_andBackKeepsThePreview() {
     listingRepository.allListings =
         listOf(

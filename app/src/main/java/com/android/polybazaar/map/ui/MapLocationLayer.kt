@@ -61,7 +61,7 @@ import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.viewmodel.MapCentre
-import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 
 object MapLocationTags {
   const val REASON_CARD = "map_location_reason_card"
@@ -98,13 +98,12 @@ private fun hasCoarseLocation(context: Context): Boolean =
         PackageManager.PERMISSION_GRANTED
 
 /**
- * The location layer drawn over the map (#340): asks for the approximate location once the renter
- * read why, and reports Android's answer to [viewModel], which decides the centre. Already granted,
- * it skips the explanation and reads the location straight away.
+ * The actions of the location cards, wired to [viewModel]: Continue asks Android for the
+ * approximate location, whose answer goes to [viewModel]. Already granted, the location is read
+ * straight away, without the explanation. Shared by the map and Browse (#467).
  */
 @Composable
-fun MapLocationLayer(viewModel: MapViewModel, modifier: Modifier = Modifier) {
-  val uiState by viewModel.uiState.collectAsState()
+fun rememberLocationActions(viewModel: RenterLocationViewModel): MapLocationActions {
   val context = LocalContext.current
   val alreadyGranted = hasCoarseLocation(context)
   val requestPermission =
@@ -112,32 +111,46 @@ fun MapLocationLayer(viewModel: MapViewModel, modifier: Modifier = Modifier) {
         viewModel.onPermissionResult(granted)
       }
   // Keyed on the permission, not run once: if the renter grants it in Android's settings while the
-  // explanation is open, the next redraw shows "Finding your location…" below, so the location
-  // must be read then too, or the pill would never go away.
+  // explanation is open, the next redraw shows "Finding your location…", so the location must be
+  // read then too, or the pill would never go away.
   LaunchedEffect(alreadyGranted) {
-    if (alreadyGranted && viewModel.uiState.value.centre == MapCentre.Undecided) {
+    if (alreadyGranted && viewModel.centre.value == MapCentre.Undecided) {
       viewModel.onPermissionResult(true)
     }
   }
   // Remembered: MapLocationActions is a plain class of lambdas, so a new one on every redraw would
-  // make Compose redraw the whole content each time the map around it redraws.
-  val actions =
-      remember(viewModel, requestPermission) {
-        MapLocationActions(
-            onContinue = { requestPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
-            onNotNow = { viewModel.onPermissionResult(false) },
-            onChooseCampus = viewModel::chooseCampus,
-            onChangeCampus = viewModel::changeCampus,
-            onCancelChoice = viewModel::cancelCampusChoice,
-        )
-      }
+  // make Compose redraw the whole content each time the screen around it redraws.
+  return remember(viewModel, requestPermission) {
+    MapLocationActions(
+        onContinue = { requestPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+        onNotNow = { viewModel.onPermissionResult(false) },
+        onChooseCampus = viewModel::chooseCampus,
+        onChangeCampus = viewModel::changeCampus,
+        onCancelChoice = viewModel::cancelCampusChoice,
+    )
+  }
+}
+
+/**
+ * [centre] as a screen should show it: Undecided but granted is the frame before
+ * [rememberLocationActions] starts reading, shown as Locating rather than flashing the explanation.
+ */
+@Composable
+fun shownCentre(centre: MapCentre): MapCentre =
+    if (centre == MapCentre.Undecided && hasCoarseLocation(LocalContext.current)) MapCentre.Locating
+    else centre
+
+/**
+ * The location layer drawn over the map (#340): asks for the approximate location once the renter
+ * read why, and reports Android's answer to [viewModel], which decides the centre. Already granted,
+ * it skips the explanation and reads the location straight away.
+ */
+@Composable
+fun MapLocationLayer(viewModel: RenterLocationViewModel, modifier: Modifier = Modifier) {
+  val centre by viewModel.centre.collectAsState()
   MapLocationContent(
-      // Undecided but granted is the frame before the effect above runs: show nothing rather than
-      // flash the explanation.
-      centre =
-          if (uiState.centre == MapCentre.Undecided && alreadyGranted) MapCentre.Locating
-          else uiState.centre,
-      actions = actions,
+      centre = shownCentre(centre),
+      actions = rememberLocationActions(viewModel),
       modifier = modifier,
   )
 }
@@ -155,19 +168,31 @@ fun MapLocationContent(
 ) {
   Box(modifier = modifier.fillMaxSize()) {
     when (centre) {
-      MapCentre.Undecided -> BottomCard(MapLocationTags.REASON_CARD) { ReasonContent(actions) }
       MapCentre.Locating -> LocatingPill()
-      is MapCentre.Located -> Unit
       is MapCentre.OnCampus -> CampusPill(centre.campus, actions.onChangeCampus)
-      is MapCentre.NeedsChoice ->
-          BottomCard(MapLocationTags.CHOOSER_CARD) {
-            ChooserContent(centre.current, centre.locationError, actions)
-          }
+      else -> Unit
     }
+    LocationCards(centre, actions)
   }
 }
 
-/** A card at the bottom of the map, with the map dimmed behind it. */
+/**
+ * The bottom card for [centre], over a dim: why the app asks for the location before asking, or the
+ * campus chooser. Nothing for any other centre. Shared by the map and Browse (#467).
+ */
+@Composable
+fun BoxScope.LocationCards(centre: MapCentre, actions: MapLocationActions) {
+  when (centre) {
+    MapCentre.Undecided -> BottomCard(MapLocationTags.REASON_CARD) { ReasonContent(actions) }
+    is MapCentre.NeedsChoice ->
+        BottomCard(MapLocationTags.CHOOSER_CARD) {
+          ChooserContent(centre.current, centre.locationError, actions)
+        }
+    else -> Unit
+  }
+}
+
+/** A card at the bottom of the screen, with the screen dimmed behind it. */
 @Composable
 private fun BoxScope.BottomCard(tag: String, content: @Composable ColumnScope.() -> Unit) {
   Box(modifier = Modifier.fillMaxSize().background(Scrim))
@@ -183,7 +208,7 @@ private fun BoxScope.BottomCard(tag: String, content: @Composable ColumnScope.()
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    // Drag handle, decorative: the card can't be dragged away, the map needs a centre.
+    // Drag handle, decorative: the card can't be dragged away, an answer is needed.
     Box(
         modifier =
             Modifier.size(width = 36.dp, height = 4.dp)
