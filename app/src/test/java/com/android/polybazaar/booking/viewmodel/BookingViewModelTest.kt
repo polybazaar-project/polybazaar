@@ -741,6 +741,22 @@ class BookingViewModelTest {
   }
 
   @Test
+  fun cancelBooking_givesTheBookingAsShown_soAConfirmedOneGivesItsDaysBack() = runTest {
+    // The repository gives a confirmed booking's days back to the listing (#399): it needs the
+    // status the booking had when it was cancelled.
+    val confirmed = booking.copy(id = "confirmed", status = BookingStatus.CONFIRMED)
+    repository.renterBookings = listOf(confirmed)
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.cancelBooking("confirmed")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(confirmed), repository.cancelledBookings)
+  }
+
+  @Test
   fun aCancelRefusedAfterTheRequestShowsDeclined_keepsItDeclined_withNoErrorToRetry() = runTest {
     repository.renterBookings = listOf(booking.copy(id = "a"))
     val viewModel = BookingViewModel(repository)
@@ -830,6 +846,10 @@ class BookingViewModelTest {
     val viewModel = BookingViewModel(repository)
     val viewModelStore = ViewModelStore()
     viewModelStore.put("booking", viewModel)
+    // Only a listed booking can be cancelled: the repository needs the booking itself (#399).
+    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
 
     viewModel.cancelBooking("booking-id")
     testDispatcher.scheduler.advanceUntilIdle()
@@ -839,6 +859,17 @@ class BookingViewModelTest {
 
     assertTrue(viewModel.uiState.value.cancellingBookingIds.isEmpty())
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun cancelBooking_ignoresABookingNotListed() = runTest {
+    val viewModel = BookingViewModel(repository)
+
+    viewModel.cancelBooking("unknown")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(0, repository.cancellationCount)
+    assertTrue(viewModel.uiState.value.cancellingBookingIds.isEmpty())
   }
 
   @Test
@@ -876,6 +907,10 @@ class BookingViewModelTest {
   fun cancelBooking_exposesRepositoryFailureAndAllowsRetry() = runTest {
     repository.cancelFailure = AppException(AppError.PERMISSION_DENIED)
     val viewModel = BookingViewModel(repository)
+    // Only a listed booking can be cancelled: the repository needs the booking itself (#399).
+    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
 
     viewModel.cancelBooking("booking-id")
     testDispatcher.scheduler.advanceUntilIdle()
@@ -895,6 +930,10 @@ class BookingViewModelTest {
   fun cancelBooking_cancellationIsNotExposedAsAnAppError() = runTest {
     repository.cancelFailure = CancellationException("screen closed")
     val viewModel = BookingViewModel(repository)
+    // Only a listed booking can be cancelled: the repository needs the booking itself (#399).
+    repository.renterBookings = listOf(booking.copy(id = "booking-id"))
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
 
     viewModel.cancelBooking("booking-id")
     testDispatcher.scheduler.advanceUntilIdle()
