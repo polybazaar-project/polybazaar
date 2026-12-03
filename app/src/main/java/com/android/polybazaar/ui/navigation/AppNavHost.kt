@@ -114,6 +114,8 @@ import com.android.polybazaar.map.ui.GoogleListingsMap
 import com.android.polybazaar.map.ui.MapScreen
 import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.notification.model.NotificationPermissionStore
+import com.android.polybazaar.notification.ui.NotificationPermissionPrompt
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
 import com.android.polybazaar.profile.model.ProfileRepository
@@ -128,6 +130,7 @@ import com.android.polybazaar.review.model.ReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
+import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
 import com.android.polybazaar.ui.theme.offlineBanner
@@ -170,6 +173,8 @@ object AppNavHostTags {
  *   hides the offline banner on every screen.
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
+ * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
+ * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
  */
 @Composable
 fun AppNavHost(
@@ -187,6 +192,8 @@ fun AppNavHost(
     connectivityRepository: ConnectivityRepository,
     photoOutbox: PhotoOutbox,
     pendingListingQueue: PendingListingQueue,
+    toolboxSyncLog: ToolboxSyncLog,
+    notificationPermissionStore: NotificationPermissionStore,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
 ) {
@@ -369,6 +376,7 @@ fun AppNavHost(
               viewModel = browseViewModel,
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
           )
+          NotificationPermissionPrompt(notificationPermissionStore)
         }
         composable(Routes.CREATE_LISTING) {
           val listingViewModel: ListingFormViewModel =
@@ -761,6 +769,8 @@ fun AppNavHost(
                           ToolboxViewModel(
                               listingRepository,
                               bookingRepository,
+                              uid,
+                              toolboxSyncLog,
                               pendingListingQueue.changes,
                           )
                         }

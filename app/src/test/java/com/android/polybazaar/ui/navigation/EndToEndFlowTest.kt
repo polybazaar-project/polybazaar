@@ -45,12 +45,14 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.ui.CreateListingScreenTags
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
+import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.ProfileScreenTags
 import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.testing.InMemoryBackend
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -107,6 +109,8 @@ class EndToEndFlowTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
+          notificationPermissionStore = FakeNotificationPermissionStore(asked = true),
           navController = navController,
       )
     }
