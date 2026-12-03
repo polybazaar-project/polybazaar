@@ -1,0 +1,64 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
+// What the app's booking mirror says about a RentalEscrow (contracts/src/RentalEscrow.sol), decided
+// without Firebase or the chain, so its tests need neither (#559).
+import { isAddress, isAddressEqual, keccak256, stringToHex } from "viem";
+
+// RentalEscrow.State, in the contract's order. None (0) means no deposit yet.
+const STATES = ["NONE", "FUNDED", "RELEASED", "REFUNDED"];
+
+// USDC has 6 decimals. App prices are CHF with at most 2 decimals, 1 CHF = 1 test USDC (#554).
+const UNITS_PER_CENT = 10_000n;
+
+// The escrow's key for a booking: keccak256 of the Firestore id's UTF-8 bytes, as the app passes it
+// to RentalEscrow.deposit (#559).
+export function escrowKey(bookingId) {
+  return keccak256(stringToHex(bookingId));
+}
+
+// What the renter must deposit, in USDC base units: Booking.escrowTotal in the app (agreed price ×
+// booked days). Counted in cents first so 12.1 × 3 doesn't drift in floating point. Null for a
+// booking that isn't paid in USDC.
+export function expectedAmount(booking) {
+  if (booking.paymentMethod !== "USDC" || typeof booking.agreedPrice !== "number") return null;
+  const cents = BigInt(Math.round(booking.agreedPrice * 100));
+  return cents * BigInt(booking.days.length) * UNITS_PER_CENT;
+}
+
+// The `payment` map to store on the booking for `escrow`, the tuple RentalEscrow.escrows() returns
+// as { renter, amount, lender, state }, or null when nothing was deposited. Throws a MismatchError
+// when the escrow doesn't pay this booking's price between these two wallets: then the booking stays
+// unpaid, and the money can only go back (the lender's refund, or the admin).
+export function paymentFromEscrow({ booking, escrow, renterWallet, lenderWallet, txHash }) {
+  const state = STATES[escrow.state];
+  if (state == null) throw new MismatchError(`unknown escrow state ${escrow.state}`);
+  if (state === "NONE") return null;
+  const expected = expectedAmount(booking);
+  if (expected == null) throw new MismatchError("the booking isn't paid in USDC");
+  if (escrow.amount !== expected) throw new MismatchError("the amount isn't the booking's price");
+  // A renter naming another wallet of their own as the lender could release the money to
+  // themselves after the handover: both wallets must be the ones on the users' profiles.
+  if (!sameAddress(escrow.renter, renterWallet)) throw new MismatchError("not the renter's wallet");
+  if (!sameAddress(escrow.lender, lenderWallet)) throw new MismatchError("not the lender's wallet");
+  return { state, amount: Number(escrow.amount) / 1e6, txHash };
+}
+
+// A profile without a wallet, or with something that isn't an address, matches nothing. Case is
+// ignored: wallets may hand out checksummed or lowercase addresses.
+function sameAddress(a, b) {
+  return typeof b === "string" && isAddress(b, { strict: false }) && isAddressEqual(a, b);
+}
+
+// Settled escrows never go back to FUNDED: a slow sync that read the chain before the release must
+// not overwrite the newer state another sync already stored.
+export function isNewer(stored, next) {
+  if (stored == null) return true;
+  return stored.state === "FUNDED" && next.state !== "FUNDED";
+}
+
+// The escrow exists but isn't this booking's payment; the message says which check failed.
+export class MismatchError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "MismatchError";
+  }
+}

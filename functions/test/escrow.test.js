@@ -1,0 +1,107 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { keccak256, toHex } from "viem";
+import { escrowKey, expectedAmount, isNewer, MismatchError, paymentFromEscrow } from "../src/escrow.js";
+
+const RENTER_WALLET = "0x1111111111111111111111111111111111111111";
+const LENDER_WALLET = "0x2222222222222222222222222222222222222222";
+const OTHER_WALLET = "0x3333333333333333333333333333333333333333";
+
+// 12.5 CHF a day for 3 days, paid in USDC (#557).
+const booking = { paymentMethod: "USDC", agreedPrice: 12.5, days: [20500, 20501, 20502] };
+
+// RentalEscrow.escrows() for that booking once deposited: 37.5 USDC in 6-decimal units.
+const funded = { renter: RENTER_WALLET, amount: 37_500_000n, lender: LENDER_WALLET, state: 1 };
+
+const mirror = (escrow, wallets = {}) =>
+  paymentFromEscrow({
+    booking,
+    escrow,
+    renterWallet: wallets.renter ?? RENTER_WALLET,
+    lenderWallet: wallets.lender ?? LENDER_WALLET,
+    txHash: "0xabc",
+  });
+
+describe("escrowKey", () => {
+  test("is keccak256 of the booking id's UTF-8 bytes, as the app passes it to deposit", () => {
+    assert.equal(escrowKey("booking-1"), keccak256(toHex("booking-1")));
+    assert.notEqual(escrowKey("booking-1"), escrowKey("booking-2"));
+  });
+});
+
+describe("expectedAmount", () => {
+  test("is the agreed price for each day, in USDC base units", () => {
+    assert.equal(expectedAmount(booking), 37_500_000n);
+  });
+
+  test("counts in cents, so prices like 12.1 don't drift", () => {
+    // 12.1 * 3 is 36.300000000000004 in floating point.
+    assert.equal(expectedAmount({ ...booking, agreedPrice: 12.1 }), 36_300_000n);
+  });
+
+  test("is null for cash or without a price", () => {
+    assert.equal(expectedAmount({ ...booking, paymentMethod: "CASH" }), null);
+    assert.equal(expectedAmount({ paymentMethod: "USDC", days: [1] }), null);
+  });
+});
+
+describe("paymentFromEscrow", () => {
+  test("mirrors each state with the amount in USDC and the transaction", () => {
+    assert.deepEqual(mirror(funded), { state: "FUNDED", amount: 37.5, txHash: "0xabc" });
+    assert.equal(mirror({ ...funded, state: 2 }).state, "RELEASED");
+    assert.equal(mirror({ ...funded, state: 3 }).state, "REFUNDED");
+  });
+
+  test("is null before any deposit", () => {
+    const none = { renter: OTHER_WALLET, amount: 0n, lender: OTHER_WALLET, state: 0 };
+    assert.equal(mirror(none), null);
+  });
+
+  test("ignores the case of the addresses", () => {
+    const checksummed = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01";
+    const escrow = { ...funded, lender: checksummed };
+    assert.equal(mirror(escrow, { lender: checksummed.toLowerCase() }).state, "FUNDED");
+  });
+
+  test("refuses an escrow that doesn't pay this booking between these wallets", () => {
+    const cases = {
+      "a lower amount": [{ ...funded, amount: 1n }],
+      "another renter": [{ ...funded, renter: OTHER_WALLET }],
+      // The renter naming a second wallet of their own as the lender.
+      "another lender": [{ ...funded, lender: OTHER_WALLET }],
+      "a lender without a wallet": [funded, { lender: "" }],
+      "a renter with a broken wallet": [funded, { renter: "0x12" }],
+      "an unknown state": [{ ...funded, state: 7 }],
+    };
+    for (const [label, [escrow, wallets]] of Object.entries(cases)) {
+      assert.throws(() => mirror(escrow, wallets), MismatchError, label);
+    }
+  });
+
+  test("refuses an escrow on a cash booking", () => {
+    assert.throws(
+      () =>
+        paymentFromEscrow({
+          booking: { ...booking, paymentMethod: "CASH" },
+          escrow: funded,
+          renterWallet: RENTER_WALLET,
+          lenderWallet: LENDER_WALLET,
+          txHash: "0xabc",
+        }),
+      MismatchError,
+    );
+  });
+});
+
+describe("isNewer", () => {
+  test("a settled escrow is never put back to funded", () => {
+    const at = (state) => ({ state, amount: 37.5, txHash: "0xabc" });
+    assert.equal(isNewer(null, at("FUNDED")), true);
+    assert.equal(isNewer(at("FUNDED"), at("RELEASED")), true);
+    assert.equal(isNewer(at("FUNDED"), at("REFUNDED")), true);
+    assert.equal(isNewer(at("RELEASED"), at("FUNDED")), false);
+    assert.equal(isNewer(at("REFUNDED"), at("RELEASED")), false);
+    assert.equal(isNewer(at("FUNDED"), at("FUNDED")), false);
+  });
+});
