@@ -14,7 +14,10 @@ import android.os.Bundle
 import android.view.View
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -125,6 +128,8 @@ import com.android.polybazaar.map.ui.StandInMapTags
 import com.android.polybazaar.map.ui.standInMap
 import com.android.polybazaar.map.viewmodel.MapUiState
 import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
+import com.android.polybazaar.notification.model.NotificationTap
+import com.android.polybazaar.notification.model.NotificationTarget
 import com.android.polybazaar.notification.model.OpenConversation
 import com.android.polybazaar.notification.model.PushNotification
 import com.android.polybazaar.notification.model.PushNotifier
@@ -194,6 +199,9 @@ class AppNavHostTest {
   // Already asked, so the notification permission dialog stays off Browse unless a test wants it.
   private val notificationPermissionStore = FakeNotificationPermissionStore(asked = true)
 
+  /** The notification tap waiting to be opened, cleared once handled as `MainActivity` does. */
+  private var notificationTap by mutableStateOf<NotificationTap?>(null)
+
   /** What the Map tab last gave its map, recorded by [mapStandIn]. */
   private var mapState: MapUiState? = null
 
@@ -246,6 +254,8 @@ class AppNavHostTest {
             toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
+            notificationTap = notificationTap,
+            onNotificationTapHandled = { notificationTap = null },
         )
       }
     }
@@ -1495,6 +1505,74 @@ class AppNavHostTest {
     // Shown only if the screen observes the conversation with the viewer as the renter.
     composeTestRule.onNodeWithTag(ConversationScreenTags.myMessage("m1")).assertIsDisplayed()
     assertBottomBarHidden()
+  }
+
+  @Test
+  fun coldStart_withATapForTheSignedInLender_opensTheRequests_andBackShowsBrowse() {
+    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    bookingRepository.listingBookings =
+        listOf(
+            Booking(
+                listingId = "drill",
+                renterUid = "uid-grace",
+                lenderUid = user.uid,
+                days = setOf(LocalDate.now().plusDays(10)),
+                id = "b1",
+            )
+        )
+    notificationTap = NotificationTap(user.uid, NotificationTarget.ReceivedRequests("drill"))
+
+    setContent(FakeAuthRepository(currentUser = user))
+
+    assertCurrentRoute(Routes.RECEIVED_REQUESTS, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.request("b1")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun aTapWhileOnProfile_opensTheConversation() {
+    listingRepository.allListings = listOf(gracesDrill)
+    giveMessageTo("drill_uid-ada")
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+
+    composeTestRule.runOnIdle {
+      notificationTap =
+          NotificationTap(user.uid, NotificationTarget.Conversation("drill", user.uid))
+    }
+
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    composeTestRule.onNodeWithTag(ConversationScreenTags.myMessage("m1")).assertIsDisplayed()
+  }
+
+  @Test
+  fun aTapForAConversationDeeperDown_keepsTheDraftOfTheConversationAboveIt() {
+    val gracesTent = gracesDrill.copy(listingId = "tent", title = "Tent")
+    listingRepository.allListings = listOf(gracesDrill, gracesTent)
+    setContent(FakeAuthRepository(currentUser = user))
+    // Drill conversation → Grace's profile → her tent → Message: the tent conversation is on top.
+    composeTestRule.runOnIdle {
+      navController.navigate(Routes.conversation("drill", user.uid))
+      navController.navigate(Routes.lenderProfile("uid-grace"))
+      navController.navigate(Routes.listingDetail("tent"))
+      navController.navigate(Routes.conversation("tent", user.uid))
+    }
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is the tent free too?")
+
+    composeTestRule.runOnIdle {
+      notificationTap =
+          NotificationTap(user.uid, NotificationTarget.Conversation("drill", user.uid))
+    }
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    composeTestRule.onNodeWithTag(ConversationScreenTags.BACK_BUTTON).performClick()
+
+    assertOnConversation("Tent", listingId = "tent", renterUid = user.uid)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is the tent free too?"))
   }
 
   @Test

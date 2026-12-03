@@ -118,6 +118,7 @@ import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapViewModel
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import com.android.polybazaar.notification.model.NotificationPermissionStore
+import com.android.polybazaar.notification.model.NotificationTap
 import com.android.polybazaar.notification.ui.NotificationPermissionPrompt
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
@@ -182,6 +183,8 @@ object AppNavHostTags {
  * @param profilePhotoCache keeps the signed-in user's profile photo, shown at once and offline.
  * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
  * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
+ * @param notificationTap the tapped notification whose target to open, if any.
+ * @param onNotificationTapHandled clears the tap it is given, once opened or dropped.
  */
 @Composable
 fun AppNavHost(
@@ -204,6 +207,8 @@ fun AppNavHost(
     notificationPermissionStore: NotificationPermissionStore,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
+    notificationTap: NotificationTap? = null,
+    onNotificationTapHandled: (NotificationTap) -> Unit = {},
 ) {
   val uiState by authViewModel.uiState.collectAsState()
   val isOnline by connectivityRepository.isOnline.collectAsState()
@@ -239,6 +244,14 @@ fun AppNavHost(
   )
 
   SignedInUserNotificationsEffect(uiState.sessionChecked, uiState.user?.uid)
+  OpenNotificationTarget(
+      tap = notificationTap,
+      sessionChecked = uiState.sessionChecked,
+      user = uiState.user,
+      currentRoute = currentRoute,
+      navController = navController,
+      onHandled = onNotificationTapHandled,
+  )
 
   // Outside the NavHost, so a publish still running when the user leaves the form ends wherever
   // they are, and they hear how it went.
