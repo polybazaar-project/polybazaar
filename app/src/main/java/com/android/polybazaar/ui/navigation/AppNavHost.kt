@@ -118,6 +118,7 @@ import com.android.polybazaar.notification.model.NotificationPermissionStore
 import com.android.polybazaar.notification.ui.NotificationPermissionPrompt
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
+import com.android.polybazaar.profile.model.ProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileActions
 import com.android.polybazaar.profile.ui.EditProfileContent
@@ -173,6 +174,7 @@ object AppNavHostTags {
  *   hides the offline banner on every screen.
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
+ * @param profilePhotoCache keeps the signed-in user's profile photo, shown at once and offline.
  * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
  * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
  */
@@ -192,6 +194,7 @@ fun AppNavHost(
     connectivityRepository: ConnectivityRepository,
     photoOutbox: PhotoOutbox,
     pendingListingQueue: PendingListingQueue,
+    profilePhotoCache: ProfilePhotoCache,
     toolboxSyncLog: ToolboxSyncLog,
     notificationPermissionStore: NotificationPermissionStore,
     navController: NavHostController = rememberNavController(),
@@ -209,9 +212,7 @@ fun AppNavHost(
     }
   }
 
-  val profileViewModelFactory = viewModelFactory {
-    initializer { ProfileViewModel(profileRepository) }
-  }
+  val profileViewModelFactory = profileViewModelFactory(profileRepository, profilePhotoCache)
 
   LaunchedEffect(Unit) { authViewModel.restoreSession() }
 
@@ -924,6 +925,15 @@ private val signedInRoutes =
         Routes.EDIT_PROFILE,
         Routes.SETTINGS,
     )
+
+/**
+ * Built outside the composable, which would otherwise memoize the initializer for nothing: the
+ * Profile tab's ViewModel is created once and kept.
+ */
+private fun profileViewModelFactory(
+    profileRepository: ProfileRepository,
+    profilePhotoCache: ProfilePhotoCache,
+) = viewModelFactory { initializer { ProfileViewModel(profileRepository, profilePhotoCache) } }
 
 /**
  * Where a signed-in [user] belongs: Browse once their email is verified, the verify screen before.
