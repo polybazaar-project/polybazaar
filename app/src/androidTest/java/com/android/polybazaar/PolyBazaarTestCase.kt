@@ -17,6 +17,7 @@ import com.android.polybazaar.listing.model.FilePhotoStorage
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
+import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.testing.InMemoryBackend
 import com.android.polybazaar.ui.navigation.AppNavHost
 import com.kaspersky.components.composesupport.config.withComposeSupport
@@ -63,6 +64,7 @@ abstract class PolyBazaarTestCase :
               ),
           chatRepository = FakeChatRepository(),
           bookingRepository = FakeBookingRepository(),
+          reviewRepository = FakeReviewRepository(),
           locationRepository = FakeLocationRepository(),
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),

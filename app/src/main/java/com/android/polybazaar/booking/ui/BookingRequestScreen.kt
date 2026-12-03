@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import com.android.polybazaar.booking.viewmodel.BookingRequestUiState
 import com.android.polybazaar.booking.viewmodel.BookingRequestViewModel
 import com.android.polybazaar.booking.viewmodel.BookingUiState
 import com.android.polybazaar.booking.viewmodel.BookingViewModel
+import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
@@ -77,6 +79,7 @@ object BookingRequestScreenTags {
   const val ACCOUNT_UNKNOWN = "booking_request_account_unknown"
   const val ACCOUNT_RETRY_BUTTON = "booking_request_account_retry_button"
   const val SUBMIT_ERROR = "booking_request_submit_error"
+  const val REFUSED_HINT = "booking_request_refused_hint"
   const val SUBMIT_BUTTON = "booking_request_submit_button"
   const val SENT_MESSAGE = "booking_request_sent_message"
   const val DONE_BUTTON = "booking_request_done_button"
@@ -105,6 +108,12 @@ fun BookingRequestScreen(
 ) {
   val uiState by viewModel.uiState.collectAsState()
   val submitState by bookingViewModel.uiState.collectAsState()
+  // A refused request usually means the listing changed since it was loaded (#32): a new refund
+  // value, days taken back, or a pause. Reloading shows it as it is now, so the next request sends
+  // what the renter sees instead of being refused again. Keyed on the refusal, which a new request
+  // clears, so each refusal reloads once.
+  val refused = submitState.error == AppError.PERMISSION_DENIED
+  LaunchedEffect(refused) { if (refused) viewModel.loadListing() }
   BookingRequestContent(
       uiState = uiState,
       submitState = submitState,
@@ -203,6 +212,14 @@ private fun RequestForm(
           text = it.message(),
           tag = BookingRequestScreenTags.SUBMIT_ERROR,
           color = AuthColors.Danger,
+      )
+    }
+    // Says why it was refused and what to check: the listing above was just reloaded.
+    if (submitState.error == AppError.PERMISSION_DENIED) {
+      Message(
+          text = stringResource(R.string.booking_request_refused_hint),
+          tag = BookingRequestScreenTags.REFUSED_HINT,
+          color = AuthColors.TextSecondary,
       )
     }
     AuthPrimaryButton(
