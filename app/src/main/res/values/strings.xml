@@ -534,6 +534,15 @@
     <string name="booking_notify_return">Notify return</string>
     <string name="booking_confirm_return">Confirm return</string>
     <string name="booking_report_damage">Report damage</string>
+    <string name="booking_damage_report_again">Report damage again</string>
+    <string name="booking_damage_form_text">You claim the compensation agreed for this booking: %1$s. Describe what was damaged; the renter will see it. This also confirms the return.</string>
+    <string name="booking_damage_note_placeholder">What was damaged?</string>
+    <string name="booking_damage_note_counter">%1$d/%2$d</string>
+    <string name="booking_damage_send">Send report</string>
+    <string name="booking_damage_cancel">Cancel</string>
+    <string name="booking_damage_payment">Settle the payment directly with each other: PolyBazaar doesn\'t handle money.</string>
+    <string name="booking_damage_reported_title">Damage reported</string>
+    <string name="booking_damage_reported_amount">%1$s claimed</string>
     <string name="booking_handover_lender_help">Tell the renter when you hand over the item.</string>
     <string name="booking_handover_renter_wait_help">The lender will notify you when they hand over the item.</string>
     <string name="booking_handover_lender_wait_help">The renter needs to confirm the handover.</string>
