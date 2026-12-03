@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -135,12 +136,16 @@ private fun Context.openNotificationSettings() {
     )
   } catch (_: ActivityNotFoundException) {
     // Some managed or stripped-down Android builds have no per-app notification screen.
-    startActivity(
-        Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", packageName, null),
-        )
-    )
+    try {
+      startActivity(
+          Intent(
+              Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+              Uri.fromParts("package", packageName, null),
+          )
+      )
+    } catch (_: ActivityNotFoundException) {
+      Toast.makeText(this, R.string.settings_notifications_unavailable, Toast.LENGTH_SHORT).show()
+    }
   }
 }
 

@@ -23,10 +23,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(AndroidJUnit4::class)
 class SettingsScreenTest {
@@ -91,6 +93,21 @@ class SettingsScreenTest {
     assertNotNull("No activity was started", intent)
     assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent.action)
     assertEquals("package:${app.packageName}", intent.dataString)
+  }
+
+  @Test
+  fun notificationsRow_withoutAnySettingsScreen_showsAMessageInsteadOfCrashing() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    shadowOf(app).checkActivities(true)
+    setContent()
+
+    composeTestRule.onNodeWithTag(SettingsScreenTags.NOTIFICATIONS_ROW).performClick()
+
+    assertNull(shadowOf(app).nextStartedActivity)
+    assertEquals(
+        app.getString(R.string.settings_notifications_unavailable),
+        ShadowToast.getTextOfLatestToast(),
+    )
   }
 
   @Test
