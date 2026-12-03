@@ -1049,4 +1049,119 @@ class BookingViewModelTest {
     assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
     viewModel.stopObservingBookings()
   }
+
+  // The bookings the lender has reviewed (#548).
+
+  /** A ViewModel of the lender's listing, [completed] listed, that reads [reviews]. */
+  private fun lenderReviewingViewModel(reviews: FakeReviewRepository): BookingViewModel {
+    repository.listingBookings = listOf(completed)
+    return BookingViewModel(repository, reviewRepository = reviews)
+  }
+
+  @Test
+  fun observeListingBookings_followsTheReviewedBookingIds_includingALateRejection() = runTest {
+    val reviews = FakeReviewRepository()
+    val viewModel = lenderReviewingViewModel(reviews)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(emptySet<String>(), viewModel.uiState.value.reviewedBookingIds)
+
+    // The lender sent the review of the renter, queued offline or not.
+    reviews.reviewedBookingIds.value = setOf("a")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
+
+    // The server refused it: Firestore drops it from the snapshot.
+    reviews.reviewedBookingIds.value = emptySet()
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(emptySet<String>(), viewModel.uiState.value.reviewedBookingIds)
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun observeListingBookings_withoutAReviewRepository_neverKnowsTheReviewedBookings() = runTest {
+    repository.listingBookings = listOf(completed)
+    val viewModel = BookingViewModel(repository)
+
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf(completed), viewModel.uiState.value.bookings)
+    assertNull(viewModel.uiState.value.reviewedBookingIds)
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun observeListingBookings_whenReviewedIdsFail_showsNoErrorAndKeepsUpdatingBookings() = runTest {
+    val reviews =
+        FakeReviewRepository().apply { observeFailure = AppException(AppError.UNAUTHENTICATED) }
+    val viewModel = lenderReviewingViewModel(reviews)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf(completed), viewModel.uiState.value.bookings)
+    assertNull(viewModel.uiState.value.reviewedBookingIds)
+    assertNull(viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.observationError)
+
+    val other = booking.copy(id = "b")
+    repository.bookingUpdates.emit(ObservedBookings(listOf(completed, other)))
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(listOf("a", "b"), viewModel.uiState.value.bookings.map { it.id })
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun observeListingBookings_whenReviewedIdsFailOnRetry_keepsTheLastKnownSet() = runTest {
+    val reviews = FakeReviewRepository().apply { reviewedBookingIds.value = setOf("a") }
+    val viewModel = lenderReviewingViewModel(reviews)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
+
+    reviews.observeFailure = AppException(AppError.PERMISSION_DENIED)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
+    assertEquals(listOf(completed), viewModel.uiState.value.bookings)
+    assertNull(viewModel.uiState.value.observationError)
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun stopObservingListingBookings_stopsFollowingTheReviewedBookingIds() = runTest {
+    val reviews = FakeReviewRepository()
+    val viewModel = lenderReviewingViewModel(reviews)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.stopObservingBookings()
+    reviews.reviewedBookingIds.value = setOf("a")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(emptySet<String>(), viewModel.uiState.value.reviewedBookingIds)
+  }
+
+  @Test
+  fun observeListingBookings_retryAfterALoadFailure_followsTheReviewedBookingIdsAgain() = runTest {
+    val reviews = FakeReviewRepository().apply { reviewedBookingIds.value = setOf("a") }
+    val viewModel = lenderReviewingViewModel(reviews)
+    repository.loadFailure = AppException(AppError.NETWORK)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.observationError)
+
+    // Retry.
+    repository.loadFailure = null
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(listOf(completed), viewModel.uiState.value.bookings)
+    assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
+
+    reviews.reviewedBookingIds.value = setOf("a", "b")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(setOf("a", "b"), viewModel.uiState.value.reviewedBookingIds)
+    viewModel.stopObservingBookings()
+  }
 }
