@@ -93,6 +93,7 @@ class FirebaseProfileRepositoryTest {
     whenever(snapshot.getString("username")).thenReturn(username)
     whenever(snapshot.getString("photoPath")).thenReturn("users/$uid/profile.jpg")
     whenever(snapshot.getString("bio")).thenReturn("Hello")
+    whenever(snapshot.getString("walletAddress")).thenReturn(WALLET)
 
     val observed = async { repository.observeProfile(uid).first() }
     runCurrent()
@@ -105,6 +106,7 @@ class FirebaseProfileRepositoryTest {
             username = username,
             photoPath = "users/$uid/profile.jpg",
             bio = "Hello",
+            walletAddress = WALLET,
         ),
         observed.await(),
     )
@@ -420,5 +422,9 @@ class FirebaseProfileRepositoryTest {
     whenever(uploadTask.isComplete).thenReturn(true)
     whenever(uploadTask.isSuccessful).thenReturn(true)
     whenever(uploadTask.result).thenReturn(mock())
+  }
+
+  private companion object {
+    const val WALLET = "0x1111111111111111111111111111111111111111"
   }
 }
