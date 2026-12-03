@@ -46,8 +46,8 @@ import kotlinx.coroutines.launch
  *   they never did.
  * @property isFromCache true when the last load answered from the on-device cache, as offline.
  * @property neverSynced true when the last load answered from the cache but the listings never
- *   loaded from the server on this device: the cache may then hold only some of them, so none are
- *   shown.
+ *   loaded from the server on this device: the cache may then hold only some of them, so only the
+ *   drafts created offline are shown.
  * @property draftIds the ids of the [listings] that are drafts created offline, not published yet.
  * @property waitingToSync the ids of the [listings] created or changed offline and not saved yet.
  */
@@ -159,9 +159,10 @@ class ToolboxViewModel(
    * after creating one. Ignored while a load is already running. On failure the listings already
    * shown are kept, so a reload while offline does not empty the Toolbox, and the error says they
    * may be out of date. Listings read from the cache are shown only if they once loaded from the
-   * server on this device, as the cache may otherwise hold only some of them. A failure of the
-   * bookings shows no error, as the listings are still worth showing, so the bookings are dropped
-   * instead: a status from an earlier load would look current.
+   * server on this device, as the cache may otherwise hold only some of them; the drafts created
+   * offline are shown either way. A failure of the bookings shows no error, as the listings are
+   * still worth showing, so the bookings are dropped instead: a status from an earlier load would
+   * look current.
    */
   fun loadListings() {
     // Two loads at once could finish in any order, and the older answer would overwrite the newer.
