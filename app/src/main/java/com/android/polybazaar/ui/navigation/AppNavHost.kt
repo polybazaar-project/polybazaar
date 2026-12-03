@@ -203,9 +203,6 @@ fun AppNavHost(
       snackbarHostState.showSnackbar(message)
     }
   }
-  val showMessageWithAction: (String, String, () -> Unit) -> Unit = { message, action, onAction ->
-    scope.launch { snackbarHostState.showReplacing(message, action, onAction) }
-  }
 
   val profileViewModelFactory = viewModelFactory {
     initializer { ProfileViewModel(profileRepository) }
@@ -252,7 +249,7 @@ fun AppNavHost(
       viewModel = createListingViewModel,
       isOnForm = currentRoute == Routes.CREATE_LISTING,
       showMessage = showMessage,
-      showMessageWithAction = showMessageWithAction,
+      snackbarHostState = snackbarHostState,
       openForm = { navController.navigateToTab(Routes.CREATE_LISTING) },
   )
   ForgetTheFormWhenSignedOut(
@@ -1026,7 +1023,7 @@ private fun PublishOutcomeOffForm(
     viewModel: ListingFormViewModel,
     isOnForm: Boolean,
     showMessage: (String) -> Unit,
-    showMessageWithAction: (String, String, () -> Unit) -> Unit,
+    snackbarHostState: SnackbarHostState,
     openForm: () -> Unit,
 ) {
   val state by viewModel.uiState.collectAsState()
@@ -1039,9 +1036,11 @@ private fun PublishOutcomeOffForm(
   val openAction = stringResource(R.string.listing_publish_failed_open)
   LaunchedEffect(failedMessage, isOnForm) {
     if (failedMessage == null) return@LaunchedEffect
+    // On the form, the error is shown there. Off it, the failure is seen only once its message
+    // ends: a rotation cancels this effect sooner, and the message is shown again.
+    val opened = !isOnForm && snackbarHostState.showReplacing(failedMessage, openAction)
     viewModel.acknowledgeSaveError()
-    // On the form, the error is shown there.
-    if (!isOnForm) showMessageWithAction(failedMessage, openAction, openForm)
+    if (opened) openForm()
   }
   LaunchedEffect(state.savedListing, isOnForm) {
     // Read again rather than from the key: the screen may have handled it since this composed.
@@ -1071,17 +1070,13 @@ private fun ForgetTheFormWhenSignedOut(
 }
 
 /**
- * Shows [message] with [action] in place of the current message, and runs [onAction] if the user
- * taps the action. Long rather than the default for an action, which stays until dismissed.
+ * Shows [message] with [action] in place of the current message, and returns whether the user
+ * tapped the action. Long rather than the default for an action, which stays until dismissed.
  */
-private suspend fun SnackbarHostState.showReplacing(
-    message: String,
-    action: String,
-    onAction: () -> Unit,
-) {
+private suspend fun SnackbarHostState.showReplacing(message: String, action: String): Boolean {
   currentSnackbarData?.dismiss()
-  val result = showSnackbar(message, action, duration = SnackbarDuration.Long)
-  if (result == SnackbarResult.ActionPerformed) onAction()
+  return showSnackbar(message, action, duration = SnackbarDuration.Long) ==
+      SnackbarResult.ActionPerformed
 }
 
 /**

@@ -254,12 +254,14 @@ class AppNavHostTest {
   /**
    * Rebuilds the UI from its saved state with a new [AuthViewModel] and new ViewModel stores, as
    * after process death: the activity's ViewModels get back their saved state, not themselves. With
-   * [keptAuthViewModel], that one is kept instead, as on rotation; the others are still rebuilt.
+   * [keptAuthViewModel], that one is kept instead, as on rotation; the others are still rebuilt,
+   * unless [keepsActivityViewModels], as on rotation too.
    */
   private fun restoreSavedState(
       before: FakeAuthRepository,
       after: FakeAuthRepository = before,
       keptAuthViewModel: AuthViewModel? = null,
+      keepsActivityViewModels: Boolean = false,
       actions: () -> Unit,
   ) {
     val tester = StateRestorationTester(composeTestRule)
@@ -291,7 +293,7 @@ class AppNavHostTest {
     }
     actions()
     repository = after
-    storeOwner = ActivityStandIn(storeOwner.save())
+    if (!keepsActivityViewModels) storeOwner = ActivityStandIn(storeOwner.save())
     tester.emulateSavedInstanceStateRestore()
   }
 
@@ -2877,6 +2879,26 @@ class AppNavHostTest {
         .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
         .assertTextEquals("Bosch drill set")
     assertTrue(listingRepository.allListings.isEmpty())
+  }
+
+  @Test
+  fun publishingFailedWhileOnAnotherTab_isToldAgainAfterARotation() {
+    val repository = FakeAuthRepository(currentUser = user)
+    restoreSavedState(
+        before = repository,
+        keptAuthViewModel = AuthViewModel(repository),
+        keepsActivityViewModels = true,
+    ) {
+      val upload = publishThenOpenProfile()
+      composeTestRule.runOnIdle {
+        listingRepository.failure = UnknownHostException("Network down")
+        upload.complete(Unit)
+      }
+      composeTestRule.onNodeWithText(publishFailedMessage).assertIsDisplayed()
+    }
+
+    composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).assertIsSelected()
+    composeTestRule.onNodeWithText(publishFailedMessage).assertIsDisplayed()
   }
 
   @Test
