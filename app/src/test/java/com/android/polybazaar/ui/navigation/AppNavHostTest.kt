@@ -1547,6 +1547,35 @@ class AppNavHostTest {
   }
 
   @Test
+  fun aTapForAConversationDeeperDown_keepsTheDraftOfTheConversationAboveIt() {
+    val gracesTent = gracesDrill.copy(listingId = "tent", title = "Tent")
+    listingRepository.allListings = listOf(gracesDrill, gracesTent)
+    setContent(FakeAuthRepository(currentUser = user))
+    // Drill conversation → Grace's profile → her tent → Message: the tent conversation is on top.
+    composeTestRule.runOnIdle {
+      navController.navigate(Routes.conversation("drill", user.uid))
+      navController.navigate(Routes.lenderProfile("uid-grace"))
+      navController.navigate(Routes.listingDetail("tent"))
+      navController.navigate(Routes.conversation("tent", user.uid))
+    }
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is the tent free too?")
+
+    composeTestRule.runOnIdle {
+      notificationTap =
+          NotificationTap(user.uid, NotificationTarget.Conversation("drill", user.uid))
+    }
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    composeTestRule.onNodeWithTag(ConversationScreenTags.BACK_BUTTON).performClick()
+
+    assertOnConversation("Tent", listingId = "tent", renterUid = user.uid)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is the tent free too?"))
+  }
+
+  @Test
   fun conversationBack_returnsToTheListingDetail() {
     listingRepository.allListings = listOf(gracesDrill)
     setContent(FakeAuthRepository(currentUser = user))

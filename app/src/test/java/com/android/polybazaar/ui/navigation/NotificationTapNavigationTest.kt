@@ -148,17 +148,33 @@ class NotificationTapNavigationTest {
   }
 
   @Test
-  fun aMessageTap_goesBackDownToItsConversation_whenItIsOnTheStack() {
+  fun aMessageTap_goesBackToItsConversation_rightUnderTheScreenOnTop() {
     setContent()
     composeTestRule.runOnIdle {
       navController.navigate(Routes.conversation("drill", "uid-grace"))
       navController.navigate(Routes.PROFILE)
     }
+    val conversation = navController.previousBackStackEntry?.id
+
+    tapFor(NotificationTarget.Conversation("drill", "uid-grace"))
+
+    assertEquals(conversation, navController.currentBackStackEntry?.id)
+    assertEquals(Routes.BROWSE, navController.previousBackStackEntry?.destination?.route)
+  }
+
+  @Test
+  fun aMessageTap_opensItsConversationOnTop_whenItIsDeeperDown() {
+    setContent()
+    composeTestRule.runOnIdle {
+      navController.navigate(Routes.conversation("drill", "uid-grace"))
+      navController.navigate(Routes.PROFILE)
+      navController.navigate(Routes.RENTER_BOOKINGS)
+    }
 
     tapFor(NotificationTarget.Conversation("drill", "uid-grace"))
 
     assertEquals(Routes.CONVERSATION, currentRoute())
-    assertEquals(Routes.BROWSE, navController.previousBackStackEntry?.destination?.route)
+    assertEquals(Routes.RENTER_BOOKINGS, navController.previousBackStackEntry?.destination?.route)
   }
 
   @Test
