@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,7 +36,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRules
 import com.android.polybazaar.auth.model.EPFL_EMAIL_DOMAIN
@@ -43,6 +44,9 @@ import com.android.polybazaar.auth.model.isEpflEmail
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appIntro
 
 object CreateAccountScreenTags {
   const val SCREEN = "create_account_screen"
@@ -124,7 +128,7 @@ fun CreateAccountContent(
   BoxWithConstraints(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(CreateAccountScreenTags.SCREEN)
   ) {
@@ -138,8 +142,8 @@ fun CreateAccountContent(
       AuthCard {
         Text(
             text = stringResource(R.string.auth_registration_details),
-            color = AuthColors.TextPrimary,
-            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(appIntro),
             fontWeight = FontWeight.SemiBold,
         )
         LabeledField(
@@ -280,8 +284,8 @@ fun CreateAccountContent(
 private fun FieldError(text: String, tag: String) {
   Text(
       text = text,
-      color = AuthColors.Danger,
-      fontSize = 12.sp,
+      color = MaterialTheme.colorScheme.error,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
       modifier = Modifier.testTag(tag),
   )
 }
@@ -305,5 +309,7 @@ private fun Header(onBack: () -> Unit, enabled: Boolean) {
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
 @Composable
 private fun CreateAccountContentPreview() {
-  CreateAccountContent(uiState = AuthUiState(), onCreateAccount = { _, _, _ -> }, onBack = {})
+  PolyBazaarTheme {
+    CreateAccountContent(uiState = AuthUiState(), onCreateAccount = { _, _, _ -> }, onBack = {})
+  }
 }
