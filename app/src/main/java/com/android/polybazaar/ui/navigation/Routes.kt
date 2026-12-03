@@ -30,6 +30,8 @@ object Routes {
   const val BOOKING_REQUEST = "booking_request/{$LISTING_ID}"
   const val RENTER_BOOKINGS = "renter_bookings"
   const val RECEIVED_REQUESTS = "received_requests/{$LISTING_ID}"
+  const val BOOKING_ID = "bookingId"
+  const val WRITE_REVIEW = "write_review/{$BOOKING_ID}"
 
   /** The route of the "Edit listing" screen for the listing [listingId]. */
   fun editListing(listingId: String) = "edit_listing/${Uri.encode(listingId)}"
@@ -52,4 +54,7 @@ object Routes {
 
   /** The route of the booking requests renters made on the listing [listingId], for its owner. */
   fun receivedRequests(listingId: String) = "received_requests/${Uri.encode(listingId)}"
+
+  /** The route of the screen where the renter reviews the lender of the booking [bookingId]. */
+  fun writeReview(bookingId: String) = "write_review/${Uri.encode(bookingId)}"
 }

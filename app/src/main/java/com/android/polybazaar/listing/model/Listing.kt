@@ -1,8 +1,11 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.model
 
 import android.net.Uri
+import androidx.annotation.StringRes
+import com.android.polybazaar.R
 import java.time.LocalDate
 
 enum class ListingType {
@@ -14,20 +17,20 @@ enum class ListingType {
 enum class ListingCategory(
     val id: String,
     val type: ListingType,
-    val displayName: String,
+    @param:StringRes val displayNameRes: Int,
 ) {
-  ITEM_TOOLS("item_tools", ListingType.ITEM, "Tools"),
-  ITEM_ELECTRONICS("item_electronics", ListingType.ITEM, "Electronics"),
-  ITEM_BOOKS("item_books", ListingType.ITEM, "Books"),
-  ITEM_SPORTS("item_sports", ListingType.ITEM, "Sports"),
-  ITEM_KITCHEN("item_kitchen", ListingType.ITEM, "Kitchen"),
-  ITEM_OTHER("item_other", ListingType.ITEM, "Other"),
-  SERVICE_TUTORING("service_tutoring", ListingType.SERVICE, "Tutoring"),
-  SERVICE_REPAIRS("service_repairs", ListingType.SERVICE, "Repairs"),
-  SERVICE_MOVING_HELP("service_moving_help", ListingType.SERVICE, "Moving help"),
-  SERVICE_GARDENING("service_gardening", ListingType.SERVICE, "Gardening"),
-  SERVICE_CLEANING("service_cleaning", ListingType.SERVICE, "Cleaning"),
-  SERVICE_OTHER("service_other", ListingType.SERVICE, "Other");
+  ITEM_TOOLS("item_tools", ListingType.ITEM, R.string.category_tools),
+  ITEM_ELECTRONICS("item_electronics", ListingType.ITEM, R.string.category_electronics),
+  ITEM_BOOKS("item_books", ListingType.ITEM, R.string.category_books),
+  ITEM_SPORTS("item_sports", ListingType.ITEM, R.string.category_sports),
+  ITEM_KITCHEN("item_kitchen", ListingType.ITEM, R.string.category_kitchen),
+  ITEM_OTHER("item_other", ListingType.ITEM, R.string.category_other),
+  SERVICE_TUTORING("service_tutoring", ListingType.SERVICE, R.string.category_tutoring),
+  SERVICE_REPAIRS("service_repairs", ListingType.SERVICE, R.string.category_repairs),
+  SERVICE_MOVING_HELP("service_moving_help", ListingType.SERVICE, R.string.category_moving_help),
+  SERVICE_GARDENING("service_gardening", ListingType.SERVICE, R.string.category_gardening),
+  SERVICE_CLEANING("service_cleaning", ListingType.SERVICE, R.string.category_cleaning),
+  SERVICE_OTHER("service_other", ListingType.SERVICE, R.string.category_other);
 
   companion object {
     fun fromId(id: String): ListingCategory? = entries.find { it.id == id }
@@ -46,6 +49,10 @@ enum class ListingCategory(
  *   [ListingRepository.setPaused] changes it: creating and editing a listing ignore it.
  * @property availableDates the days the owner offers the listing on. Empty until the owner chooses
  *   some, which is also what older listings without the field read as: no day can be requested.
+ * @property bookedDates the days of the listing's confirmed bookings (#399). Accepting a request
+ *   moves its days here from [availableDates], and cancelling a confirmed booking moves them back,
+ *   so the two never share a day and a booked day cannot be offered again. Only the booking flow
+ *   changes them: creating and editing a listing never write them. Empty on older listings.
  * @property location where the listing is offered. Null until the owner sets one, which is also
  *   what older listings without the field read as.
  */
@@ -61,6 +68,7 @@ sealed class Listing(
     open val isPaused: Boolean,
     open val availableDates: Set<LocalDate>,
     open val location: ListingLocation?,
+    open val bookedDates: Set<LocalDate>,
 ) {
   abstract val type: ListingType
 
@@ -76,6 +84,13 @@ sealed class Listing(
       isPaused: Boolean,
   ): Listing
 }
+
+/** This listing with these offered and booked days, everything else unchanged. */
+fun Listing.withDates(availableDates: Set<LocalDate>, bookedDates: Set<LocalDate>): Listing =
+    when (this) {
+      is ServiceListing -> copy(availableDates = availableDates, bookedDates = bookedDates)
+      is ItemListing -> copy(availableDates = availableDates, bookedDates = bookedDates)
+    }
 
 /** This listing with its pause state set to [isPaused], everything else unchanged. */
 fun Listing.withPaused(isPaused: Boolean): Listing =
@@ -96,6 +111,7 @@ data class ServiceListing(
     override val isPaused: Boolean = false,
     override val availableDates: Set<LocalDate> = emptySet(),
     override val location: ListingLocation? = null,
+    override val bookedDates: Set<LocalDate> = emptySet(),
 ) :
     Listing(
         category,
@@ -109,6 +125,7 @@ data class ServiceListing(
         isPaused,
         availableDates,
         location,
+        bookedDates,
     ) {
   override val type = ListingType.SERVICE
 
@@ -151,6 +168,7 @@ data class ItemListing(
     override val isPaused: Boolean = false,
     override val availableDates: Set<LocalDate> = emptySet(),
     override val location: ListingLocation? = null,
+    override val bookedDates: Set<LocalDate> = emptySet(),
 ) :
     Listing(
         category,
@@ -164,6 +182,7 @@ data class ItemListing(
         isPaused,
         availableDates,
         location,
+        bookedDates,
     ) {
   override val type = ListingType.ITEM
 
@@ -186,3 +205,12 @@ data class ItemListing(
           location = location?.approximate(),
       )
 }
+
+/**
+ * The listings shown to [uid] when browsing, on the list and on the map (#393): everyone's but
+ * their own. Paused listings are already left out by the query. One rule for both screens, so they
+ * can't disagree, for example once blocked users are hidden too.
+ */
+fun List<Listing>.visibleTo(uid: String?): List<Listing> =
+    // Without a user nothing is "their own": `null != null` would also drop ownerless listings.
+    if (uid == null) this else filter { it.ownerUid != uid }

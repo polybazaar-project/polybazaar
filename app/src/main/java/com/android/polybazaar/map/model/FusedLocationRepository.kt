@@ -1,6 +1,8 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.map.model
 
+import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.model.AppException
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -37,17 +39,19 @@ class FusedLocationRepository(private val client: FusedLocationProviderClient) :
                 .await(cancellation)
           }
               // Null when the time ran out, location is turned off, or no fix could be obtained.
-              ?: return Result.failure(IllegalStateException("No location available"))
+              ?: return Result.failure(AppException(AppError.LOCATION_UNAVAILABLE))
       Result.success(Coordinates(location.latitude, location.longitude))
     } catch (e: SecurityException) {
       // Same result as the catch below, but lint's MissingPermission check only accepts a call to
       // getCurrentLocation that handles SecurityException explicitly: removing this branch fails
       // the build. Here the permission was refused or revoked, so the caller offers a campus.
-      Result.failure(e)
+      Result.failure(AppException(AppError.LOCATION_UNAVAILABLE, e))
     } catch (e: Exception) {
       // Cancellation means the caller is gone and must propagate.
       if (e is CancellationException) throw e
-      Result.failure(e)
+      // Play Services failing is, for the renter, the same as no location: wrapped, so callers get
+      // one error they can show, with the cause kept for the log (#377).
+      Result.failure(AppException(AppError.LOCATION_UNAVAILABLE, e))
     }
   }
 

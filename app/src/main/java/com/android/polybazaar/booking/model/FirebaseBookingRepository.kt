@@ -211,9 +211,42 @@ class FirebaseBookingRepository(
     awaitClose { listener.remove() }
   }
 
-  override suspend fun cancelBooking(id: String, onWriteFailure: (Exception) -> Unit) {
+  override suspend fun cancelBooking(booking: Booking, onWriteFailure: (Exception) -> Unit) {
     signedInUid("Sign in to cancel a booking")
-    queueStatus(id, BookingStatus.CANCELLED, onWriteFailure)
+    if (booking.status != BookingStatus.CONFIRMED) {
+      queueStatus(booking.id, BookingStatus.CANCELLED, onWriteFailure)
+      return
+    }
+    // A confirmed booking holds days on its listing: they go back to the available ones in the same
+    // write, which the rules require. A batch, not a transaction, so that it also queues offline.
+    val days = booking.days.map { it.toEpochDay() }.toTypedArray()
+    firestore
+        .batch()
+        .update(
+            firestore.collection(BOOKINGS).document(booking.id),
+            STATUS,
+            BookingStatus.CANCELLED.name,
+        )
+        .update(
+            firestore.collection(LISTINGS).document(booking.listingId),
+            mapOf(
+                AVAILABLE_DATES to FieldValue.arrayUnion(*days),
+                BOOKED_DATES to FieldValue.arrayRemove(*days),
+                BOOKING_ID to booking.id,
+            ),
+        )
+        .commit()
+        .addOnFailureListener(Executor { it.run() }) {
+          if ((it as? FirebaseFirestoreException)?.code in STATUS_ONLY_CANCEL_CODES) {
+            // The listing was deleted, or recreated under its id by someone else, so it has no
+            // days to give back; or the other party cancelled first. The rules then let the status
+            // change alone, and refuse it otherwise: that refusal is the one reported.
+            queueStatus(booking.id, BookingStatus.CANCELLED, onWriteFailure)
+          } else {
+            logWriteFailure(it)
+            onWriteFailure(it)
+          }
+        }
   }
 
   override suspend fun declineBooking(id: String, onWriteFailure: (Exception) -> Unit) {
@@ -342,11 +375,16 @@ class FirebaseBookingRepository(
           stillWaiting.forEach {
             transaction.update(bookings.document(it.id), STATUS, BookingStatus.DECLINED.name)
           }
-          // The rules only confirm a booking whose days this same write takes off the listing.
+          // The rules only confirm a booking whose days this same write moves to the booked ones.
+          // The listing names the booking, for the rules to check the move against its days.
+          val days = booking.days.map { it.toEpochDay() }.toTypedArray()
           transaction.update(
               firestore.collection(LISTINGS).document(booking.listingId),
-              AVAILABLE_DATES,
-              FieldValue.arrayRemove(*booking.days.map { it.toEpochDay() }.toTypedArray()),
+              mapOf(
+                  AVAILABLE_DATES to FieldValue.arrayRemove(*days),
+                  BOOKED_DATES to FieldValue.arrayUnion(*days),
+                  BOOKING_ID to booking.id,
+              ),
           )
           null
         }
@@ -434,6 +472,17 @@ class FirebaseBookingRepository(
     /** The listings, and their offered days, as FirebaseListingRepository stores them. */
     const val LISTINGS = "listings"
     const val AVAILABLE_DATES = "availableDates"
+    const val BOOKED_DATES = "bookedDates"
+
+    /** Refusals of a confirmed booking's cancel after which the status alone is tried (#399). */
+    private val STATUS_ONLY_CANCEL_CODES =
+        setOf(
+            FirebaseFirestoreException.Code.NOT_FOUND,
+            FirebaseFirestoreException.Code.PERMISSION_DENIED,
+        )
+
+    /** The booking whose days the last booking write on a listing moved, for the rules (#399). */
+    const val BOOKING_ID = "bookingId"
   }
 }
 

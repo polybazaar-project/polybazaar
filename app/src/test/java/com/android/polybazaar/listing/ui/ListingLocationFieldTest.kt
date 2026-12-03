@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
 import android.Manifest
@@ -211,7 +212,9 @@ class ListingLocationFieldTest {
 
     assertNameIs("Renens")
     node(ListingLocationFieldTags.FIELD).assertDoesNotExist()
-    composeTestRule.onNodeWithText("6/$MAX_LOCATION_NAME_LENGTH").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(string(R.string.common_count_format, 6, MAX_LOCATION_NAME_LENGTH))
+        .assertIsDisplayed()
     node(ListingLocationFieldTags.NAME_ERROR).assertDoesNotExist()
     node(ListingLocationFieldTags.NAME_FIELD).performTextReplacement("Gare")
     node(ListingLocationFieldTags.REMOVE).performClick()
@@ -224,12 +227,39 @@ class ListingLocationFieldTest {
     val unnamed = onRenens.copy(location = onRenens.location!!.copy(name = ""))
     showField(unnamed)
 
-    composeTestRule.onNodeWithText("0/$MAX_LOCATION_NAME_LENGTH").assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(string(R.string.common_count_format, 0, MAX_LOCATION_NAME_LENGTH))
+        .assertIsDisplayed()
     node(ListingLocationFieldTags.NAME_ERROR).assertDoesNotExist()
 
     uiState = unnamed.copy(locationNameTouched = true)
     node(ListingLocationFieldTags.NAME_ERROR)
         .assertTextEquals(string(R.string.listing_location_name_error))
+  }
+
+  @Test
+  fun withALocation_asksForAPublicPlace_untilTheNameErrorReplacesIt() {
+    showField(ListingFormUiState(today = today))
+    node(ListingLocationFieldTags.NAME_PRIVACY_HINT).assertDoesNotExist()
+
+    uiState = onRenens
+    node(ListingLocationFieldTags.NAME_PRIVACY_HINT)
+        .assertTextEquals(string(R.string.listing_location_name_privacy_hint))
+
+    // One message under the field at a time: the missing name matters more.
+    uiState =
+        onRenens.copy(location = onRenens.location!!.copy(name = ""), locationNameTouched = true)
+    node(ListingLocationFieldTags.NAME_ERROR).assertIsDisplayed()
+    node(ListingLocationFieldTags.NAME_PRIVACY_HINT).assertDoesNotExist()
+  }
+
+  @Test
+  fun picker_saysRentersOnlySeeAnArea() {
+    showField(onRenens)
+    openPicker(ListingLocationFieldTags.MOVE_PIN)
+
+    node(ListingLocationFieldTags.APPROXIMATE_HINT)
+        .assertTextEquals(string(R.string.listing_location_approximate_hint))
   }
 
   @Test
