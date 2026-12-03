@@ -362,6 +362,80 @@ class WriteReviewViewModelTest {
     assertNull(state.loadError)
   }
 
+  // Which side is reviewed
+
+  @Test
+  fun reviewingLender_isNull_whileTheBookingIsLoading() {
+    bookings.renterBookings = listOf(completedBooking())
+    bookings.pendingLoad = CompletableDeferred()
+
+    val viewModel = viewModel()
+
+    assertTrue(viewModel.uiState.value.isLoading)
+    assertNull(viewModel.uiState.value.reviewingLender)
+  }
+
+  @Test
+  fun reviewingLender_isNull_afterAFailedFirstLoad() {
+    bookings.renterBookings = listOf(completedBooking())
+    bookings.loadFailure = UnknownHostException()
+
+    val state = viewModel().uiState.value
+
+    assertEquals(AppError.NETWORK, state.loadError)
+    assertNull(state.reviewingLender)
+  }
+
+  @Test
+  fun reviewingLender_isTrue_asTheRenter() {
+    bookings.renterBookings = listOf(completedBooking())
+
+    assertEquals(true, viewModel().uiState.value.reviewingLender)
+  }
+
+  @Test
+  fun reviewingLender_isFalse_asTheLender() {
+    bookings.lenderBookings = listOf(completedBooking())
+
+    val state = viewModel(viewer = lender).uiState.value
+
+    assertEquals(completedBooking(), state.booking)
+    assertEquals(false, state.reviewingLender)
+  }
+
+  @Test
+  fun reviewingLender_isNull_whenIAmNotAParty() {
+    bookings.renterBookings = listOf(completedBooking())
+
+    val state = viewModel(viewer = stranger).uiState.value
+
+    assertEquals(completedBooking(), state.booking)
+    assertNull(state.reviewingLender)
+  }
+
+  @Test
+  fun reviewingLender_isKnown_evenWhenTheBookingIsNotCompleted() {
+    bookings.lenderBookings = listOf(completedBooking().copy(lenderReturnConfirmed = false))
+
+    val state = viewModel(viewer = lender).uiState.value
+
+    assertTrue(state.isNotReviewable)
+    assertEquals(false, state.reviewingLender)
+  }
+
+  @Test
+  fun aFailedLoadAgain_keepsTheSideAlreadyShown() {
+    bookings.lenderBookings = listOf(completedBooking())
+    val viewModel = viewModel(viewer = lender)
+
+    bookings.loadFailure = UnknownHostException()
+    viewModel.load()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.loadError)
+    assertEquals(false, viewModel.uiState.value.reviewingLender)
+  }
+
   // Already reviewed
 
   @Test

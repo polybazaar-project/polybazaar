@@ -37,6 +37,10 @@ import kotlinx.coroutines.launch
  *   booking already shown stays.
  * @property sendError why the review could not be sent, now or when the server rejected it later,
  *   or null. Send is enabled again.
+ * @property reviewingLender true when the signed-in user reviews the lender of [booking] (they are
+ *   its renter), false when they review its renter (they are its lender), or null until [booking]
+ *   is loaded or when they are not one of its parties. The screen says "Rate lender" or "Rate
+ *   renter" from it.
  * @property isNotReviewable true when [booking] is loaded but the signed-in user may not review it
  *   ([ReviewRules.canReview]): it is not completed (nor, for its renter, is the return overdue), or
  *   they are not one of its parties.
@@ -62,6 +66,7 @@ data class WriteReviewUiState(
     val isLoading: Boolean = false,
     val loadError: AppError? = null,
     val sendError: AppError? = null,
+    val reviewingLender: Boolean? = null,
     val isNotReviewable: Boolean = false,
     val alreadyReviewed: Boolean = false,
     val subjectName: String? = null,
@@ -158,8 +163,14 @@ class WriteReviewViewModel(
           return@launch
         }
         val reviewable = ReviewRules.canReview(booking, viewer.uid, today())
-        _uiState.update { it.copy(booking = booking, isNotReviewable = !reviewable) }
         val subjectUid = ReviewRules.subjectOf(booking, viewer.uid)
+        _uiState.update {
+          it.copy(
+              booking = booking,
+              reviewingLender = subjectUid?.let { uid -> uid == booking.lenderUid },
+              isNotReviewable = !reviewable,
+          )
+        }
         if (reviewable && subjectUid != null) loadHeader(booking, subjectUid)
       } catch (exception: Exception) {
         // Cancellation means the screen was closed: it is not an error to show.
