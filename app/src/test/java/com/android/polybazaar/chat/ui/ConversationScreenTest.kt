@@ -1001,7 +1001,7 @@ class ConversationScreenTest {
   }
 
   @Test
-  fun header_isNotAButton_untilTheProfileLoads() {
+  fun header_showsTheRole_andIsNotAButton_untilTheProfileLoads() {
     var uiState by mutableStateOf(loaded.copy(otherUser = null))
     composeTestRule.setContent {
       ConversationContent(uiState = uiState, zone = ZoneOffset.UTC, now = now)
@@ -1009,10 +1009,12 @@ class ConversationScreenTest {
 
     node(ConversationScreenTags.OTHER_USER).assertHasNoClickAction()
     unmerged(ConversationScreenTags.OTHER_USERNAME).assertDoesNotExist()
-    unmerged(ConversationScreenTags.OTHER_ROLE).assertDoesNotExist()
+    unmerged(ConversationScreenTags.OTHER_ROLE)
+        .assertTextEquals(string(R.string.conversation_role_lender))
 
     uiState = uiState.copy(otherUser = james)
     node(ConversationScreenTags.OTHER_USER).assertHasClickAction()
+    unmerged(ConversationScreenTags.OTHER_USERNAME).assertTextEquals("james")
   }
 
   @Test

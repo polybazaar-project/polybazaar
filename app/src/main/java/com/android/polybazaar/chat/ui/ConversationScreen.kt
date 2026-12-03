@@ -473,7 +473,8 @@ fun ConversationContent(
 
 /**
  * Back, the other participant's username with their role under it, then their photo. Everything
- * after Back is one button that opens their profile, once it has loaded.
+ * after Back is one button that opens their profile, once it has loaded. Without the profile (still
+ * loading, unreadable or missing), only the role shows.
  */
 @Composable
 private fun Header(
@@ -526,7 +527,10 @@ private fun Header(
   }
 }
 
-/** The other participant's username, with their role in this conversation under it, once known. */
+/**
+ * The other participant's username once known, with their role in this conversation under it. The
+ * role is known from the start, so the header is never blank.
+ */
 @Composable
 private fun RowScope.HeaderTitles(otherUser: User?, isRenter: Boolean) {
   Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -540,19 +544,19 @@ private fun RowScope.HeaderTitles(otherUser: User?, isRenter: Boolean) {
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.testTag(ConversationScreenTags.OTHER_USERNAME),
       )
-      Text(
-          text =
-              stringResource(
-                  if (isRenter) R.string.conversation_role_lender
-                  else R.string.conversation_role_renter
-              ),
-          color = AuthColors.TextSecondary,
-          fontSize = 12.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.testTag(ConversationScreenTags.OTHER_ROLE),
-      )
     }
+    Text(
+        text =
+            stringResource(
+                if (isRenter) R.string.conversation_role_lender
+                else R.string.conversation_role_renter
+            ),
+        color = AuthColors.TextSecondary,
+        fontSize = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag(ConversationScreenTags.OTHER_ROLE),
+    )
   }
 }
 
