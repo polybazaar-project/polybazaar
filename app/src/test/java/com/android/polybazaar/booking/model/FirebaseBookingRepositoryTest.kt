@@ -185,6 +185,7 @@ class FirebaseBookingRepositoryTest {
     whenever(stored.getString("status")).thenReturn("CONFIRMED")
     whenever(stored.id).thenReturn("booking-id")
     fields.forEach { (key, value) ->
+      whenever(stored.contains(key)).thenReturn(true)
       whenever(stored.get(key)).thenReturn(value)
       if (value is String) whenever(stored.getString(key)).thenReturn(value)
     }
@@ -216,6 +217,29 @@ class FirebaseBookingRepositoryTest {
     assertEquals(PaymentMethod.USDC, read.paymentMethod)
     assertEquals(15.0, read.agreedPrice)
     assertEquals(EscrowPayment(EscrowState.FUNDED, 45.0, "0xabc"), read.payment)
+  }
+
+  @Test
+  fun theEscrowAnswers_areQueuedAsOneFieldEach() = runTest {
+    val renter = mock<FirebaseUser>()
+    whenever(renter.uid).thenReturn("renter")
+    whenever(auth.currentUser).thenReturn(renter)
+    whenever(document.update(any<String>(), any())).thenReturn(Tasks.forResult(null))
+
+    repository.requestRefund("booking-id")
+    repository.confirmSatisfied("booking-id")
+
+    // One field each, as the rules require (#560); neither moves money.
+    verify(document).update("renterRefundRequested", true)
+    verify(document).update("lenderSatisfied", true)
+  }
+
+  @Test
+  fun getBookings_readsTheEscrowAnswers() = runTest {
+    val read = readStoredBooking(mapOf("renterRefundRequested" to true, "lenderSatisfied" to true))
+
+    assertTrue(read.renterRefundRequested)
+    assertTrue(read.lenderSatisfied)
   }
 
   @Test

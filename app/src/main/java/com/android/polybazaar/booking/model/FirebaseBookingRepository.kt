@@ -254,13 +254,31 @@ class FirebaseBookingRepository(
     queueStatus(id, BookingStatus.DECLINED, onWriteFailure)
   }
 
+  override suspend fun requestRefund(id: String, onWriteFailure: (Exception) -> Unit) {
+    signedInUid("Sign in to ask for a refund")
+    queueField(id, RENTER_REFUND_REQUESTED, true, onWriteFailure)
+  }
+
+  override suspend fun confirmSatisfied(id: String, onWriteFailure: (Exception) -> Unit) {
+    signedInUid("Sign in to confirm the rental")
+    queueField(id, LENDER_SATISFIED, true, onWriteFailure)
+  }
+
   /** Queues [status] on the booking [id], reporting a later rejection to [onWriteFailure]. */
   private fun queueStatus(
       id: String,
       status: BookingStatus,
       onWriteFailure: (Exception) -> Unit,
+  ) = queueField(id, STATUS, status.name, onWriteFailure)
+
+  /** Queues one [field] of the booking [id], reporting a later rejection to [onWriteFailure]. */
+  private fun queueField(
+      id: String,
+      field: String,
+      value: Any,
+      onWriteFailure: (Exception) -> Unit,
   ) {
-    firestore.collection(BOOKINGS).document(id).update(STATUS, status.name).addOnFailureListener(
+    firestore.collection(BOOKINGS).document(id).update(field, value).addOnFailureListener(
         Executor { it.run() }
     ) {
       logWriteFailure(it)
@@ -442,6 +460,8 @@ class FirebaseBookingRepository(
             getString(PAYMENT_METHOD)?.let(PaymentMethod::valueOf) ?: PaymentMethod.CASH,
         agreedPrice = (get(AGREED_PRICE) as? Number)?.toDouble(),
         payment = escrowPayment(get(PAYMENT)),
+        renterRefundRequested = confirmation(RENTER_REFUND_REQUESTED),
+        lenderSatisfied = confirmation(LENDER_SATISFIED),
     )
   }
 
@@ -468,6 +488,10 @@ class FirebaseBookingRepository(
 
     /** The escrow's mirror, written only by Cloud Functions (#559). */
     const val PAYMENT = "payment"
+
+    /** The answers that move no money (#560); missing means not given. */
+    const val RENTER_REFUND_REQUESTED = "renterRefundRequested"
+    const val LENDER_SATISFIED = "lenderSatisfied"
 
     /** The listings, and their offered days, as FirebaseListingRepository stores them. */
     const val LISTINGS = "listings"
