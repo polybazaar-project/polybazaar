@@ -261,17 +261,18 @@ private fun Header(subjectName: String?, reviewingLender: Boolean?, onBack: () -
             ?: reviewingLender?.let { roleText(it) }
     // No Text at all without a title, so TalkBack reads only the back button. The row's fixed
     // height keeps the layout still when the title arrives.
-    if (title == null) return@Row
-    Text(
-        text = title,
-        color = AuthColors.TextPrimary,
-        fontSize = 22.sp,
-        lineHeight = 31.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f).testTag(WriteReviewScreenTags.TITLE),
-    )
+    title?.let {
+      Text(
+          text = it,
+          color = AuthColors.TextPrimary,
+          fontSize = 22.sp,
+          lineHeight = 31.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f).testTag(WriteReviewScreenTags.TITLE),
+      )
+    }
   }
 }
 
