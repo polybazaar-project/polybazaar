@@ -45,6 +45,7 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.ui.CreateListingScreenTags
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
+import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.ProfileScreenTags
@@ -109,6 +110,7 @@ class EndToEndFlowTest {
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          notificationPermissionStore = FakeNotificationPermissionStore(asked = true),
           navController = navController,
       )
     }
