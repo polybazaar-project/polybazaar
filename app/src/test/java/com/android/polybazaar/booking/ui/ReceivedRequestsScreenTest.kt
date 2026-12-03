@@ -784,6 +784,25 @@ class ReceivedRequestsScreenTest {
   }
 
   @Test
+  fun aCompletedPastBookingNotReviewed_staysThirtyDaysAfterItsLastDay_thenLeaves() {
+    // Cy's only day is 28 Nov: the window ends on 28 Dec, included.
+    var today by mutableStateOf(LocalDate.of(2026, 12, 28))
+    composeTestRule.setContent {
+      ReceivedRequestsContent(
+          uiState = ReceivedRequestsUiState(hasLoaded = true),
+          bookings = BookingUiState(bookings = listOf(returnedCy), reviewedBookingIds = emptySet()),
+          actions = ReceivedRequestsActions(),
+          today = today,
+      )
+    }
+    rateRenter("cy").assertIsDisplayed()
+
+    composeTestRule.runOnIdle { today = LocalDate.of(2026, 12, 29) }
+    node(ReceivedRequestsScreenTags.accepted("cy")).assertDoesNotExist()
+    node(ReceivedRequestsScreenTags.EMPTY_MESSAGE).assertIsDisplayed()
+  }
+
+  @Test
   fun aCompletedPastBooking_isHiddenWhileTheReviewedBookingsAreUnknown_thenShowsIfNotReviewed() {
     var reviewed by mutableStateOf<Set<String>?>(null)
     composeTestRule.setContent {

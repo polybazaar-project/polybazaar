@@ -170,19 +170,34 @@ fun ReceivedRequestsScreen(
 private val PageMargin = 18.dp
 
 /**
+ * How many days after its last day a completed booking the lender has not reviewed stays in
+ * "Accepted" for "Rate renter", so that bookings never rated don't pile up there. Reviews
+ * themselves have no deadline.
+ */
+private const val RATE_RENTER_WINDOW_DAYS = 30L
+
+/**
  * The accepted bookings among [BookingUiState.bookings], earliest first: all the confirmed ones
  * except those whose return is completed and whose days are all before [today]. Such a past booking
- * stays only while the lender is known not to have reviewed it, so that they can still rate the
- * renter; it leaves once reviewed, and stays hidden while the reviewed ones are unknown (as before
- * reviews existed, so nothing shows and then vanishes). A booking with a failed confirmation stays,
- * also once cancelled, until the lender dismisses the failure.
+ * stays only while the lender is known not to have reviewed it and for [RATE_RENTER_WINDOW_DAYS]
+ * after its last day, so that they can still rate the renter; it leaves once reviewed or once that
+ * window is over, and stays hidden while the reviewed ones are unknown (as before reviews existed,
+ * so nothing shows and then vanishes). A booking with a failed confirmation stays, also once
+ * cancelled, until the lender dismisses the failure.
  */
 private fun BookingUiState.acceptedBookings(today: LocalDate): List<Booking> = bookings.filter {
   it.id in confirmationFailures ||
       it.status == BookingStatus.CONFIRMED &&
           !(it.confirmationStage == ConfirmationStage.COMPLETED &&
               it.isFinished(today) &&
-              reviewedBookingIds?.contains(it.id) != false)
+              !awaitsRenterReview(it, today))
+}
+
+/** Whether the past completed [booking] is known not to be reviewed and still within the window. */
+private fun BookingUiState.awaitsRenterReview(booking: Booking, today: LocalDate): Boolean {
+  val lastDay = booking.days.maxOrNull() ?: return false
+  return reviewedBookingIds?.contains(booking.id) == false &&
+      !today.isAfter(lastDay.plusDays(RATE_RENTER_WINDOW_DAYS))
 }
 
 /**
