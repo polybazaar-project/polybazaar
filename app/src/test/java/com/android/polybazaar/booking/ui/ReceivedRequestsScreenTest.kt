@@ -400,8 +400,7 @@ class ReceivedRequestsScreenTest {
     assertEquals(listOf("cy" to ConfirmationAction.NOTIFY_HANDOVER), confirmed)
     node(ReceivedRequestsScreenTags.CANCEL_DIALOG_TEXT)
         .assertTextEquals(
-            "cy will no longer have 28 Nov. These days stay off your listing: " +
-                "add them back in Edit listing to lend them again."
+            "cy will no longer have 28 Nov. These days will be offered on your listing again."
         )
     assertEquals(emptyList<String>(), cancelled)
     node(ReceivedRequestsScreenTags.CANCEL_CONFIRM).performClick()
@@ -423,8 +422,7 @@ class ReceivedRequestsScreenTest {
     // No name read: the dialog names a renter.
     node(ReceivedRequestsScreenTags.CANCEL_DIALOG_TEXT)
         .assertTextEquals(
-            "A renter will no longer have 28 Nov. These days stay off your listing: " +
-                "add them back in Edit listing to lend them again."
+            "A renter will no longer have 28 Nov. These days will be offered on your listing again."
         )
     node(ReceivedRequestsScreenTags.CANCEL_KEEP).performClick()
 
@@ -573,6 +571,40 @@ class ReceivedRequestsScreenTest {
     card(ReceivedRequestsScreenTags.accepted("cy"), "Cancelled").assertIsDisplayed()
     node(BookingListScreenTags.CONFIRMATION_DISMISS).performClick()
     assertEquals(listOf("cy"), dismissed)
+  }
+
+  @Test
+  fun aRefusedDamageReport_showsItsError_andConfirmReturnKeepsItsOwnLabel() {
+    // The item came back; the lender's damage report on it was refused (#32).
+    val returned =
+        cy.copy(
+            handoverNotified = true,
+            renterHandoverConfirmed = true,
+            returnNotified = true,
+            agreedCompensation = 120.0,
+        )
+    setContent(
+        ReceivedRequestsUiState(hasLoaded = true),
+        bookings =
+            BookingUiState(
+                bookings = listOf(returned),
+                confirmationFailures =
+                    mapOf(
+                        "cy" to
+                            ConfirmationFailure(
+                                ConfirmationAction.REPORT_DAMAGE,
+                                AppError.PERMISSION_DENIED,
+                            )
+                    ),
+            ),
+    )
+
+    node(BookingListScreenTags.CONFIRMATION_ERROR).assertIsDisplayed()
+    // Not a "Retry": confirming the return closes it without a claim, so it must not look like
+    // sending the report again. Sending it again is the report button's job (#546).
+    node(BookingListScreenTags.CONFIRMATION_RETRY).assertDoesNotExist()
+    node(BookingListScreenTags.CONFIRMATION_ACTION)
+        .assertTextEquals(context.getString(R.string.booking_confirm_return))
   }
 
   @Test

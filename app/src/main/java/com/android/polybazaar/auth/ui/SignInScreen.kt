@@ -5,15 +5,25 @@ package com.android.polybazaar.auth.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,11 +41,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appIntro
 
 object SignInScreenTags {
   const val SCREEN = "sign_in_screen"
@@ -85,14 +97,23 @@ fun SignInContent(
   var password by rememberSaveable { mutableStateOf("") }
   val canSubmit = !uiState.isLoading && email.isNotBlank() && password.isNotEmpty()
 
-  Box(
+  BoxWithConstraints(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
-              .safeDrawingPadding()
+              .background(MaterialTheme.colorScheme.background)
+              .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
               .testTag(SignInScreenTags.SCREEN)
   ) {
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    // At least screen-high, so the reassurance sits at the bottom on tall screens and scrolls
+    // below the card on short ones instead of covering it. The height ignores the keyboard, so
+    // the reassurance stays put under it; only the scroll viewport shrinks for the keyboard.
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+    ) {
       Row(
           modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 18.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -102,8 +123,8 @@ fun SignInContent(
       AuthCard {
         Text(
             text = stringResource(R.string.auth_sign_in_details),
-            color = AuthColors.TextPrimary,
-            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(appIntro),
             fontWeight = FontWeight.SemiBold,
         )
         LabeledField(
@@ -133,8 +154,8 @@ fun SignInContent(
         uiState.error?.message()?.let {
           Text(
               text = it,
-              color = AuthColors.Danger,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.error,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               modifier = Modifier.testTag(SignInScreenTags.ERROR_MESSAGE),
           )
         }
@@ -152,8 +173,8 @@ fun SignInContent(
         ) {
           Text(
               text = stringResource(R.string.auth_new_here),
-              color = AuthColors.TextSecondary,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           )
           AuthLinkButton(
               text = stringResource(R.string.auth_create_account),
@@ -163,22 +184,25 @@ fun SignInContent(
           )
         }
       }
+      Spacer(modifier = Modifier.weight(1f))
+      CommunityReassurance(
+          modifier =
+              Modifier.align(Alignment.CenterHorizontally)
+                  .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
+      )
     }
-    CommunityReassurance(
-        modifier =
-            Modifier.align(Alignment.BottomCenter)
-                .padding(start = 34.dp, end = 34.dp, bottom = 105.dp)
-    )
   }
 }
 
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
 @Composable
 private fun SignInContentPreview() {
-  SignInContent(
-      uiState = AuthUiState(),
-      onSignIn = { _, _ -> },
-      onCreateAccount = {},
-      onForgotPassword = {},
-  )
+  PolyBazaarTheme {
+    SignInContent(
+        uiState = AuthUiState(),
+        onSignIn = { _, _ -> },
+        onCreateAccount = {},
+        onForgotPassword = {},
+    )
+  }
 }

@@ -6,7 +6,10 @@ package com.android.polybazaar.booking.model
 import android.util.Log
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
+import com.google.android.gms.tasks.Task
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -50,14 +53,16 @@ class FirebaseBookingRepository(
         .collection(BOOKINGS)
         .document()
         .set(
-            mapOf(
-                "listingId" to booking.listingId,
-                "renterUid" to renterUid,
-                "lenderUid" to booking.lenderUid,
-                // Earliest first: the rules check that the first day is not in the past.
-                DAYS to booking.days.sorted().map { it.toEpochDay() },
-                STATUS to booking.status.name,
-            )
+            buildMap {
+              put("listingId", booking.listingId)
+              put("renterUid", renterUid)
+              put("lenderUid", booking.lenderUid)
+              // Earliest first: the rules check that the first day is not in the past.
+              put(DAYS, booking.days.sorted().map { it.toEpochDay() })
+              put(STATUS, booking.status.name)
+              // Items only; the rules check it is the listing's refund value (#32).
+              booking.agreedCompensation?.let { put(AGREED_COMPENSATION, it) }
+            }
         )
         .addOnFailureListener(Executor { it.run() }) {
           logWriteFailure(it)
@@ -150,7 +155,8 @@ class FirebaseBookingRepository(
                     attempt.error
                         ?.takeIf { attempt.token !in activeTokens }
                         ?.let {
-                          attempt.bookingId to RecoveredConfirmationFailure(attempt.action, it)
+                          attempt.bookingId to
+                              RecoveredConfirmationFailure(attempt.action, it, attempt.note)
                         }
                   }
                   .toMap(),
@@ -205,9 +211,42 @@ class FirebaseBookingRepository(
     awaitClose { listener.remove() }
   }
 
-  override suspend fun cancelBooking(id: String, onWriteFailure: (Exception) -> Unit) {
+  override suspend fun cancelBooking(booking: Booking, onWriteFailure: (Exception) -> Unit) {
     signedInUid("Sign in to cancel a booking")
-    queueStatus(id, BookingStatus.CANCELLED, onWriteFailure)
+    if (booking.status != BookingStatus.CONFIRMED) {
+      queueStatus(booking.id, BookingStatus.CANCELLED, onWriteFailure)
+      return
+    }
+    // A confirmed booking holds days on its listing: they go back to the available ones in the same
+    // write, which the rules require. A batch, not a transaction, so that it also queues offline.
+    val days = booking.days.map { it.toEpochDay() }.toTypedArray()
+    firestore
+        .batch()
+        .update(
+            firestore.collection(BOOKINGS).document(booking.id),
+            STATUS,
+            BookingStatus.CANCELLED.name,
+        )
+        .update(
+            firestore.collection(LISTINGS).document(booking.listingId),
+            mapOf(
+                AVAILABLE_DATES to FieldValue.arrayUnion(*days),
+                BOOKED_DATES to FieldValue.arrayRemove(*days),
+                BOOKING_ID to booking.id,
+            ),
+        )
+        .commit()
+        .addOnFailureListener(Executor { it.run() }) {
+          if ((it as? FirebaseFirestoreException)?.code in STATUS_ONLY_CANCEL_CODES) {
+            // The listing was deleted, or recreated under its id by someone else, so it has no
+            // days to give back; or the other party cancelled first. The rules then let the status
+            // change alone, and refuse it otherwise: that refusal is the one reported.
+            queueStatus(booking.id, BookingStatus.CANCELLED, onWriteFailure)
+          } else {
+            logWriteFailure(it)
+            onWriteFailure(it)
+          }
+        }
   }
 
   override suspend fun declineBooking(id: String, onWriteFailure: (Exception) -> Unit) {
@@ -261,17 +300,64 @@ class FirebaseBookingRepository(
           onWriteFailure,
       )
 
+  override suspend fun reportDamage(
+      booking: Booking,
+      note: String,
+      onWriteFailure: (Exception) -> Unit,
+  ) {
+    require(booking.canReportDamage()) { "Damage can only be reported when the item comes back" }
+    require(DamageClaimRules.isValidNote(note)) { "A damage report needs a note" }
+    val amount = checkNotNull(booking.agreedCompensation)
+    queueConfirmation(
+        booking.id,
+        ConfirmationAction.REPORT_DAMAGE,
+        mapOf(
+            DAMAGE_CLAIM to
+                mapOf(
+                    CLAIM_AMOUNT to amount,
+                    CLAIM_NOTE to note.trim(),
+                    // The server's time, which the rules check, not the phone's.
+                    CLAIM_REPORTED_AT to FieldValue.serverTimestamp(),
+                ),
+            // Closes the return in the same write: the rules accept the two only together.
+            LENDER_RETURN_CONFIRMED to true,
+        ),
+        onWriteFailure,
+        note = note.trim(),
+    )
+  }
+
   private suspend fun queueConfirmation(
       id: String,
       action: ConfirmationAction,
       field: String,
       onWriteFailure: (Exception) -> Unit,
+  ) = queueConfirmation(id, action, onWriteFailure) { it.update(field, true) }
+
+  private suspend fun queueConfirmation(
+      id: String,
+      action: ConfirmationAction,
+      fields: Map<String, Any>,
+      onWriteFailure: (Exception) -> Unit,
+      note: String? = null,
+  ) = queueConfirmation(id, action, onWriteFailure, note) { it.update(fields) }
+
+  /**
+   * Runs [update] on booking [id] for [action], through the journal: offline the write is queued
+   * and a failure is kept so the user can retry, as for every confirmation.
+   */
+  private suspend fun queueConfirmation(
+      id: String,
+      action: ConfirmationAction,
+      onWriteFailure: (Exception) -> Unit,
+      note: String? = null,
+      update: (DocumentReference) -> Task<Void>,
   ) {
     val uid = signedInUid("Sign in to confirm a booking")
-    val attempt = ConfirmationAttempt(uid, id, action, UUID.randomUUID().toString())
+    val attempt = ConfirmationAttempt(uid, id, action, UUID.randomUUID().toString(), note = note)
     journal.put(attempt)
     try {
-      val write = firestore.collection(BOOKINGS).document(id).update(field, true)
+      val write = update(firestore.collection(BOOKINGS).document(id))
       write.addOnSuccessListener(Executor { it.run() }) { journal.finish(attempt.token) }
       write.addOnFailureListener(Executor { it.run() }) { failure ->
         logWriteFailure(failure)
@@ -336,11 +422,16 @@ class FirebaseBookingRepository(
           stillWaiting.forEach {
             transaction.update(bookings.document(it.id), STATUS, BookingStatus.DECLINED.name)
           }
-          // The rules only confirm a booking whose days this same write takes off the listing.
+          // The rules only confirm a booking whose days this same write moves to the booked ones.
+          // The listing names the booking, for the rules to check the move against its days.
+          val days = booking.days.map { it.toEpochDay() }.toTypedArray()
           transaction.update(
               firestore.collection(LISTINGS).document(booking.listingId),
-              AVAILABLE_DATES,
-              FieldValue.arrayRemove(*booking.days.map { it.toEpochDay() }.toTypedArray()),
+              mapOf(
+                  AVAILABLE_DATES to FieldValue.arrayRemove(*days),
+                  BOOKED_DATES to FieldValue.arrayUnion(*days),
+                  BOOKING_ID to booking.id,
+              ),
           )
           null
         }
@@ -390,7 +481,27 @@ class FirebaseBookingRepository(
         renterHandoverConfirmed = confirmation(RENTER_HANDOVER_CONFIRMED),
         returnNotified = confirmation(RENTER_RETURN_CONFIRMED),
         lenderReturnConfirmed = confirmation(LENDER_RETURN_CONFIRMED),
+        // Absent on a service and on a booking made before #32. A whole amount comes back as a
+        // Long.
+        agreedCompensation = (get(AGREED_COMPENSATION) as? Number)?.toDouble(),
+        damageClaim = damageClaim(),
     )
+  }
+
+  /**
+   * The lender's damage report, or null when there is none. Its time is null while the write is
+   * only on this device, until the server sets it.
+   */
+  private fun DocumentSnapshot.damageClaim(): DamageClaim? {
+    val claim = get(DAMAGE_CLAIM) as? Map<*, *> ?: return null
+    val amount =
+        (claim[CLAIM_AMOUNT] as? Number)?.toDouble()
+            ?: throw IllegalStateException("Booking $id has an invalid damage claim")
+    val note =
+        claim[CLAIM_NOTE] as? String
+            ?: throw IllegalStateException("Booking $id has an invalid damage claim")
+    val reportedAt = (claim[CLAIM_REPORTED_AT] as? Timestamp)?.toDate()?.toInstant()
+    return DamageClaim(amount, note, reportedAt)
   }
 
   private companion object {
@@ -407,8 +518,28 @@ class FirebaseBookingRepository(
     /** The booked days, as epoch days. */
     const val DAYS = "days"
 
+    /** The damage compensation agreed when an item was requested (#32). */
+    const val AGREED_COMPENSATION = "agreedCompensation"
+
+    /** The lender's damage report (#32), a map of its amount, note and server time. */
+    const val DAMAGE_CLAIM = "damageClaim"
+    const val CLAIM_AMOUNT = "amount"
+    const val CLAIM_NOTE = "note"
+    const val CLAIM_REPORTED_AT = "reportedAt"
+
     /** The listings, and their offered days, as FirebaseListingRepository stores them. */
     const val LISTINGS = "listings"
     const val AVAILABLE_DATES = "availableDates"
+    const val BOOKED_DATES = "bookedDates"
+
+    /** Refusals of a confirmed booking's cancel after which the status alone is tried (#399). */
+    private val STATUS_ONLY_CANCEL_CODES =
+        setOf(
+            FirebaseFirestoreException.Code.NOT_FOUND,
+            FirebaseFirestoreException.Code.PERMISSION_DENIED,
+        )
+
+    /** The booking whose days the last booking write on a listing moved, for the rules (#399). */
+    const val BOOKING_ID = "bookingId"
   }
 }

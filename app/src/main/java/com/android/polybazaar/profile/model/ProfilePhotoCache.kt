@@ -58,8 +58,15 @@ class FileProfilePhotoCache(
         }
       }
 
-  // A copy left behind by a failed delete is harmless: a profile without a photo shows none.
-  override suspend fun clear(uid: String): Unit = withContext(ioDispatcher) { fileOf(uid).delete() }
+  override suspend fun clear(uid: String): Unit =
+      withContext(ioDispatcher) {
+        try {
+          Files.deleteIfExists(fileOf(uid).toPath())
+        } catch (exception: IOException) {
+          // A copy left behind is harmless: a profile without a photo shows none.
+          Log.w(TAG, "Could not forget the profile photo", exception)
+        }
+      }
 
   private fun fileOf(uid: String) = File(directory, "$uid.jpg")
 

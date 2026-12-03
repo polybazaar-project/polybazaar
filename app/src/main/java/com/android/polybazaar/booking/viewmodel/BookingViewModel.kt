@@ -15,6 +15,7 @@ import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.review.model.ReviewRepository
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -85,18 +86,25 @@ data class BookingUiState(
     val listingTitles: Map<String, String> = emptyMap(),
     /** Usernames of the renters by uid, filled in once read; a missing one is unknown. */
     val renterNames: Map<String, String> = emptyMap(),
+    /**
+     * The bookings the signed-in user has reviewed, a review queued offline included, or null while
+     * not known: not read yet, or never read because it failed.
+     */
+    val reviewedBookingIds: Set<String>? = null,
     val error: AppError? = null,
 )
 
 /**
  * Submits a booking request through [bookingRepository] and lists bookings. [listingRepository] and
  * [profileRepository] only name the bookings (listing titles for a renter, renter usernames for a
- * lender); when a name cannot be read, the booking is listed without it.
+ * lender); when a name cannot be read, the booking is listed without it. [reviewRepository] tells
+ * which of the renter's bookings they have reviewed; without it, that is never known.
  */
 class BookingViewModel(
     private val bookingRepository: BookingRepository,
     private val listingRepository: ListingRepository? = null,
     private val profileRepository: ProfileRepository? = null,
+    private val reviewRepository: ReviewRepository? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BookingUiState())
@@ -132,13 +140,17 @@ class BookingViewModel(
     }
   }
 
-  /** Loads bookings made by the signed-in renter, with the titles of their listings. */
+  /**
+   * Loads bookings made by the signed-in renter, with the titles of their listings and the ids of
+   * the bookings they reviewed.
+   */
   fun observeRenterBookings() {
     party = BookingParty.RENTER
     observeBookings(
         observe = bookingRepository::observeBookingsForRenter,
         nameId = { it.listingId },
         name = { nameListings(it) },
+        observeReviewedIds = reviewRepository?.let { it::observeReviewedBookingIds },
     )
   }
 
@@ -160,6 +172,7 @@ class BookingViewModel(
       observe: () -> Flow<ObservedBookings>,
       nameId: (Booking) -> String,
       name: suspend (Set<String>) -> Unit,
+      observeReviewedIds: (() -> Flow<Set<String>>)? = null,
   ) {
     stopObservingBookings()
     _uiState.update { it.copy(isLoadingBookings = true) }
@@ -168,6 +181,7 @@ class BookingViewModel(
         coroutineScope {
           val ids = MutableStateFlow<Set<String>>(emptySet())
           val nameJob = launch { ids.collect { name(it) } }
+          val reviewedJob = observeReviewedIds?.let { launch { collectReviewedIds(it) } }
           try {
             observe().collect { observed ->
               val bookings =
@@ -179,6 +193,7 @@ class BookingViewModel(
             }
           } finally {
             nameJob.cancel()
+            reviewedJob?.cancel()
           }
         }
       } catch (exception: Exception) {
@@ -192,6 +207,21 @@ class BookingViewModel(
           )
         }
       }
+    }
+  }
+
+  /**
+   * Keeps [BookingUiState.reviewedBookingIds] up to date. A failure, signed out for one, is no
+   * error to show and must not stop the bookings: the last known set stays, or null when none was
+   * ever read, so the list offers no "Rate lender" it cannot check. A set out of date can at worst
+   * offer it for a booking already reviewed, and the review's fixed id and the rules refuse a
+   * second review.
+   */
+  private suspend fun collectReviewedIds(observe: () -> Flow<Set<String>>) {
+    try {
+      observe().collect { ids -> _uiState.update { it.copy(reviewedBookingIds = ids) } }
+    } catch (exception: Exception) {
+      if (exception is CancellationException) throw exception
     }
   }
 
@@ -265,6 +295,9 @@ class BookingViewModel(
           ConfirmationAction.CONFIRM_HANDOVER -> bookingRepository.confirmHandover(id, ::failed)
           ConfirmationAction.NOTIFY_RETURN -> bookingRepository.notifyReturn(id, ::failed)
           ConfirmationAction.CONFIRM_RETURN -> bookingRepository.confirmReturn(id, ::failed)
+          // Needs the lender's note, so the damage report has its own entry point (#542).
+          ConfirmationAction.REPORT_DAMAGE ->
+              throw IllegalArgumentException("A damage report is sent with its note")
         }
       } catch (exception: Exception) {
         if (exception is CancellationException) throw exception
@@ -323,11 +356,14 @@ class BookingViewModel(
    * later rejects the write, the booking returns to its previous status and the error is exposed,
    * with the booking in [BookingUiState.failedCancelId] so that the cancellation can be retried.
    * [BookingUiState.cancellingBookingIds] holds the booking only until the write is queued.
+   * Cancelling a confirmed booking gives its days back to its listing in the same write (#399), so
+   * only a listed booking, whose status is known, can be cancelled.
    */
   fun cancelBooking(id: String) {
-    val previousStatus = _uiState.value.bookings.firstOrNull { it.id == id }?.status
+    val booking = _uiState.value.bookings.firstOrNull { it.id == id } ?: return
+    val previousStatus = booking.status
     // A cancelled or declined booking is over: there is nothing left to cancel.
-    if (id in _uiState.value.cancellingBookingIds || previousStatus?.isEnded == true) return
+    if (id in _uiState.value.cancellingBookingIds || previousStatus.isEnded) return
     _uiState.update {
       it.copy(
           cancellingBookingIds = it.cancellingBookingIds + id,
@@ -338,7 +374,7 @@ class BookingViewModel(
     viewModelScope.launch {
       var rejected = false
       try {
-        bookingRepository.cancelBooking(id) { exception ->
+        bookingRepository.cancelBooking(booking) { exception ->
           rejected = true
           _uiState.update {
             // The rules refuse to cancel a declined request. Once a live update has shown it
