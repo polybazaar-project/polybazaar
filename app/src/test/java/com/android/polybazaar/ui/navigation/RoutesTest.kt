@@ -14,4 +14,9 @@ class RoutesTest {
   fun receivedRequests_encodesTheListingId() {
     assertEquals("received_requests/a%2Fb%3Fc%20d", Routes.receivedRequests("a/b?c d"))
   }
+
+  @Test
+  fun writeReview_encodesTheBookingId() {
+    assertEquals("write_review/a%2Fb", Routes.writeReview("a/b"))
+  }
 }

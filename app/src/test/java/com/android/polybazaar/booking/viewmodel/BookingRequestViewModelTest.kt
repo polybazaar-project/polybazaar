@@ -209,6 +209,8 @@ class BookingRequestViewModelTest {
             renterUid = "renter",
             lenderUid = "lender",
             days = days(13..15),
+            // The item's refund value now, which the booking keeps (#32).
+            agreedCompensation = 120.0,
         ),
         state.booking,
     )
@@ -336,6 +338,8 @@ class BookingRequestViewModelTest {
     assertFalse(state.isTooLong)
     assertEquals(102.0, state.total!!, 0.0)
     assertEquals("tutoring", state.booking?.listingId)
+    // A service has no refund value, so nothing to agree to (#32).
+    assertNull(state.booking?.agreedCompensation)
   }
 
   @Test

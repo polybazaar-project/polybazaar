@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 package com.android.polybazaar.booking.ui
 
@@ -57,6 +58,8 @@ internal object AvailabilityCalendarSheetTags {
  * @param onSelectionChange called with the new selection after each change.
  * @param onDismiss called once the sheet has slid away, for the caller to stop showing it.
  * @param selectableDays the only days that can be chosen, or null for any day from [today] on.
+ * @param marks the days marked for a reason, such as booked: they cannot be chosen, and a legend
+ *   under the calendar explains each kind.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +71,7 @@ internal fun AvailabilityCalendarSheet(
     modifier: Modifier = Modifier,
     selectableDays: Set<LocalDate>? = null,
     today: LocalDate = LocalDate.now(),
+    marks: Map<LocalDate, CalendarDayState> = emptyMap(),
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val scope = rememberCoroutineScope()
@@ -92,6 +96,7 @@ internal fun AvailabilityCalendarSheet(
         },
         selectableDays = selectableDays,
         today = today,
+        marks = marks,
     )
   }
 }
@@ -112,6 +117,7 @@ internal fun AvailabilityCalendarSheetContent(
     modifier: Modifier = Modifier,
     selectableDays: Set<LocalDate>? = null,
     today: LocalDate = LocalDate.now(),
+    marks: Map<LocalDate, CalendarDayState> = emptyMap(),
 ) {
   // Past days cannot be reached in the calendar, so they could not be unselected: they are dropped.
   val chosen = remember(selection, today) { upcomingDays(selection, today) }
@@ -147,17 +153,20 @@ internal fun AvailabilityCalendarSheetContent(
     AvailabilityCalendar(
         month = month,
         onMonthChange = { month = it },
-        dayState = { selectionDayState(it, chosen, today, selectableDays) },
-        // A tap always ends the range being made, whether it selects days or gives the range up.
+        dayState = { selectionDayState(it, chosen, today, selectableDays, marks) },
+        // A tap always ends the range being made, whether it selects days or gives the range up. A
+        // range over marked days skips them, as it skips the days that are not offered.
         onDayClick = { day ->
-          onSelectionChange(selectionAfterTap(chosen, rangeStart, day, today, selectableDays))
+          onSelectionChange(
+              selectionAfterTap(chosen, rangeStart, day, today, selectableDays) - marks.keys
+          )
           rangeStart = null
         },
         onDayLongClick = { day ->
           rangeStart = rangeStartAfterHold(rangeStart, day, today, selectableDays)
         },
         // A day still selected that is no longer on offer can be unselected, not extended.
-        canStartRange = { isSelectable(it, today, selectableDays) },
+        canStartRange = { isSelectable(it, today, selectableDays) && it !in marks },
         rangeAnchor = rangeStart,
         today = today,
     )
@@ -180,6 +189,7 @@ internal fun AvailabilityCalendarSheetContent(
         fontWeight = FontWeight.SemiBold,
         modifier = text.testTag(AvailabilityCalendarSheetTags.SUMMARY),
     )
+    if (marks.isNotEmpty()) CalendarLegend(marks = marks.values.toSet(), modifier = text)
     Text(
         text = stringResource(R.string.calendar_sheet_hint),
         color = AuthColors.TextSecondary,
