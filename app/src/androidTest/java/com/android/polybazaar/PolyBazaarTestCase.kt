@@ -16,6 +16,7 @@ import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
+import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
 import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.testing.InMemoryBackend
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
@@ -71,6 +72,7 @@ abstract class PolyBazaarTestCase :
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          notificationPermissionStore = FakeNotificationPermissionStore(asked = true),
           navController = rememberNavController(),
       )
     }
