@@ -13,6 +13,10 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.visibleTo
+import com.android.polybazaar.map.model.Coordinates
+import com.android.polybazaar.map.viewmodel.MapCentre
+import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
+import com.android.polybazaar.map.viewmodel.origin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,15 +28,24 @@ import kotlinx.coroutines.launch
  * @property category the listing's category, which also gives its type (item or service).
  * @property price the listing's price in CHF: per day for an item, per hour for a service.
  * @property photoPath Storage path of the listing's first photo, null when it has none.
+ * @property location where the listing is offered, approximate (#23), or null when it has none.
+ * @property distanceMeters how far [location] is from the renter's origin, or null when either is
+ *   unknown. Set by [measuredFrom].
  */
 data class BrowseListing(
     val id: String,
     val title: String,
     val category: ListingCategory,
-    val distance: String? = null,
     val price: Double,
     val photoPath: String? = null,
+    val location: Coordinates? = null,
+    val distanceMeters: Double? = null,
 )
+
+/** These listings with their distance from [origin], or without one when [origin] is null. */
+internal fun List<BrowseListing>.measuredFrom(origin: Coordinates?): List<BrowseListing> = map {
+  it.copy(distanceMeters = origin?.let { from -> it.location?.distanceMetersTo(from) })
+}
 
 /**
  * What the renter narrowed Browse down to. A listing is shown when it matches all of them.
@@ -67,9 +80,12 @@ data class BrowseFilters(
 /**
  * @property photos the cards' photos downloaded so far, by Storage path. A photo still downloading,
  *   or whose download failed (offline, for example), is missing, and its card shows a placeholder.
+ * @property origin where distances are measured from: the renter's approximate location or their
+ *   campus (#467), or null while neither is known.
  */
 data class BrowseUiState(
     val listings: List<BrowseListing> = emptyList(),
+    val origin: Coordinates? = null,
     val filters: BrowseFilters = BrowseFilters(),
     val isLoading: Boolean = false,
     val error: AppError? = null,
@@ -94,8 +110,16 @@ data class BrowseUiState(
           .distinct()
           .sortedWith(compareBy({ it.id.substringAfter('_') }, { it.type != ListingType.ITEM }))
 
+  /**
+   * The listings that match [filters]. Nearest first once [origin] is known, and those without a
+   * location last, since how far they are is unknown (#467); otherwise in the repository's order.
+   */
   val filteredListings: List<BrowseListing>
-    get() = listings.filter(filters::matches)
+    get() {
+      val matching = listings.filter(filters::matches)
+      return if (origin == null) matching
+      else matching.sortedWith(compareBy(nullsLast()) { it.distanceMeters })
+    }
 
   /**
    * Whether to say that no listing matches and offer to clear the filters: there are listings, but
@@ -108,7 +132,7 @@ data class BrowseUiState(
 /**
  * Maps a listing to its Browse card, or returns null for a listing that has not been saved yet.
  *
- * There is no location data yet, so the distance is left out.
+ * The distance is left out until [measuredFrom] sets it.
  */
 internal fun Listing.toBrowseListing(): BrowseListing? {
   val id = listingId ?: return null
@@ -118,6 +142,7 @@ internal fun Listing.toBrowseListing(): BrowseListing? {
       category = category,
       price = price,
       photoPath = imagePaths.firstOrNull(),
+      location = location?.let { Coordinates(it.latitude, it.longitude) },
   )
 }
 
@@ -125,10 +150,14 @@ internal fun Listing.toBrowseListing(): BrowseListing? {
  * Holds the Browse screen: the listings other users offer, with the renter's [BrowseFilters].
  * [currentUid] is the signed-in user, whose own listings are left out because they cannot rent from
  * themselves.
+ *
+ * @param centre where the renter is, from the [RenterLocationViewModel] shared with the map: the
+ *   distances are measured from its [origin] (#467).
  */
 class BrowseViewModel(
     private val listingRepository: ListingRepository,
     private val currentUid: String,
+    centre: StateFlow<MapCentre>,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BrowseUiState())
@@ -138,6 +167,7 @@ class BrowseViewModel(
   private val photosDownloading = mutableSetOf<String>()
 
   init {
+    viewModelScope.launch { centre.collect { setOrigin(it.origin) } }
     loadListings()
   }
 
@@ -157,7 +187,7 @@ class BrowseViewModel(
               val photoPaths = cards.mapNotNull { it.photoPath }.toSet()
               _uiState.update {
                 it.copy(
-                    listings = cards,
+                    listings = cards.measuredFrom(it.origin),
                     // A category with no listing left has no chip, so could not be unselected.
                     filters =
                         it.filters.copy(
@@ -204,6 +234,17 @@ class BrowseViewModel(
       } finally {
         photosDownloading.remove(path)
       }
+    }
+  }
+
+  /**
+   * Measures the distances from [origin], the renter's approximate location or campus, or leaves
+   * them out for null.
+   */
+  private fun setOrigin(origin: Coordinates?) {
+    _uiState.update {
+      if (it.origin == origin) it
+      else it.copy(origin = origin, listings = it.listings.measuredFrom(origin))
     }
   }
 

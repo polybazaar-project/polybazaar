@@ -104,7 +104,8 @@ data class BookingUiState(
  * Submits a booking request through [bookingRepository] and lists bookings. [listingRepository] and
  * [profileRepository] only name the bookings (listing titles for a renter, renter usernames for a
  * lender); when a name cannot be read, the booking is listed without it. [reviewRepository] tells
- * which of the renter's bookings they have reviewed; without it, that is never known.
+ * which of the listed bookings the signed-in user, renter or lender, has reviewed; without it, that
+ * is never known.
  */
 class BookingViewModel(
     private val bookingRepository: BookingRepository,
@@ -160,12 +161,17 @@ class BookingViewModel(
     )
   }
 
+  /**
+   * Loads the bookings of the lender's listing [listingId], with the usernames of their renters and
+   * the ids of the bookings the lender reviewed.
+   */
   fun observeListingBookings(listingId: String) {
     party = BookingParty.LENDER
     observeBookings(
         observe = { bookingRepository.observeBookingsForListing(listingId) },
         nameId = { it.renterUid },
         name = { nameRenters(it) },
+        observeReviewedIds = reviewRepository?.let { it::observeReviewedBookingIds },
     )
   }
 
@@ -219,9 +225,9 @@ class BookingViewModel(
   /**
    * Keeps [BookingUiState.reviewedBookingIds] up to date. A failure, signed out for one, is no
    * error to show and must not stop the bookings: the last known set stays, or null when none was
-   * ever read, so the list offers no "Rate lender" it cannot check. A set out of date can at worst
-   * offer it for a booking already reviewed, and the review's fixed id and the rules refuse a
-   * second review.
+   * ever read, so the list offers no "Rate lender" or "Rate renter" it cannot check. A set out of
+   * date can at worst offer it for a booking already reviewed, and the review's fixed id and the
+   * rules refuse a second review.
    */
   private suspend fun collectReviewedIds(observe: () -> Flow<Set<String>>) {
     try {
