@@ -104,6 +104,7 @@ import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapViewModel
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
+import com.android.polybazaar.profile.model.PendingProfileEditStore
 import com.android.polybazaar.profile.model.ProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileActions
@@ -153,6 +154,7 @@ object AppNavHostTags {
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
  * @param profilePhotoCache keeps the signed-in user's profile photo, shown at once and offline.
+ * @param pendingProfileEdits keeps the profile edits saved offline, shown on the profile.
  */
 @Composable
 fun AppNavHost(
@@ -170,6 +172,7 @@ fun AppNavHost(
     photoOutbox: PhotoOutbox,
     pendingListingQueue: PendingListingQueue,
     profilePhotoCache: ProfilePhotoCache,
+    pendingProfileEdits: PendingProfileEditStore,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
 ) {
@@ -184,7 +187,8 @@ fun AppNavHost(
     }
   }
 
-  val profileViewModelFactory = profileViewModelFactory(profileRepository, profilePhotoCache)
+  val profileViewModelFactory =
+      profileViewModelFactory(profileRepository, profilePhotoCache, pendingProfileEdits)
 
   LaunchedEffect(Unit) { authViewModel.restoreSession() }
 
@@ -718,6 +722,7 @@ fun AppNavHost(
               photo = profileState.photo,
               isLoading = profileState.isLoading,
               error = profileState.error,
+              isWaitingToSync = profileState.isWaitingToSync,
               onEditProfile = {
                 navController.navigate(Routes.EDIT_PROFILE) { launchSingleTop = true }
               },
@@ -743,7 +748,14 @@ fun AppNavHost(
                   key = uid,
                   factory =
                       viewModelFactory {
-                        initializer { EditProfileViewModel(profileRepository, uid) }
+                        initializer {
+                          EditProfileViewModel(
+                              profileRepository,
+                              uid,
+                              connectivityRepository,
+                              pendingProfileEdits,
+                          )
+                        }
                       },
               )
           val editState by editViewModel.uiState.collectAsState()
@@ -839,7 +851,10 @@ private val signedInRoutes =
 private fun profileViewModelFactory(
     profileRepository: ProfileRepository,
     profilePhotoCache: ProfilePhotoCache,
-) = viewModelFactory { initializer { ProfileViewModel(profileRepository, profilePhotoCache) } }
+    pendingProfileEdits: PendingProfileEditStore,
+) = viewModelFactory {
+  initializer { ProfileViewModel(profileRepository, profilePhotoCache, pendingProfileEdits) }
+}
 
 private fun signedInRoute(user: User): String =
     if (user.isEmailVerified) Routes.BROWSE else Routes.VERIFY_EMAIL

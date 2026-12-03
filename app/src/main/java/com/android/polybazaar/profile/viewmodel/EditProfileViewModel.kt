@@ -6,8 +6,11 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.User
+import com.android.polybazaar.connectivity.model.ConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
+import com.android.polybazaar.profile.model.PendingProfileEdit
+import com.android.polybazaar.profile.model.PendingProfileEditStore
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.model.ProfileRules
 import kotlinx.coroutines.CancellationException
@@ -41,12 +44,29 @@ data class EditProfileUiState(
         }
 }
 
+/**
+ * @param connectivityRepository tells whether to save the profile now or keep the edit on the
+ *   device.
+ * @param pendingEdits keeps the edits saved offline; the screen starts from the user's kept edit.
+ */
 class EditProfileViewModel(
     private val profileRepository: ProfileRepository,
     private val uid: String,
+    private val connectivityRepository: ConnectivityRepository,
+    private val pendingEdits: PendingProfileEditStore,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(EditProfileUiState())
+  /** The user's edit saved offline when the screen opened, which the screen starts from. */
+  private val queuedEdit = pendingEdits.edits.value.find { it.uid == uid }
+
+  private val _uiState =
+      MutableStateFlow(
+          EditProfileUiState(
+              bio = queuedEdit?.bio.orEmpty(),
+              selectedPhotoUri = queuedEdit?.photo,
+              isPhotoRemoved = queuedEdit?.removePhoto == true,
+          )
+      )
   val uiState: StateFlow<EditProfileUiState> = _uiState.asStateFlow()
 
   init {
@@ -75,6 +95,11 @@ class EditProfileViewModel(
 
     _uiState.update { it.copy(isSaving = true, isSaved = false, error = null) }
 
+    if (!connectivityRepository.isOnline.value) {
+      keepOffline(state)
+      return
+    }
+
     viewModelScope.launch {
       var profileUpdateSucceeded = false
       try {
@@ -82,6 +107,9 @@ class EditProfileViewModel(
             state.selectedPhotoUri?.let { profileRepository.uploadProfilePhoto(uid, it) }
         profileRepository.updateProfile(uid, photoPath = photoPath, bio = state.bio)
         profileUpdateSucceeded = true
+        // So the older edit kept offline never overwrites this save, even if the photo removal
+        // below fails: the screen retries that itself.
+        pendingEdits.edits.value.find { it.uid == uid }?.let { pendingEdits.remove(it) }
         if (state.isPhotoRemoved) {
           profileRepository.removeProfilePhoto(uid)
         }
@@ -90,6 +118,21 @@ class EditProfileViewModel(
       } catch (exception: Exception) {
         if (exception is CancellationException) throw exception
         _uiState.update { it.withSaveFailure(state, exception, profileUpdateSucceeded) }
+      }
+    }
+  }
+
+  /** Keeps the edit on the device, to send once back online (#538). */
+  private fun keepOffline(state: EditProfileUiState) {
+    viewModelScope.launch {
+      try {
+        pendingEdits.enqueue(
+            PendingProfileEdit(uid, state.bio, state.selectedPhotoUri, state.isPhotoRemoved)
+        )
+        _uiState.update { it.withSavedProfile(state, photoPath = null) }
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        _uiState.update { it.copy(isSaving = false, error = exception.toAppError()) }
       }
     }
   }
@@ -154,9 +197,11 @@ class EditProfileViewModel(
                 (this.bio != this.profile.bio ||
                     this.selectedPhotoUri != null ||
                     this.isPhotoRemoved)
+        // The first profile keeps the bio of the edit kept offline, which the screen starts from.
+        val keepsQueuedBio = this.profile == null && queuedEdit != null
         copy(
             profile = profile,
-            bio = if (hasDraftChanges) this.bio else profile.bio,
+            bio = if (hasDraftChanges || keepsQueuedBio) this.bio else profile.bio,
             isLoading = false,
             error = null,
         )
