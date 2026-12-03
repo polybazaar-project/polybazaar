@@ -127,6 +127,7 @@ import com.android.polybazaar.profile.ui.waitForAvatar
 import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import java.net.UnknownHostException
 import java.time.Instant
@@ -229,6 +230,7 @@ class AppNavHostTest {
             photoOutbox = photoOutbox,
             pendingListingQueue = pendingQueue,
             profilePhotoCache = FakeProfilePhotoCache(),
+            toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
         )
@@ -280,6 +282,7 @@ class AppNavHostTest {
             photoOutbox = FakePhotoOutbox(),
             pendingListingQueue = FakePendingListingQueue(),
             profilePhotoCache = FakeProfilePhotoCache(),
+            toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
         )
@@ -978,6 +981,7 @@ class AppNavHostTest {
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -2170,6 +2174,7 @@ class AppNavHostTest {
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -2255,6 +2260,7 @@ class AppNavHostTest {
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,

@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
                   remember {
                     FileProfilePhotoCache(File(applicationContext.filesDir, "profile_photo"))
                   },
+              toolboxSyncLog = (application as PolyBazaarApplication).toolboxSyncLog,
               notificationPermissionStore =
                   remember { SharedPreferencesNotificationPermissionStore(applicationContext) },
           )

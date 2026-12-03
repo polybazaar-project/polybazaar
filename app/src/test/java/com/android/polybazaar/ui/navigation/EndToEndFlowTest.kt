@@ -53,6 +53,7 @@ import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.testing.InMemoryBackend
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -110,6 +111,7 @@ class EndToEndFlowTest {
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = FakeNotificationPermissionStore(asked = true),
           navController = navController,
       )

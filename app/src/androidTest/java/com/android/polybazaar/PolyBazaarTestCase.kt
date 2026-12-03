@@ -20,6 +20,7 @@ import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.testing.InMemoryBackend
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.ui.navigation.AppNavHost
 import com.kaspersky.components.composesupport.config.withComposeSupport
 import com.kaspersky.kaspresso.kaspresso.Kaspresso
@@ -72,6 +73,7 @@ abstract class PolyBazaarTestCase :
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = FakeNotificationPermissionStore(asked = true),
           navController = rememberNavController(),
       )
