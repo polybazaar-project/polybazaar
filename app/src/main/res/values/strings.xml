@@ -645,6 +645,10 @@
     <string name="notification_booking_requested_text">%1$s wants to book %2$s.</string>
     <string name="notification_booking_confirmed_title">Booking accepted</string>
     <string name="notification_booking_confirmed_text">Your request for %1$s was accepted.</string>
+    <string name="notification_escrow_dispute_title">A USDC payment needs your decision</string>
+    <string name="notification_escrow_dispute_text">The renter asked for a refund and the lender is satisfied.</string>
+    <string name="notification_escrow_deadline_text">The payment is still in the escrow 3 days after the rental.</string>
+    <string name="notification_escrow_booking">Booking %1$s · %2$s USDC</string>
     <string name="notification_booking_declined_title">Booking declined</string>
     <string name="notification_booking_declined_text">Your request for %1$s was declined.</string>
     <string name="notification_booking_withdrawn_title">Request withdrawn</string>
