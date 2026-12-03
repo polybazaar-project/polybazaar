@@ -197,7 +197,7 @@ class ToolboxViewModel(
    * the cache are dropped if they never loaded from the server on this device.
    */
   private fun showLoaded(fetched: Fetched<List<Listing>>) {
-    val lastSyncedAt =
+    val lastSyncedAt: Instant? =
         if (fetched.isFromCache) syncLog.lastSyncedAt(uid)
         else now().also { syncLog.recordSync(uid, it) }
     val neverSynced = lastSyncedAt == null
