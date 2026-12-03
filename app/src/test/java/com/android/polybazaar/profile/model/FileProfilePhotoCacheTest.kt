@@ -75,6 +75,16 @@ class FileProfilePhotoCacheTest {
   }
 
   @Test
+  fun clear_whenThePhotoCannotBeDeleted_doesNotThrow() = runTest {
+    // A non-empty folder in the place of the photo cannot be deleted.
+    File(directory, "user-1.jpg/inside").mkdirs()
+
+    cache.clear("user-1")
+
+    assertNull(cache.read("user-1"))
+  }
+
+  @Test
   fun read_withAFolderInThePlaceOfThePhoto_isNull() = runTest {
     File(directory, "user-1.jpg").mkdirs()
 
