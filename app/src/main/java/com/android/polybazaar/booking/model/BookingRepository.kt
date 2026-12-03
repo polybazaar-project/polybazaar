@@ -51,6 +51,12 @@ interface BookingRepository {
   fun observeBookingsForRenter(): Flow<ObservedBookings>
 
   /**
+   * Returns the bookings the signed-in renter made on the listing [listingId], in any status
+   * (#401). Other renters' bookings are not read: the rules only let a renter read their own.
+   */
+  suspend fun getRenterBookingsForListing(listingId: String): List<Booking>
+
+  /**
    * Queues the cancellation of [booking] without waiting for server confirmation; offline, the
    * write stays queued until the connection returns. Cancelling a confirmed booking gives its days
    * back to the listing in the same write (#399), whoever cancels it; on a listing deleted since,

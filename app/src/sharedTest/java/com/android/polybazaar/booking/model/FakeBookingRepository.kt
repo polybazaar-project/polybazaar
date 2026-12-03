@@ -114,6 +114,13 @@ class FakeBookingRepository : BookingRepository {
     }
   }
 
+  override suspend fun getRenterBookingsForListing(listingId: String): List<Booking> {
+    loadCount++
+    pendingLoad?.await()
+    loadFailure?.let { throw it }
+    return renterBookings.filter { it.listingId == listingId }
+  }
+
   override suspend fun getBookingsForRenter(): List<Booking> {
     loadCount++
     pendingLoad?.await()

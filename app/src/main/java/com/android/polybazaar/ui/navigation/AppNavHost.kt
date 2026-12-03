@@ -476,6 +476,8 @@ fun AppNavHost(
                               authRepository = authRepository,
                               pendingListingQueue = pendingListingQueue,
                               connectivityRepository = connectivityRepository,
+                              // Lists the renter's own requests and bookings on it (#401).
+                              bookingRepository = bookingRepository,
                           )
                         }
                       }
@@ -500,6 +502,9 @@ fun AppNavHost(
                         navController.navigate(Routes.receivedRequests(it)) {
                           launchSingleTop = true
                         }
+                      },
+                      onOpenMyBookings = {
+                        navController.navigate(Routes.RENTER_BOOKINGS) { launchSingleTop = true }
                       },
                       onDeleted = {
                         // Deleted offline: the delete is saved once back online.
@@ -536,6 +541,8 @@ fun AppNavHost(
                               listingId = listingId,
                               listingRepository = listingRepository,
                               authRepository = authRepository,
+                              // Marks the renter's own requests and bookings (#401).
+                              bookingRepository = bookingRepository,
                           )
                         }
                       }
