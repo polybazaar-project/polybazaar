@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 package com.android.polybazaar.booking.ui
 
@@ -5,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -51,6 +53,7 @@ class AvailabilityCalendarSheetTest {
       initial: Set<LocalDate> = emptySet(),
       selectableDays: Set<LocalDate>? = null,
       onDone: () -> Unit = {},
+      marks: Map<LocalDate, CalendarDayState> = emptyMap(),
   ) {
     selection = initial
     composeTestRule.setContent {
@@ -61,8 +64,42 @@ class AvailabilityCalendarSheetTest {
           onDone = onDone,
           selectableDays = selectableDays,
           today = today,
+          marks = marks,
       )
     }
+  }
+
+  @Test
+  fun aBookedDay_cannotBeChosen_andIsSaidAndExplained() {
+    setContent(marks = mapOf(nov(14) to CalendarDayState.BOOKED))
+
+    tap(nov(14))
+
+    assertEquals(emptySet<LocalDate>(), selection)
+    day(nov(14))
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Booked"))
+    composeTestRule
+        .onNodeWithTag(AvailabilityCalendarTags.legend(CalendarDayState.BOOKED))
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun aRangeOverABookedDay_leavesItOut() {
+    setContent(marks = mapOf(nov(14) to CalendarDayState.BOOKED))
+
+    hold(nov(13))
+    tap(nov(16))
+
+    assertEquals(setOf(nov(13), nov(15), nov(16)), selection)
+  }
+
+  @Test
+  fun withoutMarks_thereIsNoLegend() {
+    setContent()
+
+    composeTestRule
+        .onNodeWithTag(AvailabilityCalendarTags.legend(CalendarDayState.BOOKED))
+        .assertDoesNotExist()
   }
 
   @Test
