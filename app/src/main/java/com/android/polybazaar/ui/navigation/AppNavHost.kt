@@ -114,6 +114,8 @@ import com.android.polybazaar.map.ui.GoogleListingsMap
 import com.android.polybazaar.map.ui.MapScreen
 import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.notification.model.NotificationPermissionStore
+import com.android.polybazaar.notification.ui.NotificationPermissionPrompt
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
 import com.android.polybazaar.profile.model.ProfileRepository
@@ -170,6 +172,7 @@ object AppNavHostTags {
  *   hides the offline banner on every screen.
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
+ * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
  */
 @Composable
 fun AppNavHost(
@@ -187,6 +190,7 @@ fun AppNavHost(
     connectivityRepository: ConnectivityRepository,
     photoOutbox: PhotoOutbox,
     pendingListingQueue: PendingListingQueue,
+    notificationPermissionStore: NotificationPermissionStore,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
 ) {
@@ -369,6 +373,7 @@ fun AppNavHost(
               viewModel = browseViewModel,
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
           )
+          NotificationPermissionPrompt(notificationPermissionStore)
         }
         composable(Routes.CREATE_LISTING) {
           val listingViewModel: ListingFormViewModel =
