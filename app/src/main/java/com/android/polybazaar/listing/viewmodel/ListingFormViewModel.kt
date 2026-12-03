@@ -605,33 +605,7 @@ class ListingFormViewModel(
     }
     viewModelScope.launch {
       try {
-        // Also online while a change to the edited listing is still queued: written now, the sync
-        // could save that change after this edit and undo it. Queued, both are saved in order.
-        if (!state.isOnline || queuedChange() != null) {
-          keepForSync(state, listing)
-          return@launch
-        }
-        if (state.isEditing && !declineConfirmed) {
-          val toDecline = waitingRequestsNotOffered(state.availableDates, now).size
-          if (toDecline > 0) {
-            updateState { it.copy(isSaving = false, requestsToDecline = toDecline) }
-            return@launch
-          }
-        }
-        val savedListing = saveOnline(state, listing)
-        // After the save, so a save that fails declines nothing: the renters must not hear
-        // "declined" for days that are still offered.
-        if (state.isEditing) declineRequestsNotOffered(savedListing.availableDates, now)
-        // Uploaded, so the camera photos are no longer needed on the phone.
-        listing.images.forEach(photoStorage::delete)
-        // A fresh form, so coming back to it cannot create the same listing twice. An edit form
-        // shows the listing as saved, its new photos now stored ones.
-        updateState {
-          val form =
-              if (state.isEditing) formFor(savedListing, today())
-              else ListingFormUiState(today = today())
-          form.copy(savedListing = savedListing, isOnline = it.isOnline)
-        }
+        finishSave(state, listing, now, declineConfirmed)
       } catch (exception: Exception) {
         if (exception is CancellationException) {
           updateState { it.copy(isSaving = false) }
@@ -640,6 +614,51 @@ class ListingFormViewModel(
         updateState { it.copy(isSaving = false, saveError = exception.toAppError()) }
       }
     }
+  }
+
+  /**
+   * Keeps [listing], built from [state] on [now], for the sync, holds it for the lender to confirm
+   * the declines, or saves it now, see [save]. Failures reach the caller.
+   */
+  private suspend fun finishSave(
+      state: ListingFormUiState,
+      listing: Listing,
+      now: LocalDate,
+      declineConfirmed: Boolean,
+  ) {
+    // Also online while a change to the edited listing is still queued: written now, the sync
+    // could save that change after this edit and undo it. Queued, both are saved in order.
+    if (!state.isOnline || queuedChange() != null) {
+      keepForSync(state, listing)
+      return
+    }
+    if (state.isEditing && !declineConfirmed && heldForDeclines(state, now)) return
+    val savedListing = saveOnline(state, listing)
+    // After the save, so a save that fails declines nothing: the renters must not hear
+    // "declined" for days that are still offered.
+    if (state.isEditing) declineRequestsNotOffered(savedListing.availableDates, now)
+    // Uploaded, so the camera photos are no longer needed on the phone.
+    listing.images.forEach(photoStorage::delete)
+    // A fresh form, so coming back to it cannot create the same listing twice. An edit form
+    // shows the listing as saved, its new photos now stored ones.
+    updateState {
+      val form =
+          if (state.isEditing) formFor(savedListing, today())
+          else ListingFormUiState(today = today())
+      form.copy(savedListing = savedListing, isOnline = it.isOnline)
+    }
+  }
+
+  /**
+   * Holds the save when waiting requests ask for a day to come that [state] no longer offers, for
+   * the lender to confirm their decline, see [ListingFormUiState.requestsToDecline].
+   *
+   * @return whether the save is held.
+   */
+  private suspend fun heldForDeclines(state: ListingFormUiState, now: LocalDate): Boolean {
+    val toDecline = waitingRequestsNotOffered(state.availableDates, now).size
+    if (toDecline > 0) updateState { it.copy(isSaving = false, requestsToDecline = toDecline) }
+    return toDecline > 0
   }
 
   /**
