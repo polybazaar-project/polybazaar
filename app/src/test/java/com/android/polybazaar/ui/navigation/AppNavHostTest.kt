@@ -1776,6 +1776,38 @@ class AppNavHostTest {
     assertEquals(Routes.RENTER_BOOKINGS, navController.previousBackStackEntry?.destination?.route)
   }
 
+  /** Grace's booking of Ada's drill, handed over and returned: Ada, its lender, can rate Grace. */
+  private val completedLentBooking =
+      completedDrillBooking.copy(id = "booking-lent", renterUid = "uid-grace", lenderUid = user.uid)
+
+  @Test
+  fun writeReview_asTheLender_ratesTheRenter_andSendsTheReviewOfThatBooking() {
+    bookingRepository.lenderBookings = listOf(completedLentBooking)
+    // The fake gives every uid the same profile: here Grace's, who rented the drill.
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    setContent(FakeAuthRepository(currentUser = user))
+
+    // The lender's "Rate renter" button comes with #548, so the route is opened directly.
+    composeTestRule.runOnUiThread { navController.navigate(Routes.writeReview("booking-lent")) }
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.TITLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_title, "grace"))
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.ROLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_rate_renter))
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.star(5)).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SEND_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(
+        listOf(FakeReviewRepository.Submitted(completedLentBooking, 5, "")),
+        reviewRepository.submitted,
+    )
+  }
+
   @Test
   fun listingDetailChooseDates_opensTheBookingRequestForTheListing() {
     listingRepository.allListings = listOf(gracesDrill)

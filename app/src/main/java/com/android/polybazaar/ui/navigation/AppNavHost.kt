@@ -598,10 +598,10 @@ fun AppNavHost(
                         }
                       },
               )
-          // Opened from "My bookings", so the renter always reviews the lender here.
+          // Serves both parties: the ViewModel tells from the booking whether the signed-in user
+          // reviews its lender or its renter.
           WriteReviewScreen(
               viewModel = reviewViewModel,
-              reviewingLender = true,
               onBack = dropUnlessResumed { navController.popBackStack() },
           )
         }
