@@ -57,6 +57,7 @@ import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.booking.ui.AvailabilityCalendarSheet
+import com.android.polybazaar.booking.ui.CalendarDayState
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
@@ -107,6 +108,7 @@ object CreateListingScreenTags {
   const val REFUND_HELP_DISMISS = "create_listing_refund_help_dismiss"
   const val CATEGORY_FIELD = "create_listing_category_field"
   const val AVAILABILITY_FIELD = "create_listing_availability_field"
+  const val BOOKED_DAYS = "create_listing_booked_days"
   const val ERROR_MESSAGE = "create_listing_error_message"
   const val CREATE_BUTTON = "create_listing_create_button"
 
@@ -414,6 +416,7 @@ internal fun ListingDetailsFields(
   AvailabilityField(
       type = uiState.type,
       availableDates = uiState.availableDates,
+      bookedDates = uiState.bookedDates,
       today = uiState.today,
       onChange = actions.onAvailableDatesChange,
       // Not while saving: an edit form then shows the listing as saved, and would lose the change.
@@ -424,12 +427,15 @@ internal fun ListingDetailsFields(
 
 /**
  * The days the listing is offered on, written as "13–16, 28–29 Nov". Tapping the field opens the
- * calendar to choose them. Optional: without any day, the listing cannot be requested yet.
+ * calendar to choose them. Optional: without any day, the listing cannot be requested yet. The days
+ * renters booked ([bookedDates]) are listed under it, and marked in the calendar where they cannot
+ * be chosen (#399).
  */
 @Composable
 private fun AvailabilityField(
     type: ListingType,
     availableDates: Set<LocalDate>,
+    bookedDates: Set<LocalDate>,
     today: LocalDate,
     onChange: (Set<LocalDate>) -> Unit,
     enabled: Boolean,
@@ -476,6 +482,19 @@ private fun AvailabilityField(
           modifier = Modifier.size(16.dp),
       )
     }
+    if (bookedDates.isNotEmpty()) {
+      Text(
+          text =
+              stringResource(
+                  R.string.listing_form_booked_days,
+                  formatRuns(groupIntoRuns(bookedDates)),
+              ),
+          color = AuthColors.TextSecondary,
+          fontSize = 12.sp,
+          lineHeight = 17.sp,
+          modifier = Modifier.testTag(CreateListingScreenTags.BOOKED_DAYS),
+      )
+    }
   }
   if (isChoosing) {
     AvailabilityCalendarSheet(
@@ -488,6 +507,7 @@ private fun AvailabilityField(
         today = today,
         onSelectionChange = onChange,
         onDismiss = { isChoosing = false },
+        marks = bookedDates.associateWith { CalendarDayState.BOOKED },
     )
   }
 }

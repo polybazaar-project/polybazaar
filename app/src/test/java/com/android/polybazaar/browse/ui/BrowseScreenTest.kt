@@ -6,8 +6,11 @@ package com.android.polybazaar.browse.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -50,6 +53,7 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.testing.hasClickLabel
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import java.io.ByteArrayOutputStream
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
@@ -159,7 +163,7 @@ class BrowseScreenTest {
 
   @Test
   fun browseHeader_wordmarkColoursPolyInInkAndBazaarInTerracotta() {
-    composeTestRule.setContent { BrowseHeader() }
+    composeTestRule.setContent { PolyBazaarTheme { BrowseHeader() } }
     val text =
         composeTestRule
             .onNodeWithTag(BrowseScreenTags.WORDMARK)
@@ -173,6 +177,23 @@ class BrowseScreenTest {
     assertEquals(AuthColors.TextPrimary, poly.item.color)
     assertEquals("Bazaar", text.text.substring(bazaar.start, bazaar.end))
     assertEquals(AuthColors.Wordmark, bazaar.item.color)
+  }
+
+  @Test
+  fun browseHeader_wordmarkUsesTheCurrentTheme() {
+    val colors = lightColorScheme(onSurface = Color.Blue, tertiary = Color.Red)
+    composeTestRule.setContent { MaterialTheme(colorScheme = colors) { BrowseHeader() } }
+    val spans =
+        composeTestRule
+            .onNodeWithTag(BrowseScreenTags.WORDMARK)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .single()
+            .spanStyles
+            .filter { it.start < it.end }
+            .sortedBy { it.start }
+    assertEquals(colors.onSurface, spans[0].item.color)
+    assertEquals(colors.tertiary, spans[1].item.color)
   }
 
   @Test

@@ -31,6 +31,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,7 +58,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,9 +66,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.auth.ui.AuthSecondaryButton
 import com.android.polybazaar.browse.viewmodel.BrowseFilters
@@ -84,7 +83,18 @@ import com.android.polybazaar.listing.ui.FieldLabel
 import com.android.polybazaar.listing.ui.FormField
 import com.android.polybazaar.listing.ui.FormTextField
 import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.android.polybazaar.ui.theme.SpaceGrotesk
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appHeading
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appPanelTitle
+import com.android.polybazaar.ui.theme.appPrice
+import com.android.polybazaar.ui.theme.appRegular
+import com.android.polybazaar.ui.theme.appSearchGlyph
+import com.android.polybazaar.ui.theme.appWordmark
 import kotlinx.coroutines.launch
 
 object BrowseScreenTags {
@@ -166,7 +176,9 @@ fun BrowseContent(
   // short window, such as a phone in landscape.
   LazyColumn(
       modifier =
-          Modifier.fillMaxSize().background(AuthColors.Background).testTag(BrowseScreenTags.SCREEN),
+          Modifier.fillMaxSize()
+              .background(MaterialTheme.colorScheme.background)
+              .testTag(BrowseScreenTags.SCREEN),
       contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp),
   ) {
     item { BrowseHeader() }
@@ -175,7 +187,7 @@ fun BrowseContent(
       Row(
           modifier =
               Modifier.fillMaxWidth()
-                  .background(AuthColors.Background)
+                  .background(MaterialTheme.colorScheme.background)
                   .padding(horizontal = 24.dp, vertical = SEARCH_PINNED_MARGIN),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -205,14 +217,14 @@ fun BrowseContent(
       ) {
         Text(
             text = stringResource(R.string.browse_nearby_title),
-            color = AuthColors.TextPrimary,
-            fontSize = 22.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appHeading),
             fontWeight = FontWeight.Bold,
         )
         Text(
             text = stringResource(R.string.browse_nearby_location),
-            color = AuthColors.TextSecondary,
-            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         )
         // The location will be done later using the map etc, for now I would keep it this way.
       }
@@ -224,7 +236,7 @@ fun BrowseContent(
             contentAlignment = Alignment.Center,
         ) {
           CircularProgressIndicator(
-              color = AuthColors.Accent,
+              color = MaterialTheme.colorScheme.primary,
               modifier = Modifier.size(32.dp).testTag(BrowseScreenTags.LOADING_INDICATOR),
           )
         }
@@ -266,14 +278,14 @@ internal fun BrowseError(error: AppError, onRetry: () -> Unit) {
   ) {
     Text(
         text = error.message(),
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.weight(1f),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(BrowseScreenTags.RETRY_BUTTON)) {
       Text(
           text = stringResource(R.string.browse_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
@@ -304,26 +316,29 @@ internal fun BrowseHeader() {
           text = wordmark(stringResource(R.string.browse_header_title)),
           fontFamily = SpaceGrotesk,
           fontWeight = FontWeight.SemiBold,
-          fontSize = 32.sp,
+          style = LocalTextStyle.current.merge(appWordmark),
           letterSpacing = (-0.02).em,
           modifier = Modifier.testTag(BrowseScreenTags.WORDMARK),
       )
     }
     Text(
         text = stringResource(R.string.browse_header_subtitle),
-        color = AuthColors.TextSecondary,
-        fontSize = 16.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
         modifier = Modifier.padding(top = 2.dp),
     )
   }
 }
 
 /** [name] in ink, with what follows a leading "Poly" in the wordmark's terracotta. */
+@Composable
 private fun wordmark(name: String): AnnotatedString {
   val split = if (name.startsWith("Poly")) 4 else name.length
+  val textColor = MaterialTheme.colorScheme.onSurface
+  val wordmarkColor = MaterialTheme.colorScheme.tertiary
   return buildAnnotatedString {
-    withStyle(SpanStyle(color = AuthColors.TextPrimary)) { append(name.take(split)) }
-    withStyle(SpanStyle(color = AuthColors.Wordmark)) { append(name.drop(split)) }
+    withStyle(SpanStyle(color = textColor)) { append(name.take(split)) }
+    withStyle(SpanStyle(color = wordmarkColor)) { append(name.drop(split)) }
   }
 }
 
@@ -339,25 +354,30 @@ internal fun SearchField(
           modifier
               .fillMaxWidth()
               .height(66.dp)
-              .background(AuthColors.CardBackground, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(horizontal = 18.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(text = "⌕", color = AuthColors.TextSecondary, fontSize = 30.sp)
+    Text(
+        text = "⌕",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(appSearchGlyph),
+    )
     Spacer(modifier = Modifier.width(12.dp))
     BasicTextField(
         value = query,
         onValueChange = onQueryChange,
         modifier = Modifier.weight(1f).testTag(BrowseScreenTags.SEARCH_FIELD),
         singleLine = true,
-        textStyle = TextStyle(color = AuthColors.TextPrimary, fontSize = 16.sp),
+        textStyle =
+            MaterialTheme.typography.appRegular.copy(color = MaterialTheme.colorScheme.onSurface),
         decorationBox = { innerTextField ->
           if (query.isBlank()) {
             Text(
                 text = stringResource(R.string.browse_search_placeholder),
-                color = AuthColors.TextSecondary,
-                fontSize = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
                 // The filter button leaves the field narrower: one line, like the typed text.
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -385,9 +405,15 @@ internal fun FilterButton(activeCount: Int, onClick: () -> Unit) {
           Modifier.size(66.dp)
               .clip(shape)
               .background(
-                  if (isActive) AuthColors.SelectedBackground else AuthColors.CardBackground
+                  if (isActive) MaterialTheme.colorScheme.secondaryContainer
+                  else MaterialTheme.colorScheme.surface
               )
-              .border(1.dp, if (isActive) AuthColors.Accent else AuthColors.Outline, shape)
+              .border(
+                  1.dp,
+                  if (isActive) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outline,
+                  shape,
+              )
               .clickable(role = Role.Button, onClick = onClick)
               .testTag(BrowseScreenTags.FILTER_BUTTON),
       contentAlignment = Alignment.Center,
@@ -396,7 +422,9 @@ internal fun FilterButton(activeCount: Int, onClick: () -> Unit) {
     Icon(
         painter = painterResource(R.drawable.ic_filter),
         contentDescription = label,
-        tint = if (isActive) AuthColors.Accent else AuthColors.TextPrimary,
+        tint =
+            if (isActive) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(26.dp),
     )
     if (isActive) {
@@ -405,14 +433,14 @@ internal fun FilterButton(activeCount: Int, onClick: () -> Unit) {
               Modifier.align(Alignment.TopEnd)
                   .padding(8.dp)
                   .size(20.dp)
-                  .background(AuthColors.Accent, CircleShape)
+                  .background(MaterialTheme.colorScheme.primary, CircleShape)
                   .testTag(BrowseScreenTags.FILTER_BADGE),
           contentAlignment = Alignment.Center,
       ) {
         Text(
             text = activeCount.toString(),
-            color = AuthColors.CardBackground,
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.surface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
             fontWeight = FontWeight.Bold,
             modifier = Modifier.clearAndSetSemantics {},
         )
@@ -468,7 +496,8 @@ internal fun ActiveFilters(
           modifier = Modifier.testTag(BrowseScreenTags.TYPE_PILL),
       )
     }
-    filters.category?.let { category ->
+    val category = filters.category
+    if (category != null) {
       FilterPill(
           text = chipLabel(category),
           onRemove = { onRemoveCategory(category) },
@@ -500,8 +529,8 @@ private fun FilterPill(text: String, onRemove: () -> Unit, modifier: Modifier = 
       modifier =
           modifier
               .clip(shape)
-              .background(AuthColors.SelectedBackground)
-              .border(1.dp, AuthColors.Accent, shape)
+              .background(MaterialTheme.colorScheme.secondaryContainer)
+              .border(1.dp, MaterialTheme.colorScheme.primary, shape)
               .clickable(
                   role = Role.Button,
                   onClickLabel = stringResource(R.string.browse_remove_filter),
@@ -510,13 +539,18 @@ private fun FilterPill(text: String, onRemove: () -> Unit, modifier: Modifier = 
               .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(text = text, color = AuthColors.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.primary,
+        style = LocalTextStyle.current.merge(appIntro),
+        fontWeight = FontWeight.SemiBold,
+    )
     Spacer(modifier = Modifier.width(6.dp))
     // Decorative: the click label says the pill removes its filter.
     Icon(
         painter = painterResource(R.drawable.ic_close),
         contentDescription = null,
-        tint = AuthColors.Accent,
+        tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(16.dp),
     )
   }
@@ -535,8 +569,8 @@ internal fun NoMatch(onClearFilters: () -> Unit) {
   ) {
     Text(
         text = stringResource(R.string.browse_no_match),
-        color = AuthColors.TextSecondary,
-        fontSize = 16.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
     )
     AuthSecondaryButton(
         text = stringResource(R.string.browse_clear_filters),
@@ -569,7 +603,7 @@ internal fun BrowseFilterSheet(
   ModalBottomSheet(
       onDismissRequest = onDismiss,
       sheetState = sheetState,
-      containerColor = AuthColors.CardBackground,
+      containerColor = MaterialTheme.colorScheme.surface,
       // Kept small: the title row sits at the top, and a swipe down or a tap outside still closes
       // it.
       dragHandle = null,
@@ -622,8 +656,8 @@ internal fun BrowseFilterSheetContent(
     Row(modifier = sides, verticalAlignment = Alignment.CenterVertically) {
       Text(
           text = stringResource(R.string.browse_filters_title),
-          color = AuthColors.TextPrimary,
-          fontSize = 20.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(appPanelTitle),
           fontWeight = FontWeight.Bold,
           modifier = Modifier.weight(1f),
       )
@@ -633,7 +667,7 @@ internal fun BrowseFilterSheetContent(
       ) {
         Text(
             text = stringResource(R.string.browse_filters_clear),
-            color = AuthColors.Accent,
+            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold,
         )
       }
@@ -644,7 +678,10 @@ internal fun BrowseFilterSheetContent(
           onTypeSelected = {
             type = it
             // A category of the other type is no longer offered, so it can't stay chosen.
-            category = category?.takeIf { chosen -> it == null || chosen.type == it }
+            val selectedCategory = category
+            if (selectedCategory != null && it != null && selectedCategory.type != it) {
+              category = null
+            }
           },
       )
     }
@@ -673,15 +710,15 @@ internal fun BrowseFilterSheetContent(
     }
     Text(
         text = stringResource(R.string.browse_max_price_hint),
-        color = AuthColors.TextSecondary,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier = sides,
     )
     if (!isValid) {
       Text(
           text = stringResource(R.string.browse_max_price_error),
-          color = AuthColors.Danger,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.error,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           modifier = sides.testTag(BrowseScreenTags.MAX_PRICE_ERROR),
       )
     }
@@ -789,8 +826,10 @@ private fun BrowseChip(
   val shape = RoundedCornerShape(24.dp)
   Text(
       text = text,
-      color = if (isSelected) AuthColors.Accent else AuthColors.TextSecondary,
-      fontSize = 16.sp,
+      color =
+          if (isSelected) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
       fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
       maxLines = 1,
       softWrap = false,
@@ -798,9 +837,15 @@ private fun BrowseChip(
           modifier
               .clip(shape)
               .background(
-                  if (isSelected) AuthColors.SelectedBackground else AuthColors.CardBackground
+                  if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                  else MaterialTheme.colorScheme.surface
               )
-              .border(1.dp, if (isSelected) AuthColors.Accent else AuthColors.Outline, shape)
+              .border(
+                  1.dp,
+                  if (isSelected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outline,
+                  shape,
+              )
               .selectable(selected = isSelected, role = role, onClick = onClick)
               .padding(horizontal = 18.dp, vertical = 11.dp),
   )
@@ -833,8 +878,8 @@ internal fun ListingCard(
           Modifier.fillMaxWidth()
               .height(118.dp)
               .then(clickModifier)
-              .background(AuthColors.CardBackground, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(14.dp)
               .testTag(BrowseScreenTags.LISTING_CARD),
       verticalAlignment = Alignment.CenterVertically,
@@ -842,7 +887,9 @@ internal fun ListingCard(
     val decoded = rememberPhoto(photo)
     Box(
         modifier =
-            Modifier.size(90.dp).clip(RoundedCornerShape(18.dp)).background(AuthColors.Background),
+            Modifier.size(90.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.Center,
     ) {
       if (decoded != null) {
@@ -857,7 +904,7 @@ internal fun ListingCard(
         androidx.compose.material3.Icon(
             painter = painterResource(R.drawable.ic_item),
             contentDescription = null,
-            tint = AuthColors.TextPrimary,
+            tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(36.dp),
         )
       }
@@ -866,8 +913,8 @@ internal fun ListingCard(
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Text(
           text = listing.title,
-          color = AuthColors.TextPrimary,
-          fontSize = 18.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(appCardTitle),
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -876,22 +923,22 @@ internal fun ListingCard(
           text =
               listOfNotNull(stringResource(listing.category.displayNameRes), listing.distance)
                   .joinToString(" · "),
-          color = AuthColors.TextSecondary,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(appIntro),
           maxLines = 1,
       )
       Row {
         Text(
             text = formatChf(listing.price),
-            color = AuthColors.Accent,
-            fontSize = 17.sp,
+            color = MaterialTheme.colorScheme.primary,
+            style = LocalTextStyle.current.merge(appPrice),
             fontWeight = FontWeight.Bold,
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = priceUnit(listing.category.type),
-            color = AuthColors.TextSecondary,
-            fontSize = 17.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(appPrice),
         )
       }
     }
@@ -901,28 +948,30 @@ internal fun ListingCard(
 @Preview(showBackground = true, widthDp = 412, heightDp = 844)
 @Composable
 internal fun BrowseScreenPreview() {
-  BrowseContent(
-      uiState =
-          BrowseUiState(
-              listings =
-                  listOf(
-                      BrowseListing(
-                          id = "drill",
-                          title = "Bosch drill set",
-                          category = ListingCategory.ITEM_TOOLS,
-                          price = 8.0,
-                      ),
-                      BrowseListing(
-                          id = "projector",
-                          title = "Mini projector",
-                          category = ListingCategory.ITEM_ELECTRONICS,
-                          price = 12.0,
-                      ),
-                  ),
-          ),
-      onQueryChange = {},
-      onTypeSelected = {},
-      onCategorySelected = {},
-      onRetry = {},
-  )
+  PolyBazaarTheme {
+    BrowseContent(
+        uiState =
+            BrowseUiState(
+                listings =
+                    listOf(
+                        BrowseListing(
+                            id = "drill",
+                            title = "Bosch drill set",
+                            category = ListingCategory.ITEM_TOOLS,
+                            price = 8.0,
+                        ),
+                        BrowseListing(
+                            id = "projector",
+                            title = "Mini projector",
+                            category = ListingCategory.ITEM_ELECTRONICS,
+                            price = 12.0,
+                        ),
+                    ),
+            ),
+        onQueryChange = {},
+        onTypeSelected = {},
+        onCategorySelected = {},
+        onRetry = {},
+    )
+  }
 }
