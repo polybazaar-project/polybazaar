@@ -139,6 +139,7 @@ import com.android.polybazaar.profile.ui.waitForAvatar
 import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import java.net.UnknownHostException
 import java.time.Instant
@@ -240,6 +241,7 @@ class AppNavHostTest {
             connectivityRepository = connectivity,
             photoOutbox = photoOutbox,
             pendingListingQueue = pendingQueue,
+            toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
         )
@@ -292,6 +294,7 @@ class AppNavHostTest {
             connectivityRepository = FakeConnectivityRepository(),
             photoOutbox = FakePhotoOutbox(),
             pendingListingQueue = FakePendingListingQueue(),
+            toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
         )
@@ -1022,6 +1025,7 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -2213,6 +2217,7 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -2297,6 +2302,7 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
