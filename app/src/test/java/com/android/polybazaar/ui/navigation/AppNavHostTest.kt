@@ -1403,7 +1403,7 @@ class AppNavHostTest {
    */
   private fun assertOnConversation(title: String, listingId: String, renterUid: String) {
     composeTestRule.onNodeWithTag(ConversationScreenTags.SCREEN).assertIsDisplayed()
-    // Merged into the button that opens the other user's profile.
+    // Merged into the card that opens the listing.
     composeTestRule
         .onNodeWithTag(ConversationScreenTags.LISTING_TITLE, useUnmergedTree = true)
         .assertTextEquals(title)
