@@ -791,6 +791,7 @@ fun AppNavHost(
                               uid,
                               toolboxSyncLog,
                               pendingListingQueue.changes,
+                              pendingListingQueue.pending,
                           )
                         }
                       },

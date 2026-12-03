@@ -362,6 +362,7 @@
     <string name="toolbox_last_updated_today">Last updated today at %1$s</string>
     <string name="toolbox_last_updated">Last updated %1$s at %2$s</string>
     <string name="toolbox_never_synced">Connect to the internet once to see your Toolbox offline.</string>
+    <string name="toolbox_waiting_to_sync">Waiting to sync</string>
 
     <!-- Forgot password screen -->
     <string name="forgot_password_title">Forgot password</string>
