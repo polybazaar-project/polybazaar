@@ -37,6 +37,7 @@ import com.android.polybazaar.notification.model.FirebasePushDeviceRepository
 import com.android.polybazaar.notification.model.SharedPreferencesNotificationPermissionStore
 import com.android.polybazaar.photo.JpegPhotoCompressor
 import com.android.polybazaar.profile.model.FirebaseProfileRepository
+import com.android.polybazaar.review.model.FirebaseReviewRepository
 import com.android.polybazaar.ui.navigation.AppNavHost
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.google.android.gms.location.LocationServices
@@ -96,6 +97,7 @@ class MainActivity : ComponentActivity() {
                         journal = (application as PolyBazaarApplication).confirmationJournal
                     )
                   },
+              reviewRepository = remember { FirebaseReviewRepository() },
               locationRepository =
                   remember {
                     FusedLocationRepository(

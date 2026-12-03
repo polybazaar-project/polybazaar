@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.ui.theme
 
 import androidx.compose.material3.Typography
@@ -23,31 +24,46 @@ val SpaceGrotesk =
         )
     )
 
-// Set of Material typography styles to start with
+private val BodyStyle =
+    TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.5.sp,
+    )
+
 val Typography =
     Typography(
-        bodyLarge =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Normal,
-                fontSize = 16.sp,
-                lineHeight = 24.sp,
-                letterSpacing = 0.5.sp,
-            )
-        /* Other default text styles to override
-        titleLarge = TextStyle(
-            fontFamily = FontFamily.Default,
-            fontWeight = FontWeight.Normal,
-            fontSize = 22.sp,
-            lineHeight = 28.sp,
-            letterSpacing = 0.sp
-        ),
-        labelSmall = TextStyle(
-            fontFamily = FontFamily.Default,
-            fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            letterSpacing = 0.5.sp
-        )
-        */
+        bodyLarge = BodyStyle,
+        titleLarge = BodyStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+        labelSmall = BodyStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
     )
+
+// Partial styles retain the surrounding Text or field's existing weight, spacing and line height.
+internal val Typography.appFine: TextStyle
+  get() = TextStyle(fontSize = labelSmall.fontSize)
+
+internal val Typography.appCaption: TextStyle
+  get() = TextStyle(fontSize = bodySmall.fontSize)
+
+internal val Typography.appBody: TextStyle
+  get() = TextStyle(fontSize = bodyMedium.fontSize)
+
+internal val appIntro = TextStyle(fontSize = 15.sp)
+
+internal val Typography.appRegular: TextStyle
+  get() = TextStyle(fontSize = bodyLarge.fontSize)
+
+internal val appPrice = TextStyle(fontSize = 17.sp)
+
+internal val appCardTitle = TextStyle(fontSize = 18.sp)
+
+internal val appPanelTitle = TextStyle(fontSize = 20.sp)
+
+internal val Typography.appHeading: TextStyle
+  get() = TextStyle(fontSize = titleLarge.fontSize)
+
+internal val appSearchGlyph = TextStyle(fontSize = 30.sp)
+
+internal val appWordmark = TextStyle(fontSize = 32.sp)

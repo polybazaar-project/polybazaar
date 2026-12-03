@@ -29,7 +29,10 @@ import com.android.polybazaar.auth.ui.CreateAccountScreenTags
 import com.android.polybazaar.auth.ui.SignInScreenTags
 import com.android.polybazaar.auth.ui.VerifyEmailScreenTags
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.FakeBookingRepository
+import com.android.polybazaar.booking.ui.BookingListScreenTags
 import com.android.polybazaar.browse.ui.BrowseScreenTags
 import com.android.polybazaar.chat.model.FakeChatRepository
 import com.android.polybazaar.chat.model.FakePhotoOutbox
@@ -45,8 +48,11 @@ import com.android.polybazaar.map.model.FakePlaceNameRepository
 import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.ProfileScreenTags
+import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.testing.InMemoryBackend
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
@@ -77,6 +83,8 @@ class EndToEndFlowTest {
       )
   private val editPhotoStorage =
       FilePhotoStorage(ApplicationProvider.getApplicationContext(), FilePhotoStorage.EDIT_FORM)
+  private val bookingRepository = FakeBookingRepository()
+  private val reviewRepository = FakeReviewRepository()
   private lateinit var authViewModel: AuthViewModel
   private lateinit var navController: NavHostController
 
@@ -92,7 +100,8 @@ class EndToEndFlowTest {
           photoStorage = photoStorage,
           editPhotoStorage = editPhotoStorage,
           chatRepository = FakeChatRepository(),
-          bookingRepository = FakeBookingRepository(),
+          bookingRepository = bookingRepository,
+          reviewRepository = reviewRepository,
           locationRepository = FakeLocationRepository(),
           placeNameRepository = FakePlaceNameRepository(),
           listingsMap = { _, _ -> },
@@ -365,6 +374,67 @@ class EndToEndFlowTest {
     assertBrowseShows(DRILL)
     chooseCategory(ListingCategory.ITEM_TOOLS)
     assertBrowseShows(DRILL, TEXTBOOK)
+  }
+
+  @Test
+  fun renterWithACompletedBooking_ratesTheLender_andMyBookingsSaysReviewSent() {
+    val ada = backend.register(email = "ada@epfl.ch", password = "secret123", username = "ada")
+    val grace =
+        backend.register(email = "grace@epfl.ch", password = "secret456", username = "grace")
+    listingRepository.allListings =
+        listOf(
+            ItemListing(
+                category = ListingCategory.ITEM_TOOLS,
+                price = 8.0,
+                title = DRILL,
+                description = "Comes with bits",
+                listingId = "drill",
+                ownerUid = grace.uid,
+            )
+        )
+    val booking =
+        Booking(
+            listingId = "drill",
+            renterUid = ada.uid,
+            lenderUid = grace.uid,
+            days = setOf(LocalDate.of(2026, 11, 20)),
+            status = BookingStatus.CONFIRMED,
+            id = "booking-drill",
+            handoverNotified = true,
+            renterHandoverConfirmed = true,
+            returnNotified = true,
+            lenderReturnConfirmed = true,
+        )
+    bookingRepository.renterBookings = listOf(booking)
+    backend.setSignedIn(ada.uid)
+    launchApp()
+    openProfileFromBrowse()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_LENDER)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.star(5)).performClick()
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.COMMENT_FIELD)
+        .performTextInput("Great drill, thanks!")
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SEND_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SENT_CARD).assertExists()
+    assertEquals(
+        listOf(FakeReviewRepository.Submitted(booking, 5, "Great drill, thanks!")),
+        reviewRepository.submitted,
+    )
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.REVIEW_SENT).assertExists()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_LENDER).assertDoesNotExist()
   }
 
   private companion object {
