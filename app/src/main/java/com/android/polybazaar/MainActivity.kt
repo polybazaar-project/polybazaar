@@ -34,6 +34,7 @@ import com.android.polybazaar.listing.model.PendingListingQueue
 import com.android.polybazaar.map.model.FusedLocationRepository
 import com.android.polybazaar.map.model.GoogleGeocodingRepository
 import com.android.polybazaar.notification.model.FirebasePushDeviceRepository
+import com.android.polybazaar.notification.model.SharedPreferencesNotificationPermissionStore
 import com.android.polybazaar.photo.JpegPhotoCompressor
 import com.android.polybazaar.profile.model.FirebaseProfileRepository
 import com.android.polybazaar.review.model.FirebaseReviewRepository
@@ -108,6 +109,8 @@ class MainActivity : ComponentActivity() {
               connectivityRepository = connectivityRepository(),
               photoOutbox = photoOutbox(),
               pendingListingQueue = pendingListingQueue(),
+              notificationPermissionStore =
+                  remember { SharedPreferencesNotificationPermissionStore(applicationContext) },
           )
         }
       }
