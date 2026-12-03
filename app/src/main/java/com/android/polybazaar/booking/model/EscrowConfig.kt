@@ -8,15 +8,15 @@ package com.android.polybazaar.booking.model
  */
 object EscrowConfig {
   /**
-   * The deployed `RentalEscrow` address, or null until it is deployed and the app can pay into it
-   * (the Pay card of #559 sets it). It is public onchain, so it can live in the code.
+   * The deployed `RentalEscrow` on Arc testnet, as recorded in `contracts/README.md`. It is public
+   * onchain, so it can live in the code. A redeploy changes it there and here.
    */
-  val ESCROW_ADDRESS: String? = null
+  const val ESCROW_ADDRESS = "0xE0F6baF5C0Bf2C561C3fab5566f1E7169FdaE38F"
 
   /**
-   * Whether renters may choose USDC. Not before the escrow exists: a USDC booking that can't be
-   * paid could never be handed over, since the rules wait for the payment.
+   * Whether renters may choose USDC. Not until they can pay into the escrow from the app (#559): a
+   * USDC booking that can't be paid could never be handed over, since the rules wait for the
+   * payment. How the app reaches the user's wallet is still to be decided by the team.
    */
-  val isUsdcOffered: Boolean
-    get() = ESCROW_ADDRESS != null
+  const val IS_USDC_OFFERED = false
 }
