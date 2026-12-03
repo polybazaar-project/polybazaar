@@ -784,17 +784,21 @@ class ReceivedRequestsScreenTest {
   }
 
   @Test
-  fun aCompletedPastBooking_staysWhileTheReviewedBookingsAreUnknown() {
-    setContent(
-        ReceivedRequestsUiState(hasLoaded = true),
-        bookings = BookingUiState(bookings = listOf(returnedCy), reviewedBookingIds = null),
-        today = afterCy,
-    )
+  fun aCompletedPastBooking_isHiddenWhileTheReviewedBookingsAreUnknown_thenShowsIfNotReviewed() {
+    var reviewed by mutableStateOf<Set<String>?>(null)
+    composeTestRule.setContent {
+      ReceivedRequestsContent(
+          uiState = ReceivedRequestsUiState(hasLoaded = true),
+          bookings = BookingUiState(bookings = listOf(returnedCy), reviewedBookingIds = reviewed),
+          actions = ReceivedRequestsActions(),
+          today = afterCy,
+      )
+    }
+    // Not known yet (or the reviews query failed): hidden, as before reviews existed.
+    node(ReceivedRequestsScreenTags.accepted("cy")).assertDoesNotExist()
 
-    node(ReceivedRequestsScreenTags.accepted("cy")).assertIsDisplayed()
-    // Not known to be unreviewed: nothing to rate yet.
-    node(BookingListScreenTags.RATE_RENTER).assertDoesNotExist()
-    node(BookingListScreenTags.REVIEW_SENT).assertDoesNotExist()
+    composeTestRule.runOnIdle { reviewed = emptySet() }
+    rateRenter("cy").assertIsDisplayed()
   }
 
   @Test

@@ -170,9 +170,10 @@ private val PageMargin = 18.dp
 
 /**
  * The accepted bookings among [BookingUiState.bookings], earliest first: all the confirmed ones
- * except those whose return is completed, whose days are all before [today] and that the lender
- * already reviewed. Until then such a booking stays, so that the lender can still rate the renter;
- * while the reviewed ones are unknown, it stays too. A booking with a failed confirmation stays,
+ * except those whose return is completed and whose days are all before [today]. Such a past booking
+ * stays only while the lender is known not to have reviewed it, so that they can still rate the
+ * renter; it leaves once reviewed, and stays hidden while the reviewed ones are unknown (as before
+ * reviews existed, so nothing shows and then vanishes). A booking with a failed confirmation stays,
  * also once cancelled, until the lender dismisses the failure.
  */
 private fun BookingUiState.acceptedBookings(today: LocalDate): List<Booking> = bookings.filter {
@@ -180,7 +181,7 @@ private fun BookingUiState.acceptedBookings(today: LocalDate): List<Booking> = b
       it.status == BookingStatus.CONFIRMED &&
           !(it.confirmationStage == ConfirmationStage.COMPLETED &&
               it.isFinished(today) &&
-              reviewedBookingIds?.contains(it.id) == true)
+              reviewedBookingIds?.contains(it.id) != false)
 }
 
 /**
