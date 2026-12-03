@@ -568,6 +568,35 @@ class EditProfileViewModelTest {
   }
 
   @Test
+  fun offlineSaveWithoutChanges_keepsNothing() = runTest {
+    loadProfile()
+    connectivity.isOnline.value = false
+
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.isSaved)
+    assertFalse(viewModel.uiState.value.isSaving)
+    assertEquals(profile, viewModel.uiState.value.profile)
+    assertTrue(pendingEdits.edits.value.isEmpty())
+    assertTrue(repository.operations.isEmpty())
+  }
+
+  @Test
+  fun offlineSaveBackToTheSavedProfile_replacesTheQueuedEdit() = runTest {
+    pendingEdits.edits.value = listOf(PendingProfileEdit(uid, "Queued bio"))
+    restartViewModel()
+    loadProfile()
+    connectivity.isOnline.value = false
+    viewModel.updateBio(profile.bio)
+
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(PendingProfileEdit(uid, profile.bio)), pendingEdits.edits.value)
+  }
+
+  @Test
   fun offlineSaveFailure_showsTheErrorAndIsNotSaved() = runTest {
     loadProfile()
     connectivity.isOnline.value = false

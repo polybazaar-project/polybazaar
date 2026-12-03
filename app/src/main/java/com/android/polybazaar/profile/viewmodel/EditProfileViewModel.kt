@@ -124,6 +124,14 @@ class EditProfileViewModel(
 
   /** Keeps the edit on the device, to send once back online (#538). */
   private fun keepOffline(state: EditProfileUiState) {
+    // Nothing to send: keeping it would only show the profile waiting to sync. An edit already
+    // kept is still replaced, so it is not sent later.
+    val isUnchanged =
+        state.bio == state.profile?.bio && state.selectedPhotoUri == null && !state.isPhotoRemoved
+    if (isUnchanged && pendingEdits.edits.value.none { it.uid == uid }) {
+      _uiState.update { it.withSavedProfile(state, photoPath = null) }
+      return
+    }
     viewModelScope.launch {
       try {
         pendingEdits.enqueue(
