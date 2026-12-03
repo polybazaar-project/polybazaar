@@ -1,4 +1,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Sonnet 5.5)
+// Co-authored-by: Copilot (Auto)
+// Co-authored-by: Copilot (GPT-6 Luna)
 package com.android.polybazaar.auth.ui
 
 import androidx.annotation.DrawableRes
@@ -22,6 +24,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,28 +37,33 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appHeading
 
 /** Colors shared by the "Sign in" and "Create account" Figma frames. */
 internal object AuthColors {
-  val Background = Color(0xFFFFF7F2)
-  val CardBackground = Color(0xFFFFFDF9)
-  val Outline = Color(0xFFF1E1D5)
-  val Accent = Color(0xFFC86A3B)
-  val AccentContainer = Color(0xFFF7E6D8)
+  val Background = com.android.polybazaar.ui.theme.Background
+  val CardBackground = com.android.polybazaar.ui.theme.CardBackground
+  val Outline = com.android.polybazaar.ui.theme.Outline
+  val Accent = com.android.polybazaar.ui.theme.Accent
+  val AccentContainer = com.android.polybazaar.ui.theme.AccentContainer
   /** The fill of a selected pill, such as a Browse category or a Toolbox filter. */
-  val SelectedBackground = Color(0xFFFFE9DC)
-  val TextPrimary = Color(0xFF20231F)
-  val TextSecondary = Color(0xFF70756D)
-  val Danger = Color(0xFFA63D2B)
+  val SelectedBackground = com.android.polybazaar.ui.theme.SelectedBackground
+  val TextPrimary = com.android.polybazaar.ui.theme.TextPrimary
+  /** The "Bazaar" half of the PolyBazaar wordmark. */
+  val Wordmark = com.android.polybazaar.ui.theme.Wordmark
+  val TextSecondary = com.android.polybazaar.ui.theme.TextSecondary
+  val Danger = com.android.polybazaar.ui.theme.Danger
 }
 
 /** The rounded, outlined card holding an auth form. */
@@ -64,8 +73,8 @@ internal fun AuthCard(content: @Composable ColumnScope.() -> Unit) {
       modifier =
           Modifier.fillMaxWidth()
               .padding(horizontal = 18.dp, vertical = 10.dp)
-              .background(AuthColors.CardBackground, RoundedCornerShape(20.dp))
-              .border(1.dp, AuthColors.Outline, RoundedCornerShape(20.dp))
+              .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+              .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
               .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
       content = content,
@@ -91,13 +100,17 @@ internal fun AuthPrimaryButton(
       shape = RoundedCornerShape(20.dp),
       colors =
           ButtonDefaults.buttonColors(
-              containerColor = AuthColors.Accent,
+              containerColor = MaterialTheme.colorScheme.primary,
               contentColor = Color.White,
-              disabledContainerColor = AuthColors.Accent.copy(alpha = 0.5f),
+              disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
               disabledContentColor = Color.White,
           ),
   ) {
-    Text(text = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        text = text,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+        fontWeight = FontWeight.SemiBold,
+    )
     // Decorative: the text already says what the button does, so TalkBack skips the icon. Tinted
     // with the button's content colour (white), so it works on any background.
     trailingIcon?.let {
@@ -127,7 +140,12 @@ internal fun AuthLinkButton(
       modifier = Modifier.testTag(tag).alpha(if (enabled) 1f else DISABLED_ALPHA),
       contentPadding = PaddingValues(horizontal = 4.dp),
   ) {
-    Text(text = text, color = AuthColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.primary,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+        fontWeight = FontWeight.SemiBold,
+    )
   }
 }
 
@@ -144,10 +162,16 @@ internal fun AuthSecondaryButton(
       enabled = enabled,
       modifier = modifier.alpha(if (enabled) 1f else DISABLED_ALPHA),
       shape = RoundedCornerShape(20.dp),
-      border = BorderStroke(1.dp, AuthColors.Outline),
-      colors = ButtonDefaults.outlinedButtonColors(containerColor = AuthColors.CardBackground),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+      colors =
+          ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface),
   ) {
-    Text(text = text, color = AuthColors.Danger, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+        fontWeight = FontWeight.SemiBold,
+    )
   }
 }
 
@@ -168,8 +192,8 @@ internal fun AuthRoundIconButton(
               // The icon keeps its own colours (Color.Unspecified), so it is faded here instead.
               .alpha(if (enabled) 1f else DISABLED_ALPHA)
               .size(38.dp)
-              .background(AuthColors.Background, CircleShape)
-              .border(1.dp, AuthColors.Outline, CircleShape),
+              .background(MaterialTheme.colorScheme.background, CircleShape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
   ) {
     Icon(
         painter = painterResource(iconRes),
@@ -189,7 +213,7 @@ internal fun AuthBackButton(
 ) {
   AuthRoundIconButton(
       iconRes = R.drawable.ic_back_arrow,
-      contentDescription = "Back",
+      contentDescription = stringResource(R.string.auth_back),
       onClick = onClick,
       modifier = modifier,
       enabled = enabled,
@@ -201,18 +225,21 @@ private const val DISABLED_ALPHA = 0.45f
 
 /** A screen title with its eyebrow ("ACCOUNT" by default) above it. */
 @Composable
-internal fun AuthTitleGroup(title: String, eyebrow: String = "ACCOUNT") {
+internal fun AuthTitleGroup(
+    title: String,
+    eyebrow: String = stringResource(R.string.auth_account_eyebrow),
+) {
   Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
     Text(
         text = eyebrow,
-        color = AuthColors.Accent,
-        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.primary,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
         fontWeight = FontWeight.SemiBold,
     )
     Text(
         text = title,
-        color = AuthColors.TextPrimary,
-        fontSize = 22.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appHeading),
         fontWeight = FontWeight.Bold,
     )
   }
@@ -239,32 +266,32 @@ internal fun LabeledField(
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text(
           text = label.uppercase(),
-          color = AuthColors.Accent,
-          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.primary,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
           fontWeight = FontWeight.SemiBold,
           modifier = Modifier.weight(1f),
       )
       counter?.let {
         Text(
             text = it,
-            color = AuthColors.TextSecondary,
-            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
             modifier = if (counterTag != null) Modifier.testTag(counterTag) else Modifier,
         )
       }
     }
     // Multi-line fields (e.g. a bio) use regular body text, as in the Figma frames.
     val textStyle =
-        if (minLines > 1) TextStyle(fontSize = 14.sp, lineHeight = 1.35.em)
-        else TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        if (minLines > 1) MaterialTheme.typography.appBody.copy(lineHeight = 1.35.em)
+        else MaterialTheme.typography.appBody.copy(fontWeight = FontWeight.SemiBold)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         readOnly = readOnly,
         singleLine = minLines == 1,
         minLines = minLines,
-        textStyle = textStyle.copy(color = AuthColors.TextPrimary),
-        cursorBrush = SolidColor(AuthColors.Accent),
+        textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         visualTransformation = visualTransformation,
         modifier = Modifier.fillMaxWidth().testTag(tag),
@@ -272,12 +299,15 @@ internal fun LabeledField(
           Box(
               modifier =
                   Modifier.fillMaxWidth()
-                      .background(AuthColors.Background, RoundedCornerShape(14.dp))
-                      .border(1.dp, AuthColors.Outline, RoundedCornerShape(14.dp))
+                      .background(MaterialTheme.colorScheme.background, RoundedCornerShape(14.dp))
+                      .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                       .padding(horizontal = 14.dp, vertical = 12.dp)
           ) {
             if (value.isEmpty()) {
-              Text(text = placeholder, style = textStyle.copy(color = AuthColors.TextSecondary))
+              Text(
+                  text = placeholder,
+                  style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+              )
             }
             innerTextField()
           }
@@ -301,9 +331,9 @@ internal fun CommunityReassurance(modifier: Modifier = Modifier) {
         modifier = Modifier.size(20.dp),
     )
     Text(
-        text = "Good tools. Great neighbours.",
-        color = AuthColors.TextSecondary,
-        fontSize = 12.sp,
+        text = stringResource(R.string.auth_reassurance),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         lineHeight = 1.4.em,
         textAlign = TextAlign.Center,
     )

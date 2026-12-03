@@ -1,20 +1,34 @@
 // Portions of this code were generated with the help of Claude Code.
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.auth.ui
 
+import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,6 +42,7 @@ import org.junit.runner.RunWith
 class SignInContentEdgeCasesTest {
 
   @get:Rule val composeTestRule = createComposeRule()
+  private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
   private var submitted: Pair<String, String>? = null
   private var createAccountCount = 0
@@ -59,20 +74,22 @@ class SignInContentEdgeCasesTest {
     setContent()
 
     listOf(
-            "ACCOUNT",
-            "Sign-in details",
-            "EMAIL",
-            "PASSWORD",
-            "Enter your email",
-            "Enter your password",
-            "Forgot password?",
-            "New here?",
-            "Create account",
-            "Good tools. Great neighbours.",
+            context.getString(R.string.auth_account_eyebrow),
+            context.getString(R.string.auth_sign_in_details),
+            context.getString(R.string.common_email_label).uppercase(),
+            context.getString(R.string.auth_password).uppercase(),
+            context.getString(R.string.common_email_placeholder),
+            context.getString(R.string.auth_password_placeholder),
+            context.getString(R.string.auth_forgot_password),
+            context.getString(R.string.auth_new_here),
+            context.getString(R.string.auth_create_account),
+            context.getString(R.string.auth_reassurance),
         )
         .forEach { composeTestRule.onNodeWithText(it, useUnmergedTree = true).assertExists() }
     // "Sign in" is both the header title and the submit button label.
-    composeTestRule.onAllNodesWithText("Sign in", useUnmergedTree = true).assertCountEquals(2)
+    composeTestRule
+        .onAllNodesWithText(context.getString(R.string.auth_sign_in), useUnmergedTree = true)
+        .assertCountEquals(2)
   }
 
   @Test
@@ -81,8 +98,12 @@ class SignInContentEdgeCasesTest {
 
     type(SignInScreenTags.EMAIL_FIELD, "ada@epfl.ch")
 
-    composeTestRule.onNodeWithText("Enter your email").assertDoesNotExist()
-    composeTestRule.onNodeWithText("Enter your password").assertExists()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.common_email_placeholder))
+        .assertDoesNotExist()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.auth_password_placeholder))
+        .assertExists()
   }
 
   @Test
@@ -192,5 +213,115 @@ class SignInContentEdgeCasesTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.SIGN_IN_BUTTON).performClick()
 
     assertEquals(listOf("ada@epfl.ch" to "wrong", "ada@epfl.ch" to "wrong!"), submissions)
+  }
+
+  @Test
+  fun communityReassurance_staysBelowCardOnSmallScreen() {
+    composeTestRule.setContent {
+      Box(Modifier.size(width = 360.dp, height = 480.dp)) {
+        SignInContent(
+            uiState = AuthUiState(),
+            onSignIn = { _, _ -> },
+            onCreateAccount = {},
+            onForgotPassword = {},
+        )
+      }
+    }
+
+    // The "Create account" link is the card's last row.
+    val cardBottom =
+        composeTestRule
+            .onNodeWithTag(SignInScreenTags.CREATE_ACCOUNT_LINK)
+            .getUnclippedBoundsInRoot()
+            .bottom
+    val reassuranceTop =
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.auth_reassurance))
+            .getUnclippedBoundsInRoot()
+            .top
+
+    assertTrue(
+        "Reassurance (top=$reassuranceTop) overlaps the card (bottom=$cardBottom)",
+        reassuranceTop >= cardBottom,
+    )
+  }
+
+  @Test
+  fun communityReassurance_sitsAtBottomOnTallScreen() {
+    composeTestRule.setContent {
+      Box(Modifier.size(width = 412.dp, height = 924.dp)) {
+        SignInContent(
+            uiState = AuthUiState(),
+            onSignIn = { _, _ -> },
+            onCreateAccount = {},
+            onForgotPassword = {},
+        )
+      }
+    }
+
+    val screenBottom =
+        composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).getUnclippedBoundsInRoot().bottom
+    val cardBottom =
+        composeTestRule
+            .onNodeWithTag(SignInScreenTags.CREATE_ACCOUNT_LINK)
+            .getUnclippedBoundsInRoot()
+            .bottom
+    val reassurance =
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.auth_reassurance))
+            .getUnclippedBoundsInRoot()
+
+    // The tagline is the reassurance's last child, so its bottom is 105 dp above the screen's.
+    val gap = screenBottom - reassurance.bottom
+    assertTrue("Expected a 105 dp bottom gap, was $gap", gap in 104.dp..106.dp)
+    // The spacer pushes it well below the card instead of right under it.
+    assertTrue(
+        "Reassurance (top=${reassurance.top}) is not well below the card (bottom=$cardBottom)",
+        reassurance.top - cardBottom > 16.dp,
+    )
+  }
+
+  @Test
+  fun keyboardOpen_leavesReassuranceInPlaceAndReachableByScrolling() {
+    lateinit var composeView: View
+    composeTestRule.setContent {
+      composeView = LocalView.current
+      Box(Modifier.size(width = 412.dp, height = 924.dp)) {
+        SignInContent(
+            uiState = AuthUiState(),
+            onSignIn = { _, _ -> },
+            onCreateAccount = {},
+            onForgotPassword = {},
+        )
+      }
+    }
+    val tagline = composeTestRule.onNodeWithText(context.getString(R.string.auth_reassurance))
+    val before = tagline.getUnclippedBoundsInRoot()
+    val keyboard = 300.dp
+    val keyboardPx = with(composeTestRule.density) { keyboard.roundToPx() }
+
+    // Straight to the Compose view: the test activity's window fits system windows, so an inset
+    // sent to it would never reach Compose.
+    composeTestRule.runOnUiThread {
+      ViewCompat.dispatchApplyWindowInsets(
+          composeView,
+          WindowInsetsCompat.Builder()
+              .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboardPx))
+              .setVisible(WindowInsetsCompat.Type.ime(), true)
+              .build(),
+      )
+    }
+
+    // The keyboard covers the reassurance instead of pushing it up over the card.
+    assertEquals(before, tagline.getUnclippedBoundsInRoot())
+    // It can still be scrolled into the space above the keyboard.
+    tagline.performScrollTo()
+    val screenBottom =
+        composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).getUnclippedBoundsInRoot().bottom
+    val scrolled = tagline.getUnclippedBoundsInRoot()
+    assertTrue(
+        "Tagline (bottom=${scrolled.bottom}) is still under the keyboard",
+        scrolled.bottom <= screenBottom - keyboard,
+    )
   }
 }

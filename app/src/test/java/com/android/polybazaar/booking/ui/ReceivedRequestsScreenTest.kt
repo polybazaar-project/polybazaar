@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.booking.ui
 
 import android.content.Context
@@ -214,7 +215,9 @@ class ReceivedRequestsScreenTest {
 
     node(ReceivedRequestsScreenTags.acceptButton("ann")).performClick()
     node(ReceivedRequestsScreenTags.ACCEPT_DIALOG_TEXT)
-        .assertTextEquals("ann_m gets 20–21 Nov. No one else can request these days.")
+        .assertTextEquals(
+            context.getString(R.string.received_requests_confirm_text, "ann_m", "20–21 Nov")
+        )
     node(ReceivedRequestsScreenTags.ACCEPT_CANCEL).performClick()
 
     node(ReceivedRequestsScreenTags.ACCEPT_DIALOG).assertDoesNotExist()
@@ -268,7 +271,9 @@ class ReceivedRequestsScreenTest {
     setContent(loaded, ReceivedRequestsActions(onDecline = { declined += it }))
 
     node(ReceivedRequestsScreenTags.declineButton("bob")).performClick()
-    node(ReceivedRequestsScreenTags.DECLINE_KEEP).assertTextEquals("Keep request").performClick()
+    node(ReceivedRequestsScreenTags.DECLINE_KEEP)
+        .assertTextEquals(context.getString(R.string.received_requests_keep_request))
+        .performClick()
 
     node(ReceivedRequestsScreenTags.DECLINE_DIALOG).assertDoesNotExist()
     assertEquals(emptyList<Booking>(), declined)
@@ -388,15 +393,14 @@ class ReceivedRequestsScreenTest {
     card(cyCard, "Ready for handover").assertIsDisplayed()
     card(cyCard, "Step 1 of 5").assertIsDisplayed()
     node(BookingListScreenTags.CONFIRMATION_ACTION)
-        .assertTextEquals("Notify handover")
+        .assertTextEquals(context.getString(R.string.booking_notify_handover))
         .performClick()
     node(BookingListScreenTags.CANCEL_BUTTON).performClick()
 
     assertEquals(listOf("cy" to ConfirmationAction.NOTIFY_HANDOVER), confirmed)
     node(ReceivedRequestsScreenTags.CANCEL_DIALOG_TEXT)
         .assertTextEquals(
-            "cy will no longer have 28 Nov. These days stay off your listing: " +
-                "add them back in Edit listing to lend them again."
+            "cy will no longer have 28 Nov. These days will be offered on your listing again."
         )
     assertEquals(emptyList<String>(), cancelled)
     node(ReceivedRequestsScreenTags.CANCEL_CONFIRM).performClick()
@@ -418,8 +422,7 @@ class ReceivedRequestsScreenTest {
     // No name read: the dialog names a renter.
     node(ReceivedRequestsScreenTags.CANCEL_DIALOG_TEXT)
         .assertTextEquals(
-            "A renter will no longer have 28 Nov. These days stay off your listing: " +
-                "add them back in Edit listing to lend them again."
+            "A renter will no longer have 28 Nov. These days will be offered on your listing again."
         )
     node(ReceivedRequestsScreenTags.CANCEL_KEEP).performClick()
 

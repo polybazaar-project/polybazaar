@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
  *   each other.
  * @property today the day earlier days cannot be requested from, for the calendar to use as well.
  * @property isUsdcOffered whether the renter may pay in USDC through the escrow (#557): only once
- *   the app knows the deployed `RentalEscrow` ([EscrowConfig.isUsdcOffered]).
+ *   renters can pay into the escrow from the app ([EscrowConfig.IS_USDC_OFFERED]).
  * @property paymentMethod how the renter chose to pay; cash unless they pick USDC.
  * @property isLoading true while the listing is being loaded.
  * @property error why the listing could not be loaded, or null.
@@ -120,7 +120,7 @@ class BookingRequestViewModel(
     private val listingRepository: ListingRepository,
     authRepository: AuthRepository,
     private val today: LocalDate = LocalDate.now(),
-    isUsdcOffered: Boolean = EscrowConfig.isUsdcOffered,
+    isUsdcOffered: Boolean = EscrowConfig.IS_USDC_OFFERED,
 ) : ViewModel() {
 
   private val _uiState =
