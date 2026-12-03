@@ -662,7 +662,7 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
  */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun ReceivedRequestsContentPreview() {
+internal fun ReceivedRequestsContentPreview() {
   val first = LocalDate.of(2026, 11, 23)
   fun booking(
       id: String,

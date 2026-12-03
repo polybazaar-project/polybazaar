@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -786,5 +787,22 @@ class ReceivedRequestsScreenTest {
     composeTestRule.runOnIdle { reviews.reviewedBookingIds.value = setOf("cy") }
     composeTestRule.waitUntil { bookingsViewModel.uiState.value.reviewedBookingIds == setOf("cy") }
     node(ReceivedRequestsScreenTags.accepted("cy")).assertDoesNotExist()
+  }
+
+  // Preview
+
+  @Test
+  fun preview_offersRateRenterOnThePastBooking_andReviewSentOnTheReviewedOne() {
+    composeTestRule.setContent { ReceivedRequestsContentPreview() }
+
+    // Dave's booking is past and not reviewed yet; Erin's is reviewed.
+    rateRenter("b4").assertExists()
+    composeTestRule
+        .onNode(
+            hasTestTag(BookingListScreenTags.REVIEW_SENT) and
+                hasAnyAncestor(hasTestTag(ReceivedRequestsScreenTags.accepted("b5")))
+        )
+        .assertExists()
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.RATE_RENTER).assertCountEquals(1)
   }
 }
