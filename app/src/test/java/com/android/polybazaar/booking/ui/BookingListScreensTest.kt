@@ -68,6 +68,7 @@ class BookingListScreensTest {
       onConfirm: (String, ConfirmationAction) -> Unit = { _, _ -> },
       onDismissConfirmation: (String) -> Unit = {},
       onRateLender: (String) -> Unit = {},
+      onRateRenter: (String) -> Unit = {},
   ) {
     composeTestRule.setContent {
       Bookings(
@@ -79,6 +80,7 @@ class BookingListScreensTest {
           onConfirm,
           onDismissConfirmation,
           onRateLender,
+          onRateRenter,
       )
     }
   }
@@ -97,6 +99,7 @@ class BookingListScreensTest {
       onConfirm: (String, ConfirmationAction) -> Unit = { _, _ -> },
       onDismissConfirmation: (String) -> Unit = {},
       onRateLender: (String) -> Unit = {},
+      onRateRenter: (String) -> Unit = {},
   ) {
     if (asLender) {
       ReceivedRequestsContent(
@@ -109,6 +112,7 @@ class BookingListScreensTest {
                   onCancel = onCancel,
                   onConfirm = onConfirm,
                   onDismissConfirmation = onDismissConfirmation,
+                  onRateRenter = onRateRenter,
               ),
       )
     } else {
@@ -850,7 +854,7 @@ class BookingListScreensTest {
   }
 
   @Test
-  fun lenderCompletedBookings_offerNeitherRateLenderNorReviewSent() {
+  fun lenderCompletedBookings_neverOfferRateLender() {
     show(
         BookingUiState(
             bookings = listOf(completedBooking("a"), completedBooking("b")),
@@ -863,7 +867,7 @@ class BookingListScreensTest {
         .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
         .assertCountEquals(2)
     rateLenderButtons().assertCountEquals(0)
-    reviewSentRows().assertCountEquals(0)
+    reviewSentRows().assertCountEquals(1)
   }
 
   @Test
@@ -887,6 +891,210 @@ class BookingListScreensTest {
 
     composeTestRule.runOnIdle { loading = false }
     rateLenderButtons().assertCountEquals(1)
+  }
+
+  // "Rate renter" and "Review sent" on the lender's completed bookings (#548).
+
+  private fun rateRenterButtons() =
+      composeTestRule.onAllNodesWithTag(BookingListScreenTags.RATE_RENTER)
+
+  @Test
+  fun lenderCompletedBookingNotReviewed_rateRenterCallsOnRateRenterWithItsId() {
+    val rated = mutableListOf<String>()
+    show(notReviewed(completedBooking("a")), asLender = true, onRateRenter = { rated += it })
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_RENTER)
+        .assertTextEquals(context.getString(R.string.review_rate_renter))
+        .performClick()
+
+    assertEquals(listOf("a"), rated)
+    rateLenderButtons().assertCountEquals(0)
+    reviewSentRows().assertCountEquals(0)
+  }
+
+  @Test
+  fun rateRenter_isAtLeast48dpTallAndClickable() {
+    show(notReviewed(completedBooking("a")), asLender = true)
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_RENTER)
+        .assertHeightIsAtLeast(48.dp)
+        .assertHasClickAction()
+  }
+
+  @Test
+  fun lenderCompletedBookingReviewed_showsReviewSentWithoutRateRenter() {
+    show(
+        BookingUiState(bookings = listOf(completedBooking("a")), reviewedBookingIds = setOf("a")),
+        asLender = true,
+    )
+
+    // The same row as the renter's, read as one sentence.
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.REVIEW_SENT)
+        .assertTextEquals(
+            context.getString(R.string.review_sent_title),
+            context.getString(R.string.bookings_review_sent_help),
+        )
+    rateRenterButtons().assertCountEquals(0)
+  }
+
+  @Test
+  fun lenderReviewedIdsChanging_switchesBetweenRateRenterAndReviewSent() {
+    var reviewed by mutableStateOf(emptySet<String>())
+    composeTestRule.setContent {
+      Bookings(
+          BookingUiState(bookings = listOf(completedBooking("a")), reviewedBookingIds = reviewed),
+          asLender = true,
+      )
+    }
+    rateRenterButtons().assertCountEquals(1)
+
+    // Sent, or queued offline: Firestore's local snapshot already holds it.
+    composeTestRule.runOnIdle { reviewed = setOf("a") }
+    reviewSentRows().assertCountEquals(1)
+    rateRenterButtons().assertCountEquals(0)
+
+    // The server refused the review later: "Rate renter" comes back.
+    composeTestRule.runOnIdle { reviewed = emptySet() }
+    rateRenterButtons().assertCountEquals(1)
+    reviewSentRows().assertCountEquals(0)
+  }
+
+  @Test
+  fun lenderBookingCompletedWhileShown_offersRateRenter() {
+    val returning = completedBooking("a").copy(lenderReturnConfirmed = false)
+    var current by mutableStateOf(returning)
+    composeTestRule.setContent { Bookings(notReviewed(current), asLender = true) }
+    rateRenterButtons().assertCountEquals(0)
+
+    // The lender confirms the return: the live update completes the booking.
+    composeTestRule.runOnIdle { current = completedBooking("a") }
+    rateRenterButtons().assertCountEquals(1)
+  }
+
+  @Test
+  fun lenderReturnPendingSavingOrChecking_hidesRateRenterUntilItIsSettled() {
+    val unsettled =
+        listOf(
+            notReviewed(completedBooking("a")).copy(pendingBookingIds = setOf("a")),
+            notReviewed(completedBooking("a"))
+                .copy(submittingConfirmations = mapOf("a" to ConfirmationAction.CONFIRM_RETURN)),
+            notReviewed(completedBooking("a")).copy(checkingConfirmationIds = setOf("a")),
+        )
+    var state by mutableStateOf(unsettled[0])
+    composeTestRule.setContent { Bookings(state, asLender = true) }
+
+    for (each in unsettled) {
+      composeTestRule.runOnIdle { state = each }
+      // The lender's own Confirm return may still be refused, and a review with it.
+      rateRenterButtons().assertCountEquals(0)
+    }
+
+    composeTestRule.runOnIdle { state = notReviewed(completedBooking("a")) }
+    rateRenterButtons().assertCountEquals(1)
+  }
+
+  @Test
+  fun renterBookingWithAWritePending_hidesRateLenderUntilItIsSettled() {
+    var state by
+        mutableStateOf(notReviewed(completedBooking("a")).copy(pendingBookingIds = setOf("a")))
+    composeTestRule.setContent { Bookings(state, asLender = false) }
+    // The same rule as the lender's: the renter's own write on it may still be refused.
+    rateLenderButtons().assertCountEquals(0)
+
+    composeTestRule.runOnIdle { state = notReviewed(completedBooking("a")) }
+    rateLenderButtons().assertCountEquals(1)
+  }
+
+  @Test
+  fun lenderBookingsNotCompleted_offerNeitherRateRenterNorReviewSent() {
+    val confirmed = booking("confirmed", BookingStatus.CONFIRMED)
+    val handover = confirmed.copy(id = "handover", handoverNotified = true)
+    val received = handover.copy(id = "received", renterHandoverConfirmed = true)
+    val returning = received.copy(id = "returning", returnNotified = true)
+    // Returned, then cancelled: listed only for its failed confirmation.
+    val cancelled = completedBooking("cancelled").copy(status = BookingStatus.CANCELLED)
+    val notCompleted = listOf(confirmed, handover, received, returning, cancelled)
+    val ids = notCompleted.mapTo(mutableSetOf()) { it.id }
+    var reviewed by mutableStateOf(emptySet<String>())
+    composeTestRule.setContent {
+      Bookings(
+          BookingUiState(
+              bookings = notCompleted,
+              reviewedBookingIds = reviewed,
+              confirmationFailures =
+                  mapOf(
+                      "cancelled" to
+                          ConfirmationFailure(
+                              ConfirmationAction.CONFIRM_RETURN,
+                              AppError.PERMISSION_DENIED,
+                          )
+                  ),
+          ),
+          asLender = true,
+      )
+    }
+
+    statuses().assertCountEquals(notCompleted.size)
+    rateRenterButtons().assertCountEquals(0)
+    reviewSentRows().assertCountEquals(0)
+
+    // Even listed as reviewed, which the rules forbid: only a completed booking shows the row.
+    composeTestRule.runOnIdle { reviewed = ids }
+    rateRenterButtons().assertCountEquals(0)
+    reviewSentRows().assertCountEquals(0)
+  }
+
+  @Test
+  fun rateRenter_isHiddenUntilTheReviewedBookingsAreKnown() {
+    var reviewed by mutableStateOf<Set<String>?>(null)
+    composeTestRule.setContent {
+      Bookings(
+          BookingUiState(bookings = listOf(completedBooking("a")), reviewedBookingIds = reviewed),
+          asLender = true,
+      )
+    }
+    rateRenterButtons().assertCountEquals(0)
+    reviewSentRows().assertCountEquals(0)
+
+    composeTestRule.runOnIdle { reviewed = emptySet() }
+    rateRenterButtons().assertCountEquals(1)
+  }
+
+  @Test
+  fun rateRenter_isHiddenWhileUpdatesAreUnavailable() {
+    show(
+        notReviewed(completedBooking("a")).copy(observationError = AppError.NETWORK),
+        asLender = true,
+    )
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.OBSERVATION_ERROR).assertIsDisplayed()
+    rateRenterButtons().assertCountEquals(0)
+  }
+
+  @Test
+  fun rateRenter_isHiddenWhileReloading_andShownOnceLoaded() {
+    var loading by mutableStateOf(true)
+    composeTestRule.setContent {
+      Bookings(
+          notReviewed(completedBooking("a")).copy(isLoadingBookings = loading),
+          asLender = true,
+      )
+    }
+    rateRenterButtons().assertCountEquals(0)
+
+    composeTestRule.runOnIdle { loading = false }
+    rateRenterButtons().assertCountEquals(1)
+  }
+
+  @Test
+  fun renterCompletedBooking_neverOffersRateRenter() {
+    show(notReviewed(completedBooking("a")))
+
+    rateLenderButtons().assertCountEquals(1)
+    rateRenterButtons().assertCountEquals(0)
   }
 
   // "Rate lender" 7 days after the last day when the lender never confirmed the return (#549).

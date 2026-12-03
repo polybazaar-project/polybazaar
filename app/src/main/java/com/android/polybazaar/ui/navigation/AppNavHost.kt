@@ -162,7 +162,8 @@ object AppNavHostTags {
  * @param chatRepository gives the Conversations screen the signed-in user's conversations.
  * @param bookingRepository sends the booking requests made from a listing's "Choose dates", and
  *   gives a listing's owner the requests on it to accept.
- * @param reviewRepository sends the renter's review of a completed booking's lender.
+ * @param reviewRepository sends the review of a completed booking, by its renter or its lender, and
+ *   tells which bookings the signed-in user reviewed.
  * @param listingsMap draws the Map tab's map: the Google map, or a stand-in in tests, where Google
  *   Maps can't run.
  * @param photoStorage keeps the photos of the listing being created.
@@ -633,13 +634,17 @@ fun AppNavHost(
                         }
                       }
               )
-          // Follows the accepted bookings live, with their handover, return and Cancel.
+          // Follows the accepted bookings live, with their handover, return, Cancel and review.
           val bookingsViewModel: BookingViewModel =
               viewModel(
                   factory =
                       viewModelFactory {
                         initializer {
-                          BookingViewModel(bookingRepository, profileRepository = profileRepository)
+                          BookingViewModel(
+                              bookingRepository,
+                              profileRepository = profileRepository,
+                              reviewRepository = reviewRepository,
+                          )
                         }
                       }
               )
@@ -649,6 +654,7 @@ fun AppNavHost(
               bookingsViewModel = bookingsViewModel,
               // As on the booking request: a second tap while leaving would also pop the listing.
               onBack = dropUnlessResumed { navController.popBackStack() },
+              onRateRenter = { bookingId -> navController.openReview(from = entry, bookingId) },
           )
         }
         composable(

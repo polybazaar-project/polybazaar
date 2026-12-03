@@ -1787,7 +1787,7 @@ class AppNavHostTest {
     profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
     setContent(FakeAuthRepository(currentUser = user))
 
-    // The lender's "Rate renter" button comes with #548, so the route is opened directly.
+    // Opened directly, to check the screen alone.
     composeTestRule.runOnUiThread { navController.navigate(Routes.writeReview("booking-lent")) }
 
     composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
@@ -1805,6 +1805,73 @@ class AppNavHostTest {
     assertEquals(
         listOf(FakeReviewRepository.Submitted(completedLentBooking, 5, "")),
         reviewRepository.submitted,
+    )
+  }
+
+  /**
+   * Opens Profile → Ada's drill → Requests, where [completedLentBooking], past and not reviewed
+   * yet, is in "Accepted". The fake gives every uid Grace's profile, so the renter is named
+   * "grace".
+   */
+  private fun openRequestsWithACompletedLentBooking() {
+    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    bookingRepository.listingBookings = listOf(completedLentBooking)
+    bookingRepository.lenderBookings = listOf(completedLentBooking)
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
+    assertOnListingDetail("Bosch drill set")
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun receivedRequestsRateRenter_opensTheReviewOfThatBooking_asTheRentersReview() {
+    openRequestsWithACompletedLentBooking()
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_RENTER)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.WRITE_REVIEW, Routes.BOOKING_ID, "booking-lent")
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.TITLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_title, "grace"))
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.ROLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_rate_renter))
+    assertBottomBarHidden()
+  }
+
+  @Test
+  fun reviewBack_returnsToTheReceivedRequests() {
+    openRequestsWithACompletedLentBooking()
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_RENTER)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.BACK_BUTTON).performClick()
+
+    assertCurrentRoute(Routes.RECEIVED_REQUESTS, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_RENTER).assertIsDisplayed()
+  }
+
+  @Test
+  fun receivedRequestsRateRenter_tappedTwice_opensOneReview() {
+    openRequestsWithACompletedLentBooking()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_RENTER).performScrollTo()
+
+    doubleTap(BookingListScreenTags.RATE_RENTER)
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(
+        Routes.RECEIVED_REQUESTS,
+        navController.previousBackStackEntry?.destination?.route,
     )
   }
 
