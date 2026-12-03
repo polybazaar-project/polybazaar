@@ -613,6 +613,70 @@ describe("listings", () => {
       assert.equal(saved.lenderReturnConfirmed, true);
     });
 
+    describe("damage reports (#32)", () => {
+      // An item handed over and brought back, waiting for the lender to close the return.
+      const returned = (overrides = {}) =>
+        booking({
+          status: "CONFIRMED",
+          lenderHandoverConfirmed: true,
+          renterHandoverConfirmed: true,
+          renterReturnConfirmed: true,
+          ...overrides,
+        });
+      const report = (claim = {}, extra = {}) => ({
+        damageClaim: { amount: 100, note: "Scratched case", reportedAt: serverTimestamp(), ...claim },
+        lenderReturnConfirmed: true,
+        ...extra,
+      });
+
+      test("the lender reports damage once, closing the return, and both parties see it", async () => {
+        await seed("bookings/b1", returned());
+        const lender = doc(verified(ALICE), "bookings/b1");
+        await assertSucceeds(updateDoc(lender, report()));
+
+        const seen = (await getDoc(doc(verified(BOB), "bookings/b1"))).data();
+        assert.equal(seen.damageClaim.amount, 100);
+        assert.equal(seen.damageClaim.note, "Scratched case");
+        assert.equal(seen.lenderReturnConfirmed, true);
+        // Final: no second report, no change to the first.
+        await refusedBooking("a second report", updateDoc(lender, report({ note: "Also a dent" })));
+      });
+
+      test("only the lender, once the item is back, can report damage", async () => {
+        await seed("bookings/b1", returned());
+        await refusedBooking("by the renter", updateDoc(doc(verified(BOB), "bookings/b1"), report()));
+        await refusedBooking("by an outsider", updateDoc(doc(verified(EVE), "bookings/b1"), report()));
+        await seed("bookings/out", returned({ renterReturnConfirmed: false }));
+        await refusedBooking("before the return", updateDoc(doc(verified(ALICE), "bookings/out"), report()));
+        await seed("bookings/closed", returned({ lenderReturnConfirmed: true }));
+        await refusedBooking("after the return was confirmed", updateDoc(doc(verified(ALICE), "bookings/closed"), report()));
+        await seed("bookings/cancelled", returned({ status: "CANCELLED" }));
+        await refusedBooking("on a cancelled booking", updateDoc(doc(verified(ALICE), "bookings/cancelled"), report()));
+      });
+
+      test("a report claims the agreed amount, with a note and the server time", async () => {
+        await seed("bookings/b1", returned());
+        const lender = doc(verified(ALICE), "bookings/b1");
+        await refusedBooking("another amount", updateDoc(lender, report({ amount: 150 })));
+        await refusedBooking("an empty note", updateDoc(lender, report({ note: "   " })));
+        await refusedBooking("a 501-character note", updateDoc(lender, report({ note: "a".repeat(501) })));
+        await refusedBooking("the phone's time", updateDoc(lender, report({ reportedAt: new Date() })));
+        await refusedBooking("an extra field", updateDoc(lender, report({ paid: true })));
+        await refusedBooking("without closing the return", updateDoc(lender, report({}, { lenderReturnConfirmed: false })));
+        await refusedBooking("with another change", updateDoc(lender, report({}, { status: "CANCELLED" })));
+        await assertSucceeds(updateDoc(lender, report({ note: "a".repeat(500) })));
+      });
+
+      test("a booking without an agreed compensation can only be confirmed", async () => {
+        // A service, or an item booked before #32.
+        const { agreedCompensation, ...legacy } = returned();
+        await seed("bookings/legacy", legacy);
+        const lender = doc(verified(ALICE), "bookings/legacy");
+        await refusedBooking("a report", updateDoc(lender, report()));
+        await assertSucceeds(updateDoc(lender, { lenderReturnConfirmed: true }));
+      });
+    });
+
     test("confirmations cannot be set on requests or cancelled bookings, or on creation", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 2)));
       await seed("bookings/requested", booking());

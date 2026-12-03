@@ -214,10 +214,35 @@ service cloud.firestore {
       allow read: if isVerified()
           && (resource.data.lenderUid == request.auth.uid || resource.data.renterUid == request.auth.uid);
       allow create: if isVerified() && validBooking(request.resource.data);
+      // The lender reports damage when the item comes back (#32), instead of only confirming the
+      // return: the claim and the return confirmation in one write, once. It claims the
+      // compensation agreed on the booking, never another amount; a booking made before #32 has
+      // none and can only be confirmed. Same limits as DamageClaimRules in the app.
+      function isDamageReport() {
+        let claim = request.resource.data.damageClaim;
+        return resource.data.status == 'CONFIRMED'
+            && request.auth.uid == resource.data.lenderUid
+            && resource.data.get('lenderHandoverConfirmed', false) == true
+            && resource.data.get('renterHandoverConfirmed', false) == true
+            && resource.data.get('renterReturnConfirmed', false) == true
+            && resource.data.get('lenderReturnConfirmed', false) == false
+            && !('damageClaim' in resource.data)
+            && 'agreedCompensation' in resource.data
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['damageClaim', 'lenderReturnConfirmed'])
+            && request.resource.data.get('lenderReturnConfirmed', false) == true
+            && claim is map
+            && claim.keys().hasAll(['amount', 'note', 'reportedAt'])
+            && claim.keys().hasOnly(['amount', 'note', 'reportedAt'])
+            && claim.amount == resource.data.agreedCompensation
+            && claim.note is string && claim.note.trim().size() > 0 && claim.note.size() <= 500
+            && claim.reportedAt == request.time;
+      }
+
       allow update: if isVerified()
           && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
               && (isCancel() || isAccept() || isDecline()))
-              || isHandoverOrReturn());
+              || isHandoverOrReturn()
+              || isDamageReport());
       allow delete: if false;
     }
 

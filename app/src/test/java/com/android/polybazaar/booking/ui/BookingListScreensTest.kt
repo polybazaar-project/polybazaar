@@ -646,6 +646,14 @@ class BookingListScreensTest {
     composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCELLING).assertCountEquals(0)
   }
 
+  @Test
+  fun everyConfirmationAction_hasItsOwnLabel() {
+    // Each action, the damage report (#32) included, names its own button.
+    val labels = ConfirmationAction.entries.map { it.labelRes }
+    assertEquals(labels.size, labels.toSet().size)
+    assertEquals(R.string.booking_report_damage, ConfirmationAction.REPORT_DAMAGE.labelRes)
+  }
+
   // "Rate lender" and "Review sent" on the renter's completed bookings (#442).
 
   /** Booking [id], handed over and returned, both confirmed: its renter may rate the lender. */
