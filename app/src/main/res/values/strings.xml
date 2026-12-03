@@ -254,12 +254,8 @@
     <string name="listing_detail_renter_paused_text">The lender isn\'t taking bookings right now.</string>
 
     <!-- Conversation screen -->
-    <string name="conversation_other_username">@%1$s · %2$s</string>
     <string name="conversation_role_lender">Lender</string>
     <string name="conversation_role_renter">Renter</string>
-    <string name="conversation_summary_you">You</string>
-    <string name="conversation_summary_spoken_lender">Listing by %1$s</string>
-    <string name="conversation_summary_spoken_mine">Your listing</string>
     <string name="conversation_open_profile">Open profile</string>
     <string name="conversation_status_rental">Rental</string>
     <string name="conversation_status_service">Service</string>
