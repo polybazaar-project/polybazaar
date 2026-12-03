@@ -27,6 +27,7 @@ flowchart LR
     f_chat[chat]
     f_booking[booking]
     f_profile[profile and toolbox]
+    f_notification[notification]
   end
 
   AppNavHost --> features
@@ -49,7 +50,8 @@ flowchart LR
   end
 
   f_auth --> AuthRepository & PushDeviceRepository
-  f_browse --> ListingRepository & NotificationPermissionStore
+  f_browse --> ListingRepository
+  f_notification --> NotificationPermissionStore
   f_listing --> AuthRepository & ProfileRepository & ListingRepository & ConnectivityRepository & PendingListingQueue & PhotoStorage & LocationRepository & PlaceNameRepository
   f_map --> ListingRepository & LocationRepository
   f_chat --> ChatRepository & ListingRepository & ProfileRepository & ConnectivityRepository & PhotoOutbox & PhotoStorage
