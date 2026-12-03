@@ -599,7 +599,10 @@ private fun ConfirmationContent(
     ReviewEntry(
         party = party,
         reviewed = reviewed,
-        showRate = !observationUnavailable && !isLoadingBookings,
+        // As the step buttons: a return still pending, saving or being checked may yet be refused,
+        // and the review with it.
+        showRate =
+            !observationUnavailable && !isLoadingBookings && !pending && !submitting && !checking,
         onReview = onReview,
     )
   }

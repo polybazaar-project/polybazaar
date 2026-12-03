@@ -975,6 +975,28 @@ class BookingListScreensTest {
   }
 
   @Test
+  fun lenderReturnPendingSavingOrChecking_hidesRateRenterUntilItIsSettled() {
+    val unsettled =
+        listOf(
+            notReviewed(completedBooking("a")).copy(pendingBookingIds = setOf("a")),
+            notReviewed(completedBooking("a"))
+                .copy(submittingConfirmations = mapOf("a" to ConfirmationAction.CONFIRM_RETURN)),
+            notReviewed(completedBooking("a")).copy(checkingConfirmationIds = setOf("a")),
+        )
+    var state by mutableStateOf(unsettled[0])
+    composeTestRule.setContent { Bookings(state, asLender = true) }
+
+    for (each in unsettled) {
+      composeTestRule.runOnIdle { state = each }
+      // The lender's own Confirm return may still be refused, and a review with it.
+      rateRenterButtons().assertCountEquals(0)
+    }
+
+    composeTestRule.runOnIdle { state = notReviewed(completedBooking("a")) }
+    rateRenterButtons().assertCountEquals(1)
+  }
+
+  @Test
   fun lenderBookingsNotCompleted_offerNeitherRateRenterNorReviewSent() {
     val confirmed = booking("confirmed", BookingStatus.CONFIRMED)
     val handover = confirmed.copy(id = "handover", handoverNotified = true)
