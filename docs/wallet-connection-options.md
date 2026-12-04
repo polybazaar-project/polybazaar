@@ -1,8 +1,8 @@
 <!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
 # How the app reaches the user's wallet (USDC escrow, #554)
 
-**Status:** open. The team is checking with the instructors. This page records both options
-measured on 2026-12-02/03 so the choice can be made, and revisited, with the same facts.
+**Status:** decided on 2026-12-04: option A (see [Decision](#decision)). This page records both
+options as measured on 2026-12-02/03, so the choice can be revisited with the same facts.
 
 ## Context
 
@@ -104,9 +104,18 @@ Ready to review either way:
 
 Depends on the choice:
 
-- #574 (option A): kept as a draft. If B is chosen, it is closed unmerged.
+- #574 (option A): chosen, continued (see Decision).
 - #559 Pay card and #560 part 2: written for whichever option is chosen.
 
 ## Decision
 
-_To fill in: option, date, who decided (team and instructors), and why._
+**Option A**, decided on 2026-12-04.
+
+- **Why:** the in-app flow (pick a wallet, approve, come back to the booking) is much simpler for
+  the user than switching to a browser page and back, and the app gets the transaction hash
+  directly. The added size (about 19 MB per install from a Play bundle) was judged acceptable.
+- **Consequences:** #574 continues: the release build keeps `includeComposeMappingFile = false`
+  for the Bouncy Castle issue above, the SDK calls sit behind `AppKitApi` with only
+  `ReownAppKitApi` excluded from coverage, and #559/#560 send their transactions through AppKit.
+- **Revisit if:** the APK size becomes a problem (try ABI splits first), or AppKit fixes the
+  Java 25 classes so the workaround can go.
