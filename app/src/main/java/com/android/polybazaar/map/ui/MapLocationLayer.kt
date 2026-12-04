@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.map.ui
 
@@ -30,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,13 +58,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appNote
 
 object MapLocationTags {
   const val REASON_CARD = "map_location_reason_card"
@@ -89,9 +95,6 @@ class MapLocationActions(
 
 /** Side margin of the cards and pills, the page margin of the other screens. */
 private val PageMargin = 18.dp
-
-/** The dim behind a bottom card, so it stands out from the map (Figma "Map — Location reason"). */
-private val Scrim = AuthColors.TextPrimary.copy(alpha = 0.2f)
 
 private fun hasCoarseLocation(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
@@ -195,14 +198,17 @@ fun BoxScope.LocationCards(centre: MapCentre, actions: MapLocationActions) {
 /** A card at the bottom of the screen, with the screen dimmed behind it. */
 @Composable
 private fun BoxScope.BottomCard(tag: String, content: @Composable ColumnScope.() -> Unit) {
-  Box(modifier = Modifier.fillMaxSize().background(Scrim))
+  Box(
+      modifier =
+          Modifier.fillMaxSize().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
+  )
   val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
   Column(
       modifier =
           Modifier.align(Alignment.BottomCenter)
               .fillMaxWidth()
-              .background(AuthColors.CardBackground, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(start = PageMargin, end = PageMargin, top = 12.dp, bottom = PageMargin)
               .testTag(tag),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -212,7 +218,7 @@ private fun BoxScope.BottomCard(tag: String, content: @Composable ColumnScope.()
     Box(
         modifier =
             Modifier.size(width = 36.dp, height = 4.dp)
-                .background(AuthColors.Outline, RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp))
     )
     content()
   }
@@ -258,8 +264,8 @@ private fun ColumnScope.ChooserContent(
   locationError?.let {
     Text(
         text = it.message(),
-        color = AuthColors.Danger,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         modifier = Modifier.testTag(MapLocationTags.LOCATION_ERROR),
     )
   }
@@ -286,27 +292,29 @@ private fun ColumnScope.ChooserContent(
 private fun CardHeader(@DrawableRes icon: Int, @StringRes title: Int, @StringRes text: Int) {
   Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Box(
-        modifier = Modifier.size(40.dp).background(AuthColors.AccentContainer, CircleShape),
+        modifier =
+            Modifier.size(40.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
       // Decorative: the title says what the card is about.
       Icon(
           painter = painterResource(icon),
           contentDescription = null,
-          tint = AuthColors.Accent,
+          tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(22.dp),
       )
     }
     Text(
         text = stringResource(title),
-        color = AuthColors.TextPrimary,
-        fontSize = 18.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
         fontWeight = FontWeight.Bold,
     )
     Text(
         text = stringResource(text),
-        color = AuthColors.TextSecondary,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         lineHeight = 18.sp,
     )
   }
@@ -329,34 +337,44 @@ private fun CampusButton(campus: Campus, selected: Boolean, onClick: () -> Unit)
               .semantics { this.selected = selected }
               .testTag(MapLocationTags.campusButton(campus)),
       shape = RoundedCornerShape(20.dp),
-      border = BorderStroke(1.dp, if (selected) AuthColors.Accent else AuthColors.Outline),
+      border =
+          BorderStroke(
+              1.dp,
+              if (selected) MaterialTheme.colorScheme.primary
+              else MaterialTheme.colorScheme.outline,
+          ),
       colors =
           ButtonDefaults.outlinedButtonColors(
               containerColor =
-                  if (selected) AuthColors.SelectedBackground else AuthColors.CardBackground
+                  if (selected) MaterialTheme.colorScheme.secondaryContainer
+                  else MaterialTheme.colorScheme.surface
           ),
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
   ) {
     Icon(
         painter = painterResource(R.drawable.ic_campus),
         contentDescription = null,
-        tint = AuthColors.Accent,
+        tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(17.dp),
     )
     Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
       Text(
           text = stringResource(name),
-          color = AuthColors.TextPrimary,
-          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           fontWeight = FontWeight.SemiBold,
       )
-      Text(text = stringResource(area), color = AuthColors.TextSecondary, fontSize = 12.sp)
+      Text(
+          text = stringResource(area),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+      )
     }
     if (selected) {
       Icon(
           painter = painterResource(R.drawable.ic_check),
           contentDescription = null,
-          tint = AuthColors.Accent,
+          tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(17.dp),
       )
     }
@@ -370,7 +388,12 @@ private fun CardTextButton(text: String, onClick: () -> Unit, tag: String) {
       onClick = onClick,
       modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
   ) {
-    Text(text = text, color = AuthColors.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.primary,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+        fontWeight = FontWeight.SemiBold,
+    )
   }
 }
 
@@ -382,8 +405,8 @@ private fun BoxScope.TopPill(tag: String, content: @Composable () -> Unit) {
           Modifier.align(Alignment.TopCenter)
               .padding(top = 16.dp)
               .shadow(2.dp, CircleShape)
-              .background(AuthColors.CardBackground, CircleShape)
-              .border(1.dp, AuthColors.Outline, CircleShape)
+              .background(MaterialTheme.colorScheme.surface, CircleShape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
               .padding(start = 12.dp, end = 4.dp)
               .heightIn(min = 32.dp)
               .testTag(tag),
@@ -399,14 +422,14 @@ private fun BoxScope.TopPill(tag: String, content: @Composable () -> Unit) {
 private fun BoxScope.LocatingPill() {
   TopPill(MapLocationTags.LOCATING_PILL) {
     CircularProgressIndicator(
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         strokeWidth = 2.dp,
         modifier = Modifier.size(16.dp),
     )
     Text(
         text = stringResource(R.string.map_locating),
-        color = AuthColors.TextSecondary,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier =
             Modifier.padding(end = 8.dp, top = 8.dp, bottom = 8.dp).semantics {
               liveRegion = LiveRegionMode.Polite
@@ -429,16 +452,16 @@ private fun BoxScope.CampusPill(campus: Campus, onChange: () -> Unit) {
     Icon(
         painter = painterResource(R.drawable.ic_campus),
         contentDescription = null,
-        tint = AuthColors.Accent,
+        tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(16.dp),
     )
     Text(
         text = stringResource(R.string.map_showing_campus, name),
-        color = AuthColors.TextPrimary,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         fontWeight = FontWeight.SemiBold,
     )
-    Box(modifier = Modifier.width(1.dp).height(16.dp).background(AuthColors.Outline))
+    Box(modifier = Modifier.width(1.dp).height(16.dp).background(MaterialTheme.colorScheme.outline))
     val changeDescription = stringResource(R.string.map_change_campus_description)
     // 48dp touch target although the pill looks smaller; read as "Change campus".
     TextButton(
@@ -451,8 +474,8 @@ private fun BoxScope.CampusPill(campus: Campus, onChange: () -> Unit) {
     ) {
       Text(
           text = stringResource(R.string.map_change_campus),
-          color = AuthColors.Accent,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.primary,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           fontWeight = FontWeight.SemiBold,
       )
     }

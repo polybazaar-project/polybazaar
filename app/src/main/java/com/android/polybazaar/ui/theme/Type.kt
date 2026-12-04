@@ -47,22 +47,37 @@ internal val Typography.appFine: TextStyle
 internal val Typography.appCaption: TextStyle
   get() = TextStyle(fontSize = bodySmall.fontSize)
 
+internal val Typography.appNote: TextStyle
+  get() = TextStyle(fontSize = 13.sp)
+
 internal val Typography.appBody: TextStyle
   get() = TextStyle(fontSize = bodyMedium.fontSize)
 
 internal val appIntro = TextStyle(fontSize = 15.sp)
+
+internal val Typography.appIntro: TextStyle
+  get() = com.android.polybazaar.ui.theme.appIntro
 
 internal val Typography.appRegular: TextStyle
   get() = TextStyle(fontSize = bodyLarge.fontSize)
 
 internal val appPrice = TextStyle(fontSize = 17.sp)
 
+internal val Typography.appPrice: TextStyle
+  get() = com.android.polybazaar.ui.theme.appPrice
+
 internal val appCardTitle = TextStyle(fontSize = 18.sp)
+
+internal val Typography.appCardTitle: TextStyle
+  get() = com.android.polybazaar.ui.theme.appCardTitle
 
 internal val appPanelTitle = TextStyle(fontSize = 20.sp)
 
 internal val Typography.appHeading: TextStyle
   get() = TextStyle(fontSize = titleLarge.fontSize)
+
+internal val Typography.appProfileName: TextStyle
+  get() = TextStyle(fontSize = 26.sp)
 
 internal val appSearchGlyph = TextStyle(fontSize = 30.sp)
 
