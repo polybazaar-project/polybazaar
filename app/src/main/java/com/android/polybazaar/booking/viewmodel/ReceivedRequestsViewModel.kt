@@ -172,21 +172,27 @@ class ReceivedRequestsViewModel(
         }
       } catch (exception: Exception) {
         if (exception is CancellationException) throw exception
-        val withdrawn =
-            generateSequence<Throwable>(exception) { it.cause }
-                .any { it is BookingWithdrawnException }
-        // A withdrawn request is no failure: the lender is told, and the requests read again.
-        _uiState.update {
-          if (withdrawn) it.copy(requestWithdrawn = true)
-          else it.copy(acceptError = exception.toAppError())
-        }
-        if (!withdrawn) return@launch
+        if (!reportAcceptFailure(exception)) return@launch
       } finally {
         // Also on cancellation, as in loadRequests.
         _uiState.update { it.copy(acceptingId = null) }
       }
       loadRequests()
     }
+  }
+
+  /**
+   * Shows why an accept failed, and returns whether the requests should be read again: only when
+   * the request was withdrawn meanwhile (#400), which is no failure, since the lender is told.
+   */
+  private fun reportAcceptFailure(exception: Exception): Boolean {
+    val withdrawn =
+        generateSequence<Throwable>(exception) { it.cause }.any { it is BookingWithdrawnException }
+    _uiState.update {
+      if (withdrawn) it.copy(requestWithdrawn = true)
+      else it.copy(acceptError = exception.toAppError())
+    }
+    return withdrawn
   }
 
   /**
