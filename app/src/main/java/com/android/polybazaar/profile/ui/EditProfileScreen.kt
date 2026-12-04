@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,12 +32,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthCard
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.auth.ui.AuthSecondaryButton
 import com.android.polybazaar.auth.ui.AuthTitleGroup
@@ -43,6 +43,10 @@ import com.android.polybazaar.auth.ui.LabeledField
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.profile.model.ProfileRules
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appIntro
 
 object EditProfileScreenTags {
   const val SCREEN = "edit_profile_screen"
@@ -99,7 +103,7 @@ fun EditProfileContent(
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .verticalScroll(rememberScrollState())
               .testTag(EditProfileScreenTags.SCREEN)
@@ -171,8 +175,8 @@ fun EditProfileContent(
       message?.let {
         Text(
             text = it,
-            color = AuthColors.Danger,
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.error,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
             modifier = Modifier.testTag(EditProfileScreenTags.ERROR_MESSAGE),
         )
       }
@@ -249,8 +253,8 @@ private fun PhotoSection(
       ProfileAvatar(selectedPhotoUri = selectedPhotoUri, savedPhoto = savedPhoto)
       Text(
           text = stringResource(R.string.profile_photo_help),
-          color = AuthColors.TextPrimary,
-          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           fontWeight = FontWeight.SemiBold,
       )
     }
@@ -261,8 +265,8 @@ private fun PhotoSection(
 private fun SectionTitle(text: String) {
   Text(
       text = text,
-      color = AuthColors.TextPrimary,
-      fontSize = 15.sp,
+      color = MaterialTheme.colorScheme.onSurface,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
       fontWeight = FontWeight.SemiBold,
   )
 }
@@ -278,8 +282,10 @@ private fun PhotoLink(text: String, onClick: () -> Unit, enabled: Boolean, tag: 
   ) {
     Text(
         text = text,
-        color = if (enabled) AuthColors.Accent else AuthColors.TextSecondary,
-        fontSize = 11.sp,
+        color =
+            if (enabled) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
         fontWeight = FontWeight.SemiBold,
     )
   }
