@@ -49,6 +49,8 @@ class FakeBookingRepository : BookingRepository {
   var loadFailure: Exception? = null
   var loadCount = 0
   var cancellationCount = 0
+  /** The bookings cancelled, as given: their status says whether days were given back. */
+  val cancelledBookings = mutableListOf<Booking>()
   var cancelFailure: Exception? = null
   var pendingCancel: CompletableDeferred<Unit>? = null
   var cancelWriteFailure: ((Exception) -> Unit)? = null
@@ -129,8 +131,9 @@ class FakeBookingRepository : BookingRepository {
     emitAll(bookingUpdates.onEach { bookingUpdateFailure?.let { throw it } })
   }
 
-  override suspend fun cancelBooking(id: String, onWriteFailure: (Exception) -> Unit) {
+  override suspend fun cancelBooking(booking: Booking, onWriteFailure: (Exception) -> Unit) {
     cancellationCount++
+    cancelledBookings += booking
     cancelWriteFailure = onWriteFailure
     pendingCancel?.await()
     immediateCancelWriteFailure?.let(onWriteFailure)
