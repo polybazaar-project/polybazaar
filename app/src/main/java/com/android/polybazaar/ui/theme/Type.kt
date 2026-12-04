@@ -40,7 +40,7 @@ val Typography =
         labelSmall = BodyStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
     )
 
-// Partial styles retain the surrounding Text or field's existing weight, spacing and line height.
+// Partial styles retain the surrounding Text or field's existing weight and spacing.
 internal val Typography.appFine: TextStyle
   get() = TextStyle(fontSize = labelSmall.fontSize)
 
@@ -50,26 +50,23 @@ internal val Typography.appCaption: TextStyle
 internal val Typography.appNote: TextStyle
   get() = TextStyle(fontSize = 13.sp)
 
+internal val Typography.appNoteMultiline: TextStyle
+  get() = appNote.copy(lineHeight = 18.sp)
+
 internal val Typography.appBody: TextStyle
   get() = TextStyle(fontSize = bodyMedium.fontSize)
 
-internal val appIntro = TextStyle(fontSize = 15.sp)
-
 internal val Typography.appIntro: TextStyle
-  get() = com.android.polybazaar.ui.theme.appIntro
+  get() = TextStyle(fontSize = 15.sp)
 
 internal val Typography.appRegular: TextStyle
   get() = TextStyle(fontSize = bodyLarge.fontSize)
 
-internal val appPrice = TextStyle(fontSize = 17.sp)
-
 internal val Typography.appPrice: TextStyle
-  get() = com.android.polybazaar.ui.theme.appPrice
-
-internal val appCardTitle = TextStyle(fontSize = 18.sp)
+  get() = TextStyle(fontSize = 17.sp)
 
 internal val Typography.appCardTitle: TextStyle
-  get() = com.android.polybazaar.ui.theme.appCardTitle
+  get() = TextStyle(fontSize = 18.sp)
 
 internal val appPanelTitle = TextStyle(fontSize = 20.sp)
 

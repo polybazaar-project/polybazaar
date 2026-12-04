@@ -112,7 +112,7 @@ fun ForgotPasswordContent(
         Text(
             text = stringResource(R.string.forgot_password_heading),
             color = MaterialTheme.colorScheme.onSurface,
-            style = LocalTextStyle.current.merge(appIntro),
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
             fontWeight = FontWeight.SemiBold,
         )
         Text(

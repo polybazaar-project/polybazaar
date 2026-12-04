@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
@@ -68,6 +67,7 @@ import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appCardTitle
 import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.appNoteMultiline
 
 object MapLocationTags {
   const val REASON_CARD = "map_location_reason_card"
@@ -314,8 +314,7 @@ private fun CardHeader(@DrawableRes icon: Int, @StringRes title: Int, @StringRes
     Text(
         text = stringResource(text),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
-        lineHeight = 18.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline),
     )
   }
 }
