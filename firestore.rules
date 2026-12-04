@@ -136,16 +136,17 @@ service cloud.firestore {
                 || (listing.type == 'SERVICE' && !('agreedCompensation' in data)));
       }
 
-      // Either party cancels a request, or a confirmed booking before handover. Accepting a
-      // request declines the other requests for its days instead, through isDecline().
+      // Either party cancels a confirmed booking before handover. A request is withdrawn (deleted)
+      // by its renter or declined by its lender instead, through isDecline().
       function isCancel() {
         let listingPath = /databases/$(database)/documents/listings/$(resource.data.listingId);
         return (resource.data.lenderUid == request.auth.uid || resource.data.renterUid == request.auth.uid)
             && request.resource.data.status == 'CANCELLED'
-            // Cancelling a cancelled booking changes nothing, so it is allowed: both parties may
-            // cancel the same booking at once, and the second must not fail.
+            // Cancelling a cancelled booking changes nothing, so it is allowed: the renter and the
+            // lender may cancel it at the same time. Only a confirmed booking is cancelled (#400): a
+            // request ends by being withdrawn, declined or accepted.
             && (resource.data.status == 'CANCELLED'
-                || (resource.data.status in ['REQUESTED', 'CONFIRMED']
+                || (resource.data.status == 'CONFIRMED'
                     && resource.data.get('lenderHandoverConfirmed', false) == false
                     // A finished booking is history. The app stores the days earliest first, so the
                     // last one decides; it must not be before today by server time.
@@ -211,8 +212,13 @@ service cloud.firestore {
                 && resource.data.get('renterReturnConfirmed', false) == true);
       }
 
+      // A missing booking reads as missing rather than refused: accepting a request reads it, and
+      // the overlapping ones, again in a transaction, and one withdrawn meanwhile no longer exists
+      // (#400). It tells only that a random id is unused.
       allow read: if isVerified()
-          && (resource.data.lenderUid == request.auth.uid || resource.data.renterUid == request.auth.uid);
+          && (resource == null
+              || resource.data.lenderUid == request.auth.uid
+              || resource.data.renterUid == request.auth.uid);
       allow create: if isVerified() && validBooking(request.resource.data);
       // The lender reports damage when the item comes back (#32), instead of only confirming the
       // return: the claim and the return confirmation in one write, once. It claims the
@@ -243,7 +249,11 @@ service cloud.firestore {
               && (isCancel() || isAccept() || isDecline()))
               || isHandoverOrReturn()
               || isDamageReport());
-      allow delete: if false;
+      // The renter withdraws their own request while it waits for an answer, which deletes it
+      // (#400): a withdrawn request tells nobody anything worth keeping.
+      allow delete: if isVerified()
+          && resource.data.renterUid == request.auth.uid
+          && resource.data.status == 'REQUESTED';
     }
 
     // A review is one party's rating of the other after a completed booking: one per booking and

@@ -75,6 +75,7 @@ object ReceivedRequestsScreenTags {
   const val CANCEL_CONFIRM = "received_requests_cancel_confirm"
   const val CANCEL_KEEP = "received_requests_cancel_keep"
   const val DECLINE_ERROR = "received_requests_decline_error"
+  const val WITHDRAWN_NOTICE = "received_requests_withdrawn_notice"
   const val DECLINE_DIALOG = "received_requests_decline_dialog"
   const val DECLINE_DIALOG_TEXT = "received_requests_decline_dialog_text"
   const val DECLINE_CONFIRM = "received_requests_decline_confirm"
@@ -272,6 +273,15 @@ private fun RequestLists(
           fontSize = 13.sp,
           lineHeight = 18.sp,
           modifier = Modifier.testTag(ReceivedRequestsScreenTags.ACCEPT_ERROR),
+      )
+    }
+    if (uiState.requestWithdrawn) {
+      Text(
+          text = stringResource(R.string.received_requests_withdrawn),
+          color = AuthColors.TextSecondary,
+          fontSize = 13.sp,
+          lineHeight = 18.sp,
+          modifier = Modifier.testTag(ReceivedRequestsScreenTags.WITHDRAWN_NOTICE),
       )
     }
     uiState.declineError?.let {

@@ -512,6 +512,10 @@
     <string name="bookings_cancel">Cancel</string>
     <string name="bookings_review_sent_help">Sent reviews can’t be edited.</string>
     <string name="bookings_cancelling">Cancelling…</string>
+    <string name="bookings_withdraw">Withdraw</string>
+    <string name="bookings_withdraw_title">Withdraw this request?</string>
+    <string name="bookings_withdraw_text">Withdraw your request for %1$s? The lender will no longer see it.</string>
+    <string name="bookings_withdraw_keep">Keep request</string>
     <string name="bookings_status_requested">Requested</string>
     <string name="bookings_status_confirmed">Confirmed</string>
     <string name="bookings_status_cancelled">Cancelled</string>
@@ -590,6 +594,7 @@
     <string name="received_requests_decline_title">Decline this request?</string>
     <string name="received_requests_keep_request">Keep request</string>
     <string name="received_requests_decline_text">Decline the request of %1$s for %2$s? They will see it as declined.</string>
+    <string name="received_requests_withdrawn">This request was withdrawn by its renter.</string>
 
     <!-- Review screen (#441) -->
     <string name="review_title">Rate %1$s</string>
