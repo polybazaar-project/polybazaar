@@ -210,6 +210,18 @@ class FakeBookingRepository : BookingRepository {
     recordConfirmationFailure(onWriteFailure)
   }
 
+  /** The damage reports sent, as (booking id, note), in order. */
+  val damageReports = mutableListOf<Pair<String, String>>()
+
+  override suspend fun reportDamage(
+      booking: Booking,
+      note: String,
+      onWriteFailure: (Exception) -> Unit,
+  ) {
+    damageReports += booking.id to note
+    recordConfirmationFailure(onWriteFailure)
+  }
+
   override suspend fun dismissConfirmationFailure(id: String) {
     dismissedConfirmations += id
     dismissConfirmationError?.let { throw it }

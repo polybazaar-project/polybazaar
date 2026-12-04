@@ -10,11 +10,14 @@ import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.listing.model.PendingListing
 import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.withPaused
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.model.ToolboxListingStatus
 import java.net.UnknownHostException
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -56,6 +59,8 @@ class ToolboxViewModelTest {
 
   private val repository = FakeListingRepository(myListings = myListings)
   private val bookings = FakeBookingRepository()
+  private val uid = "owner-uid"
+  private val syncLog = FakeToolboxSyncLog()
 
   private val today = LocalDate.of(2026, 11, 19)
   private val drillToday = Booking("drill", "renter", "lender", setOf(today))
@@ -73,7 +78,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun init_loadsMyListings() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
 
     val state = viewModel.uiState.value
     assertEquals(myListings, state.listings)
@@ -88,7 +93,7 @@ class ToolboxViewModelTest {
   fun init_withNoListings_showsAnEmptyToolboxWithoutError() {
     repository.myListings = emptyList()
 
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
 
     assertEquals(emptyList<Listing>(), viewModel.uiState.value.listings)
     assertNull(viewModel.uiState.value.error)
@@ -99,7 +104,7 @@ class ToolboxViewModelTest {
     val gate = CompletableDeferred<Unit>()
     repository.gate = gate
 
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     assertTrue(viewModel.uiState.value.isLoading)
     assertEquals(emptyList<Listing>(), viewModel.uiState.value.listings)
 
@@ -112,7 +117,7 @@ class ToolboxViewModelTest {
   fun loadListings_whileALoadIsRunning_isIgnored() {
     val gate = CompletableDeferred<Unit>()
     repository.gate = gate
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
 
     viewModel.loadListings()
     viewModel.loadListings()
@@ -126,7 +131,7 @@ class ToolboxViewModelTest {
   fun loadListings_onFailure_setsTheErrorAndStopsLoading() {
     repository.failure = UnknownHostException("offline")
 
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
 
     val state = viewModel.uiState.value
     assertFalse(state.isLoading)
@@ -136,7 +141,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun loadListings_onFailure_keepsTheListingsAlreadyShown() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     repository.failure = UnknownHostException("offline")
 
     viewModel.loadListings()
@@ -148,7 +153,7 @@ class ToolboxViewModelTest {
   @Test
   fun loadListings_retryAfterFailure_clearsTheErrorAndShowsTheListings() {
     repository.failure = UnknownHostException("offline")
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
 
     val gate = CompletableDeferred<Unit>()
@@ -167,7 +172,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun loadListings_afterANewListing_showsIt() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     val newListing = ItemListing(ListingCategory.ITEM_BOOKS, 3.0, "Novel", "", listingId = "novel")
     repository.myListings = myListings + newListing
 
@@ -179,7 +184,7 @@ class ToolboxViewModelTest {
   @Test
   fun loadListings_whenCancelled_reportsNoErrorAndAllowsTheNextLoad() {
     repository.failure = CancellationException("left the screen")
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     assertNull(viewModel.uiState.value.error)
     assertFalse(viewModel.uiState.value.isLoading)
 
@@ -192,7 +197,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun init_selectsNoTypeAndShowsAllListings() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
 
     assertNull(viewModel.uiState.value.selectedType)
     assertEquals(myListings, viewModel.uiState.value.filteredListings)
@@ -200,7 +205,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun selectType_item_showsOnlyItems() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
 
     viewModel.selectType(ListingType.ITEM)
 
@@ -212,7 +217,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun selectType_service_showsOnlyServices() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
 
     viewModel.selectType(ListingType.SERVICE)
 
@@ -222,7 +227,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun selectType_null_showsAllListings() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     viewModel.selectType(ListingType.ITEM)
 
     viewModel.selectType(null)
@@ -233,7 +238,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun selectType_theSelectedTypeAgain_keepsIt() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     viewModel.selectType(ListingType.ITEM)
 
     viewModel.selectType(ListingType.ITEM)
@@ -244,7 +249,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun selectType_theOtherType_switchesDirectly() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     viewModel.selectType(ListingType.ITEM)
 
     viewModel.selectType(ListingType.SERVICE)
@@ -256,7 +261,7 @@ class ToolboxViewModelTest {
   @Test
   fun selectType_withNoListingOfThatType_filtersToAnEmptyList() {
     repository.myListings = listOf(myListings[0])
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
 
     viewModel.selectType(ListingType.SERVICE)
 
@@ -266,7 +271,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun loadListings_afterANewListing_keepsTheFilter() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     viewModel.selectType(ListingType.ITEM)
     val newItem = ItemListing(ListingCategory.ITEM_BOOKS, 3.0, "Novel", "", listingId = "novel")
     val newService =
@@ -281,7 +286,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun loadListings_retryAfterFailure_keepsTheFilter() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     viewModel.selectType(ListingType.SERVICE)
     repository.failure = UnknownHostException("offline")
     viewModel.loadListings()
@@ -299,7 +304,7 @@ class ToolboxViewModelTest {
   fun init_loadsTheLenderBookings_soEachListingHasItsStatus() {
     bookings.lenderBookings = listOf(drillToday)
 
-    val state = ToolboxViewModel(repository, bookings).uiState.value
+    val state = ToolboxViewModel(repository, bookings, uid, syncLog).uiState.value
 
     assertEquals(1, bookings.lenderLoadCount)
     assertEquals(ToolboxListingStatus.BookedToday, state.statusOf(myListings[0], today))
@@ -312,7 +317,7 @@ class ToolboxViewModelTest {
     bookings.pendingLenderLoad = gate
     bookings.lenderBookings = listOf(drillToday)
 
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     assertTrue(viewModel.uiState.value.isLoading)
     // The listings already show; their status is unknown until the bookings arrive.
     assertEquals(myListings, viewModel.uiState.value.listings)
@@ -332,7 +337,7 @@ class ToolboxViewModelTest {
     val paused = (myListings[0] as ItemListing).copy(isPaused = true)
     repository.myListings = listOf(paused, myListings[1])
 
-    val state = ToolboxViewModel(repository, bookings).uiState.value
+    val state = ToolboxViewModel(repository, bookings, uid, syncLog).uiState.value
 
     assertNull(state.error)
     assertEquals(listOf(paused, myListings[1]), state.listings)
@@ -344,7 +349,7 @@ class ToolboxViewModelTest {
   @Test
   fun bookingsFailingOnAReload_dropsTheStatusesAlreadyShown() {
     bookings.lenderBookings = listOf(drillToday)
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     assertEquals(
         ToolboxListingStatus.BookedToday,
         viewModel.uiState.value.statusOf(myListings[0], today),
@@ -367,7 +372,7 @@ class ToolboxViewModelTest {
   @Test
   fun bookingsLoadingAgainAfterAFailedReload_showTheStatusesAgain() {
     bookings.lenderLoadFailure = UnknownHostException("offline")
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     bookings.lenderLoadFailure = null
     bookings.lenderBookings = listOf(drillToday)
 
@@ -381,7 +386,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun loadListings_reloadsTheBookings_soABookingForTodayShows() {
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     assertEquals(
         ToolboxListingStatus.Available,
         viewModel.uiState.value.statusOf(myListings[0], today),
@@ -399,28 +404,168 @@ class ToolboxViewModelTest {
 
   private val pendingChanges = MutableStateFlow<List<PendingListingChange>>(emptyList())
 
-  private fun pausedDrill() = PendingListingChange("drill", "lender", paused = true)
+  private fun pausedDrill() = PendingListingChange("drill", uid, paused = true)
 
   @Test
-  fun keptPause_isShownOnItsListingOnly_andAKeptDeleteIsNot() {
+  fun keptPause_isShownOnItsListing_andAKeptDeleteHidesItsListing() {
     pendingChanges.value =
-        listOf(pausedDrill(), PendingListingChange("math", "lender", isDeleted = true))
+        listOf(pausedDrill(), PendingListingChange("math", uid, isDeleted = true))
 
-    val state = ToolboxViewModel(repository, bookings, pendingChanges).uiState.value
+    val state = ToolboxViewModel(repository, bookings, uid, syncLog, pendingChanges).uiState.value
 
-    assertEquals(listOf(true, false), state.listings.map { it.isPaused })
+    assertEquals(listOf(true), state.listings.map { it.isPaused })
     assertEquals(ToolboxListingStatus.Paused, state.statusOf(state.listings[0], today))
+    // The deleted listing is gone, so it is not waiting to sync either.
+    assertEquals(setOf("drill"), state.waitingToSync)
+  }
+
+  private val pendingDrafts = MutableStateFlow<List<PendingListing>>(emptyList())
+  private val novel = ItemListing(ListingCategory.ITEM_BOOKS, 3.0, "Novel", "")
+  private val myDraft = PendingListing("draft", uid, novel)
+  private val shownDraft = novel.saved("draft", emptyList(), uid, false)
+
+  private fun draftViewModel() =
+      ToolboxViewModel(repository, bookings, uid, syncLog, pendingChanges, pendingDrafts)
+
+  @Test
+  fun myDrafts_showFirstWaitingToSync_andOtherUsersDraftsAndChangesNever() {
+    bookings.lenderBookings = listOf(drillToday)
+    pendingDrafts.value = listOf(myDraft, PendingListing("theirs", "other", novel))
+    pendingChanges.value =
+        listOf(pausedDrill(), PendingListingChange("math", "other", isDeleted = true))
+    val viewModel = draftViewModel()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf(shownDraft, myListings[0].withPaused(true), myListings[1]), state.listings)
+    assertEquals(setOf("draft"), state.draftIds)
+    assertEquals(setOf("draft", "drill"), state.waitingToSync)
+    // Bookings are loaded, but a draft is not published: it has no status.
+    assertNull(state.statusOf(shownDraft, today))
+    assertEquals(ToolboxListingStatus.Available, state.statusOf(myListings[1], today))
+    // The type filters count it.
+    viewModel.selectType(ListingType.ITEM)
+    assertEquals(
+        listOf(shownDraft, myListings[0].withPaused(true)),
+        viewModel.uiState.value.filteredListings,
+    )
+  }
+
+  @Test
+  fun myDraft_showsEvenWhenTheListingsNeverSynced() {
+    repository.myListingsFromCache = true
+    pendingDrafts.value = listOf(myDraft)
+
+    val state = draftViewModel().uiState.value
+
+    assertTrue(state.neverSynced)
+    assertEquals(listOf(shownDraft), state.listings)
+  }
+
+  @Test
+  fun publishedDraft_showsOnceUntilItLeavesTheQueue_thenAsLoaded() {
+    val published = novel.copy(listingId = "draft", ownerUid = uid, description = "From server")
+    repository.myListings = myListings + published
+    pendingDrafts.value = listOf(myDraft)
+    val viewModel = draftViewModel()
+    assertEquals(listOf(shownDraft) + myListings, viewModel.uiState.value.listings)
+
+    pendingDrafts.value = emptyList()
+
+    val state = viewModel.uiState.value
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(myListings + published, state.listings)
+    assertEquals(emptySet<String>(), state.draftIds)
+    assertEquals(emptySet<String>(), state.waitingToSync)
+  }
+
+  @Test
+  fun draftSavedDuringALoad_readsTheListingsAgainOnceAfterIt() {
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    pendingDrafts.value = listOf(myDraft)
+    val viewModel = draftViewModel()
+
+    pendingDrafts.value = emptyList()
+    assertEquals(1, repository.getMyListingsCalls)
+    val published = novel.copy(listingId = "draft", ownerUid = uid)
+    repository.myListings = myListings + published
+    gate.complete(Unit)
+
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(myListings + published, viewModel.uiState.value.listings)
+  }
+
+  @Test
+  fun draftAndDeleteSavedDuringALoad_thenAFailedReload_keepTheLoadedListings() {
+    val firstLoad = CompletableDeferred<Unit>()
+    repository.gate = firstLoad
+    pendingDrafts.value = listOf(myDraft)
+    pendingChanges.value = listOf(PendingListingChange("math", uid, isDeleted = true))
+    val viewModel = draftViewModel()
+
+    // Both saved while the first load waits, which read before: it has the deleted listing only.
+    pendingDrafts.value = emptyList()
+    pendingChanges.value = emptyList()
+    val reload = CompletableDeferred<Unit>()
+    repository.gate = reload
+    firstLoad.complete(Unit)
+    repository.failure = UnknownHostException()
+    reload.complete(Unit)
+
+    val state = viewModel.uiState.value
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(AppError.NETWORK, state.error)
+    // The draft as shown, then the listings the first load read, without the deleted one.
+    assertEquals(listOf(shownDraft, myListings[0]), state.listings)
+  }
+
+  @Test
+  fun savedDelete_staysHidden_whileTheReloadRuns() {
+    pendingChanges.value = listOf(PendingListingChange("math", uid, isDeleted = true))
+    val viewModel = draftViewModel()
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    // Saved by the sync, which then removes it from the queue.
+    repository.myListings = listOf(myListings[0])
+
+    pendingChanges.value = emptyList()
+
+    assertEquals(listOf(myListings[0]), viewModel.uiState.value.listings)
+    gate.complete(Unit)
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(listOf(myListings[0]), viewModel.uiState.value.listings)
+  }
+
+  @Test
+  fun publishedDraft_staysShownWithoutTheMark_whileTheReloadRuns() {
+    pendingDrafts.value = listOf(myDraft)
+    val viewModel = draftViewModel()
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    // Published by the sync, which then removes it from the queue.
+    val published = novel.copy(listingId = "draft", ownerUid = uid, description = "From server")
+    repository.myListings = myListings + published
+
+    pendingDrafts.value = emptyList()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf(shownDraft) + myListings, state.listings)
+    assertEquals(emptySet<String>(), state.waitingToSync)
+    assertEquals(emptySet<String>(), state.draftIds)
+    gate.complete(Unit)
+    assertEquals(myListings + published, viewModel.uiState.value.listings)
   }
 
   @Test
   fun keptEdit_isShownOnItsListing_withItsPause() {
-    val stored = (myListings[0] as ItemListing).copy(ownerUid = "lender", imagePaths = listOf("a"))
+    val stored = (myListings[0] as ItemListing).copy(ownerUid = uid, imagePaths = listOf("a"))
     repository.myListings = listOf(stored, myListings[1])
     val edit = stored.copy(title = "Cordless drill", ownerUid = null)
     pendingChanges.value =
-        listOf(PendingListingChange("drill", "lender", paused = true, edit = edit, base = stored))
+        listOf(PendingListingChange("drill", uid, paused = true, edit = edit, base = stored))
 
-    val shown = ToolboxViewModel(repository, bookings, pendingChanges).uiState.value.listings
+    val shown =
+        ToolboxViewModel(repository, bookings, uid, syncLog, pendingChanges).uiState.value.listings
 
     assertEquals(
         listOf(stored.copy(title = "Cordless drill", isPaused = true), myListings[1]),
@@ -430,7 +575,7 @@ class ToolboxViewModelTest {
 
   @Test
   fun pauseKeptAfterTheLoad_isShownAtOnce_withoutReading() {
-    val viewModel = ToolboxViewModel(repository, bookings, pendingChanges)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog, pendingChanges)
 
     pendingChanges.value = listOf(pausedDrill())
 
@@ -441,7 +586,7 @@ class ToolboxViewModelTest {
   @Test
   fun savedPause_readsTheListingsAgain() {
     pendingChanges.value = listOf(pausedDrill())
-    val viewModel = ToolboxViewModel(repository, bookings, pendingChanges)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog, pendingChanges)
 
     // Saved by the sync: Firestore now has it paused, the listings read earlier do not.
     repository.myListings = listOf(myListings[0].withPaused(true), myListings[1])
@@ -456,7 +601,7 @@ class ToolboxViewModelTest {
     val gate = CompletableDeferred<Unit>()
     repository.gate = gate
     pendingChanges.value = listOf(pausedDrill())
-    val viewModel = ToolboxViewModel(repository, bookings, pendingChanges)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog, pendingChanges)
 
     pendingChanges.value = emptyList()
     assertEquals(1, repository.getMyListingsCalls)
@@ -466,5 +611,178 @@ class ToolboxViewModelTest {
 
     assertEquals(2, repository.getMyListingsCalls)
     assertEquals(true, viewModel.uiState.value.listings[0].isPaused)
+  }
+
+  private val lastSync = Instant.parse("2026-11-18T09:15:00Z")
+  private val serverTime = Instant.parse("2026-11-19T14:32:00Z")
+
+  private fun viewModelAt(
+      now: Instant = serverTime,
+      changes: MutableStateFlow<List<PendingListingChange>> = pendingChanges,
+  ) = ToolboxViewModel(repository, bookings, uid, syncLog, changes, now = { now })
+
+  @Test
+  fun serverLoad_recordsItsTime_andIsNotOutOfDate() {
+    syncLog.syncs[uid] = lastSync
+
+    val state = viewModelAt().uiState.value
+
+    assertEquals(serverTime, syncLog.syncs[uid])
+    assertEquals(serverTime, state.lastSyncedAt)
+    assertFalse(state.isFromCache)
+    assertFalse(state.neverSynced)
+    assertFalse(state.showsLastUpdated)
+    assertEquals(myListings, state.listings)
+  }
+
+  @Test
+  fun cacheLoad_afterAServerLoad_showsTheCachedListingsWithTheirTime() {
+    syncLog.syncs[uid] = lastSync
+    repository.myListingsFromCache = true
+    bookings.lenderBookings = listOf(drillToday)
+
+    val state = viewModelAt().uiState.value
+
+    assertEquals(myListings, state.listings)
+    assertTrue(state.isFromCache)
+    assertFalse(state.neverSynced)
+    assertEquals(lastSync, state.lastSyncedAt)
+    assertTrue(state.showsLastUpdated)
+    // The badges still show, from the bookings read offline.
+    assertEquals(ToolboxListingStatus.BookedToday, state.statusOf(myListings[0], today))
+    // A cache load is not a sync: the recorded time stays.
+    assertEquals(lastSync, syncLog.syncs[uid])
+  }
+
+  @Test
+  fun cacheLoad_neverSynced_showsNoListingsAndSaysSo() {
+    repository.myListingsFromCache = true
+
+    val state = viewModelAt().uiState.value
+
+    // The cache may hold only some of them, so none are shown.
+    assertEquals(emptyList<Listing>(), state.listings)
+    assertTrue(state.neverSynced)
+    assertTrue(state.isFromCache)
+    assertNull(state.lastSyncedAt)
+    assertNull(state.error)
+    assertFalse(state.showsLastUpdated)
+    assertTrue(syncLog.syncs.isEmpty())
+  }
+
+  @Test
+  fun cacheLoad_usesOnlyTheSignedInUsersSync() {
+    syncLog.syncs["someone-else"] = lastSync
+    repository.myListingsFromCache = true
+
+    val state = viewModelAt().uiState.value
+
+    assertTrue(state.neverSynced)
+    assertEquals(emptyList<Listing>(), state.listings)
+  }
+
+  @Test
+  fun failedReload_keepsTheListingsAndTheLastSync_withTheError() {
+    val viewModel = viewModelAt()
+    repository.failure = UnknownHostException("offline")
+
+    viewModel.loadListings()
+
+    val state = viewModel.uiState.value
+    assertEquals(AppError.NETWORK, state.error)
+    assertEquals(myListings, state.listings)
+    assertEquals(serverTime, state.lastSyncedAt)
+    assertTrue(state.showsLastUpdated)
+  }
+
+  @Test
+  fun failedFirstLoad_showsTheLoggedTimeWithTheError() {
+    syncLog.syncs[uid] = lastSync
+    repository.failure = UnknownHostException("offline")
+
+    val state = viewModelAt().uiState.value
+
+    assertEquals(AppError.NETWORK, state.error)
+    assertEquals(lastSync, state.lastSyncedAt)
+    assertTrue(state.showsLastUpdated)
+    assertEquals(lastSync, syncLog.syncs[uid])
+  }
+
+  @Test
+  fun lastSync_isKnownBeforeTheFirstLoadEnds() {
+    syncLog.syncs[uid] = lastSync
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+
+    val viewModel = viewModelAt()
+
+    assertTrue(viewModel.uiState.value.isLoading)
+    assertEquals(lastSync, viewModel.uiState.value.lastSyncedAt)
+    gate.complete(Unit)
+    assertEquals(serverTime, viewModel.uiState.value.lastSyncedAt)
+  }
+
+  @Test
+  fun serverLoad_afterANeverSyncedCacheLoad_showsTheListings() {
+    repository.myListingsFromCache = true
+    val viewModel = viewModelAt()
+    assertTrue(viewModel.uiState.value.neverSynced)
+
+    repository.myListingsFromCache = false
+    viewModel.loadListings()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.neverSynced)
+    assertFalse(state.isFromCache)
+    assertEquals(myListings, state.listings)
+    assertEquals(serverTime, state.lastSyncedAt)
+    assertEquals(serverTime, syncLog.syncs[uid])
+  }
+
+  @Test
+  fun cacheLoad_afterAServerLoadInThisSession_showsTheTimeOfThatLoad() {
+    val viewModel = viewModelAt()
+    repository.myListingsFromCache = true
+
+    viewModel.loadListings()
+
+    val state = viewModel.uiState.value
+    assertEquals(myListings, state.listings)
+    assertEquals(serverTime, state.lastSyncedAt)
+    assertTrue(state.showsLastUpdated)
+  }
+
+  @Test
+  fun pendingPause_isShownOnTheCachedListings() {
+    syncLog.syncs[uid] = lastSync
+    repository.myListingsFromCache = true
+    pendingChanges.value = listOf(pausedDrill())
+
+    val state = viewModelAt().uiState.value
+
+    assertEquals(listOf(true, false), state.listings.map { it.isPaused })
+    assertEquals(ToolboxListingStatus.Paused, state.statusOf(state.listings[0], today))
+    assertTrue(state.showsLastUpdated)
+  }
+
+  @Test
+  fun pendingPause_onANeverSyncedCache_showsNoListing() {
+    repository.myListingsFromCache = true
+    pendingChanges.value = listOf(pausedDrill())
+
+    val state = viewModelAt().uiState.value
+
+    assertEquals(emptyList<Listing>(), state.listings)
+    assertTrue(state.neverSynced)
+  }
+
+  @Test
+  fun showsLastUpdated_onlyWithATimeAndAPossiblyOutdatedLoad() {
+    assertFalse(ToolboxUiState().showsLastUpdated)
+    assertFalse(ToolboxUiState(isFromCache = true).showsLastUpdated)
+    assertFalse(ToolboxUiState(error = AppError.NETWORK).showsLastUpdated)
+    assertFalse(ToolboxUiState(lastSyncedAt = lastSync).showsLastUpdated)
+    assertTrue(ToolboxUiState(lastSyncedAt = lastSync, isFromCache = true).showsLastUpdated)
+    assertTrue(ToolboxUiState(lastSyncedAt = lastSync, error = AppError.NETWORK).showsLastUpdated)
   }
 }

@@ -653,6 +653,70 @@ describe("listings", () => {
       assert.equal(saved.lenderReturnConfirmed, true);
     });
 
+    describe("damage reports (#32)", () => {
+      // An item handed over and brought back, waiting for the lender to close the return.
+      const returned = (overrides = {}) =>
+        booking({
+          status: "CONFIRMED",
+          lenderHandoverConfirmed: true,
+          renterHandoverConfirmed: true,
+          renterReturnConfirmed: true,
+          ...overrides,
+        });
+      const report = (claim = {}, extra = {}) => ({
+        damageClaim: { amount: 100, note: "Scratched case", reportedAt: serverTimestamp(), ...claim },
+        lenderReturnConfirmed: true,
+        ...extra,
+      });
+
+      test("the lender reports damage once, closing the return, and both parties see it", async () => {
+        await seed("bookings/b1", returned());
+        const lender = doc(verified(ALICE), "bookings/b1");
+        await assertSucceeds(updateDoc(lender, report()));
+
+        const seen = (await getDoc(doc(verified(BOB), "bookings/b1"))).data();
+        assert.equal(seen.damageClaim.amount, 100);
+        assert.equal(seen.damageClaim.note, "Scratched case");
+        assert.equal(seen.lenderReturnConfirmed, true);
+        // Final: no second report, no change to the first.
+        await refusedBooking("a second report", updateDoc(lender, report({ note: "Also a dent" })));
+      });
+
+      test("only the lender, once the item is back, can report damage", async () => {
+        await seed("bookings/b1", returned());
+        await refusedBooking("by the renter", updateDoc(doc(verified(BOB), "bookings/b1"), report()));
+        await refusedBooking("by an outsider", updateDoc(doc(verified(EVE), "bookings/b1"), report()));
+        await seed("bookings/out", returned({ renterReturnConfirmed: false }));
+        await refusedBooking("before the return", updateDoc(doc(verified(ALICE), "bookings/out"), report()));
+        await seed("bookings/closed", returned({ lenderReturnConfirmed: true }));
+        await refusedBooking("after the return was confirmed", updateDoc(doc(verified(ALICE), "bookings/closed"), report()));
+        await seed("bookings/cancelled", returned({ status: "CANCELLED" }));
+        await refusedBooking("on a cancelled booking", updateDoc(doc(verified(ALICE), "bookings/cancelled"), report()));
+      });
+
+      test("a report claims the agreed amount, with a note and the server time", async () => {
+        await seed("bookings/b1", returned());
+        const lender = doc(verified(ALICE), "bookings/b1");
+        await refusedBooking("another amount", updateDoc(lender, report({ amount: 150 })));
+        await refusedBooking("an empty note", updateDoc(lender, report({ note: "   " })));
+        await refusedBooking("a 501-character note", updateDoc(lender, report({ note: "a".repeat(501) })));
+        await refusedBooking("the phone's time", updateDoc(lender, report({ reportedAt: new Date() })));
+        await refusedBooking("an extra field", updateDoc(lender, report({ paid: true })));
+        await refusedBooking("without closing the return", updateDoc(lender, report({}, { lenderReturnConfirmed: false })));
+        await refusedBooking("with another change", updateDoc(lender, report({}, { status: "CANCELLED" })));
+        await assertSucceeds(updateDoc(lender, report({ note: "a".repeat(500) })));
+      });
+
+      test("a booking without an agreed compensation can only be confirmed", async () => {
+        // A service, or an item booked before #32.
+        const { agreedCompensation, ...legacy } = returned();
+        await seed("bookings/legacy", legacy);
+        const lender = doc(verified(ALICE), "bookings/legacy");
+        await refusedBooking("a report", updateDoc(lender, report()));
+        await assertSucceeds(updateDoc(lender, { lenderReturnConfirmed: true }));
+      });
+    });
+
     test("confirmations cannot be set on requests or cancelled bookings, or on creation", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 2)));
       await seed("bookings/requested", booking());
@@ -1476,6 +1540,8 @@ describe("reviews", () => {
     lenderReturnConfirmed: true,
   };
   const completedBooking = (overrides = {}) => seed("bookings/b1", { ...completed, ...overrides });
+  /** The server's UTC day, as the rules get it from request.time. */
+  const today = () => Math.floor(Date.now() / 86_400_000);
   /** The six fields FirebaseReviewRepository writes. */
   const review = (author, subject, overrides = {}) => ({
     bookingId: "b1",
@@ -1588,15 +1654,16 @@ describe("reviews", () => {
       await assertFails(submit(verified(ALICE), ALICE, BOB));
     });
 
+    // These end today: 7 days after the last day, the renter may review without the return (#549).
     test("a confirmed booking without the return flag cannot be reviewed", async () => {
       // Bookings confirmed before the return flag existed don't have the field at all.
       const { lenderReturnConfirmed, ...withoutFlag } = completed;
-      await seed("bookings/b1", withoutFlag);
+      await seed("bookings/b1", { ...withoutFlag, days: [today()] });
       await assertFails(submit(verified(ALICE), ALICE, BOB));
     });
 
     test("a confirmed booking whose return is not confirmed cannot be reviewed", async () => {
-      await completedBooking({ lenderReturnConfirmed: false });
+      await completedBooking({ lenderReturnConfirmed: false, days: [today()] });
       await assertFails(submit(verified(ALICE), ALICE, BOB));
     });
 
@@ -1607,6 +1674,79 @@ describe("reviews", () => {
 
     test("a booking that does not exist cannot be reviewed", async () => {
       await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+  });
+
+  describe("after 7 days without the return", () => {
+    /** Booking b1, confirmed, whose last day was [daysAgo] days ago and whose return was never confirmed. */
+    const unreturnedBooking = (daysAgo, overrides = {}) =>
+      completedBooking({ lenderReturnConfirmed: false, days: [today() - daysAgo], ...overrides });
+
+    test("the renter can review when the last day was 7 days ago", async () => {
+      await unreturnedBooking(7);
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the renter can review when the last day was 8 days ago", async () => {
+      await unreturnedBooking(8);
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the renter cannot review when the last day was 6 days ago", async () => {
+      await unreturnedBooking(6);
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the renter can review a booking without the return flag after 7 days", async () => {
+      // Bookings confirmed before the return flag existed don't have the field at all.
+      const { lenderReturnConfirmed, ...withoutFlag } = completed;
+      await seed("bookings/b1", { ...withoutFlag, days: [today() - 7] });
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the lender cannot review when the last day was 30 days ago", async () => {
+      await unreturnedBooking(30);
+      await assertFails(submit(verified(BOB), BOB, ALICE));
+    });
+
+    test("a cancelled booking cannot be reviewed 30 days after its last day", async () => {
+      await unreturnedBooking(30, { status: "CANCELLED" });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a declined booking cannot be reviewed 30 days after its last day", async () => {
+      await unreturnedBooking(30, { status: "DECLINED" });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the delay counts from the last of days that don't follow each other", async () => {
+      // Stored earliest first, as FirebaseBookingRepository writes them.
+      await unreturnedBooking(3, { days: [today() - 30, today() - 3] });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("a past day stored after a future one doesn't open the review early", async () => {
+      // A modified client can book a past day the listing still offers after days[0] (#346).
+      await unreturnedBooking(0, { days: [today() + 14, today() - 30] });
+      await assertFails(submit(verified(ALICE), ALICE, BOB));
+    });
+
+    test("the renter still cannot review themselves or a stranger", async () => {
+      await unreturnedBooking(7);
+      const db = verified(ALICE);
+      await assertFails(submit(db, ALICE, ALICE));
+      await assertFails(submit(db, ALICE, EVE));
+    });
+
+    test("someone who is not a party still cannot review", async () => {
+      await unreturnedBooking(7);
+      await assertFails(submit(verified(EVE), EVE, BOB));
+    });
+
+    test("the renter's review still needs a rating from 1 to 5", async () => {
+      await unreturnedBooking(7);
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 0 }));
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { rating: 6 }));
     });
   });
 

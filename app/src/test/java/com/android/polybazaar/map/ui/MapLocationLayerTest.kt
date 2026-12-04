@@ -30,12 +30,11 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
 import com.android.polybazaar.error.model.AppError
-import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.viewmodel.MapCentre
-import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -133,7 +132,6 @@ class MapLocationLayerTest {
 
   // ---- With the real ViewModel and Android's permission ----
 
-  private val listings = FakeListingRepository()
   private val location = FakeLocationRepository(Coordinates(46.518, 6.568))
 
   /** Stands in for Android's permission dialog: every request is answered [granted]. */
@@ -153,7 +151,10 @@ class MapLocationLayerTest {
             }
       }
 
-  private fun showLayer(viewModel: MapViewModel, owner: ActivityResultRegistryOwner? = null) {
+  private fun showLayer(
+      viewModel: RenterLocationViewModel,
+      owner: ActivityResultRegistryOwner? = null,
+  ) {
     composeTestRule.setContent {
       if (owner == null) {
         MapLocationLayer(viewModel)
@@ -168,18 +169,18 @@ class MapLocationLayerTest {
   @Test
   fun permissionAlreadyGranted_skipsTheExplanation_andCentresOnTheRenter() {
     shadowOf(context as Application).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
-    val viewModel = MapViewModel(location, listings, "renter", SavedStateHandle())
+    val viewModel = RenterLocationViewModel(location, SavedStateHandle())
 
     showLayer(viewModel)
     composeTestRule.waitForIdle()
 
     node(MapLocationTags.REASON_CARD).assertDoesNotExist()
-    assertEquals(MapCentre.Located(Coordinates(46.518, 6.568)), viewModel.uiState.value.centre)
+    assertEquals(MapCentre.Located(Coordinates(46.518, 6.568)), viewModel.centre.value)
   }
 
   @Test
   fun permissionGrantedInSettingsWhileExplaining_readsTheLocationOnTheNextRedraw() {
-    val viewModel = MapViewModel(location, listings, "renter", SavedStateHandle())
+    val viewModel = RenterLocationViewModel(location, SavedStateHandle())
     var redraws by mutableIntStateOf(0)
     // A new modifier on each redraw, like a parent recomposing around the layer.
     composeTestRule.setContent { MapLocationLayer(viewModel, Modifier.testTag("layer_$redraws")) }
@@ -191,39 +192,39 @@ class MapLocationLayerTest {
     composeTestRule.waitForIdle()
 
     assertEquals(1, location.calls)
-    assertEquals(MapCentre.Located(Coordinates(46.518, 6.568)), viewModel.uiState.value.centre)
+    assertEquals(MapCentre.Located(Coordinates(46.518, 6.568)), viewModel.centre.value)
   }
 
   @Test
   fun continue_asksForApproximateLocationOnly_andAGrantCentresOnTheRenter() {
     val asked = mutableListOf<String>()
-    val viewModel = MapViewModel(location, listings, "renter", SavedStateHandle())
+    val viewModel = RenterLocationViewModel(location, SavedStateHandle())
     showLayer(viewModel, permissionDialog(granted = true) { asked += it })
 
     node(MapLocationTags.CONTINUE_BUTTON).performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(listOf(Manifest.permission.ACCESS_COARSE_LOCATION), asked)
-    assertEquals(MapCentre.Located(Coordinates(46.518, 6.568)), viewModel.uiState.value.centre)
+    assertEquals(MapCentre.Located(Coordinates(46.518, 6.568)), viewModel.centre.value)
   }
 
   @Test
   fun aRefusal_showsTheChooser_andPickingACampusCentresOnIt() {
-    val viewModel = MapViewModel(location, listings, "renter", SavedStateHandle())
+    val viewModel = RenterLocationViewModel(location, SavedStateHandle())
     showLayer(viewModel, permissionDialog(granted = false))
 
     node(MapLocationTags.CONTINUE_BUTTON).performClick()
     node(MapLocationTags.campusButton(Campus.EPFL)).performClick()
 
     node(MapLocationTags.CAMPUS_PILL).assertIsDisplayed()
-    assertEquals(MapCentre.OnCampus(Campus.EPFL), viewModel.uiState.value.centre)
+    assertEquals(MapCentre.OnCampus(Campus.EPFL), viewModel.centre.value)
     assertEquals(0, location.calls)
   }
 
   @Test
   fun notNow_showsTheChooser_withoutAskingAndroid() {
     val asked = mutableListOf<String>()
-    val viewModel = MapViewModel(location, listings, "renter", SavedStateHandle())
+    val viewModel = RenterLocationViewModel(location, SavedStateHandle())
     showLayer(viewModel, permissionDialog(granted = true) { asked += it })
 
     node(MapLocationTags.NOT_NOW_BUTTON).performClick()
@@ -234,7 +235,7 @@ class MapLocationLayerTest {
 
   @Test
   fun changeThenCancel_goesBackToTheCampus() {
-    val viewModel = MapViewModel(location, listings, "renter", SavedStateHandle())
+    val viewModel = RenterLocationViewModel(location, SavedStateHandle())
     viewModel.chooseCampus(Campus.UNIL)
     showLayer(viewModel)
 
@@ -243,7 +244,7 @@ class MapLocationLayerTest {
     node(MapLocationTags.CANCEL_BUTTON).performClick()
 
     node(MapLocationTags.CAMPUS_PILL).assertIsDisplayed()
-    assertEquals(MapCentre.OnCampus(Campus.UNIL), viewModel.uiState.value.centre)
+    assertEquals(MapCentre.OnCampus(Campus.UNIL), viewModel.centre.value)
   }
 
   // ---- Why the map didn't centre on the renter (#377) ----

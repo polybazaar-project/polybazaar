@@ -477,6 +477,122 @@ class BookingViewModelTest {
     viewModel.stopObservingBookings()
   }
 
+  // ---- Damage reports (#32) ----
+
+  /** An item handed over and brought back, waiting for the lender to close the return. */
+  private val returned =
+      booking.copy(
+          id = "a",
+          status = BookingStatus.CONFIRMED,
+          handoverNotified = true,
+          renterHandoverConfirmed = true,
+          returnNotified = true,
+          agreedCompensation = 120.0,
+      )
+
+  private fun observedByLender(vararg bookings: Booking): BookingViewModel {
+    repository.listingBookings = bookings.toList()
+    val viewModel = BookingViewModel(repository)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    return viewModel
+  }
+
+  @Test
+  fun reportDamage_sendsTheNote_andShowsItIsSaving() = runTest {
+    val viewModel = observedByLender(returned)
+
+    viewModel.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf("a" to "Scratched case"), repository.damageReports)
+    assertEquals(
+        ConfirmationAction.REPORT_DAMAGE,
+        viewModel.uiState.value.submittingConfirmations["a"],
+    )
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun reportDamage_isIgnored_forTheRenter_anEmptyNote_orABookingThatCantBeClaimed() = runTest {
+    val asLender = observedByLender(returned.copy(agreedCompensation = null))
+    asLender.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+    asLender.stopObservingBookings()
+
+    val stillOut = observedByLender(returned.copy(returnNotified = false))
+    stillOut.reportDamage("a", "Scratched case")
+    stillOut.reportDamage("a", "Dent")
+    testDispatcher.scheduler.runCurrent()
+    stillOut.stopObservingBookings()
+
+    val emptyNote = observedByLender(returned)
+    emptyNote.reportDamage("a", "   ")
+    testDispatcher.scheduler.runCurrent()
+    emptyNote.stopObservingBookings()
+
+    repository.renterBookings = listOf(returned)
+    val asRenter = BookingViewModel(repository)
+    asRenter.observeRenterBookings()
+    testDispatcher.scheduler.runCurrent()
+    asRenter.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+    asRenter.stopObservingBookings()
+
+    assertTrue(repository.damageReports.isEmpty())
+  }
+
+  @Test
+  fun reportDamage_thatFails_keepsTheNoteForTheRetry() = runTest {
+    repository.immediateConfirmationFailure = AppException(AppError.NETWORK)
+    val viewModel = observedByLender(returned)
+
+    viewModel.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(
+        ConfirmationFailure(ConfirmationAction.REPORT_DAMAGE, AppError.NETWORK),
+        viewModel.uiState.value.confirmationFailures["a"],
+    )
+    assertEquals("Scratched case", viewModel.uiState.value.damageNotes["a"])
+    assertTrue(viewModel.uiState.value.submittingConfirmations.isEmpty())
+
+    repository.immediateConfirmationFailure = null
+    viewModel.reportDamage("a", "Scratched case")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(2, repository.damageReports.size)
+    assertTrue(viewModel.uiState.value.confirmationFailures.isEmpty())
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun aDamageReportRefusedBeforeARestart_comesBackWithItsNote() = runTest {
+    // A fresh screen: nothing typed here, only what the journal kept (#32, review on #544).
+    val viewModel = observedByLender(returned)
+    repository.bookingUpdates.emit(
+        ObservedBookings(
+            listOf(returned),
+            confirmationFailures =
+                mapOf(
+                    "a" to
+                        RecoveredConfirmationFailure(
+                            ConfirmationAction.REPORT_DAMAGE,
+                            AppError.PERMISSION_DENIED,
+                            note = "Scratched case",
+                        )
+                ),
+        )
+    )
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(
+        ConfirmationFailure(ConfirmationAction.REPORT_DAMAGE, AppError.PERMISSION_DENIED),
+        viewModel.uiState.value.confirmationFailures["a"],
+    )
+    assertEquals("Scratched case", viewModel.uiState.value.damageNotes["a"])
+    viewModel.stopObservingBookings()
+  }
+
   @Test
   fun immediateConfirmationFailureCanBeRetried() = runTest {
     val handover = booking.copy(id = "a", status = BookingStatus.CONFIRMED, handoverNotified = true)
@@ -1142,7 +1258,7 @@ class BookingViewModelTest {
   }
 
   @Test
-  fun observeListingBookings_doesNotReadTheReviewedBookingIds() = runTest {
+  fun observeListingBookings_readsTheReviewedBookingIds() = runTest {
     val reviews = FakeReviewRepository().apply { reviewedBookingIds.value = setOf("a") }
     repository.listingBookings = listOf(completed)
     val viewModel = BookingViewModel(repository, reviewRepository = reviews)
@@ -1151,7 +1267,122 @@ class BookingViewModelTest {
     testDispatcher.scheduler.runCurrent()
 
     assertEquals(listOf(completed), viewModel.uiState.value.bookings)
+    assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
+    viewModel.stopObservingBookings()
+  }
+
+  // The bookings the lender has reviewed (#548).
+
+  /** A ViewModel of the lender's listing, [completed] listed, that reads [reviews]. */
+  private fun lenderReviewingViewModel(reviews: FakeReviewRepository): BookingViewModel {
+    repository.listingBookings = listOf(completed)
+    return BookingViewModel(repository, reviewRepository = reviews)
+  }
+
+  @Test
+  fun observeListingBookings_followsTheReviewedBookingIds_includingALateRejection() = runTest {
+    val reviews = FakeReviewRepository()
+    val viewModel = lenderReviewingViewModel(reviews)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(emptySet<String>(), viewModel.uiState.value.reviewedBookingIds)
+
+    // The lender sent the review of the renter, queued offline or not.
+    reviews.reviewedBookingIds.value = setOf("a")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
+
+    // The server refused it: Firestore drops it from the snapshot.
+    reviews.reviewedBookingIds.value = emptySet()
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(emptySet<String>(), viewModel.uiState.value.reviewedBookingIds)
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun observeListingBookings_withoutAReviewRepository_neverKnowsTheReviewedBookings() = runTest {
+    repository.listingBookings = listOf(completed)
+    val viewModel = BookingViewModel(repository)
+
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf(completed), viewModel.uiState.value.bookings)
     assertNull(viewModel.uiState.value.reviewedBookingIds)
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun observeListingBookings_whenReviewedIdsFail_showsNoErrorAndKeepsUpdatingBookings() = runTest {
+    val reviews =
+        FakeReviewRepository().apply { observeFailure = AppException(AppError.UNAUTHENTICATED) }
+    val viewModel = lenderReviewingViewModel(reviews)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf(completed), viewModel.uiState.value.bookings)
+    assertNull(viewModel.uiState.value.reviewedBookingIds)
+    assertNull(viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.observationError)
+
+    val other = booking.copy(id = "b")
+    repository.bookingUpdates.emit(ObservedBookings(listOf(completed, other)))
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(listOf("a", "b"), viewModel.uiState.value.bookings.map { it.id })
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun observeListingBookings_whenReviewedIdsFailOnRetry_keepsTheLastKnownSet() = runTest {
+    val reviews = FakeReviewRepository().apply { reviewedBookingIds.value = setOf("a") }
+    val viewModel = lenderReviewingViewModel(reviews)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
+
+    reviews.observeFailure = AppException(AppError.PERMISSION_DENIED)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
+    assertEquals(listOf(completed), viewModel.uiState.value.bookings)
+    assertNull(viewModel.uiState.value.observationError)
+    viewModel.stopObservingBookings()
+  }
+
+  @Test
+  fun stopObservingListingBookings_stopsFollowingTheReviewedBookingIds() = runTest {
+    val reviews = FakeReviewRepository()
+    val viewModel = lenderReviewingViewModel(reviews)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.stopObservingBookings()
+    reviews.reviewedBookingIds.value = setOf("a")
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(emptySet<String>(), viewModel.uiState.value.reviewedBookingIds)
+  }
+
+  @Test
+  fun observeListingBookings_retryAfterALoadFailure_followsTheReviewedBookingIdsAgain() = runTest {
+    val reviews = FakeReviewRepository().apply { reviewedBookingIds.value = setOf("a") }
+    val viewModel = lenderReviewingViewModel(reviews)
+    repository.loadFailure = AppException(AppError.NETWORK)
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.observationError)
+
+    // Retry.
+    repository.loadFailure = null
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(listOf(completed), viewModel.uiState.value.bookings)
+    assertEquals(setOf("a"), viewModel.uiState.value.reviewedBookingIds)
+
+    reviews.reviewedBookingIds.value = setOf("a", "b")
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(setOf("a", "b"), viewModel.uiState.value.reviewedBookingIds)
     viewModel.stopObservingBookings()
   }
 }

@@ -13,7 +13,15 @@ data class ObservedBookings(
     val confirmationFailures: Map<String, RecoveredConfirmationFailure> = emptyMap(),
 )
 
-data class RecoveredConfirmationFailure(val action: ConfirmationAction, val error: AppError)
+/**
+ * A confirmation the server refused, found again in the journal. [note] is the refused damage
+ * report's note (#32), so the lender can send it again without typing it; null for other actions.
+ */
+data class RecoveredConfirmationFailure(
+    val action: ConfirmationAction,
+    val error: AppError,
+    val note: String? = null,
+)
 
 interface BookingRepository {
   /**
@@ -90,6 +98,18 @@ interface BookingRepository {
 
   /** Queues the lender's return confirmation. */
   suspend fun confirmReturn(id: String, onWriteFailure: (Exception) -> Unit = {})
+
+  /**
+   * Queues the lender's damage report on [booking] (#32), which also confirms the return: one
+   * write, so the return is never closed without the claim or the other way round. Claims
+   * [Booking.agreedCompensation] with [note], trimmed. Requires [Booking.canReportDamage] and a
+   * note [DamageClaimRules.isValidNote] accepts.
+   */
+  suspend fun reportDamage(
+      booking: Booking,
+      note: String,
+      onWriteFailure: (Exception) -> Unit = {},
+  )
 
   /** Dismisses a confirmation failure which can no longer be retried. */
   suspend fun dismissConfirmationFailure(id: String)
