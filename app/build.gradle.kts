@@ -284,3 +284,10 @@ tasks.register("jacocoTestReport", JacocoReport::class) {
       }
   )
 }
+
+// Reown AppKit (#574) brings Bouncy Castle 1.84, whose jar has Java 25 classes
+// (META-INF/versions/25). The Compose compiler's produceReleaseComposeMapping task cannot read
+// them ("Unsupported class file major version 69") and fails the release build. The mapping file
+// only makes obfuscated Compose stack traces readable, so it is left out until AppKit or the
+// Compose compiler handles those classes. See docs/wallet-connection-options.md.
+composeCompiler { includeComposeMappingFile.set(false) }
