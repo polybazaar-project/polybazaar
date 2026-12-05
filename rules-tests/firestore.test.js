@@ -1565,6 +1565,15 @@ describe("reviews", () => {
       await assertFails(submit(verified(ALICE), ALICE, BOB, { listingId: "l1" }));
     });
 
+    // The server adds these two fields (#611); a client never writes them.
+    test("a client cannot create a review already marked visible", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { visible: true }));
+    });
+
+    test("a client cannot create a review carrying its subject's role", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { subjectRole: "LENDER" }));
+    });
+
     test("a review cannot carry a client time as createdAt", async () => {
       const db = verified(ALICE);
       await assertFails(submit(db, ALICE, BOB, { createdAt: Timestamp.now() }));
@@ -1735,6 +1744,16 @@ describe("reviews", () => {
       const db = verified(ALICE);
       await assertFails(updateDoc(doc(db, REVIEW), { rating: 5 }));
       await assertFails(updateDoc(doc(db, REVIEW), { comment: "Even better." }));
+    });
+
+    test("the author cannot mark their review visible", async () => {
+      await assertFails(updateDoc(doc(verified(ALICE), REVIEW), { visible: true }));
+      assert.equal((await stored()).visible, undefined);
+    });
+
+    test("the author cannot set their review's subject role", async () => {
+      await assertFails(updateDoc(doc(verified(ALICE), REVIEW), { subjectRole: "LENDER" }));
+      assert.equal((await stored()).subjectRole, undefined);
     });
 
     test("the subject cannot change the rating", async () => {
