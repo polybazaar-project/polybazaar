@@ -618,6 +618,16 @@ describe("listings", () => {
       await assertFails(deleteDoc(doc(verified(BOB), "bookings/cancelled")));
     });
 
+    test("a finished request cannot be withdrawn", async () => {
+      const today = Math.floor(Date.now() / 86_400_000);
+      await seed("bookings/finished", booking({ days: [today - 5, today - 3] }));
+      await seed("bookings/ends-today", booking({ days: [today - 2, today] }));
+
+      // Its days are history: the lender would hear of a withdrawal for days long gone.
+      await assertFails(deleteDoc(doc(verified(BOB), "bookings/finished")));
+      await assertSucceeds(deleteDoc(doc(verified(BOB), "bookings/ends-today")));
+    });
+
     test("handover and return advance in order, by the responsible party, on legacy bookings", async () => {
       await seed("bookings/b1", booking({ status: "CONFIRMED" }));
       const lender = doc(verified(ALICE), "bookings/b1");

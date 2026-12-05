@@ -595,6 +595,16 @@ class BookingListScreensTest {
     composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_BUTTON).assertIsDisplayed()
   }
 
+  // Its days are history: withdrawing it would tell the lender about days long gone (#400).
+  @Test
+  fun aWaitingRequestWhoseDaysHavePassed_offersNoWithdraw() {
+    val finished = booking("a").copy(days = setOf(LocalDate.now().minusDays(2)))
+    show(BookingUiState(bookings = listOf(finished)))
+
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.WITHDRAW_BUTTON).assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(0)
+  }
+
   @Test
   fun aConfirmedBooking_offersCancel_notWithdraw() {
     show(BookingUiState(bookings = listOf(booking("a", BookingStatus.CONFIRMED))))

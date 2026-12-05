@@ -200,9 +200,10 @@ class ReceivedRequestsViewModel(
    * offline. If the decline cannot be queued, the request comes back and
    * [ReceivedRequestsUiState.declineError] says why. If the server refuses it later, the error is
    * shown and the requests are read again: the request comes back only if it is still waiting. If,
-   * for example, its renter cancelled it first, it stays off the list and the error is cleared. A
-   * request without Accept, because one of its days is no longer offered, can be declined too.
-   * Ignored while a read or another answer is running, and for a booking that is not waiting.
+   * for example, its renter withdrew it first, which deletes it (#400), it stays off the list and
+   * the error is cleared. A request without Accept, because one of its days is no longer offered,
+   * can be declined too. Ignored while a read or another answer is running, and for a booking that
+   * is not waiting.
    */
   fun decline(request: Booking) {
     val state = _uiState.value

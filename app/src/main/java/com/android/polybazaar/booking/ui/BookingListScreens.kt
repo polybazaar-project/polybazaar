@@ -49,6 +49,7 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.canBeCancelled
+import com.android.polybazaar.booking.model.canBeWithdrawn
 import com.android.polybazaar.booking.model.canReportDamage
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
@@ -351,7 +352,8 @@ private fun ErrorRow(
  * unless [cancelEnabled]. A booking [party] may review on [utcToday] ([ReviewRules.canReview], the
  * UTC day) offers "Rate lender" to the renter and "Rate renter" to the lender ([onReview] with its
  * id) once [BookingUiState.reviewedBookingIds] is known and does not hold it, and "Review sent"
- * once it does. A waiting request offers Withdraw to the renter ([onWithdraw] with its id).
+ * once it does. A waiting request not over by [today] offers Withdraw to the renter ([onWithdraw]
+ * with its id).
  */
 @Composable
 internal fun BookingCard(
@@ -386,7 +388,7 @@ internal fun BookingCard(
       canCancel = booking.canBeCancelled(today),
       cancelEnabled = cancelEnabled,
       onCancel = { onCancel(booking.id) },
-      canWithdraw = party == BookingParty.RENTER && booking.status == BookingStatus.REQUESTED,
+      canWithdraw = party == BookingParty.RENTER && booking.canBeWithdrawn(today),
       onWithdraw = { onWithdraw(booking.id) },
       onConfirm = { action -> onConfirm(booking.id, action) },
       onDismissConfirmation = { onDismissConfirmation(booking.id) },

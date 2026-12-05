@@ -369,14 +369,15 @@ class ReceivedRequestsViewModelTest {
   }
 
   @Test
-  fun aDeclineRefusedBecauseTheRenterCancelledFirst_doesNotBringTheRequestBack_norAnError() =
+  fun aDeclineRefusedBecauseTheRenterWithdrewFirst_doesNotBringTheRequestBack_norAnError() =
       runTest {
         val viewModel = newViewModel()
         viewModel.decline(bob)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        // The renter's cancel reached the server first, so the rules refuse the decline.
-        bookings.listingBookings = listOf(ann, bob.copy(status = BookingStatus.CANCELLED), cy)
+        // The renter's withdrawal reached the server first and deleted the request (#400), so the
+        // decline fails on the missing document.
+        bookings.listingBookings = listOf(ann, cy)
         bookings.declineWriteFailure!!(refused())
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -400,8 +401,8 @@ class ReceivedRequestsViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
     assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.declineError)
 
-    // The renter cancelled since.
-    bookings.listingBookings = listOf(ann, bob.copy(status = BookingStatus.CANCELLED), cy)
+    // The renter withdrew it since, which deleted it (#400).
+    bookings.listingBookings = listOf(ann, cy)
     viewModel.loadRequests()
     testDispatcher.scheduler.advanceUntilIdle()
     assertEquals(listOf(ann, cy), viewModel.uiState.value.requests)

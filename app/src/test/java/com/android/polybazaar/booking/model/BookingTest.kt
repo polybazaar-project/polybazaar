@@ -48,6 +48,27 @@ class BookingTest {
     assertFalse(booking.canBeCancelled(today.plusDays(1)))
   }
 
+  @Test
+  fun canBeWithdrawn_onlyARequestNotOverYet() {
+    val today = LocalDate.of(2026, 11, 27)
+    val request =
+        Booking(
+            "listing",
+            "renter",
+            "lender",
+            setOf(today.minusDays(1), today),
+            BookingStatus.REQUESTED,
+            "id",
+        )
+
+    // Its last day is today: not over yet (#400).
+    assertTrue(request.canBeWithdrawn(today))
+    assertFalse(request.canBeWithdrawn(today.plusDays(1)))
+    assertFalse(request.copy(status = BookingStatus.CONFIRMED).canBeWithdrawn(today))
+    assertFalse(request.copy(status = BookingStatus.DECLINED).canBeWithdrawn(today))
+    assertFalse(request.copy(status = BookingStatus.CANCELLED).canBeWithdrawn(today))
+  }
+
   // ---- Damage reports (#32) ----
 
   /** An item handed over and brought back, waiting for the lender to close the return. */

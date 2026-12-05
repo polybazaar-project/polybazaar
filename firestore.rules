@@ -250,10 +250,13 @@ service cloud.firestore {
               || isHandoverOrReturn()
               || isDamageReport());
       // The renter withdraws their own request while it waits for an answer, which deletes it
-      // (#400): a withdrawn request tells nobody anything worth keeping.
+      // (#400): a withdrawn request tells nobody anything worth keeping. A finished request is
+      // history, as in isCancel() and isDecline(): its last day must not be before today by server
+      // time, so the lender isn't told of a withdrawal for days long gone.
       allow delete: if isVerified()
           && resource.data.renterUid == request.auth.uid
-          && resource.data.status == 'REQUESTED';
+          && resource.data.status == 'REQUESTED'
+          && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000;
     }
 
     // A review is one party's rating of the other after a completed booking: one per booking and

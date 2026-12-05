@@ -121,6 +121,14 @@ fun Booking.isFinished(today: LocalDate): Boolean = days.all { it.isBefore(today
 fun Booking.canBeCancelled(today: LocalDate): Boolean =
     status == BookingStatus.CONFIRMED && !handoverNotified && !isFinished(today)
 
+/**
+ * Whether the renter can still withdraw this booking on [today] (#400): a request waiting for an
+ * answer, not over yet. A finished request is history, which the rules refuse to delete, as they
+ * refuse to cancel or decline it.
+ */
+fun Booking.canBeWithdrawn(today: LocalDate): Boolean =
+    status == BookingStatus.REQUESTED && !isFinished(today)
+
 /** Whether a booking with this status will not happen: cancelled, or declined by the lender. */
 val BookingStatus.isEnded: Boolean
   get() = this == BookingStatus.CANCELLED || this == BookingStatus.DECLINED
