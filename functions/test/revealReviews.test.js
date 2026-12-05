@@ -79,7 +79,8 @@ async function read(reviewId) {
   return (await snapshot(reviewId)).data();
 }
 
-// Makes db.bulkWriter() hand out writers whose update of `reviewId` does `onUpdate` instead.
+// Makes db.bulkWriter() hand out writers whose update of `reviewId` does `onUpdate` instead, to
+// make that one write fail.
 function stubUpdateOf(reviewId, onUpdate) {
   const real = db.bulkWriter.bind(db);
   mock.method(db, "bulkWriter", () => {
@@ -88,6 +89,28 @@ function stubUpdateOf(reviewId, onUpdate) {
     writer.update = (ref, data) =>
       ref.id === reviewId ? onUpdate(writer, update, ref, data) : update(ref, data);
     return writer;
+  });
+}
+
+// Deletes `reviewId` once the job's query has found it, before any write. Not through the job's
+// writer: a BulkWriter doesn't order two writes to one document, so its update could go first.
+function deleteAfterQuery(reviewId) {
+  const realCollection = db.collection.bind(db);
+  mock.method(db, "collection", (path) => {
+    const collection = realCollection(path);
+    if (path !== "reviews") return collection;
+    return {
+      where: (...filter) => {
+        const query = collection.where(...filter);
+        return {
+          get: async () => {
+            const found = await query.get();
+            await db.doc(`reviews/${reviewId}`).delete();
+            return found;
+          },
+        };
+      },
+    };
   });
 }
 
@@ -173,12 +196,8 @@ describe("revealOldReviews", () => {
     await seedBooking("b2");
     const gone = await seedByRenter({ daysAgo: 8 });
     const kept = await seedByLender({ bookingId: "b2", daysAgo: 8 });
-    // The query has already found it: delete it through the same writer just before its update,
-    // which then fails with NOT_FOUND.
-    stubUpdateOf(gone, (writer, update, ref, data) => {
-      writer.delete(ref);
-      return update(ref, data);
-    });
+    // The query finds it, then it's deleted, so its update fails with NOT_FOUND.
+    deleteAfterQuery(gone);
 
     const count = await reveal();
 
