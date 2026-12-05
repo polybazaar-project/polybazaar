@@ -953,7 +953,11 @@ private fun OfflineBanner() {
   }
 }
 
-private val signedInRoutes =
+/**
+ * The screens a user is sent from to Sign in when the session ends. Every destination is either in
+ * here or a signed-out screen; `AppNavHostTest` fails on a new screen added to neither.
+ */
+internal val signedInRoutes =
     setOf(
         Routes.VERIFY_EMAIL,
         Routes.BROWSE,
@@ -965,7 +969,9 @@ private val signedInRoutes =
         Routes.INBOX,
         Routes.CONVERSATION,
         Routes.BOOKING_REQUEST,
+        Routes.RENTER_BOOKINGS,
         Routes.RECEIVED_REQUESTS,
+        Routes.WRITE_REVIEW,
         Routes.PROFILE,
         Routes.EDIT_PROFILE,
         Routes.SETTINGS,
