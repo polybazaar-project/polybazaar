@@ -1865,6 +1865,44 @@ describe("reviews", () => {
   });
 });
 
+describe("trustSummaries", () => {
+  const SUMMARY = `trustSummaries/${ALICE}`;
+  const summary = (count = 1) => ({
+    asLender: { count, average: 4.5 },
+    asRenter: { count: 0, average: null },
+  });
+
+  beforeEach(() => seed(SUMMARY, summary()));
+
+  test("a verified user can read anyone's summary", async () => {
+    await assertSucceeds(getDoc(doc(verified(BOB), SUMMARY)));
+  });
+
+  test("a verified user can read their own summary", async () => {
+    await assertSucceeds(getDoc(doc(verified(ALICE), SUMMARY)));
+  });
+
+  test("an unverified, non-EPFL or signed-out user cannot read a summary", async () => {
+    await assertFails(getDoc(doc(unverified(BOB), SUMMARY)));
+    await assertFails(getDoc(doc(outsider(BOB), SUMMARY)));
+    await assertFails(getDoc(doc(signedOut(), SUMMARY)));
+  });
+
+  test("a user cannot create a summary, not even their own", async () => {
+    await assertFails(setDoc(doc(verified(BOB), `trustSummaries/${BOB}`), summary()));
+  });
+
+  test("a user cannot update a summary, not even their own", async () => {
+    await assertFails(updateDoc(doc(verified(ALICE), SUMMARY), summary(9)));
+    await assertFails(updateDoc(doc(verified(BOB), SUMMARY), summary(9)));
+  });
+
+  test("a user cannot delete a summary, not even their own", async () => {
+    await assertFails(deleteDoc(doc(verified(ALICE), SUMMARY)));
+    await assertFails(deleteDoc(doc(verified(BOB), SUMMARY)));
+  });
+});
+
 // Bob rents Alice's listing l1.
 const CONVERSATION_ID = `l1_${BOB}`;
 const CONVERSATION = `conversations/${CONVERSATION_ID}`;
