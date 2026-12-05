@@ -107,7 +107,7 @@ Other places:
 - **`app/src/main/res/values/`**: `strings.xml` and `errors.xml` (the `AppError` messages).
 - **`firestore.rules`, `storage.rules`, `firestore.indexes.json`**: the security rules and indexes, deployed with `firebase.json`.
 - **`rules-tests/`**: tests of both rule files on the emulator (Node).
-- **`functions/`**: Cloud Functions (Node 22) that send push notifications for new messages and photos, and for booking requests, accepts, declines and cancellations. Setup and deploy are in the README.
+- **`functions/`**: Cloud Functions (Node 22) that send push notifications for new messages and photos, and for booking requests, accepts, declines and cancellations, and that tag each new review (`onReviewCreated`) with its subject's role, "LENDER" or "RENTER", and make both reviews of a booking visible once both parties reviewed each other. Setup and deploy are in the README.
 - **`.github/`**: CI workflows (`ci.yml` for the app, `rules.yml`, `functions.yml`), the PR template and the team skills.
 - **`.githooks/`**: a pre-commit hook that runs `ktfmtCheck`.
 
@@ -138,7 +138,7 @@ SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHo
 | `bookings` | booking requests and their confirmations | `FirebaseBookingRepository` |
 | `conversations` | one per listing and renter, with the inbox preview and read times | `FirebaseChatRepository` |
 | `messages` (under `conversations/{id}`) | text and photo messages | `FirebaseChatRepository` |
-| `reviews` | one rating and comment per booking and author, final once written; others see it once both parties reviewed or after 7 days | `FirebaseReviewRepository` |
+| `reviews` | one rating and comment per booking and author, final once written; others see it once both parties reviewed or after 7 days; `subjectRole` ("LENDER" or "RENTER") and `visible` (true once both parties reviewed) | `FirebaseReviewRepository`; the Cloud Functions add `subjectRole` and `visible` |
 
 | Storage path | Holds | Written by |
 |---|---|---|
