@@ -5,10 +5,13 @@ import { getMessaging } from "firebase-admin/messaging";
 import { setGlobalOptions } from "firebase-functions/v2";
 import {
   onDocumentCreated,
+  onDocumentDeleted,
   onDocumentUpdated,
   onDocumentUpdatedWithAuthContext,
 } from "firebase-functions/v2/firestore";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { notifyBookingChange, notifyNewMessage, notifyUploadedPhoto } from "./src/notify.js";
+import { revealOldReviews } from "./src/revealReviews.js";
 import { tagReview } from "./src/tagReview.js";
 
 initializeApp();
@@ -45,6 +48,15 @@ export const onBookingCreated = onDocumentCreated("bookings/{bookingId}", (event
   });
 });
 
+// Only a renter withdrawing their request deletes a booking (#400), so no auth context is needed.
+export const onBookingDeleted = onDocumentDeleted("bookings/{bookingId}", (event) => {
+  if (event.data == null) return;
+  return notifyBookingChange(getFirestore(), getMessaging(), event.params, {
+    before: event.data.data(),
+    after: null,
+  });
+});
+
 // A booking has no field that says who cancelled it, so the auth context names the writer.
 export const onBookingUpdated = onDocumentUpdatedWithAuthContext(
   "bookings/{bookingId}",
@@ -65,3 +77,11 @@ export const onReviewCreated = onDocumentCreated("reviews/{reviewId}", (event) =
   if (event.data == null) return;
   return tagReview(getFirestore(), event.params);
 });
+
+// A review is shown 7 days after it was written even without a counter-review. Hourly, so lists are
+// at most an hour late (a read by id already follows the rules' exact time). It only writes
+// visible: true, so it can't fight with onReviewCreated.
+export const revealReviewsAfterDelay = onSchedule(
+  { schedule: "every 60 minutes" },
+  () => revealOldReviews(getFirestore()),
+);
