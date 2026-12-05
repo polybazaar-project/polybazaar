@@ -288,6 +288,8 @@ service cloud.firestore {
             && isPartyReviewingOther(data, booking);
       }
 
+      // subjectRole and visible are written only by the Cloud Functions (#611, #612): hasOnly keeps
+      // clients from setting them.
       function validReview(data) {
         return data.keys().hasAll(['bookingId', 'authorUid', 'subjectUid', 'rating', 'comment', 'createdAt'])
             && data.keys().hasOnly(['bookingId', 'authorUid', 'subjectUid', 'rating', 'comment', 'createdAt'])
@@ -319,11 +321,19 @@ service cloud.firestore {
       }
 
       // The author can always read, and list, their own reviews (the app's authorUid == me query).
-      // Anyone else gets a review only by id, once both sides reviewed or 7 days passed. Rules are
-      // not filters, so a query of the reviews about a user (subjectUid == x) cannot pass this
-      // rule: a profile listing (#40) will need a field its query can filter on, and a change here.
+      // Anyone verified can read, and list, a review once the server marked it visible (the Cloud
+      // Function onReviewCreated, #611, and the 7-day job, #612): the Reviews screen's query
+      // subjectUid == x && subjectRole == r && visible == true relies on it (#613). Rules are not
+      // filters, so a query about a user without visible == true still fails. A query on
+      // visible == true alone lists every visible review; that is fine, since each one is already
+      // readable by id. The visible check comes before the other two because a query cannot
+      // evaluate counterpartReviewed's exists, whose path comes from resource.data. Older reviews
+      // without the field stay readable by id once both sides reviewed or 7 days passed.
       allow read: if isVerified()
-          && (resource.data.authorUid == request.auth.uid || counterpartReviewed() || shownByTime());
+          && (resource.data.authorUid == request.auth.uid
+              || resource.data.get('visible', false) == true
+              || counterpartReviewed()
+              || shownByTime());
       allow create: if isVerified() && validReview(request.resource.data);
       // A review is final; writing the same id again is an update, so a booking gets one review per
       // author.
