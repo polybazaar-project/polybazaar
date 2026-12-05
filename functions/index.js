@@ -8,7 +8,9 @@ import {
   onDocumentUpdated,
   onDocumentUpdatedWithAuthContext,
 } from "firebase-functions/v2/firestore";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { notifyBookingChange, notifyNewMessage, notifyUploadedPhoto } from "./src/notify.js";
+import { revealOldReviews } from "./src/revealReviews.js";
 import { tagReview } from "./src/tagReview.js";
 
 initializeApp();
@@ -65,3 +67,11 @@ export const onReviewCreated = onDocumentCreated("reviews/{reviewId}", (event) =
   if (event.data == null) return;
   return tagReview(getFirestore(), event.params);
 });
+
+// A review is shown 7 days after it was written even without a counter-review. Hourly, so lists are
+// at most an hour late (a read by id already follows the rules' exact time). It only writes
+// visible: true, so it can't fight with onReviewCreated.
+export const revealReviewsAfterDelay = onSchedule(
+  { schedule: "every 60 minutes", timeZone: "Europe/Zurich" },
+  () => revealOldReviews(getFirestore()),
+);
