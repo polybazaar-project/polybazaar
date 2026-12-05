@@ -24,7 +24,7 @@ GPS powers the live map of nearby tools and specialized services. The camera is 
 Users can access their toolbox (owned and currently rented items), profile details, and transaction history, without connection. Users can also draft posts, messages, and change their profile, the changes will be synced when connection is retrieved.
 
 ### Cloud Functions
-`functions/` holds the Cloud Functions that send push notifications (Node 22). Their tests start the Firestore emulator, which needs Java 21 or later:
+`functions/` holds the Cloud Functions (Node 22): they send push notifications, and tag each new review with its subject's role and whether others may see it. Their tests start the Firestore emulator, which needs Java 21 or later:
 
 ```sh
 cd functions && npm ci && npm test
