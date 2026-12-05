@@ -3,11 +3,12 @@ import { AggregateField } from "firebase-admin/firestore";
 import { mergeSummary, ROLES, roleRating } from "./trustSummary.js";
 
 // Recomputes a user's count and average of visible reviews as a lender and as a renter, and writes
-// both to trustSummaries/{uid}; returns whether it wrote. Two reviews about the same user can be
+// both to trustSummaries/{uid}; returns whether it wrote. With write: false (the backfill's dry
+// run) it writes nothing and returns whether it would have. Two reviews about the same user can be
 // shown at once, so two runs may overlap: the summary is read in the same transaction as the
 // counts, which retries if the other run wrote it in between, and mergeSummary never lowers a
 // count. Equalities only, so Firestore serves the queries from its single-field indexes.
-export async function updateTrustSummary(db, { uid, force = false }) {
+export async function updateTrustSummary(db, { uid, force = false, write = true }) {
   const ref = db.doc(`trustSummaries/${uid}`);
   return db.runTransaction(async (tx) => {
     const roles = Object.entries(ROLES);
@@ -22,7 +23,7 @@ export async function updateTrustSummary(db, { uid, force = false }) {
     });
     const summary = mergeSummary(stored.exists ? stored.data() : null, fresh, { force });
     if (summary == null) return false;
-    tx.set(ref, summary);
+    if (write) tx.set(ref, summary);
     return true;
   });
 }
