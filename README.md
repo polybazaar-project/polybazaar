@@ -31,7 +31,7 @@ Users can access their toolbox (owned and currently rented items), profile detai
 cd functions && npm ci && npm test
 ```
 
-`npm run test:unit` runs only the payload, booking, review and review age tests, with no emulator.
+`npm run test:unit` runs only the payload, booking, review, review age and trust summary tests, with no emulator.
 
 Deploying needs the project on the Blaze plan and owner access. firebase-tools loads the functions to find them, so install them first: `(cd functions && npm ci) && npx firebase-tools@15.37.0 deploy --only functions`, from the repo root. That firebase-tools is newer than the one `rules-tests/` pins, which cannot load firebase-functions v7. The first deploy asks for a cleanup policy for old container images; accept it. CI runs the tests but never deploys.
 
