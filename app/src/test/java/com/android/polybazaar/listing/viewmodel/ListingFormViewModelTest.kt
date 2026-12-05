@@ -1376,6 +1376,7 @@ class ListingFormViewModelTest {
     assertEquals(listOf("a"), bookings.declinedIds)
     assertEquals(0, form.uiState.value.requestsToDecline)
     assertEquals(setOf(day(2), day(4)), form.uiState.value.savedListing?.availableDates)
+    assertFalse(form.uiState.value.declinesFailed)
   }
 
   @Test
@@ -1488,6 +1489,58 @@ class ListingFormViewModelTest {
     assertEquals(1, repository.updatedListings.size)
     assertTrue(form.uiState.value.savedListing != null)
     assertNull(form.uiState.value.saveError)
+    assertTrue(form.uiState.value.declinesFailed)
+  }
+
+  @Test
+  fun edit_requestsThatCannotBeReadAfterTheSave_stillSaveTheListingAndSaySo() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    val saved = CompletableDeferred<Listing>()
+    repository.pendingResult = saved
+    val form = saveWithoutTheThirdDay()
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+    // Read fine before the save, then the connection drops.
+    bookings.loadFailure = UnknownHostException()
+
+    saved.complete(storedItem.copy(availableDates = setOf(day(2), day(4))))
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(form.uiState.value.savedListing != null)
+    assertNull(form.uiState.value.saveError)
+    assertTrue(form.uiState.value.declinesFailed)
+    assertTrue(bookings.declinedIds.isEmpty())
+  }
+
+  @Test
+  fun clearSavedListing_forgetsThatDeclinesFailed() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    bookings.declineFailure = UnknownHostException()
+    val form = saveWithoutTheThirdDay()
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    form.clearSavedListing()
+
+    assertFalse(form.uiState.value.declinesFailed)
+  }
+
+  @Test
+  fun edit_anotherSave_forgetsThatDeclinesFailed() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    bookings.declineFailure = UnknownHostException()
+    val form = saveWithoutTheThirdDay()
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+    bookings.declineFailure = null
+
+    form.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertFalse(form.uiState.value.declinesFailed)
+    assertEquals(BookingStatus.DECLINED, bookings.listingBookings.single().status)
   }
 
   @Test

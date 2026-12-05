@@ -47,6 +47,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -97,6 +98,7 @@ class EditListingScreenTest {
       queue: FakePendingListingQueue = FakePendingListingQueue(),
       onListingQueued: () -> Unit = {},
       bookings: FakeBookingRepository = FakeBookingRepository(),
+      onDeclinesFailed: () -> Unit = {},
   ): ListingFormViewModel {
     val viewModel =
         ListingFormViewModel(
@@ -116,6 +118,7 @@ class EditListingScreenTest {
           onBack = onBack,
           onListingSaved = onListingSaved,
           onListingQueued = onListingQueued,
+          onDeclinesFailed = onDeclinesFailed,
       )
     }
     return viewModel
@@ -310,6 +313,8 @@ class EditListingScreenTest {
           FakeListingRepository(
               myListings = listOf(drill.copy(availableDates = setOf(LocalDate.now().plusDays(1))))
           ),
+      onListingSaved: (Listing) -> Unit = {},
+      onDeclinesFailed: () -> Unit = {},
   ) {
     bookings.listingBookings =
         (1..count).map {
@@ -321,7 +326,12 @@ class EditListingScreenTest {
               id = "request-$it",
           )
         }
-    setContent(repository = repository, bookings = bookings)
+    setContent(
+        repository = repository,
+        bookings = bookings,
+        onListingSaved = onListingSaved,
+        onDeclinesFailed = onDeclinesFailed,
+    )
     node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
     composeTestRule.waitForIdle()
   }
@@ -376,6 +386,34 @@ class EditListingScreenTest {
     assertTrue(repository.updatedListings.isEmpty())
     assertTrue(bookings.declinedIds.isEmpty())
     node(EditListingScreenTags.SAVE_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun declinesThatFail_areReportedBeforeLeaving() {
+    val bookings = FakeBookingRepository().apply { declineFailure = UnknownHostException() }
+    val events = mutableListOf<String>()
+    setContentWithRequestsForADayNotOffered(
+        1,
+        bookings,
+        onListingSaved = { events += "saved" },
+        onDeclinesFailed = { events += "declinesFailed" },
+    )
+
+    node(EditListingScreenTags.DECLINE_CONFIRM).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(listOf("declinesFailed", "saved"), events)
+  }
+
+  @Test
+  fun declinesThatSucceed_reportNoFailure() {
+    var declinesFailed = false
+    setContentWithRequestsForADayNotOffered(1, onDeclinesFailed = { declinesFailed = true })
+
+    node(EditListingScreenTags.DECLINE_CONFIRM).performClick()
+    composeTestRule.waitForIdle()
+
+    assertFalse(declinesFailed)
   }
 
   @Test

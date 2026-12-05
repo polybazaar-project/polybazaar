@@ -473,6 +473,7 @@ fun AppNavHost(
                       }
               )
           val queuedMessage = stringResource(R.string.listing_edit_saved_offline)
+          val declinesFailedMessage = stringResource(R.string.listing_edit_declines_failed)
           EditListingScreen(
               listingViewModel = listingViewModel,
               onBack = { navController.popBackStack() },
@@ -481,6 +482,7 @@ fun AppNavHost(
                 showMessage(queuedMessage)
                 navController.popBackStack()
               },
+              onDeclinesFailed = { showMessage(declinesFailedMessage) },
           )
         }
         composable(

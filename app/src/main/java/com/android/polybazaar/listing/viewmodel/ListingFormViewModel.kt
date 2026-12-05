@@ -10,7 +10,6 @@ import com.android.polybazaar.auth.model.AuthRules
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
 import com.android.polybazaar.booking.model.BookingStatus
-import com.android.polybazaar.booking.model.isFinished
 import com.android.polybazaar.booking.model.upcomingDays
 import com.android.polybazaar.connectivity.model.ConnectivityRepository
 import com.android.polybazaar.error.model.AppError
@@ -91,6 +90,8 @@ import kotlinx.coroutines.launch
  *   [acknowledgeSaveError]: they may have left the create form while it was saving.
  * @property requestsToDecline when above 0, the save is on hold until the lender confirms that this
  *   many waiting requests, which ask for days they no longer offer, will be declined (#402).
+ * @property declinesFailed whether the edit in [savedListing] was saved but some of those requests
+ *   could not be read or declined, so they still wait; the next edit saved online tries again.
  * @property isOnline whether the device is online, which choosing a location on the map needs.
  *   Followed live, never saved with the form.
  */
@@ -123,6 +124,7 @@ data class ListingFormUiState(
     val saveError: AppError? = null,
     val isSaveErrorUnseen: Boolean = false,
     val requestsToDecline: Int = 0,
+    val declinesFailed: Boolean = false,
     val isOnline: Boolean = true,
 ) {
   /** Whether this form edits a saved listing rather than creating one. */
@@ -216,12 +218,10 @@ private fun formFor(listing: Listing, today: LocalDate) =
 /**
  * Whether this booking is a request still waiting for an answer that asks for a day to come that is
  * not among [offered]: the lender stopped offering it, so the request can never be accepted (#402).
- * A finished request is history, which the rules refuse to decline.
+ * Only days to come count, so a finished request, which the rules refuse to decline, never does.
  */
 private fun Booking.waitsForDayNotIn(offered: Set<LocalDate>, today: LocalDate): Boolean =
-    status == BookingStatus.REQUESTED &&
-        !isFinished(today) &&
-        upcomingDays(days, today).any { it !in offered }
+    status == BookingStatus.REQUESTED && upcomingDays(days, today).any { it !in offered }
 
 /**
  * Holds the listing form and saves it through [listingRepository]: creates a listing when
@@ -569,7 +569,8 @@ class ListingFormViewModel(
    * that the form no longer offers, the save waits for [confirmDecline] or [dismissDecline], see
    * [ListingFormUiState.requestsToDecline]. Once the edit is saved, the waiting requests asking for
    * a day the saved listing does not offer are declined, read again so that one sent meanwhile is
-   * declined too (#402). Offline, no request is read or declined.
+   * declined too (#402). If some cannot be read or declined then, the listing stays saved and
+   * [ListingFormUiState.declinesFailed] says so. Offline, no request is read or declined.
    */
   fun save() = startSave(declineConfirmed = false)
 
@@ -608,6 +609,7 @@ class ListingFormViewModel(
           saveError = null,
           isSaveErrorUnseen = false,
           requestsToDecline = 0,
+          declinesFailed = false,
       )
     }
     saveJob = viewModelScope.launch {
@@ -645,7 +647,7 @@ class ListingFormViewModel(
     val savedListing = saveOnline(state, listing)
     // After the save, so a save that fails declines nothing: the renters must not hear
     // "declined" for days that are still offered.
-    if (state.isEditing) declineRequestsNotOffered(savedListing.availableDates, now)
+    val declined = !state.isEditing || declineRequestsNotOffered(savedListing.availableDates, now)
     // Uploaded, so the camera photos are no longer needed on the phone.
     listing.images.forEach(photoStorage::delete)
     // A fresh form, so coming back to it cannot create the same listing twice. An edit form
@@ -654,7 +656,7 @@ class ListingFormViewModel(
       val form =
           if (state.isEditing) formFor(savedListing, today())
           else ListingFormUiState(today = today())
-      form.copy(savedListing = savedListing, isOnline = it.isOnline)
+      form.copy(savedListing = savedListing, declinesFailed = !declined, isOnline = it.isOnline)
     }
   }
 
@@ -694,17 +696,27 @@ class ListingFormViewModel(
   /**
    * Declines the edited listing's waiting requests that ask for a day to come not among [offered],
    * the days of the listing as saved. If they cannot be read or declined, they stay waiting as
-   * before: the listing is saved all the same, and its next edit saved online asks again.
+   * before: the listing is saved all the same, and its next edit saved online asks again. A decline
+   * the server refuses later is not reported: its request was answered or withdrawn meanwhile, so
+   * it no longer waits.
+   *
+   * @return whether every one of them was declined.
    */
-  private suspend fun declineRequestsNotOffered(offered: Set<LocalDate>, today: LocalDate) {
-    try {
-      waitingRequestsNotOffered(offered, today).forEach { bookingRepository.declineBooking(it.id) }
-    } catch (exception: Exception) {
-      if (exception is CancellationException) throw exception
-    }
-  }
+  private suspend fun declineRequestsNotOffered(
+      offered: Set<LocalDate>,
+      today: LocalDate,
+  ): Boolean =
+      try {
+        waitingRequestsNotOffered(offered, today).forEach {
+          bookingRepository.declineBooking(it.id)
+        }
+        true
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        false
+      }
 
-  fun clearSavedListing() = updateState { it.copy(savedListing = null) }
+  fun clearSavedListing() = updateState { it.copy(savedListing = null, declinesFailed = false) }
 
   fun clearQueued() = updateState { it.copy(isQueued = false) }
 

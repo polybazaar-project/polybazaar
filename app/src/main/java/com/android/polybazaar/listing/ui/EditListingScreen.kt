@@ -80,6 +80,8 @@ object EditListingScreenTags {
  *   while saving: leaving cancels the save, which can leave the listing pointing at deleted photos.
  * @param onListingSaved called once the changes have been saved.
  * @param onListingQueued called once the changes, made offline, have been kept to save later.
+ * @param onDeclinesFailed called just before [onListingSaved] when the changes were saved but some
+ *   waiting requests for days no longer offered could not be declined (#402).
  */
 @Composable
 fun EditListingScreen(
@@ -87,6 +89,7 @@ fun EditListingScreen(
     onBack: () -> Unit = {},
     onListingSaved: (Listing) -> Unit = {},
     onListingQueued: () -> Unit = {},
+    onDeclinesFailed: () -> Unit = {},
 ) {
   // Collected without dispatching for the same reason as on the Create screen: a text field that
   // lags behind its input can jump its cursor or drop characters.
@@ -95,6 +98,7 @@ fun EditListingScreen(
   val actions = remember(listingViewModel) { listingFormActions(listingViewModel) }
   LaunchedEffect(uiState.savedListing) {
     uiState.savedListing?.let { savedListing ->
+      if (uiState.declinesFailed) onDeclinesFailed()
       onListingSaved(savedListing)
       // Handled, so recreating the screen (on rotation, say) must not handle it again.
       listingViewModel.clearSavedListing()
