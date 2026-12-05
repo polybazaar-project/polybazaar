@@ -72,6 +72,6 @@ export const onReviewCreated = onDocumentCreated("reviews/{reviewId}", (event) =
 // at most an hour late (a read by id already follows the rules' exact time). It only writes
 // visible: true, so it can't fight with onReviewCreated.
 export const revealReviewsAfterDelay = onSchedule(
-  { schedule: "every 60 minutes", timeZone: "Europe/Zurich" },
+  { schedule: "every 60 minutes" },
   () => revealOldReviews(getFirestore()),
 );
