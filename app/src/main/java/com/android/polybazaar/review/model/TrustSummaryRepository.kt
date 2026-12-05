@@ -4,7 +4,7 @@ package com.android.polybazaar.review.model
 import kotlinx.coroutines.flow.Flow
 
 /** Reads the average ratings the Cloud Functions keep for each user, as a lender and a renter. */
-interface TrustSummaryRepository {
+fun interface TrustSummaryRepository {
   /**
    * Observes [uid]'s [TrustSummary], emitting again whenever it changes.
    *
