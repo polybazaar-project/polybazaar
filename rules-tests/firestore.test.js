@@ -1565,6 +1565,15 @@ describe("reviews", () => {
       await assertFails(submit(verified(ALICE), ALICE, BOB, { listingId: "l1" }));
     });
 
+    // The server adds these two fields (#611); a client never writes them.
+    test("a client cannot create a review already marked visible", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { visible: true }));
+    });
+
+    test("a client cannot create a review carrying its subject's role", async () => {
+      await assertFails(submit(verified(ALICE), ALICE, BOB, { subjectRole: "LENDER" }));
+    });
+
     test("a review cannot carry a client time as createdAt", async () => {
       const db = verified(ALICE);
       await assertFails(submit(db, ALICE, BOB, { createdAt: Timestamp.now() }));
@@ -1737,6 +1746,16 @@ describe("reviews", () => {
       await assertFails(updateDoc(doc(db, REVIEW), { comment: "Even better." }));
     });
 
+    test("the author cannot mark their review visible", async () => {
+      await assertFails(updateDoc(doc(verified(ALICE), REVIEW), { visible: true }));
+      assert.equal((await stored()).visible, undefined);
+    });
+
+    test("the author cannot set their review's subject role", async () => {
+      await assertFails(updateDoc(doc(verified(ALICE), REVIEW), { subjectRole: "LENDER" }));
+      assert.equal((await stored()).subjectRole, undefined);
+    });
+
     test("the subject cannot change the rating", async () => {
       await assertFails(updateDoc(doc(verified(BOB), REVIEW), { rating: 5 }));
     });
@@ -1756,6 +1775,24 @@ describe("reviews", () => {
     const seedAliceReview = (daysAgo = 0) =>
       seed(ALICE_REVIEW, review(ALICE, BOB, { createdAt: Timestamp.fromMillis(Date.now() - daysAgo * DAY) }));
     const seedBobReview = () => seed(`reviews/b1_${BOB}`, review(BOB, ALICE, { createdAt: Timestamp.now() }));
+    /**
+     * Seeds a review with the fields onReviewCreated (#611) adds, at the id the app uses. In b1
+     * Alice rents from Bob, so the default role is "LENDER" for Bob and "RENTER" for Alice.
+     * [visible] null leaves the field out, as on a review written before #611.
+     */
+    const seedReview = (
+      author,
+      subject,
+      { visible = true, subjectRole = subject === BOB ? "LENDER" : "RENTER", daysAgo = 0, bookingId = "b1" } = {},
+    ) => {
+      const data = review(author, subject, {
+        bookingId,
+        subjectRole,
+        createdAt: Timestamp.fromMillis(Date.now() - daysAgo * DAY),
+      });
+      if (visible !== null) data.visible = visible;
+      return seed(`reviews/${bookingId}_${author}`, data);
+    };
     const read = (db) => getDoc(doc(db, ALICE_REVIEW));
 
     test("the author can read their review right away", async () => {
@@ -1803,12 +1840,108 @@ describe("reviews", () => {
       await assertFails(read(signedOut()));
     });
 
-    test("a user cannot list the reviews about them yet, until a profile listing (#40) changes the rule", async () => {
-      // Visible by both conditions, so only the query shape is refused: rules are not filters.
-      await seedAliceReview(8);
-      await seedBobReview();
-      const aboutMe = query(collection(verified(BOB), "reviews"), where("subjectUid", "==", BOB));
-      await assertFails(getDocs(aboutMe));
+    test("the subject and a third party can read a visible review right away", async () => {
+      await seedReview(ALICE, BOB);
+      await assertSucceeds(read(verified(BOB)));
+      await assertSucceeds(read(verified(EVE)));
+    });
+
+    test("a hidden review can be read once the other side reviewed", async () => {
+      await seedReview(ALICE, BOB, { visible: false });
+      await seedReview(BOB, ALICE, { visible: false });
+      await assertSucceeds(read(verified(BOB)));
+      await assertSucceeds(read(verified(EVE)));
+    });
+
+    test("a hidden review can be read 8 days after it was written", async () => {
+      await seedReview(ALICE, BOB, { visible: false, daysAgo: 8 });
+      await assertSucceeds(read(verified(BOB)));
+      await assertSucceeds(read(verified(EVE)));
+    });
+
+    test("a hidden review cannot be read 6 days after it was written without the other side's", async () => {
+      await seedReview(ALICE, BOB, { visible: false, daysAgo: 6 });
+      await assertFails(read(verified(BOB)));
+      await assertFails(read(verified(EVE)));
+    });
+
+    // The Reviews screen's query (#615). Alice rented from Bob in b1 and b2 and lent to him in b3.
+    describe("listing the visible reviews about a user", () => {
+      const reviews = (db) => collection(db, "reviews");
+      /** The reviews about Bob as a lender, as the Reviews screen asks for them. */
+      const aboutBobAsLender = (db, ...more) =>
+        query(
+          reviews(db),
+          where("subjectUid", "==", BOB),
+          where("subjectRole", "==", "LENDER"),
+          where("visible", "==", true),
+          ...more,
+        );
+      const ids = (snapshot) => snapshot.docs.map((d) => d.id);
+
+      test("a third party gets only the visible reviews about the user in that role", async () => {
+        await seedReview(ALICE, BOB);
+        await seedReview(ALICE, BOB, { visible: false, bookingId: "b2" });
+        await seedReview(ALICE, BOB, { subjectRole: "RENTER", bookingId: "b3" });
+        await seedReview(BOB, ALICE);
+        const snapshot = await assertSucceeds(getDocs(aboutBobAsLender(verified(EVE))));
+        assert.deepEqual(ids(snapshot), [`b1_${ALICE}`]);
+      });
+
+      test("the app's query, newest first, passes and returns them in that order", async () => {
+        await seedReview(ALICE, BOB, { daysAgo: 3 });
+        await seedReview(ALICE, BOB, { daysAgo: 1, bookingId: "b2" });
+        const newestFirst = aboutBobAsLender(verified(EVE), orderBy("createdAt", "desc"));
+        const snapshot = await assertSucceeds(getDocs(newestFirst));
+        assert.deepEqual(ids(snapshot), [`b2_${ALICE}`, `b1_${ALICE}`]);
+      });
+
+      test("the user can list the visible reviews about themselves", async () => {
+        await seedReview(ALICE, BOB);
+        const snapshot = await assertSucceeds(getDocs(aboutBobAsLender(verified(BOB))));
+        assert.deepEqual(ids(snapshot), [`b1_${ALICE}`]);
+      });
+
+      test("a review written before the visible field existed is left out of the list", async () => {
+        await seedReview(ALICE, BOB, { visible: null, daysAgo: 8 });
+        const snapshot = await assertSucceeds(getDocs(aboutBobAsLender(verified(EVE))));
+        assert.deepEqual(ids(snapshot), []);
+      });
+
+      test("a query about a user without the visible filter fails, even if every review is visible", async () => {
+        // Rules are not filters: the query is refused for its shape, not for what it would return.
+        await seedReview(ALICE, BOB);
+        const aboutBob = query(reviews(verified(EVE)), where("subjectUid", "==", BOB));
+        await assertFails(getDocs(aboutBob));
+      });
+
+      test("a query for the hidden reviews about a user fails", async () => {
+        await seedReview(ALICE, BOB, { visible: false });
+        const hidden = query(reviews(verified(EVE)), where("subjectUid", "==", BOB), where("visible", "==", false));
+        await assertFails(getDocs(hidden));
+      });
+
+      test("a query for every visible review passes, as the rule's comment accepts", async () => {
+        await seedReview(ALICE, BOB);
+        await seedReview(BOB, ALICE, { visible: false });
+        const snapshot = await assertSucceeds(getDocs(query(reviews(verified(EVE)), where("visible", "==", true))));
+        assert.deepEqual(ids(snapshot), [`b1_${ALICE}`]);
+      });
+
+      test("an unverified, non-EPFL or signed-out user cannot list the visible reviews", async () => {
+        await seedReview(ALICE, BOB);
+        await assertFails(getDocs(aboutBobAsLender(unverified(EVE))));
+        await assertFails(getDocs(aboutBobAsLender(outsider(EVE))));
+        await assertFails(getDocs(aboutBobAsLender(signedOut())));
+      });
+
+      test("the author can still list their hidden reviews by author", async () => {
+        await seedReview(ALICE, BOB, { visible: false });
+        await seedReview(BOB, ALICE);
+        const mine = query(reviews(verified(ALICE)), where("authorUid", "==", ALICE));
+        const snapshot = await assertSucceeds(getDocs(mine));
+        assert.deepEqual(ids(snapshot), [`b1_${ALICE}`]);
+      });
     });
   });
 });
