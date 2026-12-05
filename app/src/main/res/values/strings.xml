@@ -213,6 +213,7 @@
         <item quantity="one">A change made offline wasn’t saved because the listing was changed elsewhere.</item>
         <item quantity="other">%d changes made offline weren’t saved because their listings were changed elsewhere.</item>
     </plurals>
+    <string name="listing_edit_declines_failed">Saved, but some waiting requests could not be declined. Save the listing again to retry.</string>
     <string name="listing_edit_saved_offline">Saved on your phone. Your changes will be saved once they sync.</string>
 
     <!-- Listing detail screen -->
@@ -351,6 +352,12 @@
     <string name="edit_listing_save">Save changes</string>
     <string name="edit_listing_saving">Saving…</string>
     <string name="edit_listing_retry">Retry</string>
+    <string name="edit_listing_decline_title">Decline requests?</string>
+    <plurals name="edit_listing_decline_text">
+        <item quantity="one">%1$d waiting request asks for days you no longer offer. It will be declined.</item>
+        <item quantity="other">%1$d waiting requests ask for days you no longer offer. They will be declined.</item>
+    </plurals>
+    <string name="edit_listing_decline_confirm">Save and decline</string>
 
     <!-- Toolbox -->
     <string name="toolbox_title">My Toolbox</string>

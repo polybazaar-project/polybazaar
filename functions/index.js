@@ -10,6 +10,7 @@ import {
   onDocumentUpdatedWithAuthContext,
 } from "firebase-functions/v2/firestore";
 import { notifyBookingChange, notifyNewMessage, notifyUploadedPhoto } from "./src/notify.js";
+import { tagReview } from "./src/tagReview.js";
 
 initializeApp();
 
@@ -68,3 +69,9 @@ export const onBookingUpdated = onDocumentUpdatedWithAuthContext(
     );
   },
 );
+
+// A review written offline is created when it syncs, so it is tagged then.
+export const onReviewCreated = onDocumentCreated("reviews/{reviewId}", (event) => {
+  if (event.data == null) return;
+  return tagReview(getFirestore(), event.params);
+});
