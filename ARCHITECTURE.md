@@ -27,6 +27,7 @@ flowchart LR
     f_chat[chat]
     f_booking[booking]
     f_profile[profile and toolbox]
+    f_notification[notification]
   end
 
   AppNavHost --> features
@@ -39,21 +40,24 @@ flowchart LR
     BookingRepository([BookingRepository])
     ChatRepository([ChatRepository])
     PushDeviceRepository([PushDeviceRepository])
+    NotificationPermissionStore([NotificationPermissionStore])
     ConnectivityRepository([ConnectivityRepository])
     LocationRepository([LocationRepository])
     PlaceNameRepository([PlaceNameRepository])
     PendingListingQueue([PendingListingQueue])
     PhotoOutbox([PhotoOutbox])
     PhotoStorage([PhotoStorage])
+    ProfilePhotoCache([ProfilePhotoCache])
   end
 
   f_auth --> AuthRepository & PushDeviceRepository
   f_browse --> ListingRepository
+  f_notification --> NotificationPermissionStore
   f_listing --> AuthRepository & ProfileRepository & ListingRepository & ConnectivityRepository & PendingListingQueue & PhotoStorage & LocationRepository & PlaceNameRepository
   f_map --> ListingRepository & LocationRepository
   f_chat --> ChatRepository & ListingRepository & ProfileRepository & ConnectivityRepository & PhotoOutbox & PhotoStorage
   f_booking --> AuthRepository & ProfileRepository & ListingRepository & BookingRepository
-  f_profile --> ProfileRepository & ListingRepository & BookingRepository & PendingListingQueue
+  f_profile --> ProfileRepository & ListingRepository & BookingRepository & PendingListingQueue & ProfilePhotoCache & ToolboxSyncLog
 
   subgraph backends[Backends]
     auth[(Firebase Auth)]
@@ -69,7 +73,8 @@ flowchart LR
   BookingRepository --> firestore
   BookingRepository --> ConfirmationJournal([ConfirmationJournal]) --> device
   PushDeviceRepository --> firestore
-  PendingListingQueue & PhotoOutbox & PhotoStorage --> device
+  NotificationPermissionStore --> device
+  PendingListingQueue & PhotoOutbox & PhotoStorage & ProfilePhotoCache & ToolboxSyncLog --> device
   ConnectivityRepository & LocationRepository --> android
   PlaceNameRepository --> geocoding
 
@@ -81,17 +86,17 @@ flowchart LR
 Feature packages under `app/src/main/java/com/android/polybazaar/`:
 
 - **`auth/`**: sign-in, account creation, email verification and the forgot-password email. `AuthRepository` (`FirebaseAuthRepository`) owns the session and the `usernames` reservations. `AuthRules` and `isEpflEmail` validate the fields. `ViewerCache` keeps the signed-in `User` for one screen. ViewModels: `AuthViewModel` (shared by every auth screen; registers and unregisters this device for push), `ForgotPasswordViewModel`, `VerifyEmailViewModel`, `ResetPasswordViewModel`.
-- **`browse/`**: the Browse tab, the marketplace list with search and filters. `BrowseViewModel`.
+- **`browse/`**: the Browse tab, the marketplace list with search and filters, nearest first once the renter's location or campus is known. `BrowseViewModel`.
 - **`listing/`**: creating, editing and showing a listing. `Listing` is sealed into `ItemListing` and `ServiceListing`. `ListingCategory` ids must match the category lists in `firestore.rules`. `ListingRules` validates the form, `ListingRepository` (`FirebaseListingRepository`) stores listings and their photos, `PhotoStorage` (`FilePhotoStorage`) keeps camera photos on the device until they are uploaded, in one folder per form (create, edit, and the conversation's composer), and `PendingListingQueue` (`FilePendingListingQueue`) keeps offline drafts and the pauses and deletes made offline. ViewModels: `ListingFormViewModel` (create and edit; an edit saved online declines the waiting requests for days no longer offered), `ListingDetailViewModel`, `ListingOutboxSyncViewModel`.
-- **`map/`**: the Map tab. `MapViewModel` shows listings around the user's approximate location (`LocationRepository`, `FusedLocationRepository`) or a `Campus`. `PlaceNameRepository` (`GoogleGeocodingRepository`) suggests a town name for a listing located off campus. `AppNavHost` takes the map as a `MapSlot`, so tests can pass a stand-in where Google Maps can't run.
+- **`map/`**: the Map tab, and where the renter is. `RenterLocationViewModel` decides it: their approximate location (`LocationRepository`, `FusedLocationRepository`) or a `Campus` they pick. `AppNavHost` keeps one per signed-in user at the nav-graph level, shared by the Map and Browse tabs, so they ask once and agree. `MapViewModel` shows the listings around it. `PlaceNameRepository` (`GoogleGeocodingRepository`) suggests a town name for a listing located off campus. `AppNavHost` takes the map as a `MapSlot`, so tests can pass a stand-in where Google Maps can't run.
 - **`chat/`**: the inbox and conversations, with photo messages. `ChatRepository` (`FirebaseChatRepository`). A conversation is per listing and renter, with the id `conversationId(listingId, renterUid)`. `ChatRules` validates messages. `PhotoOutbox` (`FilePhotoOutbox`) keeps photos sent offline. ViewModels: `InboxViewModel`, `ConversationViewModel`, `PhotoOutboxSenderViewModel`. `photoUploadScope` runs uploads for as long as the process lives.
 - **`booking/`**: requesting days, the renter's bookings, and the requests an owner received. `BookingRepository` (`FirebaseBookingRepository`). `DateSelection.kt` holds the pure calendar logic. `ConfirmationJournal` (`SharedPreferencesConfirmationJournal`) records handover and return confirmations. ViewModels: `BookingRequestViewModel`, `BookingViewModel`, `ReceivedRequestsViewModel`.
-- **`review/`**: the reviews the two parties of a completed booking leave about each other. `Review` is one rating and comment, and `ReviewRules` holds the rating and comment limits, who may review a booking (`canReview`: a party, once the lender confirmed the return), and when a review shows (`isVisible`: once the other party reviewed back, or after `VISIBLE_AFTER`). `ReviewRepository` (`FirebaseReviewRepository`) stores them. ViewModel: `WriteReviewViewModel` (either party reviews the other).
-- **`profile/`**: the Profile tab, editing it, and other users' profiles (`LenderProfileScreen`). `ProfileRepository` (`FirebaseProfileRepository`), `ProfileRules`. ViewModels: `ProfileViewModel`, `EditProfileViewModel`, `LenderProfileViewModel`.
-- **`toolbox/`**: the owner's own listings on the Profile tab, each with a `ToolboxListingStatus` derived from its bookings. `ToolboxViewModel` also shows a pause or resume still waiting in `PendingListingQueue`.
-- **`settings/`**: the settings screen, opened from the profile, where the user signs out.
-- **`notification/`**: push notifications. `PushDeviceRepository` (`FirebasePushDeviceRepository`) stores this device under the user, and `PushMessagingService` receives FCM events. Each data message is parsed into a `PushNotification`, which `PushNotifier` shows on the "Messages" or "Booking updates" channel, one per conversation and one per booking, unless it is for another user or for the conversation in `OpenConversation`. A tap opens `MainActivity` with a `NotificationTap`, the `NotificationTarget` and the user it is for. In `ui/`, `OpenConversationEffect` keeps `OpenConversation` up to date, and `SignedInUserNotificationsEffect` clears the notifications of a user who signed out.
-- **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online.
+- **`review/`**: the reviews the two parties of a completed booking leave about each other. `Review` is one rating and comment, and `ReviewRules` holds the rating and comment limits, who may review a booking (`canReview`: a party, once the lender confirmed the return, or the renter 7 days after the last booked day without it, the same rule as `firestore.rules`), and when a review shows (`isVisible`: once the other party reviewed back, or after `VISIBLE_AFTER`). `ReviewRepository` (`FirebaseReviewRepository`) stores them. ViewModel: `WriteReviewViewModel` (either party reviews the other).
+- **`profile/`**: the Profile tab, editing it, and other users' profiles (`LenderProfileScreen`). `ProfileRepository` (`FirebaseProfileRepository`), `ProfileRules`. `ProfilePhotoCache` (`FileProfilePhotoCache`) keeps the signed-in user's photo on the device. ViewModels: `ProfileViewModel`, `EditProfileViewModel`, `LenderProfileViewModel`.
+- **`toolbox/`**: the owner's own listings on the Profile tab, each with a `ToolboxListingStatus` derived from its bookings. `ToolboxViewModel` also shows what still waits in `PendingListingQueue`: the user's drafts first, an edit, pause or resume on its listing, and a listing deleted offline hidden, marking what is not saved yet as waiting to sync. `ToolboxSyncLog` (`SharedPreferencesToolboxSyncLog`) records when each user's Toolbox last loaded from the server.
+- **`settings/`**: the settings screen, opened from the profile, where the user opens the app's notification settings and signs out.
+- **`notification/`**: push notifications. `PushDeviceRepository` (`FirebasePushDeviceRepository`) stores this device under the user, and `PushMessagingService` receives FCM events. Each data message is parsed into a `PushNotification`, which `PushNotifier` shows on the "Messages" or "Booking updates" channel, one per conversation and one per booking, unless it is for another user or for the conversation in `OpenConversation`. A tap opens `MainActivity` with a `NotificationTap`, the `NotificationTarget` and the user it is for; `MainActivity` keeps it, across a rotation too, until `OpenNotificationTarget` opens it for that user or drops it for anyone else. In `ui/`, `OpenConversationEffect` keeps `OpenConversation` up to date, `SignedInUserNotificationsEffect` clears the notifications of a user who signed out, and `NotificationPermissionPrompt` asks on Browse, from Android 13, to allow notifications, once per device as remembered by `NotificationPermissionStore` (`SharedPreferencesNotificationPermissionStore`).
+- **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online. `Fetched` wraps a value read from Firestore with whether it came from the on-device cache.
 - **`error/`**: `AppError`, the failures a user can be told about, and their messages (see Errors below).
 - **`photo/`**: `JpegPhotoCompressor`, which shrinks every photo before upload (the repositories and `FilePhotoOutbox` use it), `rememberPhoto`, which decodes a downloaded photo for display, and the `photo.PhotoStorage` object with the JPEG metadata and the 10 MB cap that the Storage rules share. It is unrelated to `listing.model.PhotoStorage`.
 - **`ui/`**: the app shell. `ui/navigation` holds `AppNavHost`, `Routes` and `AppBottomBar`, and `ui/theme` holds `PolyBazaarTheme`.
@@ -116,9 +121,9 @@ Other places:
 
 ## Wiring
 
-There is no dependency injection framework. `MainActivity` constructs the implementations and `AuthViewModel`, and passes them to `AppNavHost` as interfaces; `AppNavHost` only builds the conversation's `FilePhotoStorage` itself. Some objects live for the whole process, because ViewModels outlive a rotated activity and must share them: `ConnectivityRepository`, `PhotoOutbox` and `PendingListingQueue` in `MainActivity`'s companion, `ConfirmationJournal` in `PolyBazaarApplication`, and the top-level `photoUploadScope`. `OpenConversation` is one for the whole process too, because the messaging service reads it beside the activity. `PolyBazaarApplication` also creates the notification channels at start.
+There is no dependency injection framework. `MainActivity` constructs the implementations and `AuthViewModel`, and passes them to `AppNavHost` as interfaces; `AppNavHost` only builds the conversation's `FilePhotoStorage` itself. Some objects live for the whole process, because ViewModels outlive a rotated activity and must share them: `ConnectivityRepository`, `PhotoOutbox` and `PendingListingQueue` in `MainActivity`'s companion, `ConfirmationJournal` and `ToolboxSyncLog` in `PolyBazaarApplication`, and the top-level `photoUploadScope`. `OpenConversation` is one for the whole process too, because the messaging service reads it beside the activity. `PolyBazaarApplication` also creates the notification channels at start.
 
-`AppNavHost` is the navigation graph. Each `composable(Routes.X)` builds the ViewModel of its screen with `viewModelFactory { initializer { ... } }` from the repositories it was given. `Routes` holds the route strings and the functions that encode their arguments. It starts on a loading route until the saved session is checked, then sends the user to Browse, to email verification or to sign-in. Browse, Map, Create listing, Inbox and Profile share the bottom bar. Two background composables in `AppNavHost`, `SyncListingOutboxWhenOnline` and `SendQueuedPhotosWhenOnline`, host `ListingOutboxSyncViewModel` and `PhotoOutboxSenderViewModel` for a verified user. A third, `SignedInUserNotificationsEffect`, clears the notifications of anyone but the signed-in user.
+`AppNavHost` is the navigation graph. Each `composable(Routes.X)` builds the ViewModel of its screen with `viewModelFactory { initializer { ... } }` from the repositories it was given. `Routes` holds the route strings and the functions that encode their arguments. It starts on a loading route until the saved session is checked, then sends the user to Browse, to email verification or to sign-in. Browse, Map, Create listing, Inbox and Profile share the bottom bar. Two background composables in `AppNavHost`, `SyncListingOutboxWhenOnline` and `SendQueuedPhotosWhenOnline`, host `ListingOutboxSyncViewModel` and `PhotoOutboxSenderViewModel` for a verified user. A third, `SignedInUserNotificationsEffect`, clears the notifications of anyone but the signed-in user, and `OpenNotificationTarget` (`NotificationTapNavigation.kt`) opens a tapped notification's target once the session is checked, if the tap is for the signed-in user: on top of the current screen, or back to its conversation when that sits right under a screen that holds no input. The Create listing form's `ListingFormViewModel` is built there too, for the whole activity, so a publish still running when the user leaves the form is reported on whichever screen they are; signing out discards it.
 
 SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHost` is the function most likely to exceed it: put new navigation logic in small functions next to it.
 
@@ -148,7 +153,9 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 - **Firestore** keeps its default on-device cache: reads come from the cache when offline, and writes are queued and sent when the connection returns. Booking requests, cancellations, declines and confirmations, and text messages, are queued without waiting for the server, and a later refusal arrives through an `onWriteFailure` callback. Accepting a booking and sending a photo wait for the server. `ObservedListing.NotCached` marks a listing the cache doesn't have, because the cache alone can't tell that it was deleted.
 - **Listing outbox:** a listing created offline goes to `PendingListingQueue` as a draft, with copies of its photos, under an id from `ListingRepository.newListingId`. A pause, resume or delete made offline goes there too, as one `PendingListingChange` per listing: a later pause or resume wins, and a delete replaces everything. Once online, `ListingOutboxSyncViewModel` publishes each draft under its id, so a retry can't duplicate it, and saves each change, dropping one whose listing was deleted elsewhere.
 - **Chat photos:** a photo sent offline waits in `PhotoOutbox` and `PhotoOutboxSenderViewModel` sends it once online. Online, the message is written first with its photo pending, then uploaded in `photoUploadScope`, so leaving the conversation doesn't cancel the upload.
+- **Profile photo:** Storage can't serve a photo offline, so `ProfilePhotoCache` keeps the last downloaded photo of the signed-in user on the device. `ProfileViewModel` shows it at once, and offline, until a new download replaces it.
 - **Booking confirmations:** `ConfirmationJournal` records each handover or return confirmation until the server has it, so one made offline is recovered after the app closes, or reported as `CONFIRMATION_NOT_SAVED`.
+- **Toolbox:** `ListingRepository.getMyListings` says whether the listings came from the cache. `ToolboxSyncLog` records when the Toolbox last loaded from the server, per user. Offline the Toolbox shows that time, and asks to connect once when it never loaded, since the cache may then hold only some listings.
 - **Signed-in user:** `ViewerCache` reads the user once per screen, because every `AuthRepository.getCurrentUser` call also writes the profile document. A user whose session check fails offline stays signed in.
 - **Connectivity:** `ConnectivityRepository.isOnline` decides when the listing form saves a draft and the listing detail queues a change, and starts the background senders. `AppNavHost` shows the offline banner on every screen while `isOnline` is false.
 
@@ -176,7 +183,7 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 - **Deleted**: a listing whose document is gone. Its conversations stay and show it as deleted.
 - **Draft**: a listing created offline and kept in `PendingListingQueue` until it is published.
 - **Booking**: a renter's request for some days of a listing, which need not follow each other. `BookingStatus` goes from `REQUESTED` to `CONFIRMED` when the owner accepts, which also declines the overlapping requests and takes the days off the listing, to `DECLINED` when the owner declines it or saves the listing without one of its days (`ListingFormViewModel`, after asking), or to `CANCELLED`. Either party can cancel a `CONFIRMED` booking until the handover is notified. A confirmed booking then moves through the `ConfirmationAction`s: the lender notifies the handover, the renter confirms it, the renter notifies the return, and the lender confirms it.
-- **Campus**: EPFL or UNIL, where the map centres when the user doesn't share their location.
+- **Campus**: EPFL or UNIL, where the map centres and Browse measures distances from when the user doesn't share their location.
 
 ## Decisions
 

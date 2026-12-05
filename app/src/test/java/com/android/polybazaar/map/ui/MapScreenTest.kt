@@ -35,6 +35,7 @@ import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.MapMarker
 import com.android.polybazaar.map.viewmodel.MapUiState
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import java.net.UnknownHostException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -46,6 +47,12 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MapScreenTest {
+
+  /** Where the renter is: on EPFL, picked earlier, so no location card covers the map. */
+  private fun locationOnCampus() =
+      RenterLocationViewModel(FakeLocationRepository(), SavedStateHandle()).apply {
+        chooseCampus(Campus.EPFL)
+      }
 
   @get:Rule val composeTestRule = createComposeRule()
 
@@ -265,12 +272,14 @@ class MapScreenTest {
         )
     // The first load fails, as offline without a cache.
     listings.failure = UnknownHostException("firestore.googleapis.com")
-    val viewModel = MapViewModel(FakeLocationRepository(), listings, "renter", SavedStateHandle())
     // A campus already picked, so the location card doesn't cover the bottom of the map.
-    viewModel.chooseCampus(Campus.EPFL)
+    val location = locationOnCampus()
+    val viewModel = MapViewModel(listings, "renter", location.centre)
     var shown = emptyList<MapMarker>()
 
-    composeTestRule.setContent { MapScreen(viewModel, map = { state, _ -> shown = state.markers }) }
+    composeTestRule.setContent {
+      MapScreen(viewModel, location, map = { state, _ -> shown = state.markers })
+    }
     composeTestRule.waitForIdle()
     assertEquals(emptyList<String>(), shown.map { it.id })
     node(MapLocationTags.CAMPUS_PILL).assertIsDisplayed()
@@ -400,12 +409,13 @@ class MapScreenTest {
                 )
             )
         )
-    val viewModel = MapViewModel(FakeLocationRepository(), listings, "renter", SavedStateHandle())
-    viewModel.chooseCampus(Campus.EPFL)
+    val location = locationOnCampus()
+    val viewModel = MapViewModel(listings, "renter", location.centre)
     var opened: String? = null
     composeTestRule.setContent {
       MapScreen(
           viewModel,
+          location,
           onOpenListing = { opened = it },
           map = standInMap(),
       )

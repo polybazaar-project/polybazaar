@@ -11,6 +11,7 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
+import com.android.polybazaar.connectivity.model.Fetched
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakePendingListingQueue
@@ -539,6 +540,61 @@ class ListingFormViewModelTest {
 
     assertFalse(viewModel.uiState.value.isSaving)
     assertNull(viewModel.uiState.value.saveError)
+  }
+
+  @Test
+  fun create_failureStaysUnseenUntilAcknowledged_andTheNextSaveClearsIt() = runTest {
+    repository.failure = UnknownHostException("offline")
+    fillForm()
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.isSaveErrorUnseen)
+    viewModel.acknowledgeSaveError()
+
+    // Told, but still shown on the form.
+    assertFalse(viewModel.uiState.value.isSaveErrorUnseen)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.saveError)
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.isSaveErrorUnseen)
+    repository.failure = null
+    repository.result = listing
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.isSaveErrorUnseen)
+    assertNull(viewModel.uiState.value.saveError)
+  }
+
+  @Test
+  fun discard_whileSaving_stopsTheSaveAndEmptiesTheForm() = runTest {
+    val gate = CompletableDeferred<Listing>()
+    repository.pendingResult = gate
+    fillForm()
+    viewModel.addPhotos(uris(1))
+    viewModel.save()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.discard()
+    gate.complete(listing)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.savedListing)
+    assertFalse(state.isSaving)
+    assertEquals("", state.title)
+    assertTrue(state.photos.isEmpty())
+    assertEquals(emptyList<Uri>(), photoStorage.keptOnCleanup.last())
+    assertEquals("", newForm(null).uiState.value.title)
+  }
+
+  @Test
+  fun discard_ofAnEditForm_fails() {
+    val editForm = newForm("listing-1")
+
+    val failure = runCatching { editForm.discard() }.exceptionOrNull()
+
+    assertTrue(failure is IllegalStateException)
   }
 
   @Test
@@ -1098,7 +1154,8 @@ class ListingFormViewModelTest {
     override suspend fun publishListing(listingId: String, listing: Listing) =
         error("Not used here")
 
-    override suspend fun getMyListings(): Result<List<Listing>> = Result.success(emptyList())
+    override suspend fun getMyListings(): Result<Fetched<List<Listing>>> =
+        Result.success(Fetched(emptyList(), isFromCache = false))
 
     override suspend fun getListingsByOwner(ownerUid: String): Result<List<Listing>> =
         Result.success(emptyList())

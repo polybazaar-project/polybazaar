@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -114,8 +116,13 @@ import com.android.polybazaar.map.ui.GoogleListingsMap
 import com.android.polybazaar.map.ui.MapScreen
 import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
+import com.android.polybazaar.notification.model.NotificationPermissionStore
+import com.android.polybazaar.notification.model.NotificationTap
+import com.android.polybazaar.notification.ui.NotificationPermissionPrompt
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
+import com.android.polybazaar.profile.model.ProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileActions
 import com.android.polybazaar.profile.ui.EditProfileContent
@@ -128,6 +135,7 @@ import com.android.polybazaar.review.model.ReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
+import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
 import com.android.polybazaar.ui.theme.offlineBanner
@@ -155,14 +163,16 @@ object AppNavHostTags {
  * @param chatRepository gives the Conversations screen the signed-in user's conversations.
  * @param bookingRepository sends the booking requests made from a listing's "Choose dates", and
  *   gives a listing's owner the requests on it to accept.
- * @param reviewRepository sends the renter's review of a completed booking's lender.
+ * @param reviewRepository sends the review of a completed booking, by its renter or its lender, and
+ *   tells which bookings the signed-in user reviewed.
  * @param listingsMap draws the Map tab's map: the Google map, or a stand-in in tests, where Google
  *   Maps can't run.
  * @param photoStorage keeps the photos of the listing being created.
  * @param editPhotoStorage keeps the photos added to the listing being edited. It must use another
  *   folder than [photoStorage]: opening a form deletes the photos its folder holds for other forms.
  * @param locationRepository reads the device's approximate location: to centre the Map tab on the
- *   renter, and to open the listing form's map picker where the lender is.
+ *   renter, to measure Browse distances from, and to open the listing form's map picker where the
+ *   lender is.
  * @param placeNameRepository suggests the neighbourhood and town as the name of a listing location
  *   off campus.
  * @param connectivityRepository tells the listing forms and conversations whether the device is
@@ -170,6 +180,11 @@ object AppNavHostTags {
  *   hides the offline banner on every screen.
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
+ * @param profilePhotoCache keeps the signed-in user's profile photo, shown at once and offline.
+ * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
+ * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
+ * @param notificationTap the tapped notification whose target to open, if any.
+ * @param onNotificationTapHandled clears the tap it is given, once opened or dropped.
  */
 @Composable
 fun AppNavHost(
@@ -187,8 +202,13 @@ fun AppNavHost(
     connectivityRepository: ConnectivityRepository,
     photoOutbox: PhotoOutbox,
     pendingListingQueue: PendingListingQueue,
+    profilePhotoCache: ProfilePhotoCache,
+    toolboxSyncLog: ToolboxSyncLog,
+    notificationPermissionStore: NotificationPermissionStore,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
+    notificationTap: NotificationTap? = null,
+    onNotificationTapHandled: (NotificationTap) -> Unit = {},
 ) {
   val uiState by authViewModel.uiState.collectAsState()
   val isOnline by connectivityRepository.isOnline.collectAsState()
@@ -202,9 +222,7 @@ fun AppNavHost(
     }
   }
 
-  val profileViewModelFactory = viewModelFactory {
-    initializer { ProfileViewModel(profileRepository) }
-  }
+  val profileViewModelFactory = profileViewModelFactory(profileRepository, profilePhotoCache)
 
   LaunchedEffect(Unit) { authViewModel.restoreSession() }
 
@@ -226,11 +244,50 @@ fun AppNavHost(
   )
 
   SignedInUserNotificationsEffect(uiState.sessionChecked, uiState.user?.uid)
+  OpenNotificationTarget(
+      tap = notificationTap,
+      sessionChecked = uiState.sessionChecked,
+      user = uiState.user,
+      currentRoute = currentRoute,
+      navController = navController,
+      onHandled = onNotificationTapHandled,
+  )
+
+  // Outside the NavHost, so a publish still running when the user leaves the form ends wherever
+  // they are, and they hear how it went.
+  val createListingViewModel: ListingFormViewModel =
+      viewModel(
+          // Keyed, so no other ListingFormViewModel built here is mistaken for it.
+          key = "create_listing_form",
+          factory =
+              createListingViewModelFactory(
+                  listingRepository,
+                  photoStorage,
+                  locationRepository,
+                  placeNameRepository,
+                  connectivityRepository,
+                  pendingListingQueue,
+                  bookingRepository,
+              ),
+      )
+  PublishOutcomeOffForm(
+      viewModel = createListingViewModel,
+      isOnForm = currentRoute == Routes.CREATE_LISTING,
+      showMessage = showMessage,
+      snackbarHostState = snackbarHostState,
+      openForm = { navController.navigateToTab(Routes.CREATE_LISTING) },
+  )
+  ForgetTheFormWhenSignedOut(
+      sessionChecked = uiState.sessionChecked,
+      user = uiState.user,
+      viewModel = createListingViewModel,
+      snackbarHostState = snackbarHostState,
+  )
 
   LaunchedEffect(uiState.sessionChecked, uiState.user) {
     val route = navController.currentBackStackEntry?.destination?.route
     if (uiState.sessionChecked && uiState.user == null && route in signedInRoutes) {
-      // The next user must not inherit this user's saved tabs: their draft listing, for one.
+      // The next user must not inherit this user's saved tabs.
       tabRoutes.forEach { navController.clearBackStack(it) }
       navController.navigate(Routes.SIGN_IN) {
         popUpTo(navController.graph.id) { inclusive = true }
@@ -358,43 +415,32 @@ fun AppNavHost(
         }
         composable(Routes.BROWSE) {
           val uid = uiState.user?.uid ?: return@composable
+          val renterLocationViewModel =
+              navController.renterLocationViewModel(it, uid, locationRepository)
           // Keyed by uid: Browse hides the signed-in user's own listings.
           val browseViewModel: BrowseViewModel =
               viewModel(
                   key = "browse_$uid",
                   factory =
-                      viewModelFactory { initializer { BrowseViewModel(listingRepository, uid) } },
+                      viewModelFactory {
+                        initializer {
+                          BrowseViewModel(listingRepository, uid, renterLocationViewModel.centre)
+                        }
+                      },
               )
           BrowseScreen(
               viewModel = browseViewModel,
+              locationViewModel = renterLocationViewModel,
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
           )
+          NotificationPermissionPrompt(notificationPermissionStore)
         }
         composable(Routes.CREATE_LISTING) {
-          val listingViewModel: ListingFormViewModel =
-              viewModel(
-                  factory =
-                      viewModelFactory {
-                        initializer {
-                          ListingFormViewModel(
-                              listingId = null,
-                              listingRepository = listingRepository,
-                              photoStorage = photoStorage,
-                              savedStateHandle = createSavedStateHandle(),
-                              locationRepository = locationRepository,
-                              placeNameRepository = placeNameRepository,
-                              connectivityRepository = connectivityRepository,
-                              pendingListingQueue = pendingListingQueue,
-                              bookingRepository = bookingRepository,
-                          )
-                        }
-                      }
-              )
           // Leaves like a tab switch, so an unfinished form is still there on coming back.
           BackHandler { navController.navigateToTab(Routes.BROWSE) }
           val queuedMessage = stringResource(R.string.listing_saved_offline)
           CreateListingScreen(
-              listingViewModel = listingViewModel,
+              listingViewModel = createListingViewModel,
               onListingCreated = { navController.openNewBrowse() },
               onListingQueued = {
                 showMessage(queuedMessage)
@@ -577,10 +623,10 @@ fun AppNavHost(
                         }
                       },
               )
-          // Opened from "My bookings", so the renter always reviews the lender here.
+          // Serves both parties: the ViewModel tells from the booking whether the signed-in user
+          // reviews its lender or its renter.
           WriteReviewScreen(
               viewModel = reviewViewModel,
-              reviewingLender = true,
               onBack = dropUnlessResumed { navController.popBackStack() },
           )
         }
@@ -603,13 +649,17 @@ fun AppNavHost(
                         }
                       }
               )
-          // Follows the accepted bookings live, with their handover, return and Cancel.
+          // Follows the accepted bookings live, with their handover, return, Cancel and review.
           val bookingsViewModel: BookingViewModel =
               viewModel(
                   factory =
                       viewModelFactory {
                         initializer {
-                          BookingViewModel(bookingRepository, profileRepository = profileRepository)
+                          BookingViewModel(
+                              bookingRepository,
+                              profileRepository = profileRepository,
+                              reviewRepository = reviewRepository,
+                          )
                         }
                       }
               )
@@ -619,6 +669,7 @@ fun AppNavHost(
               bookingsViewModel = bookingsViewModel,
               // As on the booking request: a second tap while leaving would also pop the listing.
               onBack = dropUnlessResumed { navController.popBackStack() },
+              onRateRenter = { bookingId -> navController.openReview(from = entry, bookingId) },
           )
         }
         composable(
@@ -695,6 +746,8 @@ fun AppNavHost(
         composable(Routes.MAP) {
           val uid = uiState.user?.uid ?: return@composable
           // Keyed by uid, like Browse: the map leaves out the signed-in user's own listings.
+          val renterLocationViewModel =
+              navController.renterLocationViewModel(it, uid, locationRepository)
           val mapViewModel: MapViewModel =
               viewModel(
                   key = "map_$uid",
@@ -702,10 +755,9 @@ fun AppNavHost(
                       viewModelFactory {
                         initializer {
                           MapViewModel(
-                              locationRepository = locationRepository,
                               listingRepository = listingRepository,
                               currentUid = uid,
-                              savedStateHandle = createSavedStateHandle(),
+                              centre = renterLocationViewModel.centre,
                           )
                         }
                       },
@@ -715,6 +767,7 @@ fun AppNavHost(
           LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mapViewModel.loadListings() }
           MapScreen(
               viewModel = mapViewModel,
+              locationViewModel = renterLocationViewModel,
               // Back from the detail returns to the map, with the same preview open (#342).
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
               map = listingsMap,
@@ -763,7 +816,10 @@ fun AppNavHost(
                           ToolboxViewModel(
                               listingRepository,
                               bookingRepository,
+                              uid,
+                              toolboxSyncLog,
                               pendingListingQueue.changes,
+                              pendingListingQueue.pending,
                           )
                         }
                       },
@@ -918,6 +974,15 @@ private val signedInRoutes =
     )
 
 /**
+ * Built outside the composable, which would otherwise memoize the initializer for nothing: the
+ * Profile tab's ViewModel is created once and kept.
+ */
+private fun profileViewModelFactory(
+    profileRepository: ProfileRepository,
+    profilePhotoCache: ProfilePhotoCache,
+) = viewModelFactory { initializer { ProfileViewModel(profileRepository, profilePhotoCache) } }
+
+/**
  * Where a signed-in [user] belongs: Browse once their email is verified, the verify screen before.
  */
 private fun signedInRoute(user: User): String =
@@ -965,12 +1030,134 @@ private fun NavHostController.navigateToTab(route: String) {
 }
 
 /**
+ * Where the renter is, one for the whole graph, so the Browse and Map tabs share it and ask for it
+ * once (#467). Owned by the graph's own entry, which lives as long as the NavHost and keeps the
+ * campus picked across process death.
+ *
+ * @param entry the back stack entry of the destination asking for it.
+ * @param uid the signed-in user. Keyed by it, like the ViewModels that read it, so a user who signs
+ *   in after another doesn't start from their campus.
+ */
+@Composable
+private fun NavHostController.renterLocationViewModel(
+    entry: NavBackStackEntry,
+    uid: String,
+    locationRepository: LocationRepository,
+): RenterLocationViewModel {
+  val graphEntry = remember(entry) { getBackStackEntry(graph.id) }
+  return viewModel(
+      viewModelStoreOwner = graphEntry,
+      key = "renter_location_$uid",
+      factory =
+          viewModelFactory {
+            initializer { RenterLocationViewModel(locationRepository, createSavedStateHandle()) }
+          },
+  )
+}
+
+/**
  * Replaces Browse, so its new ViewModel loads the listings again and drops any search or filter
  * left from before. The listing just published does not appear there, since Browse hides the user's
  * own listings.
  */
 private fun NavHostController.openNewBrowse() {
   navigate(Routes.BROWSE) { popUpTo(Routes.BROWSE) { inclusive = true } }
+}
+
+/** Builds the Create listing form's ViewModel, which lives for the whole activity. */
+private fun createListingViewModelFactory(
+    listingRepository: ListingRepository,
+    photoStorage: PhotoStorage,
+    locationRepository: LocationRepository,
+    placeNameRepository: PlaceNameRepository,
+    connectivityRepository: ConnectivityRepository,
+    pendingListingQueue: PendingListingQueue,
+    bookingRepository: BookingRepository,
+) = viewModelFactory {
+  initializer {
+    ListingFormViewModel(
+        listingId = null,
+        listingRepository = listingRepository,
+        photoStorage = photoStorage,
+        savedStateHandle = createSavedStateHandle(),
+        locationRepository = locationRepository,
+        placeNameRepository = placeNameRepository,
+        connectivityRepository = connectivityRepository,
+        pendingListingQueue = pendingListingQueue,
+        bookingRepository = bookingRepository,
+    )
+  }
+}
+
+/**
+ * Tells the user how the Create listing form's save ended while they were away from the form, and
+ * leaves them where they are. On the form, the screen handles a saved listing itself and shows the
+ * error. Composed before the NavHost, its effects run before the screen's, so it handles a save
+ * that ends while the screen is still animating out; the screen then finds nothing left to handle.
+ * A listing queued offline is left to the screen: queuing ends before the user can leave.
+ *
+ * @param isOnForm whether the user is on the form.
+ * @param openForm opens the form, offered with a failure: it still holds the listing and the error.
+ */
+@Composable
+private fun PublishOutcomeOffForm(
+    viewModel: ListingFormViewModel,
+    isOnForm: Boolean,
+    showMessage: (String) -> Unit,
+    snackbarHostState: SnackbarHostState,
+    openForm: () -> Unit,
+) {
+  val state by viewModel.uiState.collectAsState()
+  // Read while composing, so the text follows a configuration change such as the language.
+  val publishedMessage = stringResource(R.string.listing_published)
+  val failedMessage =
+      state.saveError
+          ?.takeIf { state.isSaveErrorUnseen }
+          ?.let { stringResource(R.string.listing_publish_failed, it.message()) }
+  val openAction = stringResource(R.string.listing_publish_failed_open)
+  LaunchedEffect(failedMessage, isOnForm) {
+    if (failedMessage == null) return@LaunchedEffect
+    // On the form, the error is shown there. Off it, the failure is seen only once its message
+    // ends: a rotation cancels this effect sooner, and the message is shown again.
+    val opened = !isOnForm && snackbarHostState.showReplacing(failedMessage, openAction)
+    viewModel.acknowledgeSaveError()
+    if (opened) openForm()
+  }
+  LaunchedEffect(state.savedListing, isOnForm) {
+    // Read again rather than from the key: the screen may have handled it since this composed.
+    if (isOnForm || viewModel.uiState.value.savedListing == null) return@LaunchedEffect
+    viewModel.clearSavedListing()
+    showMessage(publishedMessage)
+  }
+}
+
+/**
+ * Empties the Create listing form, stopping its publish, and dismisses any message once nobody is
+ * signed in, on whichever screen: the next user must neither get the form nor hear how it ended.
+ */
+@Composable
+private fun ForgetTheFormWhenSignedOut(
+    sessionChecked: Boolean,
+    user: User?,
+    viewModel: ListingFormViewModel,
+    snackbarHostState: SnackbarHostState,
+) {
+  val signedOut = sessionChecked && user == null
+  LaunchedEffect(signedOut) {
+    if (!signedOut) return@LaunchedEffect
+    viewModel.discard()
+    snackbarHostState.currentSnackbarData?.dismiss()
+  }
+}
+
+/**
+ * Shows [message] with [action] in place of the current message, and returns whether the user
+ * tapped the action. Long rather than the default for an action, which stays until dismissed.
+ */
+private suspend fun SnackbarHostState.showReplacing(message: String, action: String): Boolean {
+  currentSnackbarData?.dismiss()
+  return showSnackbar(message, action, duration = SnackbarDuration.Long) ==
+      SnackbarResult.ActionPerformed
 }
 
 /**

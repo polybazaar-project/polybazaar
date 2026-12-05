@@ -45,6 +45,7 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.canBeCancelled
+import com.android.polybazaar.booking.model.canReportDamage
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.booking.model.isEnded
@@ -58,6 +59,7 @@ import com.android.polybazaar.booking.viewmodel.confirmationStage
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.review.model.ReviewRules
 import java.time.LocalDate
+import java.time.ZoneOffset
 
 object BookingListScreenTags {
   const val SCREEN = "booking_list_screen"
@@ -79,6 +81,7 @@ object BookingListScreenTags {
   const val CONFIRMATION_RETRY = "booking_confirmation_retry"
   const val CONFIRMATION_DISMISS = "booking_confirmation_dismiss"
   const val RATE_LENDER = "booking_list_rate_lender"
+  const val RATE_RENTER = "booking_list_rate_renter"
   const val REVIEW_SENT = "booking_list_review_sent"
 }
 
@@ -115,7 +118,8 @@ fun RenterBookingsScreen(
  * queued shows "Cancelling…". An error from a cancellation the server rejected shows above the
  * list, which keeps the restored booking; its Retry cancels that booking again instead of
  * reloading. A booking whose days are all before [today] is history and cannot be cancelled. A
- * completed booking shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed.
+ * booking the renter may review on [utcToday] ([ReviewRules.canReview]: completed, or its return
+ * overdue) shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed.
  */
 @Composable
 fun BookingListContent(
@@ -128,6 +132,7 @@ fun BookingListContent(
     onConfirm: (String, ConfirmationAction) -> Unit = { _, _ -> },
     onDismissConfirmation: (String) -> Unit = {},
     onRateLender: (String) -> Unit = {},
+    utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
 ) {
   Column(
       modifier =
@@ -186,7 +191,8 @@ fun BookingListContent(
                   onCancel = onCancel,
                   onConfirm = onConfirm,
                   onDismissConfirmation = onDismissConfirmation,
-                  onRateLender = onRateLender,
+                  onReview = onRateLender,
+                  utcToday = utcToday,
               )
             }
           }
@@ -260,8 +266,10 @@ private fun ErrorRow(
  * active (not cancelled, not handed over, not over by [today]), and for a confirmed booking the
  * handover and return step with the action that is [party]'s turn. A confirmation recovered as
  * failed after the app closed can be dismissed with [onDismissConfirmation]. Cancel is disabled
- * unless [cancelEnabled]. For the renter, a completed booking offers "Rate lender" ([onRateLender]
- * with its id) once [BookingUiState.reviewedBookingIds] is known and does not hold it.
+ * unless [cancelEnabled]. A booking [party] may review on [utcToday] ([ReviewRules.canReview], the
+ * UTC day) offers "Rate lender" to the renter and "Rate renter" to the lender ([onReview] with its
+ * id) once [BookingUiState.reviewedBookingIds] is known and does not hold it, and "Review sent"
+ * once it does.
  */
 @Composable
 internal fun BookingCard(
@@ -275,7 +283,11 @@ internal fun BookingCard(
     onDismissConfirmation: (String) -> Unit,
     modifier: Modifier = Modifier,
     cancelEnabled: Boolean = true,
-    onRateLender: (String) -> Unit = {},
+    onReportDamage: (String, String) -> Unit = { _, _ -> },
+    onReview: (String) -> Unit = {},
+    // Read at each recomposition: when the day changes while the list is open, the row follows at
+    // the next one (the bookings update live), so no timer is needed.
+    utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
 ) {
   BookingRow(
       booking = booking,
@@ -293,8 +305,16 @@ internal fun BookingCard(
       onCancel = { onCancel(booking.id) },
       onConfirm = { action -> onConfirm(booking.id, action) },
       onDismissConfirmation = { onDismissConfirmation(booking.id) },
+      damageNote = uiState.damageNotes[booking.id],
+      onReportDamage = { note -> onReportDamage(booking.id, note) },
       reviewed = uiState.reviewedBookingIds?.let { booking.id in it },
-      onRateLender = { onRateLender(booking.id) },
+      canReview =
+          ReviewRules.canReview(
+              booking,
+              if (party == BookingParty.LENDER) booking.lenderUid else booking.renterUid,
+              utcToday,
+          ),
+      onReview = { onReview(booking.id) },
       modifier = modifier,
   )
 }
@@ -316,8 +336,11 @@ private fun BookingRow(
     onCancel: () -> Unit,
     onConfirm: (ConfirmationAction) -> Unit,
     onDismissConfirmation: () -> Unit,
+    damageNote: String?,
+    onReportDamage: (String) -> Unit,
     reviewed: Boolean?,
-    onRateLender: () -> Unit,
+    canReview: Boolean,
+    onReview: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
   Column(
@@ -385,8 +408,11 @@ private fun BookingRow(
           isLoadingBookings,
           failure,
           onConfirm,
+          damageNote,
+          onReportDamage,
           reviewed,
-          onRateLender,
+          canReview,
+          onReview,
       )
     } else if (failure != null) {
       Text(
@@ -415,8 +441,11 @@ private fun ConfirmationContent(
     isLoadingBookings: Boolean,
     failure: ConfirmationFailure?,
     onConfirm: (ConfirmationAction) -> Unit,
+    damageNote: String?,
+    onReportDamage: (String) -> Unit,
     reviewed: Boolean?,
-    onRateLender: () -> Unit,
+    canReview: Boolean,
+    onReview: () -> Unit,
 ) {
   val lender = party == BookingParty.LENDER
   val stage = booking.confirmationStage
@@ -502,7 +531,28 @@ private fun ConfirmationContent(
                   else Modifier
               ),
   )
-  if (failure != null && !observationUnavailable && !pending && !submitting && !checking) {
+  // Next to "Confirm return": the lender can close the return by reporting damage instead (#32).
+  val amount = booking.agreedCompensation
+  val canReport =
+      lender &&
+          booking.canReportDamage() &&
+          !observationUnavailable &&
+          !isLoadingBookings &&
+          !pending &&
+          !submitting &&
+          !checking
+  // A refused damage report shows its error next to "Report damage again": above "Confirm return"
+  // it would read as a failed return confirmation. Without that button it stays here.
+  val errorAtReport =
+      canReport && amount != null && failure?.action == ConfirmationAction.REPORT_DAMAGE
+  if (
+      failure != null &&
+          !errorAtReport &&
+          !observationUnavailable &&
+          !pending &&
+          !submitting &&
+          !checking
+  ) {
     Text(
         text = failure.error.message(),
         color = AuthColors.Danger,
@@ -518,13 +568,7 @@ private fun ConfirmationContent(
           !submitting &&
           !checking
   ) {
-    val label =
-        when (action) {
-          ConfirmationAction.NOTIFY_HANDOVER -> R.string.booking_notify_handover
-          ConfirmationAction.CONFIRM_HANDOVER -> R.string.booking_confirm_handover
-          ConfirmationAction.NOTIFY_RETURN -> R.string.booking_notify_return
-          ConfirmationAction.CONFIRM_RETURN -> R.string.booking_confirm_return
-        }
+    val label = action.labelRes
     Button(
         onClick = { onConfirm(action) },
         colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Accent),
@@ -539,22 +583,43 @@ private fun ConfirmationContent(
       Text(stringResource(if (failure?.action == action) R.string.booking_request_retry else label))
     }
   }
-  // Only the renter rates here; the lender's "Rate renter" is another task (#39).
-  if (!lender && ReviewRules.isCompleted(booking)) {
+  if (canReport && amount != null) {
+    ReportDamageButton(
+        bookingId = booking.id,
+        amount = amount,
+        retry = failure?.action == ConfirmationAction.REPORT_DAMAGE,
+        lastNote = damageNote,
+        onSend = onReportDamage,
+        error = failure?.error?.takeIf { errorAtReport },
+    )
+  }
+  // Both parties see the claim once it is there.
+  booking.damageClaim?.let { DamageClaimSummary(it) }
+  if (canReview) {
     ReviewEntry(
+        party = party,
         reviewed = reviewed,
-        showRateLender = !observationUnavailable && !isLoadingBookings,
-        onRateLender = onRateLender,
+        // As the step buttons: a return still pending, saving or being checked may yet be refused,
+        // and the review with it.
+        showRate =
+            !observationUnavailable && !isLoadingBookings && !pending && !submitting && !checking,
+        onReview = onReview,
     )
   }
 }
 
 /**
- * Under a completed booking: "Review sent" once [reviewed], "Rate lender" (calling [onRateLender])
- * when known not to be and while [showRateLender], and nothing while [reviewed] is unknown (null).
+ * Under a booking the user may review: "Review sent" once [reviewed], "Rate lender" for the renter
+ * or "Rate renter" for the lender, as [party] (calling [onReview]), when known not to be and while
+ * [showRate], and nothing while [reviewed] is unknown (null).
  */
 @Composable
-private fun ReviewEntry(reviewed: Boolean?, showRateLender: Boolean, onRateLender: () -> Unit) {
+private fun ReviewEntry(
+    party: BookingParty,
+    reviewed: Boolean?,
+    showRate: Boolean,
+    onReview: () -> Unit,
+) {
   if (reviewed == true) {
     // Merged, so TalkBack reads "Review sent" and its help as one sentence.
     Row(
@@ -586,20 +651,35 @@ private fun ReviewEntry(reviewed: Boolean?, showRateLender: Boolean, onRateLende
         )
       }
     }
-  } else if (reviewed == false && showRateLender) {
+  } else if (reviewed == false && showRate) {
+    val lender = party == BookingParty.LENDER
     Button(
-        onClick = onRateLender,
+        onClick = onReview,
         colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Accent),
         modifier =
             Modifier.fillMaxWidth()
                 .padding(top = 12.dp)
                 .heightIn(min = 48.dp)
-                .testTag(BookingListScreenTags.RATE_LENDER),
+                .testTag(
+                    if (lender) BookingListScreenTags.RATE_RENTER
+                    else BookingListScreenTags.RATE_LENDER
+                ),
     ) {
-      Text(stringResource(R.string.review_rate_lender))
+      Text(stringResource(if (lender) R.string.review_rate_renter else R.string.review_rate_lender))
     }
   }
 }
+
+/** The button label of each confirmation action. */
+internal val ConfirmationAction.labelRes: Int
+  get() =
+      when (this) {
+        ConfirmationAction.NOTIFY_HANDOVER -> R.string.booking_notify_handover
+        ConfirmationAction.CONFIRM_HANDOVER -> R.string.booking_confirm_handover
+        ConfirmationAction.NOTIFY_RETURN -> R.string.booking_notify_return
+        ConfirmationAction.CONFIRM_RETURN -> R.string.booking_confirm_return
+        ConfirmationAction.REPORT_DAMAGE -> R.string.booking_report_damage
+      }
 
 private val BookingStatus.labelRes: Int
   get() =
