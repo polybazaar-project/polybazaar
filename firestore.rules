@@ -326,9 +326,10 @@ service cloud.firestore {
       // subjectUid == x && subjectRole == r && visible == true relies on it (#613). Rules are not
       // filters, so a query about a user without visible == true still fails. A query on
       // visible == true alone lists every visible review; that is fine, since each one is already
-      // readable by id. The visible check comes before the other two because a query cannot
-      // evaluate counterpartReviewed's exists, whose path comes from resource.data. Older reviews
-      // without the field stay readable by id once both sides reviewed or 7 days passed.
+      // readable by id. The visible check comes before the other two as a precaution, so a list
+      // query never depends on counterpartReviewed's exists, whose path comes from resource.data.
+      // Older reviews without the field stay readable by id once both sides reviewed or 7 days
+      // passed.
       allow read: if isVerified()
           && (resource.data.authorUid == request.auth.uid
               || resource.data.get('visible', false) == true
