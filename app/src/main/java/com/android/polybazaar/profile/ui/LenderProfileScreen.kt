@@ -89,7 +89,7 @@ private val ListingSpacing = 14.dp
 private val PageMargin = 18.dp
 
 /**
- * Lender profile screen: loads the lender with [lenderUid] into [viewModel] and shows it.
+ * Another user's profile screen: loads the user with [lenderUid] into [viewModel] and shows it.
  *
  * @param onBack called when the user taps the back button.
  * @param onOpenListing called with a listing's id when the user taps its card.
@@ -108,7 +108,7 @@ fun LenderProfileScreen(
 }
 
 /**
- * Profile of a lender as another user sees it: their photo, name, bio and listings.
+ * Another user's profile, a lender's or a renter's: their photo, name, bio and listings.
  *
  * The email is deliberately not shown (open question in #231).
  *
@@ -155,7 +155,7 @@ fun LenderProfileContent(
   }
 }
 
-/** The identity card, then the lender's listings, or why there are none to show. */
+/** The identity card, then the user's listings, or why there are none to show. */
 private fun LazyListScope.profileItems(
     uiState: LenderProfileUiState,
     onOpenListing: (String) -> Unit,
@@ -229,8 +229,8 @@ private fun IdentityCard(profile: User) {
           // Takes what is left of the row, so a long name ends in "…" before the mark.
           modifier = Modifier.weight(1f, fill = false).testTag(LenderProfileScreenTags.NAME),
       )
-      // Every listing owner had a verified EPFL email (see Listing.ownerUid), and this page is
-      // opened from one of their listings.
+      // The person shown owns a listing or started a conversation, and the security rules let
+      // only users with a verified EPFL email create either.
       Text(
           text = stringResource(R.string.lender_profile_verified),
           color = AuthColors.Accent,
@@ -242,7 +242,7 @@ private fun IdentityCard(profile: User) {
     profile.bio
         .takeIf { it.isNotBlank() }
         ?.let { bio ->
-          // Not cut to two lines as on "My profile": the bio is what a renter reads to judge them.
+          // Not cut to two lines as on "My profile": the bio is what others read to judge them.
           Text(
               text = bio,
               color = AuthColors.TextSecondary,
