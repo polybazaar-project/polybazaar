@@ -11,7 +11,9 @@ import com.android.polybazaar.listing.model.ListingRules.canContactLender
 import com.android.polybazaar.listing.model.ListingRules.formatAmountInput
 import com.android.polybazaar.listing.model.ListingRules.isValidPriceInput
 import com.android.polybazaar.listing.model.ListingRules.isValidRefundInput
+import com.android.polybazaar.listing.model.ListingRules.isValidRentalDaysInput
 import com.android.polybazaar.listing.model.ListingRules.parsePrice
+import com.android.polybazaar.listing.model.ListingRules.parseRentalDays
 import java.time.LocalDate
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -196,6 +198,21 @@ class ListingRulesTest {
   }
 
   @Test
+  fun isValidRentalDaysInput_allowsUpToThreeDigits() {
+    listOf("", "7", "180", "999").forEach { assertTrue(it, isValidRentalDaysInput(it)) }
+    listOf("1000", "7a", "-1", "7.5", " 7").forEach { assertFalse(it, isValidRentalDaysInput(it)) }
+  }
+
+  @Test
+  fun parseRentalDays_acceptsOneToTheMaximum() {
+    assertEquals(1, parseRentalDays("1"))
+    assertEquals(ListingRules.MAX_RENTAL_DAYS, parseRentalDays("180"))
+    assertNull(parseRentalDays("0"))
+    assertNull(parseRentalDays("181"))
+    assertNull(parseRentalDays(""))
+  }
+
+  @Test
   fun parsePrice_respectsTheGivenMaximum() {
     assertEquals(10_000.0, parsePrice("10000")!!, 0.0)
     assertNull(parsePrice("10000.01"))
@@ -240,6 +257,31 @@ class ListingRulesTest {
   }
 
   @Test
+  fun buildListing_blankMaxRentalDaysMeansNoLimit() {
+    val item = buildListing(itemForm.copy(maxRentalDays = "")) as ItemListing
+
+    assertNull(item.maxRentalDays)
+  }
+
+  @Test
+  fun buildListing_putsTheTypedMaxRentalDaysOnTheItem() {
+    val item = buildListing(itemForm.copy(maxRentalDays = "7")) as ItemListing
+
+    assertEquals(7, item.maxRentalDays)
+  }
+
+  @Test
+  fun buildListing_refusesMaxRentalDaysOutOfRange() {
+    assertNull(buildListing(itemForm.copy(maxRentalDays = "0")))
+    assertNull(buildListing(itemForm.copy(maxRentalDays = "181")))
+  }
+
+  @Test
+  fun buildListing_ignoresMaxRentalDaysForServices() {
+    assertNotNull(buildListing(serviceForm.copy(maxRentalDays = "0")))
+  }
+
+  @Test
   fun buildListing_returnsNullForIncompleteOrInvalidInput() {
     assertNull(buildListing(itemForm.copy(title = "")))
     assertNull(buildListing(itemForm.copy(description = " ")))
@@ -253,8 +295,8 @@ class ListingRulesTest {
     assertNull(buildListing(serviceForm.copy(price = "10000.01")))
   }
 
-  // Editing a listing must not erase what the form does not show: its id, kept photos and the
-  // item's rental duration.
+  // Editing a listing must not erase what the form does not show: its id and kept photos. The
+  // item's rental duration comes back as typed.
   @Test
   fun buildListing_keepsTheEditedListingsSavedFields() {
     val paths = listOf("listings/u/l/images/0")
