@@ -2936,3 +2936,133 @@ describe("pending photos", () => {
     await assertFails(deleteDoc(doc(verified(BOB), `${CONVERSATION}/messages/m9`)));
   });
 });
+
+describe("reports (#643)", () => {
+  /** What the app writes when Bob reports Alice, with no details or context. */
+  const report = (overrides = {}) => ({
+    reporterUid: BOB,
+    reportedUid: ALICE,
+    reason: "SPAM",
+    createdAt: serverTimestamp(),
+    status: "OPEN",
+    ...overrides,
+  });
+  /** Files a report as [db]'s user, under a new id. */
+  const file = (db, data) => setDoc(doc(collection(db, "reports")), data);
+  /** assertFails, naming the [label] case when the report was accepted. */
+  const refused = (label, write) =>
+    assertFails(write).catch((error) => {
+      throw new Error(`${label}: ${error.message}`);
+    });
+
+  beforeEach(async () => {
+    await seedUser(ALICE, "alice");
+    await seedUser(BOB, "bob");
+  });
+
+  test("a verified user can report another user, for each reason", async () => {
+    for (const reason of ["SPAM", "HARASSMENT", "SCAM", "INAPPROPRIATE"]) {
+      await assertSucceeds(file(verified(BOB), report({ reason })));
+    }
+    await assertSucceeds(file(verified(BOB), report({ reason: "OTHER", details: "Asked for my password" })));
+  });
+
+  test("an unverified, non-EPFL or signed-out user cannot report", async () => {
+    await assertFails(file(unverified(BOB), report()));
+    await assertFails(file(outsider(BOB), report()));
+    await assertFails(file(signedOut(), report()));
+  });
+
+  test("the same user can be reported again", async () => {
+    await assertSucceeds(file(verified(BOB), report()));
+    await assertSucceeds(file(verified(BOB), report({ reason: "SCAM" })));
+  });
+
+  test("the reporter is the caller, and reports someone else who exists", async () => {
+    await refused("for someone else", file(verified(EVE), report()));
+    await refused("themselves", file(verified(BOB), report({ reportedUid: BOB })));
+    await refused("a user who doesn't exist", file(verified(BOB), report({ reportedUid: EVE })));
+    await refused("a uid that isn't a string", file(verified(BOB), report({ reportedUid: 42 })));
+  });
+
+  test("the reason is one of the app's", async () => {
+    await refused("an unknown reason", file(verified(BOB), report({ reason: "RUDE" })));
+    await refused("a lower-case reason", file(verified(BOB), report({ reason: "spam" })));
+  });
+
+  test("OTHER needs details", async () => {
+    await refused("OTHER without details", file(verified(BOB), report({ reason: "OTHER" })));
+  });
+
+  test("details are optional, and from 1 to 1000 characters once trimmed", async () => {
+    const db = verified(BOB);
+    await assertSucceeds(file(db, report({ details: "x".repeat(1000) })));
+    await assertSucceeds(file(db, report({ details: `  ${"x".repeat(1000)}\n` })));
+    await refused("1001 characters", file(db, report({ details: "x".repeat(1001) })));
+    await refused("only whitespace", file(db, report({ details: "   " })));
+    await refused("empty", file(db, report({ details: "" })));
+    await refused("over 2000 with whitespace", file(db, report({ details: `x${" ".repeat(2000)}` })));
+    await refused("not a string", file(db, report({ details: 5 })));
+  });
+
+  test("a report is filed open, at the server time, with only its fields", async () => {
+    const db = verified(BOB);
+    await refused("a client time", file(db, report({ createdAt: new Date() })));
+    await refused("already closed", file(db, report({ status: "CLOSED" })));
+    await refused("an extra field", file(db, report({ severity: "high" })));
+    const { status, ...withoutStatus } = report();
+    await refused("no status", file(db, withoutStatus));
+    const { reason, ...withoutReason } = report();
+    await refused("no reason", file(db, withoutReason));
+  });
+
+  test("a report can name a conversation between the two users", async () => {
+    await seedConversation();
+    await assertSucceeds(file(verified(BOB), report({ conversationId: CONVERSATION_ID })));
+    await assertSucceeds(
+      file(verified(ALICE), report({ reporterUid: ALICE, reportedUid: BOB, conversationId: CONVERSATION_ID })),
+    );
+  });
+
+  test("a report cannot name a conversation the two users aren't both in", async () => {
+    await seedConversation();
+    await seedUser(EVE, "eve");
+    await refused(
+      "the reporter isn't in it",
+      file(verified(EVE), report({ reporterUid: EVE, conversationId: CONVERSATION_ID })),
+    );
+    await refused(
+      "the reported user isn't in it",
+      file(verified(BOB), report({ reportedUid: EVE, conversationId: CONVERSATION_ID })),
+    );
+    await refused("a missing conversation", file(verified(BOB), report({ conversationId: "l9_x" })));
+  });
+
+  test("a report can name a listing of the reported user, and only theirs", async () => {
+    await seed("listings/l1", itemListing());
+    await seed("listings/bobs", itemListing({ ownerUid: BOB }));
+    await assertSucceeds(file(verified(BOB), report({ listingId: "l1" })));
+    await refused("someone else's listing", file(verified(EVE), report({ reporterUid: EVE, reportedUid: BOB, listingId: "l1" })));
+    await refused("the reporter's own listing", file(verified(BOB), report({ listingId: "bobs" })));
+    await refused("a missing listing", file(verified(BOB), report({ listingId: "l9" })));
+  });
+
+  test("a report names at most one place", async () => {
+    await seedConversation();
+    await refused(
+      "a conversation and a listing",
+      file(verified(BOB), report({ conversationId: CONVERSATION_ID, listingId: "l1" })),
+    );
+  });
+
+  test("no client can read, change or delete a report, its reporter included", async () => {
+    await seed("reports/r1", { ...report(), createdAt: new Date(0) });
+    for (const uid of [BOB, ALICE, EVE]) {
+      const db = verified(uid);
+      await assertFails(getDoc(doc(db, "reports/r1")));
+      await assertFails(getDocs(collection(db, "reports")));
+      await assertFails(updateDoc(doc(db, "reports/r1"), { status: "CLOSED" }));
+      await assertFails(deleteDoc(doc(db, "reports/r1")));
+    }
+  });
+});
