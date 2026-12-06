@@ -15,7 +15,16 @@ internal val Wordmark = Color(0xFFB05A2E)
 internal val TextSecondary = Color(0xFF70756D)
 internal val Danger = Color(0xFFA63D2B)
 internal val OfflineBanner = Color(0xFFBD1D20)
+internal val AvailableText = Color(0xFF2E6B3A)
+internal val AvailableBackground = Color(0xFFE3F1E1)
 
 /** The offline banner has a distinct red from Material's error colour. */
 val ColorScheme.offlineBanner: Color
   get() = OfflineBanner
+
+/** Colours for an available listing's status badge. */
+val ColorScheme.availableText: Color
+  get() = AvailableText
+
+val ColorScheme.availableBackground: Color
+  get() = AvailableBackground
