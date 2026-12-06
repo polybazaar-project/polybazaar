@@ -65,13 +65,13 @@ const sync = (chain, args = {}) =>
 const stored = async () => (await db.doc("bookings/b1").get()).get("payment");
 
 describe("syncEscrowPayment", () => {
-  test("stores a deposit as FUNDED, read with the booking's escrow key", async () => {
+  test("stores a deposit as FUNDED, read with the renter's escrow key", async () => {
     const chain = fakeChain(1);
     const payment = await sync(chain);
 
     assert.deepEqual(payment, { state: "FUNDED", amount: 37.5, txHash: "0xdeposit" });
     assert.deepEqual(await stored(), payment);
-    assert.deepEqual(chain.reads, [escrowKey("b1")]);
+    assert.deepEqual(chain.reads, [escrowKey("b1", RENTER_WALLET)]);
   });
 
   test("the lender can sync too, and a refresh keeps the stored transaction", async () => {
@@ -113,6 +113,15 @@ describe("syncEscrowPayment", () => {
 
     await db.doc("bookings/b1").update({ paymentMethod: "CASH" });
     await assert.rejects(sync(fakeChain(1)), { code: "failed-precondition" });
+    assert.equal(await stored(), undefined);
+  });
+
+  test("a renter without a wallet has no escrow to read", async () => {
+    await db.doc(`users/${RENTER}`).update({ walletAddress: null });
+    const chain = fakeChain(1);
+
+    await assert.rejects(sync(chain), { code: "failed-precondition" });
+    assert.deepEqual(chain.reads, []);
     assert.equal(await stored(), undefined);
   });
 

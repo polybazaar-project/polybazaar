@@ -9,7 +9,7 @@ const ESCROW_ABI = [
     type: "function",
     name: "escrows",
     stateMutability: "view",
-    inputs: [{ name: "bookingId", type: "bytes32" }],
+    inputs: [{ name: "key", type: "bytes32" }],
     outputs: [
       { name: "renter", type: "address" },
       { name: "amount", type: "uint96" },

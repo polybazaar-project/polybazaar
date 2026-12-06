@@ -3,6 +3,7 @@
 // mirror the app reads (EscrowPayment in Booking.kt, #557). The chain is the source of truth: users
 // can't write `payment` (firestore.rules), only this function, after reading the escrow (#559).
 import { HttpsError } from "firebase-functions/v2/https";
+import { isAddress } from "viem";
 import { escrowKey, isNewer, MismatchError, paymentFromEscrow } from "./escrow.js";
 
 // `chain` reads Arc: readEscrow(key) → { renter, amount, lender, state } (RentalEscrow.escrows) and
@@ -26,11 +27,16 @@ export async function syncEscrowPayment(db, chain, { uid, bookingId, txHash, tru
   }
   if (txHash != null) await checkReceipt(chain, txHash);
 
-  const [escrow, renterWallet, lenderWallet] = await Promise.all([
-    chain.readEscrow(escrowKey(bookingId)),
+  const [renterWallet, lenderWallet] = await Promise.all([
     walletOf(db, booking.renterUid),
     walletOf(db, booking.lenderUid),
   ]);
+  // The escrow is keyed by the renter's wallet too (RentalEscrow.keyOf), so without one there is
+  // nothing to read: the renter connects a wallet before paying (#558).
+  if (!isAddress(renterWallet ?? "", { strict: false })) {
+    throw new HttpsError("failed-precondition", "The renter hasn't connected a wallet");
+  }
+  const escrow = await chain.readEscrow(escrowKey(bookingId, renterWallet));
   let payment;
   try {
     payment = paymentFromEscrow({

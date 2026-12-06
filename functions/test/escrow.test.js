@@ -2,7 +2,14 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { keccak256, toHex } from "viem";
-import { escrowKey, expectedAmount, isNewer, MismatchError, paymentFromEscrow } from "../src/escrow.js";
+import {
+  bookingHash,
+  escrowKey,
+  expectedAmount,
+  isNewer,
+  MismatchError,
+  paymentFromEscrow,
+} from "../src/escrow.js";
 
 const RENTER_WALLET = "0x1111111111111111111111111111111111111111";
 const LENDER_WALLET = "0x2222222222222222222222222222222222222222";
@@ -23,10 +30,24 @@ const mirror = (escrow, wallets = {}) =>
     txHash: "0xabc",
   });
 
-describe("escrowKey", () => {
+describe("bookingHash", () => {
   test("is keccak256 of the booking id's UTF-8 bytes, as the app passes it to deposit", () => {
-    assert.equal(escrowKey("booking-1"), keccak256(toHex("booking-1")));
-    assert.notEqual(escrowKey("booking-1"), escrowKey("booking-2"));
+    assert.equal(bookingHash("booking-1"), keccak256(toHex("booking-1")));
+    assert.notEqual(bookingHash("booking-1"), bookingHash("booking-2"));
+  });
+});
+
+describe("escrowKey", () => {
+  test("is RentalEscrow.keyOf: the same vector as test_keyOf_matchesTheFunctionsVector", () => {
+    const wallet = "0x00000000000000000000000000000000000000AA";
+    assert.equal(
+      escrowKey("booking-1", wallet),
+      "0x36d5b9b31f2a4ea3b87fa0c7e37b07a4419b4fc23876cfd08eb55ae48bb7f8a8",
+    );
+  });
+
+  test("differs for another renter, so a stranger's deposit is another escrow", () => {
+    assert.notEqual(escrowKey("booking-1", RENTER_WALLET), escrowKey("booking-1", OTHER_WALLET));
   });
 });
 

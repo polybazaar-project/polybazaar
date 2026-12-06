@@ -1,7 +1,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 // What the app's booking mirror says about a RentalEscrow (contracts/src/RentalEscrow.sol), decided
 // without Firebase or the chain, so its tests need neither (#559).
-import { isAddress, isAddressEqual, keccak256, stringToHex } from "viem";
+import { encodeAbiParameters, isAddress, isAddressEqual, keccak256, stringToHex } from "viem";
 
 // RentalEscrow.State, in the contract's order. None (0) means no deposit yet.
 const STATES = ["NONE", "FUNDED", "RELEASED", "REFUNDED"];
@@ -9,10 +9,20 @@ const STATES = ["NONE", "FUNDED", "RELEASED", "REFUNDED"];
 // USDC has 6 decimals. App prices are CHF with at most 2 decimals, 1 CHF = 1 test USDC (#554).
 const UNITS_PER_CENT = 10_000n;
 
-// The escrow's key for a booking: keccak256 of the Firestore id's UTF-8 bytes, as the app passes it
-// to RentalEscrow.deposit (#559).
-export function escrowKey(bookingId) {
+// The `bookingId` argument of RentalEscrow: keccak256 of the Firestore id's UTF-8 bytes, as the app
+// passes it to deposit (#559).
+export function bookingHash(bookingId) {
   return keccak256(stringToHex(bookingId));
+}
+
+// The key of the renter's escrow in RentalEscrow.escrows: RentalEscrow.keyOf(bookingId, renter),
+// i.e. keccak256(abi.encode(bookingHash, renterWallet)). The renter is in the key so a stranger's
+// deposit for the same booking can't take its place (#562); the contract's test checks the same
+// vector as escrow.test.js.
+export function escrowKey(bookingId, renterWallet) {
+  return keccak256(
+    encodeAbiParameters([{ type: "bytes32" }, { type: "address" }], [bookingHash(bookingId), renterWallet]),
+  );
 }
 
 // What the renter must deposit, in USDC base units: Booking.escrowTotal in the app (agreed price ×
