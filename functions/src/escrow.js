@@ -1,7 +1,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 // What the app's booking mirror says about a RentalEscrow (contracts/src/RentalEscrow.sol), decided
 // without Firebase or the chain, so its tests need neither (#559).
-import { encodeAbiParameters, isAddress, isAddressEqual, keccak256, stringToHex } from "viem";
+import { encodeAbiParameters, isAddress, isAddressEqual, keccak256, pad, stringToHex } from "viem";
 
 // RentalEscrow.State, in the contract's order. None (0) means no deposit yet.
 const STATES = ["NONE", "FUNDED", "RELEASED", "REFUNDED"];
@@ -22,6 +22,17 @@ export function bookingHash(bookingId) {
 export function escrowKey(bookingId, renterWallet) {
   return keccak256(
     encodeAbiParameters([{ type: "bytes32" }, { type: "address" }], [bookingHash(bookingId), renterWallet]),
+  );
+}
+
+// Whether one of the escrow's events in a transaction is about this renter's escrow for this
+// booking. Deposited, Released and Refunded all index the booking id first and the renter second,
+// so topics[1] and topics[2] name the escrow whatever the event; topics[0] is the event's signature.
+export function isAboutEscrow(escrowTopics, bookingId, renterWallet) {
+  const booking = bookingHash(bookingId);
+  const renter = pad(renterWallet.toLowerCase());
+  return escrowTopics.some(
+    (topics) => topics[1]?.toLowerCase() === booking && topics[2]?.toLowerCase() === renter,
   );
 }
 

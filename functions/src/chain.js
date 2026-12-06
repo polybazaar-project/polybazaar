@@ -33,13 +33,17 @@ export function arcChain(rpcUrl, escrowAddress) {
       });
       return { renter, amount, lender, state };
     },
-    // Null for a transaction that isn't mined (yet): the app syncs again later.
+    // Null for a transaction that isn't mined (yet): the app syncs again later. `escrowTopics` are
+    // the topics of the events the escrow emitted in it, which name the booking and the renter.
     async readReceipt(txHash) {
       try {
         const receipt = await client.getTransactionReceipt({ hash: txHash });
         return {
           status: receipt.status,
           toEscrow: receipt.to != null && isAddressEqual(receipt.to, escrowAddress),
+          escrowTopics: receipt.logs
+            .filter((log) => isAddressEqual(log.address, escrowAddress))
+            .map((log) => log.topics),
         };
       } catch (error) {
         if (error.name === "TransactionReceiptNotFoundError") return null;

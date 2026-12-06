@@ -4,7 +4,8 @@ import { after, beforeEach, describe, test } from "node:test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { syncEscrowPayment } from "../src/escrowSync.js";
-import { escrowKey } from "../src/escrow.js";
+import { pad } from "viem";
+import { bookingHash, escrowKey } from "../src/escrow.js";
 
 const PROJECT_ID = "demo-polybazaar";
 const RENTER = "renter-uid";
@@ -43,9 +44,13 @@ beforeEach(async () => {
   await db.doc(`users/${LENDER}`).set({ username: "lender", walletAddress: LENDER_WALLET });
 });
 
+// The escrow's event topics for a transaction about `bookingId`'s escrow paid by `wallet`.
+const eventOf = (bookingId, wallet = RENTER_WALLET) => [["0xsig", bookingHash(bookingId), pad(wallet)]];
+const deposited = { status: "success", toEscrow: true, escrowTopics: eventOf("b1") };
+
 // RentalEscrow as the chain would answer for b1, with `state` (0 None … 3 Refunded). Transactions
 // listed in `receipts` exist; any other hash isn't mined.
-function fakeChain(state, receipts = { "0xdeposit": { status: "success", toEscrow: true } }) {
+function fakeChain(state, receipts = { "0xdeposit": deposited }) {
   const reads = [];
   return {
     reads,
@@ -106,13 +111,19 @@ describe("syncEscrowPayment", () => {
     await assert.rejects(sync(fakeChain(1), { bookingId: "nope" }), { code: "not-found" });
     await assert.rejects(sync(fakeChain(1), { bookingId: "" }), { code: "invalid-argument" });
     await assert.rejects(sync(fakeChain(1), { txHash: "0xunknown" }), { code: "invalid-argument" });
-    const failed = { "0xdeposit": { status: "reverted", toEscrow: true } };
+    const failed = { "0xdeposit": { ...deposited, status: "reverted" } };
     await assert.rejects(sync(fakeChain(1, failed)), { code: "invalid-argument" });
-    const elsewhere = { "0xdeposit": { status: "success", toEscrow: false } };
+    const elsewhere = { "0xdeposit": { ...deposited, toEscrow: false } };
     await assert.rejects(sync(fakeChain(1, elsewhere)), { code: "invalid-argument" });
 
     await db.doc("bookings/b1").update({ paymentMethod: "CASH" });
     await assert.rejects(sync(fakeChain(1)), { code: "failed-precondition" });
+    assert.equal(await stored(), undefined);
+  });
+
+  test("refuses another booking's escrow transaction, so its hash is never stored here", async () => {
+    const otherBooking = { "0xdeposit": { ...deposited, escrowTopics: eventOf("b2") } };
+    await assert.rejects(sync(fakeChain(1, otherBooking)), { code: "invalid-argument" });
     assert.equal(await stored(), undefined);
   });
 

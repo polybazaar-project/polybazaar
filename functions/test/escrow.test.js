@@ -1,11 +1,12 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { keccak256, toHex } from "viem";
+import { keccak256, pad, toHex } from "viem";
 import {
   bookingHash,
   escrowKey,
   expectedAmount,
+  isAboutEscrow,
   isNewer,
   MismatchError,
   paymentFromEscrow,
@@ -48,6 +49,28 @@ describe("escrowKey", () => {
 
   test("differs for another renter, so a stranger's deposit is another escrow", () => {
     assert.notEqual(escrowKey("booking-1", RENTER_WALLET), escrowKey("booking-1", OTHER_WALLET));
+  });
+});
+
+describe("isAboutEscrow", () => {
+  // Topics as RentalEscrow emits them: signature, then the indexed bookingId and renter.
+  const topics = (bookingId, renter) => ["0xsig", bookingHash(bookingId), pad(renter)];
+
+  test("finds this renter's escrow for this booking among the events", () => {
+    const events = [topics("booking-2", RENTER_WALLET), topics("booking-1", RENTER_WALLET)];
+    assert.equal(isAboutEscrow(events, "booking-1", RENTER_WALLET), true);
+  });
+
+  test("ignores the case of the renter's address", () => {
+    const checksummed = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01";
+    const events = [topics("booking-1", checksummed.toLowerCase())];
+    assert.equal(isAboutEscrow(events, "booking-1", checksummed), true);
+  });
+
+  test("refuses another booking's, another renter's, or no event at all", () => {
+    assert.equal(isAboutEscrow([topics("booking-2", RENTER_WALLET)], "booking-1", RENTER_WALLET), false);
+    assert.equal(isAboutEscrow([topics("booking-1", OTHER_WALLET)], "booking-1", RENTER_WALLET), false);
+    assert.equal(isAboutEscrow([], "booking-1", RENTER_WALLET), false);
   });
 });
 
