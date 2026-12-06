@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,18 +49,19 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.listing.model.ListingRules.MAX_LOCATION_NAME_LENGTH
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.map.model.Coordinates
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appNote
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.CameraPositionState
@@ -163,8 +166,8 @@ internal fun ListingLocationField(
               Modifier.fillMaxWidth()
                   .heightIn(min = 48.dp)
                   .alpha(if (canPick) 1f else 0.45f)
-                  .background(AuthColors.Background, shape)
-                  .border(1.dp, AuthColors.Outline, shape)
+                  .background(MaterialTheme.colorScheme.background, shape)
+                  .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                   .clickable(enabled = canPick, role = Role.Button) { isPicking = true }
                   .semantics { contentDescription = description }
                   .padding(12.dp)
@@ -173,14 +176,14 @@ internal fun ListingLocationField(
       ) {
         Text(
             text = placeholder,
-            color = AuthColors.TextSecondary,
-            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
             modifier = Modifier.weight(1f),
         )
         Icon(
             painter = painterResource(R.drawable.ic_map_pin),
             contentDescription = null,
-            tint = AuthColors.TextSecondary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(16.dp),
         )
       }
@@ -222,16 +225,16 @@ internal fun ListingLocationField(
     // The name is shared as typed, unlike the point, which only ever shows as an area (#23).
     Text(
         text = stringResource(R.string.listing_location_name_privacy_hint),
-        color = AuthColors.TextSecondary,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier = Modifier.testTag(ListingLocationFieldTags.NAME_PRIVACY_HINT),
     )
   }
   if (!uiState.isOnline) {
     Text(
         text = stringResource(R.string.listing_location_offline),
-        color = AuthColors.TextSecondary,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier = Modifier.testTag(ListingLocationFieldTags.OFFLINE_HINT),
     )
   }
@@ -262,7 +265,7 @@ private fun LocationIconButton(
     Icon(
         painter = painterResource(icon),
         contentDescription = description,
-        tint = AuthColors.TextSecondary,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.size(20.dp),
     )
   }
@@ -314,7 +317,7 @@ private fun ListingLocationPicker(
     Column(
         modifier =
             Modifier.fillMaxSize()
-                .background(AuthColors.Background)
+                .background(MaterialTheme.colorScheme.background)
                 .safeDrawingPadding()
                 .testTag(ListingLocationFieldTags.PICKER)
     ) {
@@ -330,8 +333,8 @@ private fun ListingLocationPicker(
         Text(
             text = stringResource(R.string.listing_location_picker_title),
             modifier = Modifier.semantics { heading() },
-            color = AuthColors.TextPrimary,
-            fontSize = 18.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
             fontWeight = FontWeight.Bold,
         )
       }
@@ -355,14 +358,14 @@ private fun ListingLocationPicker(
       ) {
         Text(
             text = stringResource(R.string.listing_location_picker_hint),
-            color = AuthColors.TextSecondary,
-            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         )
         // Before confirming, so the lender knows the pin can sit on their home (#23).
         Text(
             text = stringResource(R.string.listing_location_approximate_hint),
-            color = AuthColors.TextSecondary,
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
             modifier = Modifier.testTag(ListingLocationFieldTags.APPROXIMATE_HINT),
         )
         if (!showMyLocation) {
@@ -372,8 +375,8 @@ private fun ListingLocationPicker(
           ) {
             Text(
                 text = stringResource(R.string.listing_location_show_mine),
-                color = AuthColors.Accent,
-                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.primary,
+                style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
                 fontWeight = FontWeight.SemiBold,
             )
           }
