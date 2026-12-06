@@ -264,7 +264,11 @@ private fun DatesField(
   var isChoosing by rememberSaveable { mutableStateOf(false) }
   val shape = RoundedCornerShape(14.dp)
   val label = stringResource(R.string.booking_request_dates_label)
-  val hasDays = uiState.selectableDays.isNotEmpty()
+  // The renter's own days count too: the calendar shows them, even with nothing left to choose.
+  val hasDays =
+      uiState.selectableDays.isNotEmpty() ||
+          uiState.requestedDays.isNotEmpty() ||
+          uiState.bookedDays.isNotEmpty()
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(
         text = label,
@@ -329,6 +333,11 @@ private fun DatesField(
         onDismiss = { isChoosing = false },
         selectableDays = uiState.selectableDays,
         today = uiState.today,
+        // The renter's own requests and bookings on this listing (#401). Other renters' are not
+        // shown: their confirmed days are already gone, and the lender chooses among requests.
+        marks =
+            uiState.requestedDays.associateWith { CalendarDayState.REQUESTED_BY_YOU } +
+                uiState.bookedDays.associateWith { CalendarDayState.BOOKED_BY_YOU },
     )
   }
 }

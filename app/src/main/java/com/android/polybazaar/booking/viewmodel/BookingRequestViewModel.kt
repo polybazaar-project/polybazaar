@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.ViewerCache
 import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingRepository
+import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.stillGoing
 import com.android.polybazaar.booking.model.upcomingDays
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
@@ -32,9 +35,14 @@ import kotlinx.coroutines.launch
  * @property isViewerUnknown true when [listing] is loaded but the signed-in user could not be read,
  *   for example without a connection. The request is then disabled without the user being refused:
  *   loading again reads them again.
- * @property selectableDays the days the lender offers that are not in the past.
+ * @property selectableDays the days the lender offers that are not in the past, less those the
+ *   renter already requested: a second request for them would only show twice to the lender.
  * @property selection the days the renter chose, all among [selectableDays]. They need not follow
  *   each other.
+ * @property requestedDays the days to come of the renter's own waiting requests on this listing
+ *   (#401), marked in the calendar.
+ * @property bookedDays the days to come of the renter's own confirmed bookings on this listing
+ *   (#401), marked in the calendar. They are no longer offered, so not selectable either.
  * @property today the day earlier days cannot be requested from, for the calendar to use as well.
  * @property isLoading true while the listing is being loaded.
  * @property error why the listing could not be loaded, or null.
@@ -45,6 +53,8 @@ data class BookingRequestUiState(
     val isViewerUnknown: Boolean = false,
     val selectableDays: Set<LocalDate> = emptySet(),
     val selection: Set<LocalDate> = emptySet(),
+    val requestedDays: Set<LocalDate> = emptySet(),
+    val bookedDays: Set<LocalDate> = emptySet(),
     val today: LocalDate = LocalDate.now(),
     val isLoading: Boolean = false,
     val error: AppError? = null,
@@ -102,12 +112,15 @@ data class BookingRequestUiState(
  * [BookingViewModel], which takes [BookingRequestUiState.booking].
  *
  * @param today the day the screen is opened on: earlier days cannot be requested.
+ * @param bookingRepository reads the renter's own requests and bookings on the listing, to mark
+ *   their days (#401). Without it, or when they cannot be read, no day is marked.
  */
 class BookingRequestViewModel(
     private val listingId: String,
     private val listingRepository: ListingRepository,
     authRepository: AuthRepository,
     private val today: LocalDate = LocalDate.now(),
+    private val bookingRepository: BookingRepository? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BookingRequestUiState(today = today))
@@ -149,16 +162,38 @@ class BookingRequestViewModel(
   private suspend fun showListing(listing: Listing) {
     // Read again only while unknown, so a reload after a failed read can still allow the request.
     val viewer = viewerCache.viewer()
-    val selectableDays = upcomingDays(listing.availableDates, today)
+    val own = ownBookings()
+    val requested = upcomingDays(own.filter { it.status == BookingStatus.REQUESTED }.days(), today)
+    val booked = upcomingDays(own.filter { it.status == BookingStatus.CONFIRMED }.days(), today)
+    val selectableDays = upcomingDays(listing.availableDates, today) - requested
     _uiState.update {
       it.copy(
           listing = listing,
           renterUid = viewer?.takeIf { user -> ListingRules.canContactLender(user, listing) }?.uid,
           isViewerUnknown = viewer == null,
           selectableDays = selectableDays,
+          requestedDays = requested,
+          bookedDays = booked,
           // A reload may find days the lender has taken back since.
           selection = it.selection intersect selectableDays,
       )
     }
   }
+
+  /**
+   * The renter's own waiting and confirmed bookings on this listing, or none when they cannot be
+   * read: the days are then simply not marked, and the server still checks the request.
+   */
+  private suspend fun ownBookings(): List<Booking> {
+    val repository = bookingRepository ?: return emptyList()
+    return try {
+      repository.getRenterBookingsForListing(listingId).stillGoing(today)
+    } catch (exception: Exception) {
+      if (exception is CancellationException) throw exception
+      emptyList()
+    }
+  }
 }
+
+/** Every day of these bookings. */
+private fun List<Booking>.days(): Set<LocalDate> = flatMapTo(mutableSetOf()) { it.days }
