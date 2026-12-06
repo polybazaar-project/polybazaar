@@ -26,7 +26,12 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.DamageClaim
+import com.android.polybazaar.booking.model.EscrowPayment
+import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.FakeBookingRepository
+import com.android.polybazaar.booking.model.PaymentMethod
+import com.android.polybazaar.booking.model.formatRuns
+import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.booking.viewmodel.BookingParty
 import com.android.polybazaar.booking.viewmodel.BookingUiState
 import com.android.polybazaar.booking.viewmodel.BookingViewModel
@@ -146,6 +151,71 @@ class BookingListScreensTest {
 
     statuses().assertCountEquals(2)
     composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(1)
+  }
+
+  /** A confirmed USDC booking (#557), unpaid unless [payment] is given. */
+  private fun usdcBooking(payment: EscrowPayment? = null) =
+      booking("a", BookingStatus.CONFIRMED)
+          .copy(paymentMethod = PaymentMethod.USDC, agreedPrice = 8.0, payment = payment)
+
+  @Test
+  fun anUnpaidUsdcBooking_waitsForThePayment_withoutAHandoverButton() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    show(BookingUiState(bookings = listOf(usdcBooking())), asLender = true)
+
+    // The rules refuse the handover until the escrow has the money, so nothing to tap.
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals(context.getString(R.string.booking_wait_payment))
+    composeTestRule
+        .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ACTION)
+        .assertCountEquals(0)
+  }
+
+  @Test
+  fun aUsdcBookingRefundedBeforeTheHandover_waitsForThePaymentAgain() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    show(
+        BookingUiState(
+            bookings = listOf(usdcBooking(EscrowPayment(EscrowState.REFUNDED, 8.0, "0xabc")))
+        ),
+        asLender = true,
+    )
+
+    // The rules refuse the handover of a refunded booking, so the button isn't offered.
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals(context.getString(R.string.booking_wait_payment))
+    composeTestRule
+        .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ACTION)
+        .assertCountEquals(0)
+  }
+
+  @Test
+  fun anUnpaidUsdcBooking_asksTheRenterToPay() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    show(BookingUiState(bookings = listOf(usdcBooking())))
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals(context.getString(R.string.booking_ready_payment))
+  }
+
+  @Test
+  fun aFundedUsdcBooking_isHandedOverLikeAnyOther_andCantBeCancelled() {
+    val actions = mutableListOf<Pair<String, ConfirmationAction>>()
+    show(
+        BookingUiState(
+            bookings = listOf(usdcBooking(EscrowPayment(EscrowState.FUNDED, 8.0, "0xabc")))
+        ),
+        asLender = true,
+        onConfirm = { id, action -> actions += id to action },
+    )
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.CONFIRMATION_ACTION).performClick()
+    assertEquals(listOf("a" to ConfirmationAction.NOTIFY_HANDOVER), actions)
+    // The money is locked in the escrow until the lender refunds it.
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(0)
   }
 
   @Test
@@ -549,7 +619,10 @@ class BookingListScreensTest {
   @Test
   fun cancelButton_callsOnCancelWithTheBookingId() {
     val cancelled = mutableListOf<String>()
-    show(BookingUiState(bookings = listOf(booking("a"))), onCancel = { cancelled += it })
+    show(
+        BookingUiState(bookings = listOf(booking("a", BookingStatus.CONFIRMED))),
+        onCancel = { cancelled += it },
+    )
 
     composeTestRule.onNodeWithTag(BookingListScreenTags.CANCEL_BUTTON).performClick()
 
@@ -583,6 +656,103 @@ class BookingListScreensTest {
   }
 
   @Test
+  fun aWaitingRequest_offersWithdraw_notCancel() {
+    show(BookingUiState(bookings = listOf(booking("a", BookingStatus.REQUESTED))))
+
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_BUTTON).assertIsDisplayed()
+  }
+
+  // Its days are history: withdrawing it would tell the lender about days long gone (#400).
+  @Test
+  fun aWaitingRequestWhoseDaysHavePassed_offersNoWithdraw() {
+    val finished = booking("a").copy(days = setOf(LocalDate.now().minusDays(2)))
+    show(BookingUiState(bookings = listOf(finished)))
+
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.WITHDRAW_BUTTON).assertCountEquals(0)
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(0)
+  }
+
+  @Test
+  fun aConfirmedBooking_offersCancel_notWithdraw() {
+    show(BookingUiState(bookings = listOf(booking("a", BookingStatus.CONFIRMED))))
+
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.WITHDRAW_BUTTON).assertCountEquals(0)
+    composeTestRule.onNodeWithTag(BookingListScreenTags.CANCEL_BUTTON).assertIsDisplayed()
+  }
+
+  @Test
+  fun withdraw_asksFirst_namingTheDays() {
+    val withdrawn = mutableListOf<String>()
+    val request = booking("a", BookingStatus.REQUESTED)
+    composeTestRule.setContent {
+      BookingListContent(
+          title = "My bookings",
+          uiState = BookingUiState(bookings = listOf(request)),
+          onBack = {},
+          onRetry = {},
+          onCancel = {},
+          onWithdraw = { withdrawn += it },
+      )
+    }
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_BUTTON).performClick()
+    val days = formatRuns(groupIntoRuns(request.days))
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.WITHDRAW_DIALOG_TEXT)
+        .assertTextEquals("Withdraw your request for $days? The lender will no longer see it.")
+    assertEquals(emptyList<String>(), withdrawn)
+    composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_CONFIRM).performClick()
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_DIALOG).assertDoesNotExist()
+    assertEquals(listOf("a"), withdrawn)
+  }
+
+  @Test
+  fun keepingTheRequest_withdrawsNothing() {
+    val withdrawn = mutableListOf<String>()
+    composeTestRule.setContent {
+      BookingListContent(
+          title = "My bookings",
+          uiState = BookingUiState(bookings = listOf(booking("a", BookingStatus.REQUESTED))),
+          onBack = {},
+          onRetry = {},
+          onCancel = {},
+          onWithdraw = { withdrawn += it },
+      )
+    }
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_KEEP).performClick()
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_DIALOG).assertDoesNotExist()
+    assertEquals(emptyList<String>(), withdrawn)
+  }
+
+  @Test
+  fun withItsViewModel_withdrawingRemovesTheRequest_andAWithdrawalRefusedLaterBringsItBack() {
+    val repository = FakeBookingRepository()
+    repository.renterBookings = listOf(booking("a", BookingStatus.REQUESTED))
+    val viewModel = BookingViewModel(repository)
+    composeTestRule.setContent {
+      RenterBookingsScreen(viewModel = viewModel, onBack = {}, onRateLender = {})
+    }
+    composeTestRule.waitUntil { viewModel.uiState.value.bookings.isNotEmpty() }
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_CONFIRM).performClick()
+    composeTestRule.waitUntil { viewModel.uiState.value.bookings.isEmpty() }
+    assertEquals(listOf("a"), repository.withdrawnIds)
+
+    composeTestRule.runOnIdle {
+      repository.withdrawWriteFailure?.invoke(AppException(AppError.PERMISSION_DENIED))
+    }
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.ERROR_MESSAGE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_BUTTON).assertIsDisplayed()
+  }
+
+  @Test
   fun loadingAndErrorStates_areShown() {
     show(BookingUiState(isLoadingBookings = true))
     composeTestRule.onNodeWithTag(BookingListScreenTags.LOADING_INDICATOR).assertIsDisplayed()
@@ -610,7 +780,7 @@ class BookingListScreensTest {
   @Test
   fun offlineCancellation_isShownCancelledThenRestoredWhenServerRejectsIt() {
     val repository = FakeBookingRepository()
-    repository.renterBookings = listOf(booking("a"))
+    repository.renterBookings = listOf(booking("a", BookingStatus.CONFIRMED))
     val viewModel = BookingViewModel(repository)
     composeTestRule.setContent {
       RenterBookingsScreen(viewModel = viewModel, onBack = {}, onRateLender = {})
@@ -630,14 +800,14 @@ class BookingListScreensTest {
 
     composeTestRule.onNodeWithTag(BookingListScreenTags.ERROR_MESSAGE).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BookingListScreenTags.CANCEL_BUTTON).assertIsDisplayed()
-    assertEquals(BookingStatus.REQUESTED, viewModel.uiState.value.bookings[0].status)
+    assertEquals(BookingStatus.CONFIRMED, viewModel.uiState.value.bookings[0].status)
   }
 
   @Test
   fun pendingCancellation_showsProgressUntilQueued() {
     val repository = FakeBookingRepository()
     val gate = CompletableDeferred<Unit>()
-    repository.renterBookings = listOf(booking("a"))
+    repository.renterBookings = listOf(booking("a", BookingStatus.CONFIRMED))
     val viewModel = BookingViewModel(repository)
     composeTestRule.setContent {
       RenterBookingsScreen(viewModel = viewModel, onBack = {}, onRateLender = {})

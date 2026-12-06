@@ -48,6 +48,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
+import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
@@ -423,6 +424,7 @@ class ListingLocationFieldTest {
           FakePlaceNameRepository(),
           FakeConnectivityRepository(),
           FakePendingListingQueue(),
+          FakeBookingRepository(),
       ) {
         today
       }

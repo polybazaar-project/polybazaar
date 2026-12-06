@@ -23,6 +23,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,14 +40,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.User
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthRoundIconButton
 import com.android.polybazaar.auth.ui.AuthTitleGroup
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appProfileName
 
 object ProfileScreenTags {
   const val SCREEN = "profile_screen"
@@ -90,7 +93,7 @@ fun ProfileContent(
   BoxWithConstraints(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(ProfileScreenTags.SCREEN)
   ) {
@@ -120,7 +123,7 @@ fun ProfileContent(
       ) {
         Text(
             text = stringResource(R.string.renter_bookings_title),
-            color = AuthColors.Accent,
+            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold,
         )
       }
@@ -161,10 +164,10 @@ private fun IdentityCard(
               .shadow(
                   elevation = 4.dp,
                   shape = shape,
-                  ambientColor = AuthColors.TextPrimary.copy(alpha = 0.04f),
-                  spotColor = AuthColors.TextPrimary.copy(alpha = 0.04f),
+                  ambientColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
+                  spotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
               )
-              .background(AuthColors.CardBackground, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
               .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -175,14 +178,14 @@ private fun IdentityCard(
       ProfileAvatar(savedPhoto = photo)
       if (isLoading && profile == null) {
         CircularProgressIndicator(
-            color = AuthColors.Accent,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(24.dp).testTag(ProfileScreenTags.LOADING_INDICATOR),
         )
       } else {
         Text(
             text = profile?.username.orEmpty(),
-            color = AuthColors.TextPrimary,
-            fontSize = 26.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appProfileName),
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -196,8 +199,8 @@ private fun IdentityCard(
         ?.let { bio ->
           Text(
               text = bio,
-              color = AuthColors.TextSecondary,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               lineHeight = 1.35.em,
               maxLines = 2,
               overflow = TextOverflow.Ellipsis,
@@ -207,8 +210,8 @@ private fun IdentityCard(
     error?.let {
       Text(
           text = it.message(),
-          color = AuthColors.Danger,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.error,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           modifier = Modifier.testTag(ProfileScreenTags.ERROR_MESSAGE),
       )
     }
@@ -225,9 +228,9 @@ private fun EditProfileButton(onClick: () -> Unit, enabled: Boolean) {
       shape = RoundedCornerShape(20.dp),
       colors =
           ButtonDefaults.buttonColors(
-              containerColor = AuthColors.Accent,
+              containerColor = MaterialTheme.colorScheme.primary,
               contentColor = Color.White,
-              disabledContainerColor = AuthColors.Accent.copy(alpha = 0.5f),
+              disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
               disabledContentColor = Color.White,
           ),
   ) {
@@ -240,7 +243,7 @@ private fun EditProfileButton(onClick: () -> Unit, enabled: Boolean) {
     Spacer(modifier = Modifier.size(8.dp))
     Text(
         text = stringResource(R.string.profile_edit),
-        fontSize = 14.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
     )
   }

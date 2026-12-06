@@ -1,0 +1,6 @@
+# Build output and local broadcasts of the deploy script.
+/out/
+/cache/
+/broadcast/
+# Deployer key and RPC settings, never committed.
+.env

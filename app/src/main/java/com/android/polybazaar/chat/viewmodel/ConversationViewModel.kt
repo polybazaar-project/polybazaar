@@ -150,6 +150,13 @@ private data class LoadedListing(
     val status: ConversationListingStatus? = null,
 )
 
+/** Where one of the screen's loads stands; a retry takes a failed one back to [LOADING]. */
+private enum class LoadState {
+  LOADING,
+  LOADED,
+  FAILED,
+}
+
 /**
  * Shows and sends the messages between the renter [renterUid] and the owner of the listing
  * [listingId], as seen by [myUid], the signed-in user.
@@ -191,17 +198,14 @@ class ConversationViewModel(
 
   // Read by derived(), which a write failure can run from a Firestore background thread.
   @Volatile private var loaded = LoadedListing()
-  // Whether the conversation's observation has answered, so that a null conversation means none.
-  @Volatile private var conversationKnown = false
+  // Also read by derived(); written on the main thread. LOADED tells derived() that a null
+  // conversation means none.
+  @Volatile private var conversationLoad = LoadState.LOADING
 
   // The fields below are only touched on the main thread.
   private var listingJob: Job? = null
-  private var listingSettled = false
-  private var listingFailed = false
-  private var conversationSettled = false
-  private var conversationFailed = false
-  private var messagesSettled = false
-  private var messagesFailed = false
+  private var listingLoad = LoadState.LOADING
+  private var messagesLoad = LoadState.LOADING
   private var otherUserUid: String? = null
   private var sendInFlight = false
   private var lastMarkedReadAt: Instant? = null
@@ -361,19 +365,19 @@ class ConversationViewModel(
    * again until it answers. What is shown is kept meanwhile.
    */
   fun retry() {
-    val listing = listingFailed
-    val conversation = conversationFailed
-    val messages = messagesFailed
-    if (listing) listingSettled = false
-    if (conversation) conversationSettled = false
-    if (messages) messagesSettled = false
+    val listingFailed = listingLoad == LoadState.FAILED
+    val conversationFailed = conversationLoad == LoadState.FAILED
+    val messagesFailed = messagesLoad == LoadState.FAILED
+    if (listingFailed) listingLoad = LoadState.LOADING
+    if (conversationFailed) conversationLoad = LoadState.LOADING
+    if (messagesFailed) messagesLoad = LoadState.LOADING
     // Before the restarts: on the main dispatcher a restart can fail synchronously, and clearing
     // loadError after it would hide that new failure.
     _uiState.update { it.copy(loadError = null) }
     updateLoading()
-    if (listing) observeListing()
-    if (conversation) observeConversation()
-    if (messages) observeMessages()
+    if (listingFailed) observeListing()
+    if (conversationFailed) observeConversation()
+    if (messagesFailed) observeMessages()
   }
 
   /**
@@ -624,7 +628,6 @@ class ConversationViewModel(
 
   /** Follows the listing, so that pausing, resuming or deleting it updates the screen. */
   private fun observeListing() {
-    listingFailed = false
     // A retry may restart an observation that is still open, waiting for the server.
     listingJob?.cancel()
     listingJob = viewModelScope.launch {
@@ -632,8 +635,7 @@ class ConversationViewModel(
           .observeListing(listingId)
           // catch never sees a cancellation, so closing the screen is not shown as an error.
           .catch { exception ->
-            listingFailed = true
-            listingSettled = true
+            listingLoad = LoadState.FAILED
             _uiState.update { it.copy(loadError = exception.toAppError()) }
             updateLoading()
           }
@@ -653,10 +655,11 @@ class ConversationViewModel(
    */
   private fun onListingNotCached() {
     if (loaded.status == null) {
-      listingFailed = true
+      listingLoad = LoadState.FAILED
       _uiState.update { it.copy(loadError = AppError.NETWORK) }
+    } else {
+      listingLoad = LoadState.LOADED
     }
-    listingSettled = true
     updateLoading()
   }
 
@@ -669,10 +672,12 @@ class ConversationViewModel(
           listing.isPaused -> LoadedListing(listing, ConversationListingStatus.PAUSED)
           else -> LoadedListing(listing, ConversationListingStatus.ACTIVE)
         }
-    listingSettled = true
     // The error stays while the conversation or the messages still need a retry.
-    val clearError = listingFailed && !conversationFailed && !messagesFailed
-    listingFailed = false
+    val clearError =
+        listingLoad == LoadState.FAILED &&
+            conversationLoad != LoadState.FAILED &&
+            messagesLoad != LoadState.FAILED
+    listingLoad = LoadState.LOADED
     _uiState.update { (if (clearError) it.copy(loadError = null) else it).derived() }
     updateLoading()
     observeOtherUser()
@@ -680,21 +685,17 @@ class ConversationViewModel(
   }
 
   private fun observeConversation() {
-    conversationFailed = false
     viewModelScope.launch {
       chatRepository
           .observeConversation(conversationId(listingId, renterUid))
           // catch never sees a cancellation, so closing the screen is not shown as an error.
           .catch { exception ->
-            conversationFailed = true
-            conversationSettled = true
-            conversationKnown = false
+            conversationLoad = LoadState.FAILED
             _uiState.update { it.copy(loadError = exception.toAppError()).derived() }
             updateLoading()
           }
           .collect { conversation ->
-            conversationSettled = true
-            conversationKnown = true
+            conversationLoad = LoadState.LOADED
             _uiState.update { it.copy(conversation = conversation).derived() }
             updateLoading()
             observeOtherUser()
@@ -718,18 +719,16 @@ class ConversationViewModel(
   }
 
   private fun observeMessages() {
-    messagesFailed = false
     viewModelScope.launch {
       chatRepository
           .observeMessages(conversationId(listingId, renterUid))
           .catch { exception ->
-            messagesFailed = true
-            messagesSettled = true
+            messagesLoad = LoadState.FAILED
             _uiState.update { it.copy(loadError = exception.toAppError()) }
             updateLoading()
           }
           .collect { messages ->
-            messagesSettled = true
+            messagesLoad = LoadState.LOADED
             _uiState.update { it.copy(messages = messages) }
             updateLoading()
           }
@@ -760,7 +759,10 @@ class ConversationViewModel(
   }
 
   private fun updateLoading() {
-    val loading = !(listingSettled && conversationSettled && messagesSettled)
+    val loading =
+        listingLoad == LoadState.LOADING ||
+            conversationLoad == LoadState.LOADING ||
+            messagesLoad == LoadState.LOADING
     _uiState.update { it.copy(isLoading = loading) }
   }
 
@@ -793,7 +795,7 @@ class ConversationViewModel(
             status == ConversationListingStatus.PAUSED &&
                 myUid == renterUid &&
                 conversation == null &&
-                conversationKnown,
+                conversationLoad == LoadState.LOADED,
     )
   }
 

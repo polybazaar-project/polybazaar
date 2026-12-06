@@ -64,6 +64,19 @@ describe("bookingNotice", () => {
     });
   });
 
+  test("a renter withdrawing a request, which deletes it, notifies the lender of a cancelled request", () => {
+    assert.deepEqual(bookingNotice(requested, null), {
+      type: "booking_cancelled",
+      recipientUid: LENDER,
+      wasRequest: true,
+    });
+  });
+
+  test("deleting a booking that is no longer a request sends nothing", () => {
+    assert.equal(bookingNotice(confirmed, null), null);
+    assert.equal(bookingNotice(declined, null), null);
+  });
+
   test("a lender's decline notifies the renter", () => {
     assert.deepEqual(bookingNotice(requested, declined, LENDER), {
       type: "booking_declined",

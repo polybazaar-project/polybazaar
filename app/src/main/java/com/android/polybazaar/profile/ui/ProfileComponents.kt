@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -31,7 +32,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -95,7 +95,7 @@ private fun BoxScope.VerifiedBadge() {
           Modifier.align(Alignment.BottomEnd)
               .offset(x = 2.dp, y = 1.dp)
               .size(24.dp)
-              .background(AuthColors.Accent, CircleShape)
+              .background(MaterialTheme.colorScheme.primary, CircleShape)
               .border(2.dp, Color.White, CircleShape),
       contentAlignment = Alignment.Center,
   ) {
