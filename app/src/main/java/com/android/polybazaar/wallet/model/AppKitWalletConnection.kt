@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.wallet.model
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.util.Log
 import com.android.polybazaar.BuildConfig
@@ -9,20 +10,31 @@ import com.reown.android.CoreClient
 import com.reown.android.relay.ConnectionType
 import com.reown.appkit.client.AppKit
 import com.reown.appkit.client.Modal
-import kotlin.coroutines.resume
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.suspendCancellableCoroutine
+
+/** The real AppKit, for [AppKitSession]. */
+private object AppKitSdk : AppKitClient {
+  override fun connectedAddress(): String? = AppKit.getAccount()?.address
+
+  override fun disconnect(onSuccess: () -> Unit, onError: (Throwable) -> Unit) =
+      AppKit.disconnect(onSuccess = onSuccess, onError = onError)
+}
+
+private val session = AppKitSession(AppKitSdk)
 
 /**
  * A [WalletConnection] through Reown AppKit (WalletConnect), on Arc testnet.
  *
- * AppKit keeps one session for the whole app and calls a single delegate, so this is an object.
+ * AppKit keeps one session for the whole app and calls a single delegate, so this is an object. The
+ * session logic is in [AppKitSession], which is tested; this object only starts AppKit, which needs
+ * the network relay and native libraries and so can't run in tests (excluded from coverage in
+ * `app/build.gradle.kts`).
+ *
  * [initialize] is called when the wallet screen first opens rather than at app start: WalletConnect
  * then opens its relay only for users who use USDC, and never in tests.
  */
-object AppKitWalletConnection : WalletConnection, AppKit.ModalDelegate {
+// The project logs with android.util.Log everywhere; Timber isn't a dependency.
+@SuppressLint("LogNotTimber")
+object AppKitWalletConnection : WalletConnection by session {
 
   private const val TAG = "WalletConnection"
 
@@ -47,9 +59,6 @@ object AppKitWalletConnection : WalletConnection, AppKit.ModalDelegate {
           rpcUrl = "https://rpc.testnet.arc.io",
           blockExplorerUrl = "https://explorer.testnet.arc.io",
       )
-
-  private val _address = MutableStateFlow<String?>(null)
-  override val address: StateFlow<String?> = _address.asStateFlow()
 
   // Main thread only (the screen calls it), so a plain flag is enough.
   private var initialized = false
@@ -79,51 +88,10 @@ object AppKitWalletConnection : WalletConnection, AppKit.ModalDelegate {
             Modal.Params.Init(core = CoreClient, coinbaseEnabled = false, enableAnalytics = false),
         onSuccess = {
           AppKit.setChains(listOf(arcTestnet))
-          AppKit.setDelegate(this)
-          refresh()
+          AppKit.setDelegate(session)
+          session.refresh()
         },
         onError = { Log.e(TAG, "AppKit failed to start", it.throwable) },
     )
-  }
-
-  override suspend fun disconnect(): Result<Unit> = suspendCancellableCoroutine { continuation ->
-    AppKit.disconnect(
-        onSuccess = {
-          _address.value = null
-          continuation.resume(Result.success(Unit))
-        },
-        onError = { continuation.resume(Result.failure(it)) },
-    )
-  }
-
-  // The session's account is the source of truth; every session change re-reads it.
-  private fun refresh() {
-    _address.value = AppKit.getAccount()?.address
-  }
-
-  override fun onSessionApproved(approvedSession: Modal.Model.ApprovedSession) = refresh()
-
-  override fun onSessionUpdate(updatedSession: Modal.Model.UpdatedSession) = refresh()
-
-  override fun onSessionDelete(deletedSession: Modal.Model.DeletedSession) {
-    _address.value = null
-  }
-
-  override fun onSessionRejected(rejectedSession: Modal.Model.RejectedSession) = Unit
-
-  override fun onSessionEvent(sessionEvent: Modal.Model.SessionEvent) = refresh()
-
-  override fun onSessionExtend(session: Modal.Model.Session) = Unit
-
-  override fun onSessionRequestResponse(response: Modal.Model.SessionRequestResponse) = Unit
-
-  override fun onProposalExpired(proposal: Modal.Model.ExpiredProposal) = Unit
-
-  override fun onRequestExpired(request: Modal.Model.ExpiredRequest) = Unit
-
-  override fun onConnectionStateChange(state: Modal.Model.ConnectionState) = Unit
-
-  override fun onError(error: Modal.Model.Error) {
-    Log.e(TAG, "WalletConnect error", error.throwable)
   }
 }
