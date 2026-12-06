@@ -19,6 +19,7 @@ import com.android.polybazaar.map.model.FakePlaceNameRepository
 import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import com.android.polybazaar.testing.InMemoryBackend
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.ui.navigation.AppNavHost
@@ -67,6 +68,7 @@ abstract class PolyBazaarTestCase :
           chatRepository = FakeChatRepository(),
           bookingRepository = FakeBookingRepository(),
           reviewRepository = FakeReviewRepository(),
+          trustSummaryRepository = FakeTrustSummaryRepository(),
           locationRepository = FakeLocationRepository(),
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),

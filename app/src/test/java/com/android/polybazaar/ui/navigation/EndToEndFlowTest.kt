@@ -52,6 +52,7 @@ import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.ProfileScreenTags
 import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
@@ -108,6 +109,7 @@ class EndToEndFlowTest {
           chatRepository = FakeChatRepository(),
           bookingRepository = bookingRepository,
           reviewRepository = reviewRepository,
+          trustSummaryRepository = FakeTrustSummaryRepository(),
           locationRepository = FakeLocationRepository(),
           placeNameRepository = FakePlaceNameRepository(),
           listingsMap = { _, _ -> },
