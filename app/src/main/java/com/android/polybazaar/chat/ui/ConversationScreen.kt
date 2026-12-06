@@ -43,6 +43,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,7 +84,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -95,7 +96,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.ui.AuthBackButton
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.chat.model.ChatMessage
 import com.android.polybazaar.chat.model.ChatRules
@@ -118,6 +118,14 @@ import com.android.polybazaar.listing.ui.loadPhotoPreview
 import com.android.polybazaar.listing.ui.rememberPhotoCamera
 import com.android.polybazaar.photo.decodePhotoPreview
 import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.appRegular
+import com.android.polybazaar.ui.theme.deletedBadgeBackground
+import com.android.polybazaar.ui.theme.deletedBadgeText
+import com.android.polybazaar.ui.theme.pausedBadgeText
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -396,7 +404,7 @@ fun ConversationContent(
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(ConversationScreenTags.SCREEN)
   ) {
@@ -424,7 +432,7 @@ fun ConversationContent(
           onOpen = openListing,
       )
     }
-    HorizontalDivider(color = AuthColors.Outline)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     uiState.listingStatus?.let { ListingNotice(it, uiState.firstMessageBlockedByPause) }
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
       when (body) {
@@ -537,8 +545,8 @@ private fun RowScope.HeaderTitles(otherUser: User?, isRenter: Boolean) {
     otherUser?.let {
       Text(
           text = it.username,
-          color = AuthColors.TextPrimary,
-          fontSize = 16.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -551,8 +559,8 @@ private fun RowScope.HeaderTitles(otherUser: User?, isRenter: Boolean) {
                 if (isRenter) R.string.conversation_role_lender
                 else R.string.conversation_role_renter
             ),
-        color = AuthColors.TextSecondary,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.testTag(ConversationScreenTags.OTHER_ROLE),
@@ -588,8 +596,8 @@ private fun ListingSummary(
       modifier =
           Modifier.fillMaxWidth()
               .padding(start = PageMargin, end = PageMargin, top = 4.dp, bottom = 12.dp)
-              .background(AuthColors.CardBackground, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               // After the border, so it keeps the ripple inside the rounded corners without
               // cutting the border's edge.
               .clip(shape)
@@ -614,8 +622,8 @@ private fun ListingSummary(
       uiState.listingTitle?.let {
         Text(
             text = it,
-            color = AuthColors.TextPrimary,
-            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -625,8 +633,8 @@ private fun ListingSummary(
       details?.let {
         Text(
             text = it,
-            color = AuthColors.TextSecondary,
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -647,26 +655,26 @@ private fun StatusPill(status: ConversationListingStatus, isService: Boolean) {
                     if (isService) R.string.conversation_status_service
                     else R.string.conversation_status_rental
                 ),
-                AuthColors.AccentContainer,
-                AuthColors.Accent,
+                MaterialTheme.colorScheme.primaryContainer,
+                MaterialTheme.colorScheme.primary,
             )
         ConversationListingStatus.PAUSED ->
             PillStyle(
                 stringResource(R.string.conversation_status_paused),
-                AuthColors.AccentContainer,
-                PausedBadgeText,
+                MaterialTheme.colorScheme.primaryContainer,
+                MaterialTheme.colorScheme.pausedBadgeText,
             )
         ConversationListingStatus.DELETED ->
             PillStyle(
                 stringResource(R.string.conversation_status_deleted),
-                DeletedBadgeBackground,
-                DeletedBadgeText,
+                MaterialTheme.colorScheme.deletedBadgeBackground,
+                MaterialTheme.colorScheme.deletedBadgeText,
             )
       }
   Text(
       text = text,
       color = color,
-      fontSize = 11.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       fontWeight = FontWeight.SemiBold,
       modifier =
           Modifier.background(background, RoundedCornerShape(12.dp))
@@ -697,8 +705,8 @@ private fun ListingNotice(status: ConversationListingStatus, firstMessageBlocked
                 } else null,
             tag = ConversationScreenTags.PAUSED_NOTICE,
             icon = R.drawable.ic_pause_circle,
-            iconTint = AuthColors.Accent,
-            background = AuthColors.AccentContainer,
+            iconTint = MaterialTheme.colorScheme.primary,
+            background = MaterialTheme.colorScheme.primaryContainer,
         )
     ConversationListingStatus.DELETED ->
         Notice(
@@ -706,8 +714,8 @@ private fun ListingNotice(status: ConversationListingStatus, firstMessageBlocked
             body = stringResource(R.string.conversation_deleted_body),
             tag = ConversationScreenTags.DELETED_NOTICE,
             icon = R.drawable.ic_archive,
-            iconTint = DeletedBadgeText,
-            background = DeletedBadgeBackground,
+            iconTint = MaterialTheme.colorScheme.deletedBadgeText,
+            background = MaterialTheme.colorScheme.deletedBadgeBackground,
         )
   }
 }
@@ -743,12 +751,17 @@ private fun Notice(
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
           text = title,
-          color = AuthColors.TextPrimary,
-          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           fontWeight = FontWeight.SemiBold,
       )
       body?.let {
-        Text(text = it, color = AuthColors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+        Text(
+            text = it,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+            lineHeight = 17.sp,
+        )
       }
     }
   }
@@ -758,13 +771,14 @@ private fun Notice(
 @Composable
 private fun CircledIcon(@DrawableRes icon: Int, modifier: Modifier = Modifier) {
   Box(
-      modifier = modifier.size(64.dp).background(AuthColors.AccentContainer, CircleShape),
+      modifier =
+          modifier.size(64.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
       contentAlignment = Alignment.Center,
   ) {
     Icon(
         painter = painterResource(icon),
         contentDescription = null,
-        tint = AuthColors.Accent,
+        tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(28.dp),
     )
   }
@@ -774,7 +788,7 @@ private fun CircledIcon(@DrawableRes icon: Int, modifier: Modifier = Modifier) {
 private fun LoadingIndicator() {
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     CircularProgressIndicator(
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(32.dp).testTag(ConversationScreenTags.LOADING_INDICATOR),
     )
   }
@@ -795,15 +809,15 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
     )
     Text(
         text = stringResource(R.string.conversation_load_error_title),
-        color = AuthColors.TextPrimary,
-        fontSize = 16.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
         fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center,
     )
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag(ConversationScreenTags.ERROR_MESSAGE),
     )
@@ -843,8 +857,8 @@ private fun EmptyState(
           text =
               otherUser?.let { stringResource(R.string.conversation_empty_title, it.username) }
                   ?: stringResource(R.string.conversation_empty_title_unknown),
-          color = AuthColors.TextPrimary,
-          fontSize = 16.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
           fontWeight = FontWeight.SemiBold,
           textAlign = TextAlign.Center,
       )
@@ -855,16 +869,16 @@ private fun EmptyState(
                 ?.takeIf { invites }
                 ?.let { stringResource(R.string.conversation_empty_body, it) }
                 ?: stringResource(R.string.conversation_empty_body_no_title),
-        color = AuthColors.TextSecondary,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         lineHeight = 18.sp,
         textAlign = TextAlign.Center,
     )
     if (invites) {
       Text(
           text = stringResource(R.string.conversation_empty_tagline),
-          color = AuthColors.Accent,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.primary,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           textAlign = TextAlign.Center,
           modifier = Modifier.padding(top = 8.dp).testTag(ConversationScreenTags.EMPTY_TAGLINE),
       )
@@ -1051,8 +1065,8 @@ private fun MessageList(
 private fun DayDivider(date: LocalDate, today: LocalDate) {
   Text(
       text = conversationDay(date, today).label(),
-      color = AuthColors.TextSecondary,
-      fontSize = 12.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
       textAlign = TextAlign.Center,
       modifier =
           Modifier.fillMaxWidth()
@@ -1073,13 +1087,14 @@ private fun NewMessageHint(onClick: () -> Unit, modifier: Modifier = Modifier) {
               .semantics { liveRegion = LiveRegionMode.Polite }
               .testTag(ConversationScreenTags.NEW_MESSAGE_HINT),
       shape = RoundedCornerShape(20.dp),
-      border = BorderStroke(1.dp, AuthColors.Outline),
-      colors = ButtonDefaults.outlinedButtonColors(containerColor = AuthColors.CardBackground),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+      colors =
+          ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface),
   ) {
     Text(
         text = stringResource(R.string.conversation_new_message),
-        color = AuthColors.Accent,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.primary,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
     )
   }
@@ -1094,8 +1109,8 @@ private fun LoadErrorRow(text: String, onRetry: () -> Unit) {
   ) {
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         modifier =
             Modifier.weight(1f)
                 // Announced when it appears: TalkBack's focus is elsewhere, on a message or the
@@ -1109,7 +1124,7 @@ private fun LoadErrorRow(text: String, onRetry: () -> Unit) {
     ) {
       Text(
           text = stringResource(R.string.conversation_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
@@ -1165,8 +1180,8 @@ private fun MessageBubble(
     if (message.text.isNotEmpty()) {
       Text(
           text = message.text,
-          color = AuthColors.TextPrimary,
-          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           lineHeight = 19.sp,
       )
     }
@@ -1200,11 +1215,17 @@ private fun Bubble(
                 .semantics(mergeDescendants = true) {}
                 .testTag(tag)
                 .background(
-                    if (isMine) AuthColors.AccentContainer else AuthColors.CardBackground,
+                    if (isMine) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surface,
                     shape,
                 )
                 // Mine get a border in their own fill colour, so both kinds keep the same size.
-                .border(1.dp, if (isMine) AuthColors.AccentContainer else AuthColors.Outline, shape)
+                .border(
+                    1.dp,
+                    if (isMine) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.outline,
+                    shape,
+                )
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1217,8 +1238,8 @@ private fun Bubble(
 private fun ColumnScope.BubbleFooter(text: String) {
   Text(
       text = text,
-      color = AuthColors.TextSecondary,
-      fontSize = 11.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       modifier = Modifier.align(Alignment.End),
   )
 }
@@ -1295,13 +1316,13 @@ private fun BubblePhoto(messageId: String, photo: MessagePhoto) {
     else ->
         Box(
             modifier =
-                modifier.background(AuthColors.Outline).semantics {
+                modifier.background(MaterialTheme.colorScheme.outline).semantics {
                   contentDescription = loadingDescription
                 },
             contentAlignment = Alignment.Center,
         ) {
           CircularProgressIndicator(
-              color = AuthColors.TextSecondary,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
               strokeWidth = 2.dp,
               modifier = Modifier.size(20.dp),
           )
@@ -1315,7 +1336,7 @@ private fun PhotoLoadError(onRetry: (() -> Unit)?, modifier: Modifier) {
   Column(
       modifier =
           modifier
-              .background(AuthColors.Outline)
+              .background(MaterialTheme.colorScheme.outline)
               .then(
                   if (onRetry != null)
                       Modifier.clickable(
@@ -1333,7 +1354,7 @@ private fun PhotoLoadError(onRetry: (() -> Unit)?, modifier: Modifier) {
     Icon(
         painter = painterResource(R.drawable.ic_image),
         contentDescription = null,
-        tint = AuthColors.TextSecondary,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.size(20.dp),
     )
     Text(
@@ -1342,8 +1363,8 @@ private fun PhotoLoadError(onRetry: (() -> Unit)?, modifier: Modifier) {
                 if (onRetry != null) R.string.conversation_photo_load_failed_retry
                 else R.string.conversation_photo_load_failed
             ),
-        color = AuthColors.TextSecondary,
-        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
         textAlign = TextAlign.Center,
     )
   }
@@ -1373,7 +1394,7 @@ private fun PendingPhotoBubble(pending: PendingPhoto, onRetry: () -> Unit, onDis
         ) {
           Text(
               text = stringResource(R.string.conversation_retry),
-              color = AuthColors.Accent,
+              color = MaterialTheme.colorScheme.primary,
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -1405,8 +1426,8 @@ private fun QueuedPhotoBubble(queued: QueuedPhoto, onRemove: () -> Unit) {
       else ->
           Text(
               text = stringResource(R.string.conversation_photo_waiting),
-              color = AuthColors.TextSecondary,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               // Announced when it starts waiting: TalkBack's focus is elsewhere, on Send say.
               modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
           )
@@ -1447,14 +1468,19 @@ private fun FadedPhotoBubble(
       )
       if (sending) {
         CircularProgressIndicator(
-            color = AuthColors.CardBackground,
+            color = MaterialTheme.colorScheme.surface,
             strokeWidth = 2.dp,
             modifier = Modifier.size(24.dp),
         )
       }
     }
     caption?.let {
-      Text(text = it, color = AuthColors.TextPrimary, fontSize = 14.sp, lineHeight = 19.sp)
+      Text(
+          text = it,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+          lineHeight = 19.sp,
+      )
     }
     status()
   }
@@ -1469,8 +1495,8 @@ private fun NotSent(error: AppError?) {
               R.string.conversation_photo_not_sent,
               (error ?: AppError.UNKNOWN).message(),
           ),
-      color = AuthColors.Danger,
-      fontSize = 12.sp,
+      color = MaterialTheme.colorScheme.error,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
       // Announced when it fails: TalkBack's focus is elsewhere, on Send or the field.
       modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
   )
@@ -1482,7 +1508,7 @@ private fun RemovePhotoButton(onClick: () -> Unit, tag: String) {
   TextButton(onClick = onClick, modifier = Modifier.testTag(tag)) {
     Text(
         text = stringResource(R.string.conversation_photo_remove),
-        color = AuthColors.TextSecondary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
   }
 }
@@ -1527,11 +1553,11 @@ private fun Composer(
               ChatRules.MAX_MESSAGE_LENGTH,
           )
       else null
-  HorizontalDivider(color = AuthColors.Outline)
+  HorizontalDivider(color = MaterialTheme.colorScheme.outline)
   Column(
       modifier =
           Modifier.fillMaxWidth()
-              .background(AuthColors.CardBackground)
+              .background(MaterialTheme.colorScheme.surface)
               .padding(horizontal = PageMargin, vertical = 10.dp),
       verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
@@ -1563,8 +1589,8 @@ private fun Composer(
         if (sendError != null) {
           Text(
               text = sendError.message(),
-              color = AuthColors.Danger,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.error,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               modifier =
                   Modifier.weight(1f)
                       // Announced when it appears: TalkBack's focus stays on Send.
@@ -1582,8 +1608,8 @@ private fun Composer(
                       length,
                       ChatRules.MAX_MESSAGE_LENGTH,
                   ),
-              color = AuthColors.Danger,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.error,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               modifier =
                   Modifier.testTag(ConversationScreenTags.LENGTH_COUNTER)
                       // Its semantics are only the fixed sentence, not the number: the polite live
@@ -1611,20 +1637,22 @@ private fun PhotoButton(enabled: Boolean, onTake: () -> Unit, onChoose: () -> Un
         enabled = enabled,
         modifier =
             Modifier.size(48.dp)
-                .border(1.dp, AuthColors.Outline, shape)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 .testTag(ConversationScreenTags.PHOTO_BUTTON),
     ) {
       Icon(
           painter = painterResource(R.drawable.ic_camera),
           contentDescription = stringResource(R.string.conversation_photo_button),
-          tint = if (enabled) AuthColors.TextPrimary else AuthColors.TextSecondary,
+          tint =
+              if (enabled) MaterialTheme.colorScheme.onSurface
+              else MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.size(20.dp),
       )
     }
     DropdownMenu(
         expanded = menuOpen,
         onDismissRequest = { menuOpen = false },
-        containerColor = AuthColors.CardBackground,
+        containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.testTag(ConversationScreenTags.PHOTO_MENU),
     ) {
       PhotoMenuItem(
@@ -1652,13 +1680,19 @@ private fun PhotoButton(enabled: Boolean, onTake: () -> Unit, onChoose: () -> Un
 @Composable
 private fun PhotoMenuItem(text: String, icon: Int, tag: String, onClick: () -> Unit) {
   DropdownMenuItem(
-      text = { Text(text = text, color = AuthColors.TextPrimary, fontSize = 14.sp) },
+      text = {
+        Text(
+            text = text,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+        )
+      },
       // Decorative: the text says what the item does.
       leadingIcon = {
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
-            tint = AuthColors.TextPrimary,
+            tint = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(20.dp),
         )
       },
@@ -1693,13 +1727,13 @@ private fun AttachedPhoto(photo: Uri, onRemove: () -> Unit) {
       Box(
           modifier =
               Modifier.size(20.dp)
-                  .background(AuthColors.TextPrimary.copy(alpha = 0.7f), CircleShape),
+                  .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), CircleShape),
           contentAlignment = Alignment.Center,
       ) {
         Icon(
             painter = painterResource(R.drawable.ic_close),
             contentDescription = stringResource(R.string.conversation_remove_attached_photo),
-            tint = AuthColors.CardBackground,
+            tint = MaterialTheme.colorScheme.surface,
             modifier = Modifier.size(12.dp),
         )
       }
@@ -1720,7 +1754,9 @@ private fun PhotoOrPlaceholder(photo: ImageBitmap?, description: String, modifie
   } else {
     Box(
         modifier =
-            modifier.background(AuthColors.Outline).semantics { contentDescription = description }
+            modifier.background(MaterialTheme.colorScheme.outline).semantics {
+              contentDescription = description
+            }
     )
   }
 }
@@ -1748,15 +1784,15 @@ private fun MessageField(
     placeholder: String,
     modifier: Modifier = Modifier,
 ) {
-  val textStyle = TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
+  val textStyle = MaterialTheme.typography.appBody.copy(lineHeight = 19.sp)
   val shape = RoundedCornerShape(14.dp)
   BasicTextField(
       value = value,
       onValueChange = onValueChange,
       enabled = enabled,
       maxLines = 5,
-      textStyle = textStyle.copy(color = AuthColors.TextPrimary),
-      cursorBrush = SolidColor(AuthColors.Accent),
+      textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+      cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
       keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
       modifier = modifier.testTag(ConversationScreenTags.MESSAGE_FIELD),
       decorationBox = { innerTextField ->
@@ -1765,13 +1801,16 @@ private fun MessageField(
                 Modifier.fillMaxWidth()
                     // 48dp: the height of Send next to it, and the minimum touch target.
                     .heightIn(min = 48.dp)
-                    .background(AuthColors.Background, shape)
-                    .border(1.dp, AuthColors.Outline, shape)
+                    .background(MaterialTheme.colorScheme.background, shape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
           if (value.isEmpty()) {
-            Text(text = placeholder, style = textStyle.copy(color = AuthColors.TextSecondary))
+            Text(
+                text = placeholder,
+                style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+            )
           }
           innerTextField()
         }
