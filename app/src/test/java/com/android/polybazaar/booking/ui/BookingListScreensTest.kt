@@ -26,7 +26,10 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.DamageClaim
+import com.android.polybazaar.booking.model.EscrowPayment
+import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.FakeBookingRepository
+import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.booking.viewmodel.BookingParty
@@ -148,6 +151,71 @@ class BookingListScreensTest {
 
     statuses().assertCountEquals(2)
     composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(1)
+  }
+
+  /** A confirmed USDC booking (#557), unpaid unless [payment] is given. */
+  private fun usdcBooking(payment: EscrowPayment? = null) =
+      booking("a", BookingStatus.CONFIRMED)
+          .copy(paymentMethod = PaymentMethod.USDC, agreedPrice = 8.0, payment = payment)
+
+  @Test
+  fun anUnpaidUsdcBooking_waitsForThePayment_withoutAHandoverButton() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    show(BookingUiState(bookings = listOf(usdcBooking())), asLender = true)
+
+    // The rules refuse the handover until the escrow has the money, so nothing to tap.
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals(context.getString(R.string.booking_wait_payment))
+    composeTestRule
+        .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ACTION)
+        .assertCountEquals(0)
+  }
+
+  @Test
+  fun aUsdcBookingRefundedBeforeTheHandover_waitsForThePaymentAgain() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    show(
+        BookingUiState(
+            bookings = listOf(usdcBooking(EscrowPayment(EscrowState.REFUNDED, 8.0, "0xabc")))
+        ),
+        asLender = true,
+    )
+
+    // The rules refuse the handover of a refunded booking, so the button isn't offered.
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals(context.getString(R.string.booking_wait_payment))
+    composeTestRule
+        .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ACTION)
+        .assertCountEquals(0)
+  }
+
+  @Test
+  fun anUnpaidUsdcBooking_asksTheRenterToPay() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    show(BookingUiState(bookings = listOf(usdcBooking())))
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals(context.getString(R.string.booking_ready_payment))
+  }
+
+  @Test
+  fun aFundedUsdcBooking_isHandedOverLikeAnyOther_andCantBeCancelled() {
+    val actions = mutableListOf<Pair<String, ConfirmationAction>>()
+    show(
+        BookingUiState(
+            bookings = listOf(usdcBooking(EscrowPayment(EscrowState.FUNDED, 8.0, "0xabc")))
+        ),
+        asLender = true,
+        onConfirm = { id, action -> actions += id to action },
+    )
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.CONFIRMATION_ACTION).performClick()
+    assertEquals(listOf("a" to ConfirmationAction.NOTIFY_HANDOVER), actions)
+    // The money is locked in the escrow until the lender refunds it.
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(0)
   }
 
   @Test

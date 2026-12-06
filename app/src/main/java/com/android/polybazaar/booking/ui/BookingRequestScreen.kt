@@ -12,14 +12,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +52,7 @@ import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
+import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.booking.viewmodel.BookingRequestUiState
@@ -75,6 +80,9 @@ object BookingRequestScreenTags {
   const val TOTAL = "booking_request_total"
   const val DAMAGE = "booking_request_damage"
   const val PAYMENT = "booking_request_payment"
+  const val PAY_CASH = "booking_request_pay_cash"
+  const val PAY_USDC = "booking_request_pay_usdc"
+  const val USDC_HELP = "booking_request_usdc_help"
   const val NOT_ALLOWED = "booking_request_not_allowed"
   const val ACCOUNT_UNKNOWN = "booking_request_account_unknown"
   const val ACCOUNT_RETRY_BUTTON = "booking_request_account_retry_button"
@@ -91,6 +99,7 @@ class BookingRequestActions(
     val onRetry: () -> Unit = {},
     val onSelectionChange: (Set<LocalDate>) -> Unit = {},
     val onRequest: () -> Unit = {},
+    val onPaymentMethodChange: (PaymentMethod) -> Unit = {},
     val onDone: () -> Unit = {},
 )
 
@@ -122,6 +131,7 @@ fun BookingRequestScreen(
               onBack = onBack,
               onRetry = viewModel::loadListing,
               onSelectionChange = viewModel::updateSelection,
+              onPaymentMethodChange = viewModel::selectPaymentMethod,
               onRequest = { uiState.booking?.let(bookingViewModel::requestBooking) },
               // The request stays marked as sent: the screen is still shown while it leaves, and
               // the form coming back could be sent a second time.
@@ -191,6 +201,13 @@ private fun RequestForm(
         enabled = !submitState.isSubmitting,
     )
     Summary(listing, uiState)
+    if (uiState.isUsdcOffered) {
+      PaymentChoice(
+          selected = uiState.paymentMethod,
+          onSelect = actions.onPaymentMethodChange,
+          enabled = !submitState.isSubmitting,
+      )
+    }
     if (uiState.isViewerUnknown) {
       // Not a refusal: the account could not be read, so the renter can try again from here.
       MessageWithRetry(
@@ -375,9 +392,85 @@ private fun Summary(listing: Listing, uiState: BookingRequestUiState) {
           tag = BookingRequestScreenTags.DAMAGE,
       )
     }
-    Message(
-        text = stringResource(R.string.booking_request_payment),
-        tag = BookingRequestScreenTags.PAYMENT,
+    // Without the USDC option, payment stays between the two users as before (#557).
+    if (!uiState.isUsdcOffered) {
+      Message(
+          text = stringResource(R.string.booking_request_payment),
+          tag = BookingRequestScreenTags.PAYMENT,
+      )
+    }
+  }
+}
+
+/**
+ * Cash or USDC (#557). Cash stays the default; USDC is presented as the safer option, with what the
+ * escrow (`RentalEscrow.sol`) does for the renter.
+ */
+@Composable
+private fun PaymentChoice(
+    selected: PaymentMethod,
+    onSelect: (PaymentMethod) -> Unit,
+    enabled: Boolean,
+) {
+  Column(modifier = Modifier.selectableGroup()) {
+    Text(
+        text = stringResource(R.string.booking_request_payment_title),
+        color = AuthColors.TextPrimary,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    PaymentOption(
+        text = stringResource(R.string.booking_request_pay_cash),
+        selected = selected == PaymentMethod.CASH,
+        onClick = { onSelect(PaymentMethod.CASH) },
+        enabled = enabled,
+        tag = BookingRequestScreenTags.PAY_CASH,
+    )
+    PaymentOption(
+        text = stringResource(R.string.booking_request_pay_usdc),
+        selected = selected == PaymentMethod.USDC,
+        onClick = { onSelect(PaymentMethod.USDC) },
+        enabled = enabled,
+        tag = BookingRequestScreenTags.PAY_USDC,
+    )
+    if (selected == PaymentMethod.USDC) {
+      Message(
+          text = stringResource(R.string.booking_request_usdc_help),
+          tag = BookingRequestScreenTags.USDC_HELP,
+      )
+    }
+  }
+}
+
+/** One radio row: the whole 48dp row is the touch target, and TalkBack reads it as a radio. */
+@Composable
+private fun PaymentOption(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    tag: String,
+) {
+  Row(
+      modifier =
+          Modifier.fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .selectable(
+                  selected = selected,
+                  onClick = onClick,
+                  enabled = enabled,
+                  role = Role.RadioButton,
+              )
+              .testTag(tag),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    // onClick null: the row handles the click, so the button isn't a second touch target.
+    RadioButton(selected = selected, onClick = null, enabled = enabled)
+    Text(
+        text = text,
+        color = AuthColors.TextPrimary,
+        fontSize = 14.sp,
+        modifier = Modifier.padding(start = 12.dp),
     )
   }
 }
