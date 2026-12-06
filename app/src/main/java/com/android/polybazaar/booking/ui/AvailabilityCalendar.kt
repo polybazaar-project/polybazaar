@@ -261,7 +261,7 @@ private fun WeekdayHeader() {
     DayOfWeek.entries.forEach { weekday ->
       Text(
           text = weekday.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
-          color = colorScheme.onSurfaceVariant,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
           style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
           textAlign = TextAlign.Center,
           modifier = Modifier.weight(1f),
