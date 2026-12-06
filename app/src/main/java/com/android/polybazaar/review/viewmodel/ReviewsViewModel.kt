@@ -138,11 +138,13 @@ class ReviewsViewModel(
   /** The screen's state. */
   val uiState: StateFlow<ReviewsUiState> = _uiState.asStateFlow()
 
-  private var loadedUid: String? = null
-  private var loadedRole: ReviewRole? = null
+  /**
+   * The user loaded, the role [load] last opened on, and the scope running everything started for
+   * them, cancelled when another user is loaded. Null before [load].
+   */
+  private class Session(val uid: String, var initialRole: ReviewRole, val scope: CoroutineScope)
 
-  /** Runs everything started for the current user; cancelled when another user is loaded. */
-  private var loadScope: CoroutineScope? = null
+  private var session: Session? = null
 
   /**
    * Each profile read for the current user, the reviewed user's and the authors', started once and
@@ -168,24 +170,30 @@ class ReviewsViewModel(
    * Loads the reviews about [uid], starting on [initialRole], and keeps them updated while the
    * screen is open. Whatever was shown for a previous user is dropped. Called again with the same
    * [uid] and [initialRole], it does nothing, so a recomposition or a configuration change doesn't
-   * load again.
+   * load again; with the same [uid] and another [initialRole], it only switches to that role.
    */
   fun load(uid: String, initialRole: ReviewRole) {
-    if (uid == loadedUid && initialRole == loadedRole) return
+    session
+        ?.takeIf { it.uid == uid }
+        ?.let { current ->
+          if (initialRole != current.initialRole) {
+            current.initialRole = initialRole
+            selectRole(initialRole)
+          }
+          return
+        }
     // A late profile or photo for the previous user is dropped with its scope.
-    loadScope?.cancel()
+    session?.scope?.cancel()
     profileLookups.clear()
     downloadingOrFailed.clear()
     summaryFailed = false
     subjectNameFailed = false
-    loadedUid = uid
-    loadedRole = initialRole
     _uiState.value = ReviewsUiState(selectedRole = initialRole)
     val scope =
         CoroutineScope(
             viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext.job)
         )
-    loadScope = scope
+    session = Session(uid, initialRole, scope)
     ReviewRole.entries.forEach { role -> startReviews(scope, uid, role) }
     startSummary(scope, uid)
     startSubjectName(scope, uid)
@@ -197,8 +205,7 @@ class ReviewsViewModel(
    * Does nothing before [load].
    */
   fun retry() {
-    val scope = loadScope ?: return
-    val uid = loadedUid ?: return
+    val (uid, scope) = session?.let { it.uid to it.scope } ?: return
     ReviewRole.entries
         .filter { _uiState.value.roleReviews[it] is RoleReviews.Failed }
         .forEach { role ->

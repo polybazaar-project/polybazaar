@@ -657,6 +657,25 @@ class ReviewsViewModelTest {
   }
 
   @Test
+  fun load_sameUserWithAnotherRole_onlySwitchesTheRole() {
+    givenReviews()
+    viewModel.load(subject.uid, ReviewRole.LENDER)
+    idle()
+    viewModel.selectGrade(4)
+
+    viewModel.load(subject.uid, ReviewRole.RENTER)
+    idle()
+
+    val state = viewModel.uiState.value
+    assertEquals(ReviewRole.RENTER, state.selectedRole)
+    assertEquals(4, state.selectedGrade)
+    assertEquals(listOf("r-1"), shownIds())
+    assertEquals(listOf(subject.uid), summaries.observedUids)
+    assertEquals(1, profiles.lookups[subject.uid])
+    assertEquals(1, profiles.lookups[bob.uid])
+  }
+
+  @Test
   fun load_sameUserAndRoleTwice_doesNotLoadAgain() {
     givenReviews()
     viewModel.load(subject.uid, ReviewRole.LENDER)
