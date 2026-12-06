@@ -3,10 +3,14 @@ package com.android.polybazaar.review.model
 
 import android.util.Log
 import com.android.polybazaar.booking.model.Booking
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.concurrent.Executor
@@ -91,6 +95,34 @@ class FirebaseReviewRepository(
     awaitClose { registration.remove() }
   }
 
+  override fun observeVisibleReviewsAbout(uid: String, role: ReviewRole): Flow<List<Review>> =
+      callbackFlow {
+        // Exactly the fields and order of the composite index on reviews (#613). The query itself
+        // leaves out the hidden reviews and the other role; the rules only allow it with
+        // visible == true.
+        val query =
+            firestore
+                .collection(REVIEWS)
+                .whereEqualTo(SUBJECT_UID, uid)
+                .whereEqualTo(SUBJECT_ROLE, role.name)
+                .whereEqualTo(VISIBLE, true)
+                .orderBy(CREATED_AT, Query.Direction.DESCENDING)
+        // MetadataChanges.INCLUDE, so the server's answer arrives as a new snapshot even when it
+        // matches an empty result from the cache.
+        val registration =
+            query.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+              when {
+                error != null -> close(error)
+                snapshot == null -> close(IllegalStateException("Review snapshot was null"))
+                // An empty cache may only mean the reviews were never loaded: wait for the server
+                // rather than show "no reviews". A non-empty cached list is shown.
+                snapshot.metadata.isFromCache && snapshot.isEmpty -> Unit
+                else -> trySend(snapshot.documents.mapNotNull(::toReview))
+              }
+            }
+        awaitClose { registration.remove() }
+      }
+
   /** The signed-in user's uid, or an UNAUTHENTICATED failure saying [message]. */
   private fun signedInUid(message: String): String =
       auth.currentUser?.uid
@@ -110,7 +142,40 @@ class FirebaseReviewRepository(
     const val COMMENT = "comment"
     const val CREATED_AT = "createdAt"
 
+    // Written by the Cloud Functions (#611), never by the app.
+    const val SUBJECT_ROLE = "subjectRole"
+    const val VISIBLE = "visible"
+
     /** The id of [authorUid]'s review of the booking [bookingId]. */
     internal fun documentId(bookingId: String, authorUid: String) = "${bookingId}_$authorUid"
+
+    /**
+     * The review stored in [document], or null when the document is bad data: a missing or
+     * non-string booking id, author or subject, a rating that isn't a whole number from
+     * [ReviewRules.MIN_RATING] to [ReviewRules.MAX_RATING], or a `createdAt` that isn't a
+     * timestamp. A missing or non-string comment reads as empty, and an unknown or missing role as
+     * null. Fields are read with `as?`, not getString or getLong, which throw on another type.
+     */
+    internal fun toReview(document: DocumentSnapshot): Review? {
+      val bookingId = document.get(BOOKING_ID) as? String ?: return null
+      val authorUid = document.get(AUTHOR_UID) as? String ?: return null
+      val subjectUid = document.get(SUBJECT_UID) as? String ?: return null
+      // Firestore reads a whole number as a Long; a Double such as 4.5 is bad data.
+      val rating =
+          (document.get(RATING) as? Long)
+              ?.takeIf { it in ReviewRules.MIN_RATING..ReviewRules.MAX_RATING }
+              ?.toInt() ?: return null
+      val createdAt = (document.get(CREATED_AT) as? Timestamp)?.toInstant() ?: return null
+      val role = document.get(SUBJECT_ROLE) as? String
+      return Review(
+          bookingId = bookingId,
+          authorUid = authorUid,
+          subjectUid = subjectUid,
+          rating = rating,
+          comment = document.get(COMMENT) as? String ?: "",
+          createdAt = createdAt,
+          subjectRole = ReviewRole.entries.firstOrNull { it.name == role },
+      )
+    }
   }
 }
