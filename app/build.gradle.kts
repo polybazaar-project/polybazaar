@@ -160,6 +160,12 @@ sonar {
         "sonar.coverage.jacoco.xmlReportPaths",
         "${project.layout.buildDirectory.get()}/reports/jacoco/jacocoTestReport/jacocoTestReport.xml",
     )
+    // Only starts Reown AppKit (#558), which needs the WalletConnect relay and native libraries
+    // and can't run in unit tests. Its session logic is in AppKitSession, which is covered.
+    property(
+        "sonar.coverage.exclusions",
+        "**/wallet/model/AppKitWalletConnection.kt",
+    )
   }
 }
 
