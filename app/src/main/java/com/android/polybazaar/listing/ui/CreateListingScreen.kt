@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthCard
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
@@ -70,6 +71,12 @@ import com.android.polybazaar.listing.model.formatAmountLimit
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
 import com.android.polybazaar.map.model.Coordinates
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appHeading
+import com.android.polybazaar.ui.theme.appNote
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 
@@ -215,15 +222,16 @@ fun CreateListingScreen(
   // one: a field that lags behind its input can jump its cursor or drop characters.
   val uiState by listingViewModel.uiState.collectAsState(context = Dispatchers.Main.immediate)
   val actions = remember(listingViewModel) { listingFormActions(listingViewModel) }
+  // Each reads the ViewModel again: whoever else watches it may have handled the outcome already.
   LaunchedEffect(uiState.savedListing) {
-    uiState.savedListing?.let { createdListing ->
+    listingViewModel.uiState.value.savedListing?.let { createdListing ->
       onListingCreated(createdListing)
       // Handled, so recreating the screen (on rotation, say) must not handle it again.
       listingViewModel.clearSavedListing()
     }
   }
   LaunchedEffect(uiState.isQueued) {
-    if (uiState.isQueued) {
+    if (listingViewModel.uiState.value.isQueued) {
       onListingQueued()
       listingViewModel.clearQueued()
     }
@@ -248,7 +256,7 @@ fun CreateListingContent(
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .verticalScroll(rememberScrollState())
               .testTag(CreateListingScreenTags.SCREEN)
@@ -276,14 +284,14 @@ private fun CreateListingHeader() {
   ) {
     Text(
         text = stringResource(R.string.listing_create_eyebrow),
-        color = AuthColors.Accent,
-        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.primary,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
         fontWeight = FontWeight.SemiBold,
     )
     Text(
         text = stringResource(R.string.nav_create_listing),
-        color = AuthColors.TextPrimary,
-        fontSize = 22.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appHeading),
         fontWeight = FontWeight.Bold,
     )
   }
@@ -304,8 +312,8 @@ internal fun ListingTypeSelector(
 ) {
   Text(
       text = label,
-      color = AuthColors.TextPrimary,
-      fontSize = 14.sp,
+      color = MaterialTheme.colorScheme.onSurface,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
       fontWeight = FontWeight.SemiBold,
       modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
   )
@@ -399,8 +407,8 @@ internal fun ListingDetailsFields(
   } else if (priceHint != null) {
     Text(
         text = priceHint,
-        color = AuthColors.TextSecondary,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier = Modifier.testTag(CreateListingScreenTags.PRICE_HINT),
     )
   }
@@ -453,8 +461,8 @@ private fun AvailabilityField(
             Modifier.fillMaxWidth()
                 // Faded while it cannot be opened, as the type selector is.
                 .alpha(if (enabled) 1f else 0.45f)
-                .background(AuthColors.Background, shape)
-                .border(1.dp, AuthColors.Outline, shape)
+                .background(MaterialTheme.colorScheme.background, shape)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 .clickable(enabled = enabled, role = Role.Button) { isChoosing = true }
                 // TalkBack reads "Availability" before the days: the label above is not part of
                 // the button. The days are in the description too, since a description is read
@@ -467,8 +475,9 @@ private fun AvailabilityField(
       Text(
           text = days,
           color =
-              if (availableDates.isEmpty()) AuthColors.TextSecondary else AuthColors.TextPrimary,
-          fontSize = 13.sp,
+              if (availableDates.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+              else MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           // Days scattered over many months make a long text; the calendar shows them all.
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
@@ -477,7 +486,7 @@ private fun AvailabilityField(
       Icon(
           painter = painterResource(R.drawable.ic_calendar),
           contentDescription = null,
-          tint = AuthColors.TextSecondary,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.size(16.dp),
       )
     }
@@ -488,8 +497,8 @@ private fun AvailabilityField(
                   R.string.listing_form_booked_days,
                   formatRuns(groupIntoRuns(bookedDates)),
               ),
-          color = AuthColors.TextSecondary,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           lineHeight = 17.sp,
           modifier = Modifier.testTag(CreateListingScreenTags.BOOKED_DAYS),
       )
@@ -552,8 +561,8 @@ private fun ColumnScope.CreateListingFooter(uiState: ListingFormUiState, onCreat
   uiState.saveError?.let {
     Text(
         text = it.message(),
-        color = AuthColors.Danger,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier =
             Modifier.padding(horizontal = 18.dp).testTag(CreateListingScreenTags.ERROR_MESSAGE),
     )
@@ -573,8 +582,8 @@ private fun ColumnScope.CreateListingFooter(uiState: ListingFormUiState, onCreat
   )
   Text(
       text = stringResource(R.string.listing_create_tagline),
-      color = AuthColors.TextSecondary,
-      fontSize = 12.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
       modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp),
   )
 }
@@ -597,7 +606,7 @@ private fun RefundValueField(
         Icon(
             painter = painterResource(R.drawable.ic_help_circle),
             contentDescription = stringResource(R.string.listing_form_refund_help_description),
-            tint = AuthColors.Accent,
+            tint = MaterialTheme.colorScheme.primary,
             modifier =
                 Modifier.padding(start = 4.dp)
                     .size(16.dp)
@@ -635,22 +644,22 @@ private fun RefundValueField(
 private fun RefundValueHelpDialog(onDismiss: () -> Unit) {
   AlertDialog(
       onDismissRequest = onDismiss,
-      containerColor = AuthColors.CardBackground,
+      containerColor = MaterialTheme.colorScheme.surface,
       shape = RoundedCornerShape(20.dp),
       modifier = Modifier.testTag(CreateListingScreenTags.REFUND_HELP_DIALOG),
       title = {
         Text(
             text = stringResource(R.string.listing_form_refund_help_title),
-            color = AuthColors.TextPrimary,
-            fontSize = 18.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
             fontWeight = FontWeight.Bold,
         )
       },
       text = {
         Text(
             text = stringResource(R.string.listing_form_refund_help_text),
-            color = AuthColors.TextSecondary,
-            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
             lineHeight = 18.sp,
         )
       },
@@ -661,8 +670,8 @@ private fun RefundValueHelpDialog(onDismiss: () -> Unit) {
         ) {
           Text(
               text = stringResource(R.string.listing_form_refund_help_dismiss),
-              color = AuthColors.Accent,
-              fontSize = 14.sp,
+              color = MaterialTheme.colorScheme.primary,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -688,13 +697,14 @@ private fun TypeOption(
               // A locked type keeps the selected option readable and fades the other.
               .alpha(if (enabled || selected) 1f else 0.45f)
               .background(
-                  if (selected) AuthColors.Accent.copy(alpha = 0.12f)
-                  else AuthColors.CardBackground,
+                  if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                  else MaterialTheme.colorScheme.surface,
                   shape,
               )
               .border(
                   if (selected) 1.5.dp else 1.dp,
-                  if (selected) AuthColors.Accent else AuthColors.Outline,
+                  if (selected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outline,
                   shape,
               )
               .semantics { this.selected = selected }
@@ -707,23 +717,31 @@ private fun TypeOption(
     Icon(
         painter = painterResource(icon),
         contentDescription = null,
-        tint = if (selected) AuthColors.Accent else AuthColors.TextPrimary,
+        tint =
+            if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(20.dp),
     )
     Column(modifier = Modifier.weight(1f)) {
       Text(
           text = title,
-          color = if (selected) AuthColors.Accent else AuthColors.TextPrimary,
-          fontSize = 14.sp,
+          color =
+              if (selected) MaterialTheme.colorScheme.primary
+              else MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           fontWeight = FontWeight.SemiBold,
       )
-      Text(text = subtitle, color = AuthColors.TextSecondary, fontSize = 11.sp)
+      Text(
+          text = subtitle,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
+      )
     }
     if (selected) {
       Icon(
           painter = painterResource(R.drawable.ic_check_circle),
           contentDescription = null,
-          tint = AuthColors.Accent,
+          tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(18.dp),
       )
     }

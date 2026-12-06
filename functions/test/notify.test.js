@@ -246,6 +246,17 @@ describe("notifyBookingChange", () => {
     assert.equal(call.data.listingTitle, "Bike");
   });
 
+  test("a withdrawn request, deleted, reaches the lender only, with the listing's title", async () => {
+    const [call, ...rest] = await change(requested, null);
+
+    assert.deepEqual(rest, []);
+    assert.deepEqual(call.fids, ["lender-phone"]);
+    assert.equal(call.data.type, "booking_cancelled");
+    assert.equal(call.data.wasRequest, "true");
+    assert.equal(call.data.renterUid, RENTER);
+    assert.equal(call.data.listingTitle, "Bike");
+  });
+
   test("sends nothing for a handover step or a cancel written by neither party", async () => {
     const confirmed = { ...requested, status: "CONFIRMED" };
     const handover = { ...confirmed, lenderHandoverConfirmed: true };

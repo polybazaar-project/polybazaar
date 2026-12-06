@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.booking.ui
 
@@ -18,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
@@ -56,6 +58,12 @@ import com.android.polybazaar.booking.viewmodel.ReceivedRequestsUiState
 import com.android.polybazaar.booking.viewmodel.ReceivedRequestsViewModel
 import com.android.polybazaar.booking.viewmodel.confirmationStage
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appHeading
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appNote
 import java.time.LocalDate
 
 object ReceivedRequestsScreenTags {
@@ -75,6 +83,7 @@ object ReceivedRequestsScreenTags {
   const val CANCEL_CONFIRM = "received_requests_cancel_confirm"
   const val CANCEL_KEEP = "received_requests_cancel_keep"
   const val DECLINE_ERROR = "received_requests_decline_error"
+  const val WITHDRAWN_NOTICE = "received_requests_withdrawn_notice"
   const val DECLINE_DIALOG = "received_requests_decline_dialog"
   const val DECLINE_DIALOG_TEXT = "received_requests_decline_dialog_text"
   const val DECLINE_CONFIRM = "received_requests_decline_confirm"
@@ -107,6 +116,9 @@ object ReceivedRequestsScreenTags {
  *   again after the cancellation failed.
  * @property onConfirm records the lender's handover or return step on the booking with this id.
  * @property onDismissConfirmation hides the failed confirmation of the booking with this id.
+ * @property onReportDamage reports damage with this note on the returned booking with this id
+ *   (#32).
+ * @property onRateRenter opens the review of the renter of the completed booking with this id.
  */
 class ReceivedRequestsActions(
     val onBack: () -> Unit = {},
@@ -117,6 +129,8 @@ class ReceivedRequestsActions(
     val onCancel: (String) -> Unit = {},
     val onConfirm: (String, ConfirmationAction) -> Unit = { _, _ -> },
     val onDismissConfirmation: (String) -> Unit = {},
+    val onReportDamage: (String, String) -> Unit = { _, _ -> },
+    val onRateRenter: (String) -> Unit = {},
 )
 
 /**
@@ -124,7 +138,9 @@ class ReceivedRequestsActions(
  * follows the ones they accepted. [viewModel] reads the waiting requests and accepts or declines
  * them; both ask for confirmation first, and accepting says how many other requests for the same
  * days it declines. [bookingsViewModel] keeps the accepted bookings up to date while the screen is
- * shown, with their handover and return steps and Cancel, which also asks for confirmation.
+ * shown, with their handover and return steps and Cancel, which also asks for confirmation. A
+ * completed booking offers "Rate renter", which calls [onRateRenter] with its id. Once reviewed, a
+ * booking with a day still to come shows "Review sent", and a past one leaves the list.
  */
 @Composable
 fun ReceivedRequestsScreen(
@@ -132,6 +148,7 @@ fun ReceivedRequestsScreen(
     viewModel: ReceivedRequestsViewModel,
     bookingsViewModel: BookingViewModel,
     onBack: () -> Unit,
+    onRateRenter: (String) -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsState()
   val bookings by bookingsViewModel.uiState.collectAsState()
@@ -152,6 +169,8 @@ fun ReceivedRequestsScreen(
               onCancel = bookingsViewModel::cancelBooking,
               onConfirm = bookingsViewModel::confirmBooking,
               onDismissConfirmation = bookingsViewModel::dismissConfirmationFailure,
+              onReportDamage = bookingsViewModel::reportDamage,
+              onRateRenter = onRateRenter,
           ),
   )
 }
@@ -160,14 +179,34 @@ fun ReceivedRequestsScreen(
 private val PageMargin = 18.dp
 
 /**
+ * How many days after its last day a completed booking the lender has not reviewed stays in
+ * "Accepted" for "Rate renter", so that bookings never rated don't pile up there. Reviews
+ * themselves have no deadline.
+ */
+private const val RATE_RENTER_WINDOW_DAYS = 30L
+
+/**
  * The accepted bookings among [BookingUiState.bookings], earliest first: all the confirmed ones
- * except those whose return is completed and whose days are all before [today]. A booking with a
- * failed confirmation stays, also once cancelled, until the lender dismisses the failure.
+ * except those whose return is completed and whose days are all before [today]. Such a past booking
+ * stays only while the lender is known not to have reviewed it and for [RATE_RENTER_WINDOW_DAYS]
+ * after its last day, so that they can still rate the renter; it leaves once reviewed or once that
+ * window is over, and stays hidden while the reviewed ones are unknown (as before reviews existed,
+ * so nothing shows and then vanishes). A booking with a failed confirmation stays, also once
+ * cancelled, until the lender dismisses the failure.
  */
 private fun BookingUiState.acceptedBookings(today: LocalDate): List<Booking> = bookings.filter {
   it.id in confirmationFailures ||
       it.status == BookingStatus.CONFIRMED &&
-          !(it.confirmationStage == ConfirmationStage.COMPLETED && it.isFinished(today))
+          !(it.confirmationStage == ConfirmationStage.COMPLETED &&
+              it.isFinished(today) &&
+              !awaitsRenterReview(it, today))
+}
+
+/** Whether the past completed [booking] is known not to be reviewed and still within the window. */
+private fun BookingUiState.awaitsRenterReview(booking: Booking, today: LocalDate): Boolean {
+  val lastDay = booking.days.maxOrNull() ?: return false
+  return reviewedBookingIds?.contains(booking.id) == false &&
+      !today.isAfter(lastDay.plusDays(RATE_RENTER_WINDOW_DAYS))
 }
 
 /**
@@ -184,7 +223,7 @@ fun ReceivedRequestsContent(
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(ReceivedRequestsScreenTags.SCREEN)
   ) {
@@ -231,24 +270,33 @@ private fun RequestLists(
   ) {
     Text(
         text = stringResource(R.string.received_requests_title),
-        color = AuthColors.TextPrimary,
-        fontSize = 22.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appHeading),
         fontWeight = FontWeight.Bold,
     )
     uiState.acceptError?.let {
       Text(
           text = it.message(),
-          color = AuthColors.Danger,
-          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.error,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           lineHeight = 18.sp,
           modifier = Modifier.testTag(ReceivedRequestsScreenTags.ACCEPT_ERROR),
+      )
+    }
+    if (uiState.requestWithdrawn) {
+      Text(
+          text = stringResource(R.string.received_requests_withdrawn),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+          lineHeight = 18.sp,
+          modifier = Modifier.testTag(ReceivedRequestsScreenTags.WITHDRAWN_NOTICE),
       )
     }
     uiState.declineError?.let {
       Text(
           text = it.message(),
-          color = AuthColors.Danger,
-          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.error,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           lineHeight = 18.sp,
           modifier = Modifier.testTag(ReceivedRequestsScreenTags.DECLINE_ERROR),
       )
@@ -262,8 +310,8 @@ private fun RequestLists(
     ) {
       Text(
           text = stringResource(R.string.received_requests_empty),
-          color = AuthColors.TextSecondary,
-          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           modifier = Modifier.testTag(ReceivedRequestsScreenTags.EMPTY_MESSAGE),
       )
     }
@@ -281,8 +329,8 @@ private fun RequestLists(
           if (!canAccept) {
             Text(
                 text = stringResource(R.string.received_requests_unavailable),
-                color = AuthColors.TextSecondary,
-                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
                 lineHeight = 17.sp,
                 modifier = Modifier.testTag(ReceivedRequestsScreenTags.unavailable(request.id)),
             )
@@ -310,8 +358,10 @@ private fun RequestLists(
             ) {
               Text(
                   text = stringResource(R.string.received_requests_decline),
-                  color = if (canAnswer) AuthColors.Danger else AuthColors.TextSecondary,
-                  fontSize = 13.sp,
+                  color =
+                      if (canAnswer) MaterialTheme.colorScheme.error
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
+                  style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
                   fontWeight = FontWeight.SemiBold,
               )
             }
@@ -341,6 +391,8 @@ private fun RequestLists(
             onDismissConfirmation = actions.onDismissConfirmation,
             modifier = Modifier.testTag(ReceivedRequestsScreenTags.accepted(booking.id)),
             cancelEnabled = !answering,
+            onReportDamage = actions.onReportDamage,
+            onReview = actions.onRateRenter,
         )
       }
     }
@@ -391,8 +443,8 @@ private fun RequestLists(
 private fun SectionTitle(text: String) {
   Text(
       text = text,
-      color = AuthColors.TextPrimary,
-      fontSize = 14.sp,
+      color = MaterialTheme.colorScheme.onSurface,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
       fontWeight = FontWeight.SemiBold,
   )
 }
@@ -412,22 +464,22 @@ private fun RequestCard(
   Column(
       modifier =
           Modifier.fillMaxWidth()
-              .background(AuthColors.CardBackground, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(12.dp)
               .testTag(tag),
       verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     Text(
         text = renterName ?: stringResource(R.string.received_requests_unknown_renter),
-        color = AuthColors.TextPrimary,
-        fontSize = 15.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
         fontWeight = FontWeight.SemiBold,
     )
     Text(
         text = formatRuns(groupIntoRuns(booking.days)),
-        color = AuthColors.TextPrimary,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
     )
     Text(
         text =
@@ -436,8 +488,8 @@ private fun RequestCard(
                 booking.days.size,
                 booking.days.size,
             ),
-        color = AuthColors.TextSecondary,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         lineHeight = 17.sp,
     )
     actions()
@@ -477,7 +529,7 @@ private fun AcceptDialog(
       title = stringResource(R.string.received_requests_confirm_title),
       text = text,
       confirmLabel = stringResource(R.string.received_requests_accept),
-      confirmColor = AuthColors.Accent,
+      confirmColor = MaterialTheme.colorScheme.primary,
       dismissLabel = stringResource(R.string.received_requests_cancel),
       onConfirm = onConfirm,
       onDismiss = onDismiss,
@@ -504,7 +556,7 @@ private fun DeclineDialog(
       title = stringResource(R.string.received_requests_decline_title),
       text = stringResource(R.string.received_requests_decline_text, renter, days),
       confirmLabel = stringResource(R.string.received_requests_decline),
-      confirmColor = AuthColors.Danger,
+      confirmColor = MaterialTheme.colorScheme.error,
       dismissLabel = stringResource(R.string.received_requests_keep_request),
       onConfirm = onConfirm,
       onDismiss = onDismiss,
@@ -534,7 +586,7 @@ private fun CancelDialog(
       title = stringResource(R.string.received_requests_cancel_title),
       text = stringResource(R.string.received_requests_cancel_text, renter, days),
       confirmLabel = stringResource(R.string.received_requests_cancel_booking),
-      confirmColor = AuthColors.Danger,
+      confirmColor = MaterialTheme.colorScheme.error,
       dismissLabel = stringResource(R.string.received_requests_keep),
       onConfirm = onConfirm,
       onDismiss = onDismiss,
@@ -563,22 +615,22 @@ private fun ConfirmDialog(
 ) {
   AlertDialog(
       onDismissRequest = onDismiss,
-      containerColor = AuthColors.CardBackground,
+      containerColor = MaterialTheme.colorScheme.surface,
       shape = RoundedCornerShape(20.dp),
       modifier = Modifier.testTag(tags.dialog),
       title = {
         Text(
             text = title,
-            color = AuthColors.TextPrimary,
-            fontSize = 18.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
             fontWeight = FontWeight.Bold,
         )
       },
       text = {
         Text(
             text = text,
-            color = AuthColors.TextSecondary,
-            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
             lineHeight = 18.sp,
             modifier = Modifier.testTag(tags.text),
         )
@@ -588,7 +640,7 @@ private fun ConfirmDialog(
           Text(
               text = confirmLabel,
               color = confirmColor,
-              fontSize = 14.sp,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -597,8 +649,8 @@ private fun ConfirmDialog(
         TextButton(onClick = onDismiss, modifier = Modifier.testTag(tags.dismiss)) {
           Text(
               text = dismissLabel,
-              color = AuthColors.TextSecondary,
-              fontSize = 14.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -613,7 +665,7 @@ private fun LoadingIndicator() {
       contentAlignment = Alignment.Center,
   ) {
     CircularProgressIndicator(
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(32.dp).testTag(ReceivedRequestsScreenTags.LOADING_INDICATOR),
     )
   }
@@ -628,8 +680,8 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
   ) {
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.weight(1f).testTag(ReceivedRequestsScreenTags.ERROR_MESSAGE),
     )
     TextButton(
@@ -638,19 +690,29 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
     ) {
       Text(
           text = stringResource(R.string.booking_request_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
   }
 }
 
-/** Two requests sharing a day and one accepted booking, for the IDE preview. */
+/**
+ * Two requests sharing a day and three accepted bookings, for the IDE preview: one under way, one
+ * completed in the past and not reviewed yet ("Rate renter"), one completed and reviewed ("Review
+ * sent").
+ */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun ReceivedRequestsContentPreview() {
+internal fun ReceivedRequestsContentPreview() {
   val first = LocalDate.of(2026, 11, 23)
-  fun booking(id: String, renter: String, days: IntRange, status: BookingStatus) =
+  fun booking(
+      id: String,
+      renter: String,
+      days: IntRange,
+      status: BookingStatus,
+      completed: Boolean = false,
+  ) =
       Booking(
           listingId = "preview",
           renterUid = renter,
@@ -658,6 +720,10 @@ private fun ReceivedRequestsContentPreview() {
           days = days.mapTo(mutableSetOf()) { first.plusDays(it.toLong()) },
           status = status,
           id = id,
+          handoverNotified = completed,
+          renterHandoverConfirmed = completed,
+          returnNotified = completed,
+          lenderReturnConfirmed = completed,
       )
   ReceivedRequestsContent(
       uiState =
@@ -667,12 +733,21 @@ private fun ReceivedRequestsContentPreview() {
                       booking("b1", "alice", 0..2, BookingStatus.REQUESTED),
                       booking("b2", "bob", 2..3, BookingStatus.REQUESTED),
                   ),
-              renterNames = mapOf("alice" to "alice_m", "bob" to "bob.k", "carol" to "carol"),
+              renterNames = mapOf("alice" to "alice_m", "bob" to "bob.k"),
               offeredDays = (0..6).mapTo(mutableSetOf()) { first.plusDays(it.toLong()) },
               hasLoaded = true,
           ),
       bookings =
-          BookingUiState(bookings = listOf(booking("b3", "carol", 7..8, BookingStatus.CONFIRMED))),
+          BookingUiState(
+              bookings =
+                  listOf(
+                      booking("b4", "dave", -6..-5, BookingStatus.CONFIRMED, completed = true),
+                      booking("b5", "erin", -1..0, BookingStatus.CONFIRMED, completed = true),
+                      booking("b3", "carol", 7..8, BookingStatus.CONFIRMED),
+                  ),
+              renterNames = mapOf("carol" to "carol", "dave" to "dave_r", "erin" to "erin.l"),
+              reviewedBookingIds = setOf("b5"),
+          ),
       actions = ReceivedRequestsActions(),
       today = first,
   )
