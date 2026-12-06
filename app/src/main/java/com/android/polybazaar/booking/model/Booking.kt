@@ -4,6 +4,7 @@
 // Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.booking.model
 
+import java.time.Instant
 import java.time.LocalDate
 
 enum class BookingStatus {
@@ -20,6 +21,9 @@ enum class ConfirmationAction {
   CONFIRM_HANDOVER,
   NOTIFY_RETURN,
   CONFIRM_RETURN,
+
+  /** The lender closes the return by reporting damage instead of only confirming it (#32). */
+  REPORT_DAMAGE,
 }
 
 /**
@@ -62,6 +66,7 @@ fun ConfirmationAction.isRecorded(booking: Booking): Boolean =
       ConfirmationAction.CONFIRM_HANDOVER -> booking.renterHandoverConfirmed
       ConfirmationAction.NOTIFY_RETURN -> booking.returnNotified
       ConfirmationAction.CONFIRM_RETURN -> booking.lenderReturnConfirmed
+      ConfirmationAction.REPORT_DAMAGE -> booking.damageClaim != null
     }
 
 /**
@@ -78,6 +83,7 @@ fun ConfirmationAction.isRecorded(booking: Booking): Boolean =
  * @property renterHandoverConfirmed whether the renter has confirmed the handover.
  * @property returnNotified whether the renter has notified the return.
  * @property lenderReturnConfirmed whether the lender has confirmed the return.
+ * @property damageClaim the lender's damage report at return, visible to both parties, or null.
  * @property agreedCompensation for an item, the damage compensation the renter agreed to when
  *   requesting it: the listing's refund value then, kept on the booking so that changing the
  *   listing later doesn't change it (#32). Null for a service, and for a booking made before.
@@ -108,6 +114,7 @@ data class Booking(
     val payment: EscrowPayment? = null,
     val renterRefundRequested: Boolean = false,
     val lenderSatisfied: Boolean = false,
+    val damageClaim: DamageClaim? = null,
 )
 
 /**
@@ -145,16 +152,63 @@ val Booking.canConfirmSatisfied: Boolean
 /**
  * What the renter pays into the escrow: the agreed price for each booked day, like the total the
  * request screen shows. Null when paying cash. `RentalEscrow.deposit` gets it in 6-decimal units.
+ *
+ * Prices are in CHF and the escrow holds USDC, counted 1 CHF = 1 USDC on purpose (#554): only test
+ * USDC is used on Arc testnet, and a CHF stablecoin can replace USDC later by deploying the escrow
+ * with another token, with no conversion. The request screen's USDC help says so.
  */
 val Booking.escrowTotal: Double?
   get() = agreedPrice?.takeIf { paymentMethod == PaymentMethod.USDC }?.let { it * days.size }
 
 /**
- * Whether a USDC booking still waits for the renter's deposit. The lender can't notify the handover
- * before it is paid, and the rules refuse it too, so the item never leaves without the money.
+ * Whether a USDC booking still waits for the renter's money before the handover: nothing deposited
+ * yet, or refunded since. FUNDED (in the escrow) and RELEASED (already with the lender) both count
+ * as paid. The lender can't notify the handover before, and `isPaidOrCash` in the rules refuses it
+ * the same way, so the item never leaves without the money.
  */
 val Booking.awaitsPayment: Boolean
-  get() = paymentMethod == PaymentMethod.USDC && payment == null
+  get() =
+      paymentMethod == PaymentMethod.USDC &&
+          payment?.state != EscrowState.FUNDED &&
+          payment?.state != EscrowState.RELEASED
+
+/**
+ * A lender's damage report when an item comes back (#32): the compensation agreed on the booking
+ * and their note. Final once sent. The payment itself is settled outside the app.
+ *
+ * @property amount the booking's [Booking.agreedCompensation].
+ * @property note what was damaged, as the lender wrote it.
+ * @property reportedAt when the server recorded it, or null while it is only on this device.
+ */
+data class DamageClaim(val amount: Double, val note: String, val reportedAt: Instant? = null)
+
+/** What a damage report needs, checked by the app and, the same way, by firestore.rules. */
+object DamageClaimRules {
+  /** Longest note, in UTF-16 units like Firestore's size(); the same as a review's comment. */
+  const val MAX_NOTE_LENGTH = 500
+
+  /** Whether [note] can be sent: something written, once trimmed, and not too long. */
+  fun isValidNote(note: String): Boolean =
+      note.trim().let { it.isNotEmpty() && it.length <= MAX_NOTE_LENGTH }
+}
+
+/**
+ * Whether the lender can report damage on this booking now: the renter has brought the item back
+ * and the lender hasn't closed the return yet. Only items, which have an agreed compensation; a
+ * booking made before #32 has none and can only be confirmed.
+ */
+fun Booking.canReportDamage(): Boolean =
+    status == BookingStatus.CONFIRMED &&
+        handoverNotified &&
+        renterHandoverConfirmed &&
+        returnNotified &&
+        !lenderReturnConfirmed &&
+        damageClaim == null &&
+        agreedCompensation != null
+
+/** Thrown when accepting a request its renter withdrew meanwhile (#400): it no longer exists. */
+class BookingWithdrawnException(bookingId: String) :
+    Exception("Booking $bookingId was withdrawn by its renter")
 
 /** Whether this booking and [other] share at least one day. */
 fun Booking.overlaps(other: Booking): Boolean = days.any { it in other.days }
@@ -163,16 +217,25 @@ fun Booking.overlaps(other: Booking): Boolean = days.any { it in other.days }
 fun Booking.isFinished(today: LocalDate): Boolean = days.all { it.isBefore(today) }
 
 /**
- * Whether the booking can still be cancelled on [today]: a request or a confirmed booking, not yet
- * handed over or over. A cancelled or declined one is already ended. A USDC booking whose price is
- * in the escrow can't be cancelled either: the money would stay locked, so the lender refunds it
- * first (`RentalEscrow.refund`), as the rules require.
+ * Whether the booking can still be cancelled on [today]: a confirmed booking, not yet handed over
+ * or over. A request is withdrawn by its renter or declined by its lender instead (#400), and a
+ * cancelled or declined booking is already ended. A USDC booking whose price is in the escrow can't
+ * be cancelled either: the money would stay locked, so the lender refunds it first
+ * (`RentalEscrow.refund`), as the rules require.
  */
 fun Booking.canBeCancelled(today: LocalDate): Boolean =
-    !status.isEnded &&
+    status == BookingStatus.CONFIRMED &&
         !handoverNotified &&
         !isFinished(today) &&
         payment?.state != EscrowState.FUNDED
+
+/**
+ * Whether the renter can still withdraw this booking on [today] (#400): a request waiting for an
+ * answer, not over yet. A finished request is history, which the rules refuse to delete, as they
+ * refuse to cancel or decline it.
+ */
+fun Booking.canBeWithdrawn(today: LocalDate): Boolean =
+    status == BookingStatus.REQUESTED && !isFinished(today)
 
 /** Whether a booking with this status will not happen: cancelled, or declined by the lender. */
 val BookingStatus.isEnded: Boolean

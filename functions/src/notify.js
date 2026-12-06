@@ -95,6 +95,8 @@ export async function notifyBookingChange(
   writer = {},
 ) {
   const notice = bookingNotice(before, after, writer.authId);
+  // A withdrawn request is deleted (#400): what it was is all there is to tell.
+  const booking = after ?? before;
   if (notice == null) return;
   if (notice.recipientUid == null) {
     // authId is the writer's uid by a community report, not by Firebase's docs: if it is not,
@@ -110,16 +112,16 @@ export async function notifyBookingChange(
   }
 
   const [listing, renter] = await Promise.all([
-    db.doc(`listings/${after.listingId}`).get(),
-    notice.type === "booking_requested" ? db.doc(`users/${after.renterUid}`).get() : null,
+    db.doc(`listings/${booking.listingId}`).get(),
+    notice.type === "booking_requested" ? db.doc(`users/${booking.renterUid}`).get() : null,
   ]);
   // A deleted listing leaves its bookings, and anyone can create a listing under its id, so the
   // title counts only while the booking's lender owns the listing.
   const listingTitle =
-    listing.get("ownerUid") === after.lenderUid ? listing.get("title") : undefined;
+    listing.get("ownerUid") === booking.lenderUid ? listing.get("title") : undefined;
   const data = bookingPayload({
     bookingId,
-    booking: after,
+    booking,
     notice,
     listingTitle,
     renterName: renter?.get("username"),

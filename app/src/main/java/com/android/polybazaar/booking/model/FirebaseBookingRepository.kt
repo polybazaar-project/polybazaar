@@ -6,7 +6,10 @@ package com.android.polybazaar.booking.model
 import android.util.Log
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
+import com.google.android.gms.tasks.Task
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -156,7 +159,8 @@ class FirebaseBookingRepository(
                     attempt.error
                         ?.takeIf { attempt.token !in activeTokens }
                         ?.let {
-                          attempt.bookingId to RecoveredConfirmationFailure(attempt.action, it)
+                          attempt.bookingId to
+                              RecoveredConfirmationFailure(attempt.action, it, attempt.note)
                         }
                   }
                   .toMap(),
@@ -249,6 +253,16 @@ class FirebaseBookingRepository(
         }
   }
 
+  override suspend fun withdrawBooking(id: String, onWriteFailure: (Exception) -> Unit) {
+    signedInUid("Sign in to withdraw a request")
+    firestore.collection(BOOKINGS).document(id).delete().addOnFailureListener(
+        Executor { it.run() }
+    ) {
+      logWriteFailure(it)
+      onWriteFailure(it)
+    }
+  }
+
   override suspend fun declineBooking(id: String, onWriteFailure: (Exception) -> Unit) {
     signedInUid("Sign in to decline a request")
     queueStatus(id, BookingStatus.DECLINED, onWriteFailure)
@@ -318,17 +332,64 @@ class FirebaseBookingRepository(
           onWriteFailure,
       )
 
+  override suspend fun reportDamage(
+      booking: Booking,
+      note: String,
+      onWriteFailure: (Exception) -> Unit,
+  ) {
+    require(booking.canReportDamage()) { "Damage can only be reported when the item comes back" }
+    require(DamageClaimRules.isValidNote(note)) { "A damage report needs a note" }
+    val amount = checkNotNull(booking.agreedCompensation)
+    queueConfirmation(
+        booking.id,
+        ConfirmationAction.REPORT_DAMAGE,
+        mapOf(
+            DAMAGE_CLAIM to
+                mapOf(
+                    CLAIM_AMOUNT to amount,
+                    CLAIM_NOTE to note.trim(),
+                    // The server's time, which the rules check, not the phone's.
+                    CLAIM_REPORTED_AT to FieldValue.serverTimestamp(),
+                ),
+            // Closes the return in the same write: the rules accept the two only together.
+            LENDER_RETURN_CONFIRMED to true,
+        ),
+        onWriteFailure,
+        note = note.trim(),
+    )
+  }
+
   private suspend fun queueConfirmation(
       id: String,
       action: ConfirmationAction,
       field: String,
       onWriteFailure: (Exception) -> Unit,
+  ) = queueConfirmation(id, action, onWriteFailure) { it.update(field, true) }
+
+  private suspend fun queueConfirmation(
+      id: String,
+      action: ConfirmationAction,
+      fields: Map<String, Any>,
+      onWriteFailure: (Exception) -> Unit,
+      note: String? = null,
+  ) = queueConfirmation(id, action, onWriteFailure, note) { it.update(fields) }
+
+  /**
+   * Runs [update] on booking [id] for [action], through the journal: offline the write is queued
+   * and a failure is kept so the user can retry, as for every confirmation.
+   */
+  private suspend fun queueConfirmation(
+      id: String,
+      action: ConfirmationAction,
+      onWriteFailure: (Exception) -> Unit,
+      note: String? = null,
+      update: (DocumentReference) -> Task<Void>,
   ) {
     val uid = signedInUid("Sign in to confirm a booking")
-    val attempt = ConfirmationAttempt(uid, id, action, UUID.randomUUID().toString())
+    val attempt = ConfirmationAttempt(uid, id, action, UUID.randomUUID().toString(), note = note)
     journal.put(attempt)
     try {
-      val write = firestore.collection(BOOKINGS).document(id).update(field, true)
+      val write = update(firestore.collection(BOOKINGS).document(id))
       write.addOnSuccessListener(Executor { it.run() }) { journal.finish(attempt.token) }
       write.addOnFailureListener(Executor { it.run() }) { failure ->
         logWriteFailure(failure)
@@ -382,9 +443,13 @@ class FirebaseBookingRepository(
     val bookings = firestore.collection(BOOKINGS)
     firestore
         .runTransaction { transaction ->
-          // Each one is read again in the transaction, and only declined while still waiting: its
-          // renter may have cancelled it since, and declining a cancelled booking would make the
-          // rules refuse the whole accept. All reads come before the writes.
+          // The request itself first: its renter may have withdrawn it since, deleting it (#400).
+          if (!transaction.get(bookings.document(booking.id)).exists()) {
+            throw BookingWithdrawnException(booking.id)
+          }
+          // Each other one is read again too, and only declined while still waiting: its renter may
+          // have withdrawn it since, and declining a missing booking would make the whole accept
+          // fail. All reads come before the writes.
           val stillWaiting = overlapping.filter {
             transaction.get(bookings.document(it.id)).getString(STATUS) ==
                 BookingStatus.REQUESTED.name
@@ -462,7 +527,24 @@ class FirebaseBookingRepository(
         payment = escrowPayment(get(PAYMENT)),
         renterRefundRequested = confirmation(RENTER_REFUND_REQUESTED),
         lenderSatisfied = confirmation(LENDER_SATISFIED),
+        damageClaim = damageClaim(),
     )
+  }
+
+  /**
+   * The lender's damage report, or null when there is none. Its time is null while the write is
+   * only on this device, until the server sets it.
+   */
+  private fun DocumentSnapshot.damageClaim(): DamageClaim? {
+    val claim = get(DAMAGE_CLAIM) as? Map<*, *> ?: return null
+    val amount =
+        (claim[CLAIM_AMOUNT] as? Number)?.toDouble()
+            ?: throw IllegalStateException("Booking $id has an invalid damage claim")
+    val note =
+        claim[CLAIM_NOTE] as? String
+            ?: throw IllegalStateException("Booking $id has an invalid damage claim")
+    val reportedAt = (claim[CLAIM_REPORTED_AT] as? Timestamp)?.toDate()?.toInstant()
+    return DamageClaim(amount, note, reportedAt)
   }
 
   private companion object {
@@ -492,6 +574,12 @@ class FirebaseBookingRepository(
     /** The answers that move no money (#560); missing means not given. */
     const val RENTER_REFUND_REQUESTED = "renterRefundRequested"
     const val LENDER_SATISFIED = "lenderSatisfied"
+
+    /** The lender's damage report (#32), a map of its amount, note and server time. */
+    const val DAMAGE_CLAIM = "damageClaim"
+    const val CLAIM_AMOUNT = "amount"
+    const val CLAIM_NOTE = "note"
+    const val CLAIM_REPORTED_AT = "reportedAt"
 
     /** The listings, and their offered days, as FirebaseListingRepository stores them. */
     const val LISTINGS = "listings"

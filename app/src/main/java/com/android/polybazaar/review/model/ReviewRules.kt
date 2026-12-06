@@ -5,6 +5,7 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 
 /** Review rules shared by the review screen and the repository; match firestore.rules. */
 object ReviewRules {
@@ -46,13 +47,40 @@ object ReviewRules {
       }
 
   /**
-   * Whether [uid] may review [booking]: the booking is completed and [uid] is one of its parties.
-   *
-   * "Once per booking" is not checked here: the repository's fixed review id and the security rules
-   * make a second review of the same booking by the same author impossible.
+   * Days after the last booked day from which the renter may review a booking whose return the
+   * lender never confirmed (#549). Same delay as `isReturnOverdueForRenter` in firestore.rules.
    */
-  fun canReview(booking: Booking, uid: String): Boolean =
-      isCompleted(booking) && subjectOf(booking, uid) != null
+  const val REVIEW_WITHOUT_RETURN_AFTER_DAYS = 7L
+
+  /**
+   * Whether [booking] is confirmed, its return not confirmed, and [today] is at least
+   * [REVIEW_WITHOUT_RETURN_AFTER_DAYS] after its last booked day (last day 10 Dec: from 17 Dec,
+   * included), whatever its handover steps. A cancelled or declined booking never is.
+   *
+   * It lets the renter review a lender who never confirms the return, which would otherwise block
+   * their review forever (#549). [today] is the UTC day, the one firestore.rules gets from
+   * `request.time`, so the app never offers a review the server refuses; it is passed in so the
+   * rule never reads the clock. Same rule as `isReturnOverdueForRenter` in firestore.rules.
+   */
+  fun isReturnOverdue(booking: Booking, today: LocalDate): Boolean {
+    val lastDay = booking.days.maxOrNull() ?: return false
+    return booking.status == BookingStatus.CONFIRMED &&
+        !booking.lenderReturnConfirmed &&
+        !today.isBefore(lastDay.plusDays(REVIEW_WITHOUT_RETURN_AFTER_DAYS))
+  }
+
+  /**
+   * Whether [uid] may review [booking] on [today]: either party once the booking is completed, or
+   * its renter only once the return is overdue ([isReturnOverdue]). The lender still needs the
+   * return confirmation. [uid] always reviews the other party ([subjectOf]).
+   *
+   * [today] is the UTC day (`LocalDate.now(ZoneOffset.UTC)`), passed in so the rule never reads the
+   * clock. "Once per booking" is not checked here: the repository's fixed review id and the
+   * security rules make a second review of the same booking by the same author impossible.
+   */
+  fun canReview(booking: Booking, uid: String, today: LocalDate): Boolean =
+      subjectOf(booking, uid) != null &&
+          (isCompleted(booking) || (uid == booking.renterUid && isReturnOverdue(booking, today)))
 
   /** How long a review stays hidden when the other party has not reviewed back. */
   val VISIBLE_AFTER: Duration = Duration.ofDays(7)
