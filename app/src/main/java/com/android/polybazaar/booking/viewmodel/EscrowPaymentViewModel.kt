@@ -9,28 +9,22 @@ import com.android.polybazaar.booking.model.EscrowPayment
 import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.EscrowSyncRepository
 import com.android.polybazaar.connectivity.model.ConnectivityRepository
-import com.android.polybazaar.error.model.AppError
-import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.EvmCall
-import com.android.polybazaar.wallet.model.NoWalletException
 import com.android.polybazaar.wallet.model.WalletAddress
 import com.android.polybazaar.wallet.model.WalletConnection
-import com.android.polybazaar.wallet.model.WalletRequestException
 import java.math.BigInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where a payment into the escrow is (#559). */
 enum class PayStep {
@@ -199,31 +193,20 @@ class EscrowPaymentViewModel(
   /** Asks the wallet to send [call], or stops with the reason; returns the transaction hash. */
   private suspend fun send(step: PayStep, call: EvmCall): String? {
     _uiState.update { it.copy(step = step) }
-    // withTimeoutOrNull, not withTimeout: its TimeoutCancellationException would look like the
-    // screen closing, and the catch below rethrows cancellations.
-    val result =
-        withTimeoutOrNull(walletTimeout) { walletConnection.sendTransaction(call) }
-            ?: return stop(PayError.TIMED_OUT)
-    return result.getOrElse { stop(walletErrorOf(it)) }
+    return walletConnection.sendWithin(walletTimeout, call).getOrElse { stop(errorOf(it)) }
   }
 
-  /**
-   * Reads the deposit [hash] onchain, a few times since it may not be mined yet: Arc confirms in
-   * about a second, so [CONFIRM_ATTEMPTS] reads [confirmDelay] apart cover it.
-   */
+  /** Reads the deposit [hash] onchain until the booking shows it paid, or stops with why not. */
   private suspend fun confirm(bookingId: String, hash: String) {
     _uiState.update { it.copy(step = PayStep.CONFIRMING) }
-    repeat(CONFIRM_ATTEMPTS) { attempt ->
-      if (attempt > 0) delay(confirmDelay)
-      val payment = readEscrow(bookingId, hash) ?: return
-      if (payment.isPaid) return _uiState.update { it.copy(step = PayStep.PAID) }
-    }
-    stop<Unit>(PayError.NOT_CONFIRMED)
+    val error =
+        escrowSync.awaitEscrow(bookingId, hash, CONFIRM_ATTEMPTS, confirmDelay) {
+          Escrow(it).isPaid
+        }
+    if (error == null) _uiState.update { it.copy(step = PayStep.PAID) } else stop<Unit>(error)
   }
 
-  /**
-   * The escrow as `syncEscrow` read it ([NO_DEPOSIT] before any deposit), or null after stopping.
-   */
+  /** The escrow as `syncEscrow` read it (no payment before any deposit), or null after stopping. */
   private suspend fun readEscrow(bookingId: String, txHash: String?): Escrow? =
       escrowSync
           .sync(bookingId, txHash)
@@ -243,18 +226,7 @@ class EscrowPaymentViewModel(
   }
 
   internal companion object {
+    /** Reads of a sent deposit before saying it isn't confirmed yet (see awaitEscrow). */
     const val CONFIRM_ATTEMPTS = 3
-
-    /** The reason for a failure that didn't come from the wallet. */
-    fun errorOf(failure: Throwable): PayError =
-        if (failure.toAppError() == AppError.NETWORK) PayError.OFFLINE else PayError.FAILED
-
-    /** The reason for a wallet's failure: refused by the user, or anything else it said. */
-    fun walletErrorOf(failure: Throwable): PayError =
-        when {
-          failure is NoWalletException -> PayError.NO_WALLET
-          failure is WalletRequestException && failure.isRefusedByUser -> PayError.REFUSED
-          else -> PayError.WALLET_FAILED
-        }
   }
 }

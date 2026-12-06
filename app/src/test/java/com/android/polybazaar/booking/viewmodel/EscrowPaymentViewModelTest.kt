@@ -271,14 +271,14 @@ class EscrowPaymentViewModelTest {
 
   @Test
   fun walletErrors_mapToTheirReason() {
-    assertEquals(PayError.NO_WALLET, EscrowPaymentViewModel.walletErrorOf(NoWalletException()))
+    assertEquals(PayError.NO_WALLET, walletErrorOf(NoWalletException()))
     assertEquals(
         PayError.REFUSED,
-        EscrowPaymentViewModel.walletErrorOf(WalletRequestException(5000, "rejected")),
+        walletErrorOf(WalletRequestException(5000, "rejected")),
     )
     assertEquals(
         PayError.WALLET_FAILED,
-        EscrowPaymentViewModel.walletErrorOf(IllegalStateException("anything")),
+        walletErrorOf(IllegalStateException("anything")),
     )
   }
 
