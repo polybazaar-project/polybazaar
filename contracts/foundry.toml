@@ -1,0 +1,16 @@
+# Co-authored-by: Claude Code (Claude Opus 5.5)
+# Foundry project for the USDC escrow (#554). Run forge from this folder.
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+libs = ["lib"]
+solc_version = "0.8.30"
+# Cancun is supported by every EVM chain we may target (Arc testnet today), unlike newer forks.
+evm_version = "cancun"
+
+[fuzz]
+runs = 512
+
+[fmt]
+line_length = 100
