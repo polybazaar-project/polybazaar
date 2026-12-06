@@ -158,6 +158,21 @@ class WalletViewModelTest {
       }
 
   @Test
+  fun aSavedWalletThatIsntConnected_isRemoved_withoutEndingASession() =
+      runTest(dispatcher) {
+        profiles.users = mapOf(UID to user(WALLET))
+        val viewModel = viewModel()
+
+        viewModel.disconnect()
+        advanceUntilIdle()
+
+        assertEquals(listOf<String?>(null), wallets.saved)
+        assertEquals(0, connection.disconnects)
+        assertNull(viewModel.uiState.value.savedAddress)
+        assertNull(viewModel.uiState.value.error)
+      }
+
+  @Test
   fun aLockedRemoval_keepsTheWalletConnected() =
       runTest(dispatcher) {
         profiles.users = mapOf(UID to user(WALLET))

@@ -13,12 +13,15 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -147,6 +150,10 @@ import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
+import com.android.polybazaar.wallet.model.FakeWalletConnection
+import com.android.polybazaar.wallet.model.FakeWalletRepository
+import com.android.polybazaar.wallet.ui.WalletScreenTags
+import com.android.polybazaar.wallet.ui.WalletServices
 import java.net.UnknownHostException
 import java.time.Instant
 import java.time.LocalDate
@@ -194,6 +201,18 @@ class AppNavHostTest {
   private val reviewRepository = FakeReviewRepository()
   private val locationRepository = FakeLocationRepository()
   private val connectivity = FakeConnectivityRepository()
+  private val walletRepository = FakeWalletRepository()
+  private val walletConnection = FakeWalletConnection()
+  private var walletStarts = 0
+
+  /** Fakes for AppKit, which can't run in Robolectric; the sheet is an empty stand-in. */
+  private val wallet =
+      WalletServices(
+          repository = walletRepository,
+          connection = walletConnection,
+          start = { walletStarts++ },
+          connectSheet = { Box(modifier = Modifier.testTag(WALLET_SHEET)) },
+      )
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
   private val pendingQueue = FakePendingListingQueue(ownerUid = user.uid)
   // Already asked, so the notification permission dialog stays off Browse unless a test wants it.
@@ -254,6 +273,7 @@ class AppNavHostTest {
             toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
+            wallet = wallet,
             notificationTap = notificationTap,
             onNotificationTapHandled = { notificationTap = null },
         )
@@ -2210,6 +2230,28 @@ class AppNavHostTest {
   }
 
   @Test
+  fun walletFromSettings_connectsAndSavesTheWallet_andBackReturnsToSettings() {
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+
+    composeTestRule.onNodeWithTag(SettingsScreenTags.WALLET_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(WalletScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(1, walletStarts)
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.CONNECT_BUTTON).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(WALLET_SHEET).assertExists()
+    // What AppKit does once the user approves in their wallet app.
+    composeTestRule.runOnIdle { walletConnection.address.value = WALLET }
+
+    composeTestRule.onNodeWithTag(WALLET_SHEET).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(WalletScreenTags.ADDRESS).assertTextEquals(WALLET)
+    assertEquals(listOf<String?>(WALLET), walletRepository.saved)
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
   fun signOutFromSettings_returnsToSignInAndClearsBackStack() {
     val viewModel = setContent(FakeAuthRepository(currentUser = user))
     openSettings()
@@ -3345,3 +3387,8 @@ class AppNavHostTest {
 }
 
 private const val NETWORK_MESSAGE = "No connection. Check your internet and try again."
+
+/** The stand-in for AppKit's wallet list. */
+private const val WALLET_SHEET = "wallet_sheet_stand_in"
+
+private const val WALLET = "0xB4Fa236625AbF3b98DFe087963593827D16Ec7E7"

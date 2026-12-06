@@ -79,14 +79,17 @@ class WalletViewModel(
   }
 
   /**
-   * Removes the wallet from the profile, then ends the WalletConnect session. If the removal is
-   * refused (a funded booking, offline), the wallet stays connected so the user can try again.
+   * Removes the wallet from the profile, then ends the WalletConnect session if there is one. If
+   * the removal is refused (a funded booking, offline), the wallet stays connected so the user can
+   * try again.
    */
   fun disconnect() {
     if (_uiState.value.isSaving) return
     viewModelScope.launch {
       val removed = _uiState.value.savedAddress == null || change(null)
-      if (!removed) return@launch
+      // A wallet saved on another device, or before the app restarted, has no session here: there
+      // is nothing to end, and AppKit would answer with an error the user can't act on.
+      if (!removed || _uiState.value.connectedAddress == null) return@launch
       connection.disconnect().onFailure { failure ->
         _uiState.update { it.copy(error = failure.toAppError()) }
       }
