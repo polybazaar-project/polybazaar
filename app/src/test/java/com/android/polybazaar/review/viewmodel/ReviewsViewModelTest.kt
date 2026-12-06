@@ -450,7 +450,7 @@ class ReviewsViewModelTest {
   }
 
   @Test
-  fun photos_whoseDownloadFails_stayMissingAndAreNotDownloadedAgain() {
+  fun photos_whoseDownloadFails_stayMissingAndAreNotDownloadedAgainOnTheNextEmission() {
     givenReviews()
     profiles.failingPhotoPaths += "photos/alice"
 
@@ -462,11 +462,26 @@ class ReviewsViewModelTest {
 
     profiles.failingPhotoPaths -= "photos/alice"
     reviews.visibleReviews.value += review("l-newest", ReviewRole.LENDER, rating = 2, day = 9)
-    viewModel.retry()
     idle()
 
     assertEquals(1, profiles.photoLoads["photos/alice"])
     assertEquals(setOf("photos/bob"), viewModel.uiState.value.photos.keys)
+  }
+
+  @Test
+  fun retry_afterAPhotoFailed_downloadsItAgain() {
+    givenReviews()
+    profiles.failingPhotoPaths += "photos/alice"
+    viewModel.load(subject.uid, ReviewRole.LENDER)
+    idle()
+
+    profiles.failingPhotoPaths -= "photos/alice"
+    viewModel.retry()
+    idle()
+
+    assertEquals(2, profiles.photoLoads["photos/alice"])
+    assertEquals(1, profiles.photoLoads["photos/bob"])
+    assertEquals(setOf("photos/alice", "photos/bob"), viewModel.uiState.value.photos.keys)
   }
 
   // Offline, a profile missing from the cache reads as no profile; it must not stick once online.

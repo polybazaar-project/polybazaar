@@ -156,6 +156,9 @@ class ReviewsViewModel(
   /** The photo paths downloading or failed for the current user, so none is downloaded twice. */
   private val downloadingOrFailed = mutableSetOf<String>()
 
+  /** The photo paths whose download failed, downloaded again by [retry]. */
+  private val failedPhotos = mutableSetOf<String>()
+
   /** The stream of each role's list, cancelled before [retry] starts it again. */
   private val roleJobs = mutableMapOf<ReviewRole, Job>()
   private var summaryJob: Job? = null
@@ -189,6 +192,7 @@ class ReviewsViewModel(
     session?.scope?.cancel()
     profileLookups.clear()
     downloadingOrFailed.clear()
+    failedPhotos.clear()
     summaryFailed = false
     subjectNameFailed = false
     _uiState.value = ReviewsUiState(selectedRole = initialRole)
@@ -204,9 +208,9 @@ class ReviewsViewModel(
 
   /**
    * Loads again what failed for the current user: each role's list that failed, the authors whose
-   * name is missing, the summary and the reviewed user's name. A loaded list keeps its rows while
-   * its authors are read again. The profiles already found and the downloaded photos are kept. Does
-   * nothing before [load].
+   * name is missing, the photos that failed to download, the summary and the reviewed user's name.
+   * A loaded list keeps its rows while its authors are read again. The profiles already found and
+   * the downloaded photos are kept. Does nothing before [load].
    */
   fun retry() {
     val (uid, scope) = session?.let { it.uid to it.scope } ?: return
@@ -221,6 +225,11 @@ class ReviewsViewModel(
             if (reviews.rows.any { it.authorName == null }) startReviews(scope, uid, role)
         RoleReviews.Loading -> Unit
       }
+    }
+    failedPhotos.toList().forEach { path ->
+      failedPhotos -= path
+      downloadingOrFailed -= path
+      downloadPhoto(scope, path)
     }
     if (summaryFailed) startSummary(scope, uid)
     if (subjectNameFailed) startSubjectName(scope, uid)
@@ -340,14 +349,15 @@ class ReviewsViewModel(
 
   /**
    * Downloads the photo at [path] into [ReviewsUiState.photos] unless it is downloaded, downloading
-   * or failed already. A failure leaves the default avatar, without an error, and isn't tried again
-   * for this user.
+   * or failed already. A failure leaves the default avatar, without an error, and is tried again
+   * only by [retry].
    */
   private fun downloadPhoto(scope: CoroutineScope, path: String) {
     if (path in _uiState.value.photos || !downloadingOrFailed.add(path)) return
     scope.launch {
       attempt { profileRepository.loadProfilePhoto(path) }
           .onSuccess { photo -> _uiState.update { it.copy(photos = it.photos + (path to photo)) } }
+          .onFailure { failedPhotos += path }
     }
   }
 
