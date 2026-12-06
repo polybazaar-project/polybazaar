@@ -200,6 +200,14 @@ class ReviewsScreenTest {
   }
 
   @Test
+  fun averageStars_roundsToTheNearestStar() {
+    assertEquals(5, averageStars(4.6))
+    assertEquals(5, averageStars(4.5))
+    assertEquals(4, averageStars(4.4))
+    assertEquals(1, averageStars(1.0))
+  }
+
+  @Test
   fun reviewWithoutComment_hasNoCommentNode() {
     val noComment = ReviewRow(review("bare", rating = 3, comment = ""), "Alice", null)
     val blankComment =

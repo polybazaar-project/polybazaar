@@ -71,6 +71,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 object ReviewsScreenTags {
   const val SCREEN = "reviews_screen"
@@ -351,8 +352,7 @@ private fun AverageBlock(average: Double, count: Int) {
               contentDescription = description
             },
     )
-    // The Figma frame shows 4.6 as four full stars: whole stars only, rounded down.
-    Stars(filled = average.toInt(), size = AverageStarSize, description = null)
+    Stars(filled = averageStars(average), size = AverageStarSize, description = null)
     Text(
         text = pluralStringResource(R.plurals.reviews_average_count, count, count),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -540,6 +540,9 @@ private fun Stars(
     }
   }
 }
+
+/** The whole stars filled under [average]: the nearest whole number, so 4.6 fills five. */
+internal fun averageStars(average: Double): Int = average.roundToInt()
 
 /** [instant] as a medium date in the device's time zone, "3 Dec 2026" in English (UK). */
 internal fun formatReviewDate(instant: Instant, locale: Locale): String =
