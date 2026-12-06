@@ -379,6 +379,13 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Each user's count and average of visible reviews as a lender and as a renter, shown on
+    // profiles (#214). Only the Cloud Functions write it, and the Admin SDK ignores these rules.
+    match /trustSummaries/{uid} {
+      allow read: if isVerified();
+      allow write: if false;
+    }
+
     // One conversation per listing and renter. It is created and bumped only in the same batch as a
     // message: lastMessageId names that message, and the message checks it is the one named.
     match /conversations/{conversationId} {

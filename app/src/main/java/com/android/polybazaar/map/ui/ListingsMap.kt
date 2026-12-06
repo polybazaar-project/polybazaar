@@ -1,13 +1,14 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.map.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.MapMarker
@@ -59,6 +60,7 @@ internal fun ListingsMap(
   LaunchedEffect(camera) {
     cameraState.position = CameraPosition.fromLatLngZoom(camera.target.toLatLng(), camera.zoom)
   }
+  val accent = MaterialTheme.colorScheme.primary
   GoogleMap(
       modifier = Modifier.fillMaxSize(),
       cameraPositionState = cameraState,
@@ -96,8 +98,8 @@ internal fun ListingsMap(
       Circle(
           center = it.coordinates.toLatLng(),
           radius = LISTING_AREA_RADIUS_METRES,
-          fillColor = AuthColors.Accent.copy(alpha = 0.10f),
-          strokeColor = AuthColors.Accent.copy(alpha = 0.35f),
+          fillColor = accent.copy(alpha = 0.10f),
+          strokeColor = accent.copy(alpha = 0.35f),
           strokeWidth = 2f,
       )
     }
@@ -106,8 +108,8 @@ internal fun ListingsMap(
           Circle(
               center = centre.coordinates.toLatLng(),
               radius = APPROXIMATE_RADIUS_METRES,
-              fillColor = AuthColors.Accent.copy(alpha = 0.15f),
-              strokeColor = AuthColors.Accent.copy(alpha = 0.4f),
+              fillColor = accent.copy(alpha = 0.15f),
+              strokeColor = accent.copy(alpha = 0.4f),
               strokeWidth = 2f,
           )
       is MapCentre.OnCampus ->

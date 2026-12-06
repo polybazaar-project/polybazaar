@@ -36,4 +36,15 @@ interface ReviewRepository {
    * The flow fails when nobody is signed in or Firestore refuses the query.
    */
   fun observeReviewedBookingIds(): Flow<Set<String>>
+
+  /**
+   * Observes the reviews about [uid] as [role] that others may see, newest first, and emits again
+   * when one is added or becomes visible.
+   *
+   * An empty result from the device's cache is held back until the server answers, so a list never
+   * loaded doesn't read as "no reviews" offline; cached reviews are emitted. Bad documents are left
+   * out. The flow fails when Firestore refuses the query, for example when nobody verified is
+   * signed in.
+   */
+  fun observeVisibleReviewsAbout(uid: String, role: ReviewRole): Flow<List<Review>>
 }
