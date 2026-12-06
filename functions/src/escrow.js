@@ -38,9 +38,11 @@ export function isAboutEscrow(escrowTopics, bookingId, renterWallet) {
 
 // What the renter must deposit, in USDC base units: Booking.escrowTotal in the app (agreed price ×
 // booked days). Counted in cents first so 12.1 × 3 doesn't drift in floating point. Null for a
-// booking that isn't paid in USDC.
+// booking that isn't paid in USDC, or without a price or days to pay for: paymentFromEscrow then
+// refuses the escrow with a clear MismatchError instead of a TypeError.
 export function expectedAmount(booking) {
   if (booking.paymentMethod !== "USDC" || typeof booking.agreedPrice !== "number") return null;
+  if (!Array.isArray(booking.days)) return null;
   const cents = BigInt(Math.round(booking.agreedPrice * 100));
   return cents * BigInt(booking.days.length) * UNITS_PER_CENT;
 }
@@ -54,7 +56,7 @@ export function paymentFromEscrow({ booking, escrow, renterWallet, lenderWallet,
   if (state == null) throw new MismatchError(`unknown escrow state ${escrow.state}`);
   if (state === "NONE") return null;
   const expected = expectedAmount(booking);
-  if (expected == null) throw new MismatchError("the booking isn't paid in USDC");
+  if (expected == null) throw new MismatchError("the booking has no USDC price to pay");
   if (escrow.amount !== expected) throw new MismatchError("the amount isn't the booking's price");
   // A renter naming another wallet of their own as the lender could release the money to
   // themselves after the handover: both wallets must be the ones on the users' profiles.

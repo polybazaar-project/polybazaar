@@ -85,9 +85,10 @@ describe("expectedAmount", () => {
     assert.equal(expectedAmount({ ...booking, agreedPrice: 12.1 }), 36_300_000n);
   });
 
-  test("is null for cash or without a price", () => {
+  test("is null for cash, or without a price or days", () => {
     assert.equal(expectedAmount({ ...booking, paymentMethod: "CASH" }), null);
     assert.equal(expectedAmount({ paymentMethod: "USDC", days: [1] }), null);
+    assert.equal(expectedAmount({ paymentMethod: "USDC", agreedPrice: 12.5 }), null);
   });
 });
 
@@ -122,6 +123,21 @@ describe("paymentFromEscrow", () => {
     for (const [label, [escrow, wallets]] of Object.entries(cases)) {
       assert.throws(() => mirror(escrow, wallets), MismatchError, label);
     }
+  });
+
+  test("refuses an escrow on a booking without days, with a clear error", () => {
+    const withoutDays = { ...booking, days: undefined };
+    assert.throws(
+      () =>
+        paymentFromEscrow({
+          booking: withoutDays,
+          escrow: funded,
+          renterWallet: RENTER_WALLET,
+          lenderWallet: LENDER_WALLET,
+          txHash: "0xabc",
+        }),
+      MismatchError,
+    );
   });
 
   test("refuses an escrow on a cash booking", () => {
