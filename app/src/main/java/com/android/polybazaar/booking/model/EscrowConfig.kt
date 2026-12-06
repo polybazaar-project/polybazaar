@@ -11,7 +11,7 @@ object EscrowConfig {
    * The deployed `RentalEscrow` on Arc testnet, as recorded in `contracts/README.md`. It is public
    * onchain, so it can live in the code. A redeploy changes it there and here.
    */
-  const val ESCROW_ADDRESS = "0xE0F6baF5C0Bf2C561C3fab5566f1E7169FdaE38F"
+  const val ESCROW_ADDRESS = "0xc33E832Ed8e1aFdF157672E84736A58868d8371B"
 
   /**
    * Whether renters may choose USDC. Not until they can pay into the escrow from the app (#559): a
