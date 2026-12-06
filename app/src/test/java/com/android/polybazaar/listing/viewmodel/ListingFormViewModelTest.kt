@@ -817,7 +817,7 @@ class ListingFormViewModelTest {
     assertEquals("12.5", state.price)
     assertEquals("80", state.refundValue)
     assertEquals(storedPaths, state.storedPhotos)
-    assertEquals(7, state.maxRentalDays)
+    assertEquals("7", state.maxRentalDays)
     assertTrue(state.photos.isEmpty())
     assertEquals(storedItem.copy(ownerUid = null), state.listing)
   }
@@ -862,7 +862,7 @@ class ListingFormViewModelTest {
     assertEquals(1, repository.getListingCalls)
     assertEquals("Cordless drill", restored.uiState.value.title)
     assertEquals(storedPaths, restored.uiState.value.storedPhotos)
-    assertEquals(7, restored.uiState.value.maxRentalDays)
+    assertEquals("7", restored.uiState.value.maxRentalDays)
   }
 
   /**
@@ -1088,7 +1088,7 @@ class ListingFormViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals("", editViewModel.uiState.value.refundValue)
-    assertNull(editViewModel.uiState.value.maxRentalDays)
+    assertEquals("", editViewModel.uiState.value.maxRentalDays)
     assertEquals(service.copy(ownerUid = null), editViewModel.uiState.value.listing)
   }
 
