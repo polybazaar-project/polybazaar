@@ -26,6 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,12 +49,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.listing.model.ListingRules.MAX_PHOTOS
 import com.android.polybazaar.photo.PHOTO_PREVIEW_MAX_SIZE
 import com.android.polybazaar.photo.decodePhotoPreview
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -213,8 +216,8 @@ internal fun PhotoPicker(
           text =
               if (photoCount == 0) stringResource(R.string.listing_photos_empty_help)
               else stringResource(R.string.common_count_format, photoCount, MAX_PHOTOS),
-          color = AuthColors.TextSecondary,
-          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       )
     }
     if (photoCount == 0) {
@@ -289,8 +292,8 @@ internal fun PhotoPicker(
                     if (storedPhotos.isEmpty()) R.string.listing_photo_retake_help
                     else R.string.listing_photo_retake_new_help
                 ),
-            color = AuthColors.TextSecondary,
-            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
         )
       }
     }
@@ -314,8 +317,8 @@ private fun EmptyPhotoOption(
       modifier =
           modifier
               .clip(PhotoShape)
-              .background(AuthColors.Background)
-              .border(1.dp, AuthColors.Outline, PhotoShape)
+              .background(MaterialTheme.colorScheme.background)
+              .border(1.dp, MaterialTheme.colorScheme.outline, PhotoShape)
               .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
               .padding(14.dp)
               .testTag(tag),
@@ -325,11 +328,15 @@ private fun EmptyPhotoOption(
     PhotoBadge(icon = icon)
     Text(
         text = title,
-        color = AuthColors.Accent,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.primary,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
     )
-    Text(text = subtitle, color = AuthColors.TextSecondary, fontSize = 11.sp)
+    Text(
+        text = subtitle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
+    )
   }
 }
 
@@ -364,8 +371,8 @@ private fun PhotoThumbnail(
       modifier =
           Modifier.size(ThumbnailSize)
               .clip(PhotoShape)
-              .background(AuthColors.Background)
-              .border(1.dp, AuthColors.Outline, PhotoShape)
+              .background(MaterialTheme.colorScheme.background)
+              .border(1.dp, MaterialTheme.colorScheme.outline, PhotoShape)
               .then(retake)
               .testTag(tag)
   ) {
@@ -383,7 +390,7 @@ private fun PhotoThumbnail(
                 .padding(4.dp)
                 .size(24.dp)
                 .clip(CircleShape)
-                .background(AuthColors.CardBackground)
+                .background(MaterialTheme.colorScheme.surface)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onRemove)
                 .semantics { contentDescription = removeLabel }
                 .testTag(removeTag),
@@ -391,8 +398,8 @@ private fun PhotoThumbnail(
     ) {
       Text(
           text = stringResource(R.string.listing_photo_remove_symbol),
-          color = AuthColors.TextPrimary,
-          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
       )
     }
   }
@@ -410,8 +417,8 @@ private fun AddPhotoTile(
       modifier =
           Modifier.size(ThumbnailSize)
               .clip(PhotoShape)
-              .background(AuthColors.Background)
-              .border(1.dp, AuthColors.Outline, PhotoShape)
+              .background(MaterialTheme.colorScheme.background)
+              .border(1.dp, MaterialTheme.colorScheme.outline, PhotoShape)
               .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
               .testTag(tag),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -420,8 +427,8 @@ private fun AddPhotoTile(
     PhotoBadge(icon = icon)
     Text(
         text = text,
-        color = AuthColors.Accent,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.primary,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         fontWeight = FontWeight.SemiBold,
     )
   }
@@ -432,13 +439,16 @@ private fun PhotoBadge(icon: Int) {
   Box(
       modifier =
           Modifier.size(36.dp)
-              .background(AuthColors.Accent.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
+              .background(
+                  MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                  RoundedCornerShape(10.dp),
+              ),
       contentAlignment = Alignment.Center,
   ) {
     Icon(
         painter = painterResource(icon),
         contentDescription = null,
-        tint = AuthColors.Accent,
+        tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(20.dp),
     )
   }

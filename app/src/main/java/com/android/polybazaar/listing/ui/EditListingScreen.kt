@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthCard
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.auth.ui.AuthSecondaryButton
 import com.android.polybazaar.auth.ui.AuthTitleGroup
@@ -48,6 +49,10 @@ import com.android.polybazaar.listing.model.ListingRules
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appNote
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 
@@ -159,7 +164,7 @@ fun EditListingContent(
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .verticalScroll(rememberScrollState())
               .testTag(EditListingScreenTags.SCREEN)
@@ -186,8 +191,8 @@ fun EditListingContent(
         )
         Text(
             text = stringResource(R.string.edit_listing_type_locked),
-            color = AuthColors.TextSecondary,
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
             modifier =
                 Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
                     .testTag(EditListingScreenTags.TYPE_LOCKED),
@@ -244,8 +249,8 @@ private fun EditListingFooter(
   uiState.saveError?.let {
     Text(
         text = it.message(),
-        color = AuthColors.Danger,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier =
             Modifier.padding(horizontal = 18.dp).testTag(EditListingScreenTags.ERROR_MESSAGE),
     )
@@ -282,22 +287,22 @@ private fun EditListingFooter(
 private fun DeclineRequestsDialog(count: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
   AlertDialog(
       onDismissRequest = onDismiss,
-      containerColor = AuthColors.CardBackground,
+      containerColor = MaterialTheme.colorScheme.surface,
       shape = RoundedCornerShape(20.dp),
       modifier = Modifier.testTag(EditListingScreenTags.DECLINE_DIALOG),
       title = {
         Text(
             text = stringResource(R.string.edit_listing_decline_title),
-            color = AuthColors.TextPrimary,
-            fontSize = 18.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
             fontWeight = FontWeight.Bold,
         )
       },
       text = {
         Text(
             text = pluralStringResource(R.plurals.edit_listing_decline_text, count, count),
-            color = AuthColors.TextSecondary,
-            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
             lineHeight = 18.sp,
             modifier = Modifier.testTag(EditListingScreenTags.DECLINE_TEXT),
         )
@@ -309,8 +314,8 @@ private fun DeclineRequestsDialog(count: Int, onConfirm: () -> Unit, onDismiss: 
         ) {
           Text(
               text = stringResource(R.string.edit_listing_decline_confirm),
-              color = AuthColors.Danger,
-              fontSize = 14.sp,
+              color = MaterialTheme.colorScheme.error,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -322,8 +327,8 @@ private fun DeclineRequestsDialog(count: Int, onConfirm: () -> Unit, onDismiss: 
         ) {
           Text(
               text = stringResource(R.string.common_cancel),
-              color = AuthColors.TextSecondary,
-              fontSize = 14.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -338,7 +343,7 @@ private fun LoadingIndicator() {
       contentAlignment = Alignment.Center,
   ) {
     CircularProgressIndicator(
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(32.dp).testTag(EditListingScreenTags.LOADING_INDICATOR),
     )
   }
@@ -353,14 +358,14 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
   ) {
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.weight(1f).testTag(EditListingScreenTags.LOAD_ERROR),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(EditListingScreenTags.RETRY_BUTTON)) {
       Text(
           text = stringResource(R.string.edit_listing_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
