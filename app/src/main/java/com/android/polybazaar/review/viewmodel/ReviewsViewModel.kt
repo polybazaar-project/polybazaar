@@ -317,7 +317,7 @@ class ReviewsViewModel(
                 // Not shown to the user, but an unexpected failure is logged, to explain a missing
                 // name.
                 it.toAppError()
-                profileLookups.remove(uid)
+                profileLookups -= uid
               }
         }
     profileLookups[uid] = lookup
