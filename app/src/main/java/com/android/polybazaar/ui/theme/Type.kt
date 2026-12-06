@@ -40,29 +40,41 @@ val Typography =
         labelSmall = BodyStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
     )
 
-// Partial styles retain the surrounding Text or field's existing weight, spacing and line height.
+// Partial styles retain the surrounding Text or field's existing weight and spacing.
 internal val Typography.appFine: TextStyle
   get() = TextStyle(fontSize = labelSmall.fontSize)
 
 internal val Typography.appCaption: TextStyle
   get() = TextStyle(fontSize = bodySmall.fontSize)
 
+internal val Typography.appNote: TextStyle
+  get() = TextStyle(fontSize = 13.sp)
+
+internal val Typography.appNoteMultiline: TextStyle
+  get() = appNote.copy(lineHeight = 18.sp)
+
 internal val Typography.appBody: TextStyle
   get() = TextStyle(fontSize = bodyMedium.fontSize)
 
-internal val appIntro = TextStyle(fontSize = 15.sp)
+internal val Typography.appIntro: TextStyle
+  get() = TextStyle(fontSize = 15.sp)
 
 internal val Typography.appRegular: TextStyle
   get() = TextStyle(fontSize = bodyLarge.fontSize)
 
-internal val appPrice = TextStyle(fontSize = 17.sp)
+internal val Typography.appPrice: TextStyle
+  get() = TextStyle(fontSize = 17.sp)
 
-internal val appCardTitle = TextStyle(fontSize = 18.sp)
+internal val Typography.appCardTitle: TextStyle
+  get() = TextStyle(fontSize = 18.sp)
 
 internal val appPanelTitle = TextStyle(fontSize = 20.sp)
 
 internal val Typography.appHeading: TextStyle
   get() = TextStyle(fontSize = titleLarge.fontSize)
+
+internal val Typography.appProfileName: TextStyle
+  get() = TextStyle(fontSize = 26.sp)
 
 internal val appSearchGlyph = TextStyle(fontSize = 30.sp)
 
