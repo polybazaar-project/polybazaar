@@ -10,11 +10,11 @@ import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.wallet.model.WalletConnection
 import com.android.polybazaar.wallet.model.WalletLockedException
 import com.android.polybazaar.wallet.model.WalletRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -55,11 +55,15 @@ class WalletViewModel(
 
   init {
     viewModelScope.launch {
-      profileRepository
-          .observeProfile(uid)
-          // The screen still works from the connection; the address just shows as not saved.
-          .catch { emit(null) }
-          .collect { user -> _uiState.update { it.copy(savedAddress = user?.walletAddress) } }
+      try {
+        profileRepository.observeProfile(uid).collect { user ->
+          _uiState.update { it.copy(savedAddress = user?.walletAddress) }
+        }
+      } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        // The screen still works from the connection; the address just shows as not saved.
+        _uiState.update { it.copy(savedAddress = null) }
+      }
     }
     viewModelScope.launch {
       connection.address.collect { address ->
