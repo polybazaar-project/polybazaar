@@ -107,7 +107,7 @@ Other places:
 - **`app/src/main/res/values/`**: `strings.xml` and `errors.xml` (the `AppError` messages).
 - **`firestore.rules`, `storage.rules`, `firestore.indexes.json`**: the security rules and indexes, deployed with `firebase.json`.
 - **`rules-tests/`**: tests of both rule files on the emulator (Node).
-- **`functions/`**: Cloud Functions (Node 22) that send push notifications for new messages and photos, and for booking requests, accepts, declines and cancellations, and that tag each new review (`onReviewCreated`) with its subject's role, "LENDER" or "RENTER", and make both reviews of a booking visible once both parties reviewed each other; an hourly job (`revealReviewsAfterDelay`) also makes a review visible 7 days after it was written. Setup and deploy are in the README.
+- **`functions/`**: Cloud Functions (Node 22) that send push notifications for new messages and photos, and for booking requests, accepts, declines and cancellations, and that tag each new review (`onReviewCreated`) with its subject's role, "LENDER" or "RENTER", and make both reviews of a booking visible once both parties reviewed each other; an hourly job (`revealReviewsAfterDelay`) also makes a review visible 7 days after it was written. The `syncEscrow` callable mirrors a booking's USDC escrow (`contracts/`) into its `payment` field: it reads the chain with `src/chain.js` and decides with `src/escrow.js` (the amount, both users' wallets, and that the transaction is about this booking), and it is the only writer of `payment`. Setup and deploy are in the README.
 - **`.github/`**: CI workflows (`ci.yml` for the app, `rules.yml`, `functions.yml`), the PR template and the team skills.
 - **`.githooks/`**: a pre-commit hook that runs `ktfmtCheck`.
 
@@ -135,7 +135,7 @@ SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHo
 | `users` | public profiles: username, bio, photo path. The email is not stored there | `FirebaseAuthRepository`, `FirebaseProfileRepository` |
 | `devices` (under `users/{uid}`) | the user's devices by Firebase installation id, for push | `FirebasePushDeviceRepository`; the Cloud Functions delete the ones FCM rejects |
 | `listings` | listings, with their owner, offered days, location and photo paths | `FirebaseListingRepository`; `FirebaseBookingRepository` too, since accepting a booking takes its days off `availableDates` in the same write |
-| `bookings` | booking requests and their confirmations | `FirebaseBookingRepository` |
+| `bookings` | booking requests and their confirmations; for USDC, `payment` (state, amount, transaction) mirrors the escrow | `FirebaseBookingRepository`; only the `syncEscrow` Cloud Function writes `payment` |
 | `conversations` | one per listing and renter, with the inbox preview and read times | `FirebaseChatRepository` |
 | `messages` (under `conversations/{id}`) | text and photo messages | `FirebaseChatRepository` |
 | `reviews` | one rating and comment per booking and author, final once written; others see it once both parties reviewed or after 7 days; `subjectRole` ("LENDER" or "RENTER") and `visible` (true once both parties reviewed, or after 7 days through an hourly job); verified users can list the visible reviews about a user, per role (#613) | `FirebaseReviewRepository`; the Cloud Functions add `subjectRole` and `visible` |
