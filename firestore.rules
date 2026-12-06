@@ -284,6 +284,13 @@ service cloud.firestore {
           && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000;
     }
 
+    // The admins notified of USDC escrow disputes (#561), one document per uid. Only the server
+    // reads and writes them (Cloud Functions and scripts/add-admin.js, with the admin SDK): who is
+    // an admin is not something a user can see or change.
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+
     // A review is one party's rating of the other after a completed booking: one per booking and
     // author, final once written.
     match /reviews/{reviewId} {
