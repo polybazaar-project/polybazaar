@@ -267,6 +267,7 @@ fun AppNavHost(
                   placeNameRepository,
                   connectivityRepository,
                   pendingListingQueue,
+                  bookingRepository,
               ),
       )
   PublishOutcomeOffForm(
@@ -466,11 +467,13 @@ fun AppNavHost(
                               placeNameRepository = placeNameRepository,
                               connectivityRepository = connectivityRepository,
                               pendingListingQueue = pendingListingQueue,
+                              bookingRepository = bookingRepository,
                           )
                         }
                       }
               )
           val queuedMessage = stringResource(R.string.listing_edit_saved_offline)
+          val declinesFailedMessage = stringResource(R.string.listing_edit_declines_failed)
           EditListingScreen(
               listingViewModel = listingViewModel,
               onBack = { navController.popBackStack() },
@@ -479,6 +482,7 @@ fun AppNavHost(
                 showMessage(queuedMessage)
                 navController.popBackStack()
               },
+              onDeclinesFailed = { showMessage(declinesFailedMessage) },
           )
         }
         composable(
@@ -1070,6 +1074,7 @@ private fun createListingViewModelFactory(
     placeNameRepository: PlaceNameRepository,
     connectivityRepository: ConnectivityRepository,
     pendingListingQueue: PendingListingQueue,
+    bookingRepository: BookingRepository,
 ) = viewModelFactory {
   initializer {
     ListingFormViewModel(
@@ -1081,6 +1086,7 @@ private fun createListingViewModelFactory(
         placeNameRepository = placeNameRepository,
         connectivityRepository = connectivityRepository,
         pendingListingQueue = pendingListingQueue,
+        bookingRepository = bookingRepository,
     )
   }
 }
