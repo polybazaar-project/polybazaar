@@ -56,11 +56,9 @@ class PhotoOutboxSenderViewModel(
           .collectLatest { (isOnline, uid) ->
             if (!isOnline || uid == null) return@collectLatest
             // Each photo is tried once per session, so releasing a photo that failed, or removing
-            // a sent one, does not start another send of it. A photo marked failed leaves the set:
-            // skipped while its error stays, it is sent again in this session once the user
-            // retries it, and if it is refused again, it is marked failed again, so never a loop.
-            // Dropped here rather than when a pass sees it failed, as the queue only keeps its
-            // latest list: a retry while another photo is being sent could hide the failure.
+            // a sent one, does not start another send of it. A photo marked failed leaves the set
+            // right away, so a retry sends it again in this session; refused again, it is marked
+            // failed again, never in a loop.
             val tried = mutableSetOf<String>()
             outbox.queued.collect { photos ->
               photos

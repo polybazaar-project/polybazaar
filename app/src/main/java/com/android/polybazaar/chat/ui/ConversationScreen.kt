@@ -1415,7 +1415,7 @@ private fun PendingPhotoBubble(pending: PendingPhoto, onRetry: () -> Unit, onDis
 /**
  * A photo the user sent offline, kept on the device to be sent once back online, as their own
  * bubble like [PendingPhotoBubble]: waiting for a connection with Remove; with a spinner while it
- * is sent; or with why the server refused it, Retry and Remove.
+ * is sent; or with why it failed, Retry and Remove.
  */
 @Composable
 private fun QueuedPhotoBubble(queued: QueuedPhoto, onRetry: () -> Unit, onRemove: () -> Unit) {
