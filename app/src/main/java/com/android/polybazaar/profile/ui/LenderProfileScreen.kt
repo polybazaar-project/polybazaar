@@ -101,7 +101,7 @@ fun LenderProfileScreen(
     onBack: () -> Unit,
     onOpenListing: (String) -> Unit,
 ) {
-  // Keyed on the uid, so the screen loads again only when it is given another lender.
+  // Keyed on the uid, so the screen loads again only when it is given another user.
   LaunchedEffect(lenderUid) { viewModel.loadLender(lenderUid) }
   val uiState by viewModel.uiState.collectAsState()
   LenderProfileContent(uiState = uiState, onBack = onBack, onOpenListing = onOpenListing)
@@ -166,7 +166,7 @@ private fun LazyListScope.profileItems(
   item { ListingsTitle() }
   val error = uiState.error
   when {
-    // A failed load must not read as "no listings": offline, the lender may well have some.
+    // A failed load must not read as "no listings": offline, the user may well have some.
     error != null ->
         item {
           StatusText(
@@ -303,7 +303,7 @@ private fun StatusText(text: String, color: Color, tag: String) {
   )
 }
 
-/** A lender with one listing, for the IDE preview. Internal so a test can render it too. */
+/** A user with one listing, for the IDE preview. Internal so a test can render it too. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 844)
 @Composable
 internal fun LenderProfileContentPreview() {
