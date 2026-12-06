@@ -9,10 +9,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -157,16 +158,25 @@ class LenderProfileScreenTest {
 
   /**
    * Literal text, so wording or a TalkBack label that names the person a lender again fails here.
+   * The rating rows are left out: "As a lender" names one of the person's two roles, next to "As a
+   * renter".
    */
   private fun assertCopyFitsAnyUser() {
     composeTestRule.onNodeWithText("STUDENT").assertIsDisplayed()
     composeTestRule.onNodeWithText("Profile").assertIsDisplayed()
+    val ratingRow =
+        hasTestTag(LenderProfileScreenTags.RATING_LENDER) or
+            hasTestTag(LenderProfileScreenTags.RATING_RENTER)
+    val outsideRatings = !(ratingRow or hasAnyAncestor(ratingRow))
     composeTestRule
-        .onAllNodesWithText("lender", substring = true, ignoreCase = true, useUnmergedTree = true)
+        .onAllNodes(
+            hasText("lender", substring = true, ignoreCase = true) and outsideRatings,
+            useUnmergedTree = true,
+        )
         .assertCountEquals(0)
     composeTestRule
         .onAllNodes(
-            hasContentDescription("lender", substring = true, ignoreCase = true),
+            hasContentDescription("lender", substring = true, ignoreCase = true) and outsideRatings,
             useUnmergedTree = true,
         )
         .assertCountEquals(0)
