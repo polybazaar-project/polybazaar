@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.ViewerCache
 import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.EscrowConfig
+import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.model.upcomingDays
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
@@ -36,6 +38,9 @@ import kotlinx.coroutines.launch
  * @property selection the days the renter chose, all among [selectableDays]. They need not follow
  *   each other.
  * @property today the day earlier days cannot be requested from, for the calendar to use as well.
+ * @property isUsdcOffered whether the renter may pay in USDC through the escrow (#557): only once
+ *   renters can pay into the escrow from the app ([EscrowConfig.IS_USDC_OFFERED]).
+ * @property paymentMethod how the renter chose to pay; cash unless they pick USDC.
  * @property isLoading true while the listing is being loaded.
  * @property error why the listing could not be loaded, or null.
  */
@@ -46,6 +51,8 @@ data class BookingRequestUiState(
     val selectableDays: Set<LocalDate> = emptySet(),
     val selection: Set<LocalDate> = emptySet(),
     val today: LocalDate = LocalDate.now(),
+    val isUsdcOffered: Boolean = false,
+    val paymentMethod: PaymentMethod = PaymentMethod.CASH,
     val isLoading: Boolean = false,
     val error: AppError? = null,
 ) {
@@ -93,6 +100,10 @@ data class BookingRequestUiState(
           days = selection,
           // What the request screen shows the renter they agree to; services have none (#32).
           agreedCompensation = (listing as? ItemListing)?.refundValue,
+          paymentMethod = paymentMethod,
+          // The price the renter sees, kept for the escrow's amount (Booking.escrowTotal). The
+          // rules check it is the listing's price.
+          agreedPrice = listing.price.takeIf { paymentMethod == PaymentMethod.USDC },
       )
     }
 }
@@ -102,15 +113,18 @@ data class BookingRequestUiState(
  * [BookingViewModel], which takes [BookingRequestUiState.booking].
  *
  * @param today the day the screen is opened on: earlier days cannot be requested.
+ * @param isUsdcOffered whether USDC can be chosen; the escrow's configuration by default.
  */
 class BookingRequestViewModel(
     private val listingId: String,
     private val listingRepository: ListingRepository,
     authRepository: AuthRepository,
     private val today: LocalDate = LocalDate.now(),
+    isUsdcOffered: Boolean = EscrowConfig.IS_USDC_OFFERED,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(BookingRequestUiState(today = today))
+  private val _uiState =
+      MutableStateFlow(BookingRequestUiState(today = today, isUsdcOffered = isUsdcOffered))
   val uiState: StateFlow<BookingRequestUiState> = _uiState.asStateFlow()
 
   /** The signed-in user once read, kept for the rest of the screen's life (see [showListing]). */
@@ -144,6 +158,13 @@ class BookingRequestViewModel(
   /** Replaces the days chosen by [selection], leaving out any day the lender does not offer. */
   fun updateSelection(selection: Set<LocalDate>) {
     _uiState.update { it.copy(selection = selection intersect it.selectableDays) }
+  }
+
+  /** Chooses how to pay. USDC is ignored while it isn't offered, so a request stays payable. */
+  fun selectPaymentMethod(method: PaymentMethod) {
+    _uiState.update {
+      if (method == PaymentMethod.USDC && !it.isUsdcOffered) it else it.copy(paymentMethod = method)
+    }
   }
 
   private suspend fun showListing(listing: Listing) {

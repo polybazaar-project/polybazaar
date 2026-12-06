@@ -8,8 +8,11 @@ import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
+import com.android.polybazaar.booking.model.EscrowPayment
+import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.booking.model.ObservedBookings
+import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.model.RecoveredConfirmationFailure
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
@@ -210,6 +213,35 @@ class BookingViewModelTest {
     assertEquals(null, returning.confirmationAction(BookingParty.RENTER))
     assertEquals(null, completed.confirmationAction(BookingParty.LENDER))
     assertEquals(null, booking.confirmationAction(BookingParty.LENDER))
+  }
+
+  @Test
+  fun onlyTheHandover_waitsForAUsdcPayment() {
+    val usdc =
+        booking.copy(
+            status = BookingStatus.CONFIRMED,
+            paymentMethod = PaymentMethod.USDC,
+            agreedPrice = 10.0,
+        )
+    fun paid(state: EscrowState) = usdc.copy(payment = EscrowPayment(state, 10.0, "0x1"))
+
+    // Refunded before the handover: the rules refuse it, so no button to tap.
+    assertNull(paid(EscrowState.REFUNDED).confirmationAction(BookingParty.LENDER))
+    assertEquals(
+        ConfirmationAction.NOTIFY_HANDOVER,
+        paid(EscrowState.FUNDED).confirmationAction(BookingParty.LENDER),
+    )
+    // Once the item has left, a refund (or a mirror not read yet) must not hide the return.
+    val handedOver =
+        paid(EscrowState.REFUNDED).copy(handoverNotified = true, renterHandoverConfirmed = true)
+    assertEquals(
+        ConfirmationAction.NOTIFY_RETURN,
+        handedOver.confirmationAction(BookingParty.RENTER),
+    )
+    assertEquals(
+        ConfirmationAction.NOTIFY_RETURN,
+        handedOver.copy(payment = null).confirmationAction(BookingParty.RENTER),
+    )
   }
 
   @Test
