@@ -44,6 +44,9 @@ val Typography =
 internal val Typography.appFine: TextStyle
   get() = TextStyle(fontSize = labelSmall.fontSize)
 
+internal val Typography.appTiny: TextStyle
+  get() = TextStyle(fontSize = 10.sp)
+
 internal val Typography.appCaption: TextStyle
   get() = TextStyle(fontSize = bodySmall.fontSize)
 
@@ -68,10 +71,17 @@ internal val Typography.appPrice: TextStyle
 internal val Typography.appCardTitle: TextStyle
   get() = TextStyle(fontSize = 18.sp)
 
-internal val appPanelTitle = TextStyle(fontSize = 20.sp)
+internal val Typography.appPanelTitle: TextStyle
+  get() = TextStyle(fontSize = 20.sp)
+
+internal val Typography.appChatTitle: TextStyle
+  get() = TextStyle(fontSize = 21.sp)
 
 internal val Typography.appHeading: TextStyle
   get() = TextStyle(fontSize = titleLarge.fontSize)
+
+internal val Typography.appDisplay: TextStyle
+  get() = TextStyle(fontSize = 24.sp)
 
 internal val Typography.appProfileName: TextStyle
   get() = TextStyle(fontSize = 26.sp)

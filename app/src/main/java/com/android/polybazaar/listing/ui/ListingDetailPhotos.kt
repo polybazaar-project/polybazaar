@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.listing.ui
 
@@ -16,6 +17,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,12 +40,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.photo.decodePhotoPreview
+import com.android.polybazaar.ui.theme.appFine
 
 /**
  * Longest side, in pixels, a listing photo is decoded at: the photo area is the screen's width
@@ -120,7 +122,7 @@ private fun BoxScope.PhotoCounter(pagerState: PagerState, count: Int) {
       text =
           stringResource(R.string.listing_detail_photo_counter, pagerState.currentPage + 1, count),
       color = Color.White,
-      fontSize = 11.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       fontWeight = FontWeight.SemiBold,
       modifier =
           Modifier.align(Alignment.BottomEnd)
@@ -198,12 +200,12 @@ private fun FullScreenPhotos(
 
 /** The image icon in the middle of the photo area, while there is no photo to show. */
 @Composable
-private fun BoxScope.PhotoPlaceholderIcon(tint: Color = AuthColors.TextSecondary) {
+private fun BoxScope.PhotoPlaceholderIcon(tint: Color? = null) {
   // Decorative: the area holds no information without a photo.
   Icon(
       painter = painterResource(R.drawable.ic_image),
       contentDescription = null,
-      tint = tint,
+      tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier.align(Alignment.Center).size(32.dp),
   )
 }

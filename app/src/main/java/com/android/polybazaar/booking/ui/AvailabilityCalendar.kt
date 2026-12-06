@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 package com.android.polybazaar.booking.ui
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,9 +43,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.booking.model.isSelectable
 import com.android.polybazaar.booking.model.lastSelectableDay
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appIntro
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -226,8 +232,8 @@ private fun MonthHeader(
     }
     Text(
         text = "${month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ${month.year}",
-        color = AuthColors.TextPrimary,
-        fontSize = 15.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
         fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center,
         modifier = Modifier.weight(1f).testTag(AvailabilityCalendarTags.MONTH_TITLE),
@@ -254,8 +260,8 @@ private fun WeekdayHeader() {
     DayOfWeek.entries.forEach { weekday ->
       Text(
           text = weekday.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
-          color = AuthColors.TextSecondary,
-          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
           textAlign = TextAlign.Center,
           modifier = Modifier.weight(1f),
       )
@@ -275,8 +281,8 @@ private fun OutsideDay(day: LocalDate, modifier: Modifier) {
   ) {
     Text(
         text = "${day.dayOfMonth}",
-        color = AuthColors.TextSecondary.copy(alpha = 0.3f),
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.clearAndSetSemantics {},
     )
   }
@@ -335,7 +341,7 @@ private fun DayCell(
       Text(
           text = "${day.dayOfMonth}",
           color = dayTextColor(state, isRangeAnchor),
-          fontSize = 14.sp,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           fontWeight = if (state == CalendarDayState.SELECTED) FontWeight.Bold else null,
           // A marked day is told apart without colour too: crossed out.
           textDecoration = if (state.isMark) TextDecoration.LineThrough else null,
@@ -351,28 +357,32 @@ private fun DayCell(
  * filled circle, and the start of a range a thick ring on a tinted circle. A selected day a range
  * starts from is both: the ring, with a smaller filled circle inside it.
  */
+@Composable
 private fun Modifier.dayShape(state: CalendarDayState, isRangeAnchor: Boolean): Modifier =
     when {
       isRangeAnchor && state == CalendarDayState.SELECTED ->
-          border(2.dp, AuthColors.Accent, CircleShape)
+          border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
               .padding(4.dp)
-              .background(AuthColors.Accent, CircleShape)
+              .background(MaterialTheme.colorScheme.primary, CircleShape)
       isRangeAnchor ->
-          background(AuthColors.AccentContainer, CircleShape)
-              .border(2.dp, AuthColors.Accent, CircleShape)
-      state == CalendarDayState.SELECTED -> background(AuthColors.Accent, CircleShape)
-      state.isMark -> background(state.markColor, CircleShape)
+          background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+              .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+      state == CalendarDayState.SELECTED ->
+          background(MaterialTheme.colorScheme.primary, CircleShape)
+      state.isMark -> background(MaterialTheme.colorScheme.outline, CircleShape)
       else -> this
     }
 
+@Composable
 private fun dayTextColor(state: CalendarDayState, isRangeAnchor: Boolean): Color =
     when {
       state == CalendarDayState.SELECTED -> Color.White
       // The start of a range sits on a light circle, where a selected day's white would not show.
-      isRangeAnchor -> AuthColors.Accent
-      state.isMark -> AuthColors.TextSecondary
-      state == CalendarDayState.DISABLED -> AuthColors.TextSecondary.copy(alpha = 0.45f)
-      state == CalendarDayState.SELECTABLE -> AuthColors.TextPrimary
+      isRangeAnchor -> MaterialTheme.colorScheme.primary
+      state.isMark -> MaterialTheme.colorScheme.onSurfaceVariant
+      state == CalendarDayState.DISABLED ->
+          MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+      state == CalendarDayState.SELECTABLE -> MaterialTheme.colorScheme.onSurface
       else -> Color.White
     }
 
@@ -391,10 +401,6 @@ private val CalendarDayState.legendRes: Int
         CalendarDayState.BOOKED -> R.string.calendar_legend_booked
         else -> R.string.calendar_day_unavailable
       }
-
-/** The circle behind a marked day. */
-private val CalendarDayState.markColor: Color
-  get() = AuthColors.Outline
 
 /**
  * What each of the [marks] shown in the calendar means: a sample day drawn as the calendar draws
@@ -420,14 +426,14 @@ internal fun CalendarLegend(marks: Set<CalendarDayState>, modifier: Modifier = M
               Text(
                   text = "1",
                   color = dayTextColor(mark, isRangeAnchor = false),
-                  fontSize = 11.sp,
+                  style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
                   textDecoration = TextDecoration.LineThrough,
               )
             }
             Text(
                 text = stringResource(mark.legendRes),
-                color = AuthColors.TextSecondary,
-                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
                 lineHeight = 17.sp,
                 modifier = Modifier.padding(start = 8.dp),
             )

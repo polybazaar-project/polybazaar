@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,7 +27,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 
 /**
  * Takes listing photos with the system camera app, asking for the camera permission first.
@@ -113,17 +113,17 @@ internal fun CameraPermissionDialog(onDismiss: () -> Unit) {
   AlertDialog(
       onDismissRequest = onDismiss,
       modifier = Modifier.testTag(CreateListingScreenTags.CAMERA_PERMISSION_DIALOG),
-      containerColor = AuthColors.CardBackground,
+      containerColor = MaterialTheme.colorScheme.surface,
       title = {
         Text(
             text = stringResource(R.string.camera_permission_title),
-            color = AuthColors.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
         )
       },
       text = {
         Text(
             text = stringResource(R.string.camera_permission_message),
-            color = AuthColors.TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       },
       confirmButton = {
@@ -141,7 +141,7 @@ internal fun CameraPermissionDialog(onDismiss: () -> Unit) {
         ) {
           Text(
               text = stringResource(R.string.camera_permission_settings),
-              color = AuthColors.Accent,
+              color = MaterialTheme.colorScheme.primary,
           )
         }
       },
@@ -152,7 +152,7 @@ internal fun CameraPermissionDialog(onDismiss: () -> Unit) {
         ) {
           Text(
               text = stringResource(R.string.common_cancel),
-              color = AuthColors.TextSecondary,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       },
