@@ -80,10 +80,12 @@ import com.android.polybazaar.auth.viewmodel.ForgotPasswordViewModel
 import com.android.polybazaar.auth.viewmodel.VerifyEmailViewModel
 import com.android.polybazaar.booking.model.BookingRepository
 import com.android.polybazaar.booking.ui.BookingRequestScreen
+import com.android.polybazaar.booking.ui.EscrowPayCard
 import com.android.polybazaar.booking.ui.ReceivedRequestsScreen
 import com.android.polybazaar.booking.ui.RenterBookingsScreen
 import com.android.polybazaar.booking.viewmodel.BookingRequestViewModel
 import com.android.polybazaar.booking.viewmodel.BookingViewModel
+import com.android.polybazaar.booking.viewmodel.EscrowPaymentViewModel
 import com.android.polybazaar.booking.viewmodel.ReceivedRequestsViewModel
 import com.android.polybazaar.browse.ui.BrowseScreen
 import com.android.polybazaar.browse.viewmodel.BrowseViewModel
@@ -605,10 +607,40 @@ fun AppNavHost(
                         }
                       },
               )
+          val paymentViewModel: EscrowPaymentViewModel =
+              viewModel(
+                  key = "escrow_payment",
+                  factory =
+                      viewModelFactory {
+                        initializer {
+                          EscrowPaymentViewModel(
+                              wallet.connection,
+                              profileRepository,
+                              wallet.escrowSync,
+                              connectivityRepository,
+                          )
+                        }
+                      },
+              )
+          val payment by paymentViewModel.uiState.collectAsState()
+          val application = LocalContext.current.applicationContext as Application
           RenterBookingsScreen(
               viewModel = bookingViewModel,
               onBack = dropUnlessResumed { navController.popBackStack() },
               onRateLender = { bookingId -> navController.openReview(from = entry, bookingId) },
+              payCard = { booking ->
+                // Started only when a booking waits for USDC, so other renters never reach the
+                // WalletConnect relay. start() does nothing after the first time.
+                LaunchedEffect(Unit) { wallet.start(application) }
+                EscrowPayCard(
+                    booking = booking,
+                    state = payment,
+                    onPay = { paymentViewModel.pay(booking) },
+                    onOpenWallet = {
+                      navController.navigate(Routes.WALLET) { launchSingleTop = true }
+                    },
+                )
+              },
           )
         }
         composable(
