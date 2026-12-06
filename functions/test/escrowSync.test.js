@@ -121,6 +121,7 @@ describe("syncEscrowPayment", () => {
   test("refuses a missing booking, a cash booking and a bad transaction", async () => {
     await assert.rejects(sync(fakeChain(1), { bookingId: "nope" }), { code: "not-found" });
     await assert.rejects(sync(fakeChain(1), { bookingId: "" }), { code: "invalid-argument" });
+    await assert.rejects(sync(fakeChain(1), { bookingId: "b1/x/y" }), { code: "invalid-argument" });
     await assert.rejects(sync(fakeChain(1), { txHash: "0xunknown" }), { code: "invalid-argument" });
     const failed = { "0xdeposit": { ...deposited, status: "reverted" } };
     await assert.rejects(sync(fakeChain(1, failed)), { code: "invalid-argument" });

@@ -20,8 +20,9 @@ import {
 // have succeeded on the escrow contract and be about this booking's escrow, so the stored hash
 // always leads to this booking's payment, never to someone else's.
 export async function syncEscrowPayment(db, chain, { uid, bookingId, txHash, trusted = false }) {
-  if (typeof bookingId !== "string" || bookingId === "") {
-    throw new HttpsError("invalid-argument", "bookingId is required");
+  // A "/" would make db.doc() point at a nested document under bookings, not at a booking.
+  if (typeof bookingId !== "string" || bookingId === "" || bookingId.includes("/")) {
+    throw new HttpsError("invalid-argument", "bookingId must be a booking's id");
   }
   const ref = db.doc(`bookings/${bookingId}`);
   const snapshot = await ref.get();
