@@ -365,19 +365,19 @@ class ConversationViewModel(
    * again until it answers. What is shown is kept meanwhile.
    */
   fun retry() {
-    val listing = listingLoad == LoadState.FAILED
-    val conversation = conversationLoad == LoadState.FAILED
-    val messages = messagesLoad == LoadState.FAILED
-    if (listing) listingLoad = LoadState.LOADING
-    if (conversation) conversationLoad = LoadState.LOADING
-    if (messages) messagesLoad = LoadState.LOADING
+    val listingFailed = listingLoad == LoadState.FAILED
+    val conversationFailed = conversationLoad == LoadState.FAILED
+    val messagesFailed = messagesLoad == LoadState.FAILED
+    if (listingFailed) listingLoad = LoadState.LOADING
+    if (conversationFailed) conversationLoad = LoadState.LOADING
+    if (messagesFailed) messagesLoad = LoadState.LOADING
     // Before the restarts: on the main dispatcher a restart can fail synchronously, and clearing
     // loadError after it would hide that new failure.
     _uiState.update { it.copy(loadError = null) }
     updateLoading()
-    if (listing) observeListing()
-    if (conversation) observeConversation()
-    if (messages) observeMessages()
+    if (listingFailed) observeListing()
+    if (conversationFailed) observeConversation()
+    if (messagesFailed) observeMessages()
   }
 
   /**
