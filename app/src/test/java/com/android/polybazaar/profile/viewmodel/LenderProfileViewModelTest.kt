@@ -10,6 +10,7 @@ import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +65,7 @@ class LenderProfileViewModelTest {
                     ),
                 )
         )
-    viewModel = LenderProfileViewModel(profiles, listings)
+    viewModel = LenderProfileViewModel(profiles, listings, FakeTrustSummaryRepository())
   }
 
   @After

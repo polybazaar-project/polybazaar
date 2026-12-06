@@ -687,7 +687,13 @@ fun AppNavHost(
               viewModel(
                   factory =
                       viewModelFactory {
-                        initializer { LenderProfileViewModel(profileRepository, listingRepository) }
+                        initializer {
+                          LenderProfileViewModel(
+                              profileRepository,
+                              listingRepository,
+                              trustSummaryRepository,
+                          )
+                        }
                       }
               )
           LenderProfileScreen(
