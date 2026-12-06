@@ -1445,6 +1445,26 @@ class AppNavHostTest {
   }
 
   @Test
+  fun lenderProfile_renterRating_tappedTwice_opensOneReviewsScreen() {
+    givenGraceIsReviewed()
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.runOnUiThread { navController.navigate(Routes.lenderProfile("uid-grace")) }
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performScrollTo()
+
+    // Both taps before a frame: with doubleTap's 100 ms gap, the second one never lands here.
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performClick()
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performClick()
+    composeTestRule.mainClock.autoAdvance = true
+
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(
+        1,
+        navController.currentBackStack.value.count { it.destination.route == Routes.REVIEWS },
+    )
+  }
+
+  @Test
   fun reviewsRoute_withAnUnknownRole_opensTheLenderReviews() {
     givenGraceIsReviewed()
     setContent(FakeAuthRepository(currentUser = user))
