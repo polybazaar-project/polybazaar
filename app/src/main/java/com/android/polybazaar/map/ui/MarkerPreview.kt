@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.map.ui
 
@@ -15,6 +16,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,11 +30,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.map.viewmodel.MapMarker
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
 
 /**
  * The previewed listing at the bottom of the map (#342): its marker's pin, whether it's an item or
@@ -45,8 +49,8 @@ internal fun MarkerPreview(marker: MapMarker, onOpen: () -> Unit, onClose: () ->
           Modifier.fillMaxWidth()
               .padding(horizontal = 18.dp)
               .shadow(4.dp, shape)
-              .background(AuthColors.CardBackground, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               // Role and label: TalkBack reads "Open Bosch drill set", then the card's text.
               .clickable(
                   role = Role.Button,
@@ -64,8 +68,8 @@ internal fun MarkerPreview(marker: MapMarker, onOpen: () -> Unit, onClose: () ->
       TypePill(marker.type)
       Text(
           text = marker.title,
-          color = AuthColors.TextPrimary,
-          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           fontWeight = FontWeight.SemiBold,
           // One line, so a long title doesn't push the price off the card.
           maxLines = 1,
@@ -73,14 +77,14 @@ internal fun MarkerPreview(marker: MapMarker, onOpen: () -> Unit, onClose: () ->
       )
       Text(
           text = "${marker.price} ${stringResource(R.string.browse_price_per_day)}",
-          color = AuthColors.TextSecondary,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
       )
       // The marker sits on the snapped point, not the lender's spot (#23).
       Text(
           text = stringResource(R.string.map_preview_approximate),
-          color = AuthColors.TextSecondary,
-          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
           modifier = Modifier.testTag(MapScreenTags.PREVIEW_AREA),
       )
     }
@@ -92,7 +96,7 @@ internal fun MarkerPreview(marker: MapMarker, onOpen: () -> Unit, onClose: () ->
       Icon(
           painter = painterResource(R.drawable.ic_close),
           contentDescription = stringResource(R.string.map_preview_close),
-          tint = AuthColors.TextSecondary,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.size(18.dp),
       )
     }
@@ -110,11 +114,11 @@ private fun TypePill(type: ListingType) {
                 ListingType.SERVICE -> R.string.map_preview_skill
               }
           ),
-      color = AuthColors.Accent,
-      fontSize = 11.sp,
+      color = MaterialTheme.colorScheme.primary,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       fontWeight = FontWeight.SemiBold,
       modifier =
-          Modifier.background(AuthColors.AccentContainer, CircleShape)
+          Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
               .padding(horizontal = 8.dp, vertical = 2.dp),
   )
 }
