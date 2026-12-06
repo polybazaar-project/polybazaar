@@ -218,6 +218,8 @@ dependencies {
   implementation(libs.firebase.storage)
   implementation(libs.firebase.messaging)
   implementation(libs.firebase.installations)
+  // Calls syncEscrow, which mirrors a booking's USDC escrow (#559).
+  implementation(libs.firebase.functions)
 
   // ----------       Coroutines      ------------
   implementation(libs.kotlinx.coroutines.play.services)
