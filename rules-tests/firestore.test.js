@@ -523,6 +523,8 @@ describe("listings", () => {
         await seed("bookings/unpaid", usdc({ status: "CONFIRMED" }));
         await seed("bookings/released", usdc({ status: "CONFIRMED", payment: payment("RELEASED"),
           lenderReturnConfirmed: true }));
+        // syncEscrow never mirrors a request as funded, but the rules don't rely on it.
+        await seed("bookings/request", funded({ status: "REQUESTED" }));
         const as = (uid, id) => doc(verified(uid), `bookings/${id}`);
 
         // Before anyone answers: repeating an answer already given changes nothing and is allowed,
@@ -541,6 +543,7 @@ describe("listings", () => {
           updateDoc(as(BOB, "returned"), { renterRefundRequested: true, payment: payment("REFUNDED") }),
         );
         await refusedBooking("an outsider", updateDoc(as(EVE, "funded"), { renterRefundRequested: true }));
+        await refusedBooking("a refund on a request", updateDoc(as(BOB, "request"), { renterRefundRequested: true }));
       });
 
       test("a booking with money in the escrow can't be cancelled until it is refunded", async () => {

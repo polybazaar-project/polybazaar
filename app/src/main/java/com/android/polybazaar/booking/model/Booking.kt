@@ -141,13 +141,17 @@ val Booking.isDisputed: Boolean
 val Booking.settleDeadline: LocalDate
   get() = days.max().plusDays(SETTLE_DAYS_AFTER_RENTAL)
 
-/** Whether the renter can still ask for a refund: the escrow holds the money, at any step. */
+/**
+ * Whether the renter can still ask for a refund: a confirmed booking whose escrow holds the money,
+ * at any step. The status check matches `isEscrowAnswer` in the rules. A request is never mirrored
+ * as funded (syncEscrow waits for the accept), and a cancelled or declined booking takes no answer.
+ */
 val Booking.canRequestRefund: Boolean
-  get() = isFunded && !renterRefundRequested
+  get() = status == BookingStatus.CONFIRMED && isFunded && !renterRefundRequested
 
 /** Whether the lender can say they are satisfied: the item is back and the money still held. */
 val Booking.canConfirmSatisfied: Boolean
-  get() = isFunded && lenderReturnConfirmed && !lenderSatisfied
+  get() = status == BookingStatus.CONFIRMED && isFunded && lenderReturnConfirmed && !lenderSatisfied
 
 /**
  * What the renter pays into the escrow: the agreed price for each booked day, like the total the

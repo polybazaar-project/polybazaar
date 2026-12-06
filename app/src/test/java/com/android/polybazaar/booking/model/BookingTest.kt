@@ -197,4 +197,13 @@ class BookingTest {
     assertTrue(returned.canConfirmSatisfied)
     assertFalse(returned.copy(lenderSatisfied = true).canConfirmSatisfied)
   }
+
+  @Test
+  fun theEscrowAnswers_needAConfirmedBooking_likeTheRules() {
+    val returned = funded.copy(lenderReturnConfirmed = true)
+    for (status in listOf(BookingStatus.REQUESTED, BookingStatus.CANCELLED)) {
+      assertFalse(funded.copy(status = status).canRequestRefund)
+      assertFalse(returned.copy(status = status).canConfirmSatisfied)
+    }
+  }
 }
