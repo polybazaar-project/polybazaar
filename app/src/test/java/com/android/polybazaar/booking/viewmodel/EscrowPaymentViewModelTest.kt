@@ -1,0 +1,302 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
+package com.android.polybazaar.booking.viewmodel
+
+import com.android.polybazaar.auth.model.User
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.EscrowConfig
+import com.android.polybazaar.booking.model.EscrowPayment
+import com.android.polybazaar.booking.model.EscrowState
+import com.android.polybazaar.booking.model.EscrowSyncRepository
+import com.android.polybazaar.booking.model.PaymentMethod
+import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
+import com.android.polybazaar.profile.model.FakeProfileRepository
+import com.android.polybazaar.wallet.model.EscrowCalls
+import com.android.polybazaar.wallet.model.FakeWalletConnection
+import com.android.polybazaar.wallet.model.NoWalletException
+import com.android.polybazaar.wallet.model.WalletRequestException
+import java.net.UnknownHostException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class EscrowPaymentViewModelTest {
+
+  private val dispatcher = StandardTestDispatcher()
+  private val wallet = FakeWalletConnection().apply { address.value = RENTER_WALLET }
+  private val profiles =
+      FakeProfileRepository(
+          mapOf(
+              RENTER to User(RENTER, "", "grace", walletAddress = RENTER_WALLET),
+              LENDER to User(LENDER, "", "ada", walletAddress = LENDER_WALLET),
+          )
+      )
+  private val connectivity = FakeConnectivityRepository()
+
+  /** What syncEscrow answers, in order; nothing deposited once they run out. */
+  private val escrowAnswers = ArrayDeque<Result<EscrowPayment?>>()
+  private val syncCalls = mutableListOf<Pair<String, String?>>()
+  private val escrowSync = EscrowSyncRepository { id, hash ->
+    syncCalls += id to hash
+    escrowAnswers.removeFirstOrNull() ?: Result.success(null)
+  }
+
+  private lateinit var viewModel: EscrowPaymentViewModel
+
+  @Before
+  fun setUp() {
+    Dispatchers.setMain(dispatcher)
+    viewModel = EscrowPaymentViewModel(wallet, profiles, escrowSync, connectivity)
+  }
+
+  @After
+  fun tearDown() {
+    Dispatchers.resetMain()
+  }
+
+  private fun funded(hash: String) = Result.success(EscrowPayment(EscrowState.FUNDED, 25.5, hash))
+
+  @Test
+  fun pay_approvesThenDeposits_thenTheEscrowConfirmsIt() = runTest {
+    // Nothing yet before paying, then the deposit, read onchain.
+    escrowAnswers += Result.success(null)
+    escrowAnswers += funded("0xhash2")
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    val amount = EscrowCalls.usdcUnits(25.5, 1)
+    assertEquals(
+        listOf(
+            EscrowCalls.approve(EscrowConfig.USDC_ADDRESS, EscrowConfig.ESCROW_ADDRESS, amount),
+            EscrowCalls.deposit(EscrowConfig.ESCROW_ADDRESS, BOOKING.id, LENDER_WALLET, amount),
+        ),
+        wallet.sent,
+    )
+    assertEquals(listOf(BOOKING.id to null, BOOKING.id to "0xhash2"), syncCalls)
+    assertEquals(PayStep.PAID, viewModel.uiState.value.step)
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun whileTheWalletWaits_theStepSaysSo_andASecondTapIsIgnored() = runTest {
+    wallet.answerGate = CompletableDeferred()
+
+    // runCurrent, not advanceUntilIdle: skipping ahead would reach the wallet timeout.
+    viewModel.pay(BOOKING)
+    runCurrent()
+    assertEquals(PayStep.APPROVING, viewModel.uiState.value.step)
+    assertTrue(viewModel.uiState.value.isBusy)
+    viewModel.pay(BOOKING)
+    runCurrent()
+
+    assertEquals(1, wallet.sent.size)
+  }
+
+  @Test
+  fun anEscrowAlreadyFunded_isPaid_withoutAskingTheWallet() = runTest {
+    // Paid before the app was closed: the escrow says so, and paying again would fail onchain.
+    escrowAnswers += funded("0xold")
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayStep.PAID, viewModel.uiState.value.step)
+    assertTrue(wallet.sent.isEmpty())
+  }
+
+  @Test
+  fun refusedInTheWallet_stopsWithRefused_andRetryAsksAgain() = runTest {
+    wallet.answers += Result.failure(WalletRequestException(4001, "User rejected"))
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+    assertEquals(PayError.REFUSED, viewModel.uiState.value.error)
+    assertEquals(PayStep.IDLE, viewModel.uiState.value.step)
+    assertEquals(1, wallet.sent.size)
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+    assertEquals(3, wallet.sent.size)
+  }
+
+  @Test
+  fun aWalletError_stopsWithWalletFailed() = runTest {
+    wallet.answers += Result.success("0xapprove")
+    wallet.answers += Result.failure(WalletRequestException(-32000, "insufficient funds"))
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.WALLET_FAILED, viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.depositHash)
+  }
+
+  @Test
+  fun aWalletThatNeverAnswers_timesOut() = runTest {
+    wallet.answerGate = CompletableDeferred()
+
+    viewModel.pay(BOOKING)
+    advanceTimeBy(viewModel.walletTimeout.inWholeMilliseconds + 1)
+
+    assertEquals(PayError.TIMED_OUT, viewModel.uiState.value.error)
+    assertEquals(PayStep.IDLE, viewModel.uiState.value.step)
+  }
+
+  @Test
+  fun aDepositNotSeenYet_staysNotConfirmed_andRetryOnlyChecksAgain() = runTest {
+    // syncEscrow sees no deposit before paying, and three more times after.
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+    assertEquals(PayError.NOT_CONFIRMED, viewModel.uiState.value.error)
+    assertEquals("0xhash2", viewModel.uiState.value.depositHash)
+    assertEquals(1 + EscrowPaymentViewModel.CONFIRM_ATTEMPTS, syncCalls.size)
+
+    escrowAnswers += funded("0xhash2")
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    // No second approve or deposit: the retry only read the escrow again.
+    assertEquals(2, wallet.sent.size)
+    assertEquals(BOOKING.id to "0xhash2", syncCalls.last())
+    assertEquals(PayStep.PAID, viewModel.uiState.value.step)
+  }
+
+  @Test
+  fun offline_sendsNothing() = runTest {
+    connectivity.isOnline.value = false
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.OFFLINE, viewModel.uiState.value.error)
+    assertTrue(wallet.sent.isEmpty())
+    assertTrue(syncCalls.isEmpty())
+  }
+
+  @Test
+  fun syncEscrowOffline_isOffline_andAnyOtherRefusalFailed() = runTest {
+    escrowAnswers += Result.failure(UnknownHostException("offline"))
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+    assertEquals(PayError.OFFLINE, viewModel.uiState.value.error)
+
+    escrowAnswers += Result.failure(IllegalStateException("not this booking"))
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+    assertEquals(PayError.FAILED, viewModel.uiState.value.error)
+    assertTrue(wallet.sent.isEmpty())
+  }
+
+  @Test
+  fun withoutAConnectedWallet_asksToConnectOne() = runTest {
+    wallet.address.value = null
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.NO_WALLET, viewModel.uiState.value.error)
+    assertTrue(wallet.sent.isEmpty())
+  }
+
+  @Test
+  fun aConnectedWalletThatIsntTheSavedOne_isRefused() = runTest {
+    wallet.address.value = "0x2222222222222222222222222222222222222222"
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.WALLET_NOT_SAVED, viewModel.uiState.value.error)
+    assertTrue(wallet.sent.isEmpty())
+  }
+
+  @Test
+  fun theSavedWallet_matchesWithoutCase() = runTest {
+    // Wallets hand out checksummed or lowercase addresses.
+    wallet.address.value = RENTER_WALLET.lowercase()
+    escrowAnswers += Result.success(null)
+    escrowAnswers += funded("0xhash2")
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayStep.PAID, viewModel.uiState.value.step)
+  }
+
+  @Test
+  fun aLenderWithoutAWallet_cantBePaid() = runTest {
+    profiles.users = profiles.users + (LENDER to User(LENDER, "", "ada"))
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.LENDER_NO_WALLET, viewModel.uiState.value.error)
+    assertTrue(wallet.sent.isEmpty())
+  }
+
+  @Test
+  fun profilesUnreadableOffline_isOffline() = runTest {
+    profiles.failingUids += LENDER
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.OFFLINE, viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun dismissError_clearsIt() = runTest {
+    connectivity.isOnline.value = false
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    viewModel.dismissError()
+
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun walletErrors_mapToTheirReason() {
+    assertEquals(PayError.NO_WALLET, EscrowPaymentViewModel.walletErrorOf(NoWalletException()))
+    assertEquals(
+        PayError.REFUSED,
+        EscrowPaymentViewModel.walletErrorOf(WalletRequestException(5000, "rejected")),
+    )
+    assertEquals(
+        PayError.WALLET_FAILED,
+        EscrowPaymentViewModel.walletErrorOf(IllegalStateException("anything")),
+    )
+  }
+
+  private companion object {
+    const val RENTER = "grace"
+    const val LENDER = "ada"
+    const val RENTER_WALLET = "0x1111111111111111111111111111111111111111"
+    const val LENDER_WALLET = "0x3333333333333333333333333333333333333333"
+    val BOOKING =
+        Booking(
+            listingId = "drill",
+            renterUid = RENTER,
+            lenderUid = LENDER,
+            days = setOf(java.time.LocalDate.of(2026, 12, 10)),
+            status = BookingStatus.CONFIRMED,
+            id = "booking-1",
+            paymentMethod = PaymentMethod.USDC,
+            agreedPrice = 25.5,
+        )
+  }
+}
