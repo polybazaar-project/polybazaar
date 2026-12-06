@@ -461,6 +461,75 @@ describe("listings", () => {
       await assertSucceeds(updateDoc(renter, { status: "CANCELLED" }));
     });
 
+    describe("payment (#557)", () => {
+      // USDC through the RentalEscrow contract, at itemListing's price of 12.5 per day.
+      const usdc = (overrides = {}) => booking({ paymentMethod: "USDC", agreedPrice: 12.5, ...overrides });
+      // The escrow's mirror as the Cloud Functions of #559 write it (RentalEscrow.State).
+      const payment = (state) => ({ state, amount: 37.5, txHash: "0xabc" });
+
+      test("a booking is paid in cash by default, or in USDC at the listing's price", async () => {
+        await seed("listings/l1", offering(days(day0, day0 + 2)));
+        const db = verified(BOB);
+        const { paymentMethod, ...legacy } = booking({ paymentMethod: "CASH" });
+        await assertSucceeds(setDoc(doc(db, "bookings/legacy"), legacy));
+        await assertSucceeds(setDoc(doc(db, "bookings/cash"), booking({ paymentMethod: "CASH" })));
+        await assertSucceeds(setDoc(doc(db, "bookings/usdc"), usdc()));
+        await refusedBooking("a price on cash", setDoc(doc(db, "bookings/b1"), booking({ agreedPrice: 12.5 })));
+        const { agreedPrice, ...withoutPrice } = usdc();
+        await refusedBooking("USDC without a price", setDoc(doc(db, "bookings/b2"), withoutPrice));
+        await refusedBooking("USDC below the price", setDoc(doc(db, "bookings/b3"), usdc({ agreedPrice: 1 })));
+        await refusedBooking("another method", setDoc(doc(db, "bookings/b4"), booking({ paymentMethod: "CARD" })));
+      });
+
+      test("nobody in the app writes the escrow's mirror, or changes the method or price", async () => {
+        await seed("listings/l1", offering(days(day0, day0 + 2)));
+        await refusedBooking(
+          "paid on creation",
+          setDoc(doc(verified(BOB), "bookings/new"), usdc({ payment: payment("FUNDED") })),
+        );
+        await seed("bookings/b1", usdc({ status: "CONFIRMED" }));
+        for (const uid of [ALICE, BOB]) {
+          const ref = doc(verified(uid), "bookings/b1");
+          await refusedBooking(`${uid} marking it paid`, updateDoc(ref, { payment: payment("FUNDED") }));
+          await refusedBooking(`${uid} switching to cash`, updateDoc(ref, { paymentMethod: "CASH" }));
+          await refusedBooking(`${uid} changing the price`, updateDoc(ref, { agreedPrice: 1 }));
+        }
+      });
+
+      test("a USDC booking is handed over only once paid into the escrow", async () => {
+        await seed("bookings/unpaid", usdc({ status: "CONFIRMED" }));
+        await seed("bookings/paid", usdc({ status: "CONFIRMED", payment: payment("FUNDED") }));
+        await seed("bookings/released", usdc({ status: "CONFIRMED", payment: payment("RELEASED") }));
+        await seed("bookings/refunded", usdc({ status: "CONFIRMED", payment: payment("REFUNDED") }));
+        await refusedBooking(
+          "handover before payment",
+          updateDoc(doc(verified(ALICE), "bookings/unpaid"), { lenderHandoverConfirmed: true }),
+        );
+        // The money went back to the renter: nothing paid any more.
+        await refusedBooking(
+          "handover after a refund",
+          updateDoc(doc(verified(ALICE), "bookings/refunded"), { lenderHandoverConfirmed: true }),
+        );
+        await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/paid"), { lenderHandoverConfirmed: true }));
+        // Released early, the lender already has the money.
+        await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/released"), { lenderHandoverConfirmed: true }));
+      });
+
+      test("a booking with money in the escrow can't be cancelled until it is refunded", async () => {
+        await seed("bookings/funded", usdc({ status: "CONFIRMED", payment: payment("FUNDED") }));
+        await seed("bookings/refunded", usdc({ status: "CONFIRMED", payment: payment("REFUNDED") }));
+        await seed("bookings/unpaid", usdc({ status: "CONFIRMED" }));
+        for (const uid of [ALICE, BOB]) {
+          await refusedBooking(
+            `${uid} cancelling a funded booking`,
+            updateDoc(doc(verified(uid), "bookings/funded"), { status: "CANCELLED" }),
+          );
+        }
+        await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/refunded"), { status: "CANCELLED" }));
+        await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/unpaid"), { status: "CANCELLED" }));
+      });
+    });
+
     test("the renter and lender must match the authenticated user and listing owner", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 2)));
       const db = verified(BOB);
@@ -1995,6 +2064,44 @@ describe("reviews", () => {
         assert.deepEqual(ids(snapshot), [`b1_${ALICE}`]);
       });
     });
+  });
+});
+
+describe("trustSummaries", () => {
+  const SUMMARY = `trustSummaries/${ALICE}`;
+  const summary = (count = 1) => ({
+    asLender: { count, average: 4.5 },
+    asRenter: { count: 0, average: null },
+  });
+
+  beforeEach(() => seed(SUMMARY, summary()));
+
+  test("a verified user can read anyone's summary", async () => {
+    await assertSucceeds(getDoc(doc(verified(BOB), SUMMARY)));
+  });
+
+  test("a verified user can read their own summary", async () => {
+    await assertSucceeds(getDoc(doc(verified(ALICE), SUMMARY)));
+  });
+
+  test("an unverified, non-EPFL or signed-out user cannot read a summary", async () => {
+    await assertFails(getDoc(doc(unverified(BOB), SUMMARY)));
+    await assertFails(getDoc(doc(outsider(BOB), SUMMARY)));
+    await assertFails(getDoc(doc(signedOut(), SUMMARY)));
+  });
+
+  test("a user cannot create a summary, not even their own", async () => {
+    await assertFails(setDoc(doc(verified(BOB), `trustSummaries/${BOB}`), summary()));
+  });
+
+  test("a user cannot update a summary, not even their own", async () => {
+    await assertFails(updateDoc(doc(verified(ALICE), SUMMARY), summary(9)));
+    await assertFails(updateDoc(doc(verified(BOB), SUMMARY), summary(9)));
+  });
+
+  test("a user cannot delete a summary, not even their own", async () => {
+    await assertFails(deleteDoc(doc(verified(ALICE), SUMMARY)));
+    await assertFails(deleteDoc(doc(verified(BOB), SUMMARY)));
   });
 });
 

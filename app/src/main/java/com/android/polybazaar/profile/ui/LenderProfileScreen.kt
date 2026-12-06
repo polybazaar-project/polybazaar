@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.profile.ui
 
@@ -16,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,12 +34,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthCard
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthTitleGroup
 import com.android.polybazaar.browse.ui.ListingCard
 import com.android.polybazaar.browse.viewmodel.BrowseListing
@@ -44,6 +45,10 @@ import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.profile.viewmodel.LenderProfileUiState
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appProfileName
 
 object LenderProfileScreenTags {
   const val SCREEN = "lender_profile_screen"
@@ -89,7 +94,7 @@ private val ListingSpacing = 14.dp
 private val PageMargin = 18.dp
 
 /**
- * Lender profile screen: loads the lender with [lenderUid] into [viewModel] and shows it.
+ * Another user's profile screen: loads the user with [lenderUid] into [viewModel] and shows it.
  *
  * @param onBack called when the user taps the back button.
  * @param onOpenListing called with a listing's id when the user taps its card.
@@ -101,14 +106,14 @@ fun LenderProfileScreen(
     onBack: () -> Unit,
     onOpenListing: (String) -> Unit,
 ) {
-  // Keyed on the uid, so the screen loads again only when it is given another lender.
+  // Keyed on the uid, so the screen loads again only when it is given another user.
   LaunchedEffect(lenderUid) { viewModel.loadLender(lenderUid) }
   val uiState by viewModel.uiState.collectAsState()
   LenderProfileContent(uiState = uiState, onBack = onBack, onOpenListing = onOpenListing)
 }
 
 /**
- * Profile of a lender as another user sees it: their photo, name, bio and listings.
+ * Another user's profile, a lender's or a renter's: their photo, name, bio and listings.
  *
  * The email is deliberately not shown (open question in #231).
  *
@@ -126,7 +131,7 @@ fun LenderProfileContent(
   LazyColumn(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(LenderProfileScreenTags.SCREEN),
       contentPadding = PaddingValues(bottom = 16.dp),
@@ -138,7 +143,7 @@ fun LenderProfileContent(
           item {
             StatusText(
                 text = uiState.error?.message().orEmpty(),
-                color = AuthColors.Danger,
+                color = MaterialTheme.colorScheme.error,
                 tag = LenderProfileScreenTags.ERROR_MESSAGE,
             )
           }
@@ -146,7 +151,7 @@ fun LenderProfileContent(
           item {
             StatusText(
                 text = stringResource(R.string.lender_profile_not_found),
-                color = AuthColors.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 tag = LenderProfileScreenTags.NOT_FOUND,
             )
           }
@@ -155,7 +160,7 @@ fun LenderProfileContent(
   }
 }
 
-/** The identity card, then the lender's listings, or why there are none to show. */
+/** The identity card, then the user's listings, or why there are none to show. */
 private fun LazyListScope.profileItems(
     uiState: LenderProfileUiState,
     onOpenListing: (String) -> Unit,
@@ -166,12 +171,12 @@ private fun LazyListScope.profileItems(
   item { ListingsTitle() }
   val error = uiState.error
   when {
-    // A failed load must not read as "no listings": offline, the lender may well have some.
+    // A failed load must not read as "no listings": offline, the user may well have some.
     error != null ->
         item {
           StatusText(
               text = error.message(),
-              color = AuthColors.Danger,
+              color = MaterialTheme.colorScheme.error,
               tag = LenderProfileScreenTags.ERROR_MESSAGE,
           )
         }
@@ -179,7 +184,7 @@ private fun LazyListScope.profileItems(
         item {
           StatusText(
               text = stringResource(R.string.lender_profile_no_listings),
-              color = AuthColors.TextSecondary,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
               tag = LenderProfileScreenTags.NO_LISTINGS,
           )
         }
@@ -221,20 +226,20 @@ private fun IdentityCard(profile: User) {
       ProfileAvatar()
       Text(
           text = profile.username,
-          color = AuthColors.TextPrimary,
-          fontSize = 26.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appProfileName),
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           // Takes what is left of the row, so a long name ends in "…" before the mark.
           modifier = Modifier.weight(1f, fill = false).testTag(LenderProfileScreenTags.NAME),
       )
-      // Every listing owner had a verified EPFL email (see Listing.ownerUid), and this page is
-      // opened from one of their listings.
+      // The person shown owns a listing or started a conversation, and the security rules let
+      // only users with a verified EPFL email create either.
       Text(
           text = stringResource(R.string.lender_profile_verified),
-          color = AuthColors.Accent,
-          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.primary,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           fontWeight = FontWeight.SemiBold,
           modifier = Modifier.testTag(LenderProfileScreenTags.VERIFIED),
       )
@@ -242,11 +247,11 @@ private fun IdentityCard(profile: User) {
     profile.bio
         .takeIf { it.isNotBlank() }
         ?.let { bio ->
-          // Not cut to two lines as on "My profile": the bio is what a renter reads to judge them.
+          // Not cut to two lines as on "My profile": the bio is what others read to judge them.
           Text(
               text = bio,
-              color = AuthColors.TextSecondary,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               lineHeight = 1.35.em,
               modifier = Modifier.testTag(LenderProfileScreenTags.BIO),
           )
@@ -259,8 +264,8 @@ private fun ListingsTitle() {
   // 2dp on top: the Figma gap of 12dp between cards, minus the 10dp AuthCard keeps below itself.
   Text(
       text = stringResource(R.string.lender_profile_listings_title),
-      color = AuthColors.TextPrimary,
-      fontSize = 15.sp,
+      color = MaterialTheme.colorScheme.onSurface,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
       fontWeight = FontWeight.SemiBold,
       modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = 2.dp, bottom = 12.dp),
   )
@@ -285,7 +290,7 @@ private fun LoadingIndicator() {
       contentAlignment = Alignment.Center,
   ) {
     CircularProgressIndicator(
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(32.dp).testTag(LenderProfileScreenTags.LOADING_INDICATOR),
     )
   }
@@ -297,13 +302,13 @@ private fun StatusText(text: String, color: Color, tag: String) {
   Text(
       text = text,
       color = color,
-      fontSize = 14.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
       modifier =
           Modifier.fillMaxWidth().padding(horizontal = PageMargin, vertical = 8.dp).testTag(tag),
   )
 }
 
-/** A lender with one listing, for the IDE preview. Internal so a test can render it too. */
+/** A user with one listing, for the IDE preview. Internal so a test can render it too. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 844)
 @Composable
 internal fun LenderProfileContentPreview() {

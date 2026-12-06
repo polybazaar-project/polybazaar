@@ -677,7 +677,7 @@ private fun FilterPill(text: String, onRemove: () -> Unit, modifier: Modifier = 
     Text(
         text = text,
         color = MaterialTheme.colorScheme.primary,
-        style = LocalTextStyle.current.merge(appIntro),
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
         fontWeight = FontWeight.SemiBold,
     )
     Spacer(modifier = Modifier.width(6.dp))
@@ -1049,7 +1049,7 @@ internal fun ListingCard(
       Text(
           text = listing.title,
           color = MaterialTheme.colorScheme.onSurface,
-          style = LocalTextStyle.current.merge(appCardTitle),
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -1062,21 +1062,21 @@ internal fun ListingCard(
                   )
                   .joinToString(" · "),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          style = LocalTextStyle.current.merge(appIntro),
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
           maxLines = 1,
       )
       Row {
         Text(
             text = formatChf(listing.price),
             color = MaterialTheme.colorScheme.primary,
-            style = LocalTextStyle.current.merge(appPrice),
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appPrice),
             fontWeight = FontWeight.Bold,
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = priceUnit(listing.category.type),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = LocalTextStyle.current.merge(appPrice),
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appPrice),
         )
       }
     }
