@@ -9,6 +9,8 @@ data class User(
     /** Storage path of the profile photo, read with ProfileRepository.loadProfilePhoto. */
     val photoPath: String? = null,
     val bio: String = "",
+    /** The wallet the user pays and is paid with in USDC (#558), or null if they have none. */
+    val walletAddress: String? = null,
     /** Only set by [AuthRepository], for the signed-in user. Other sources leave it false. */
     val isEmailVerified: Boolean = false,
 )
