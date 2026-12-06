@@ -174,8 +174,8 @@ fun WriteReviewContent(
       Snackbar(
           snackbarData = it,
           shape = RoundedCornerShape(14.dp),
-          containerColor = MaterialTheme.colorScheme.onSurface,
-          contentColor = MaterialTheme.colorScheme.surface,
+          containerColor = MaterialTheme.colorScheme.inverseSurface,
+          contentColor = MaterialTheme.colorScheme.inverseOnSurface,
           modifier = Modifier.testTag(WriteReviewScreenTags.SENT_SNACKBAR),
       )
     }
