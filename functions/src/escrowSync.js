@@ -38,6 +38,12 @@ export async function syncEscrowPayment(db, chain, { uid, bookingId, txHash, tru
   // early also keeps a lender who switched wallet after the release (#558 only locks it while
   // funded) from failing every later refresh on the wallet check.
   if (isSettled(booking.payment)) return booking.payment;
+  // The renter pays once the lender accepted (#559). A request mirrored as FUNDED could still be
+  // withdrawn (deleted) or declined, leaving the money with no booking to settle it from, so a
+  // first deposit is only mirrored on a confirmed booking; an early one is mirrored after the accept.
+  if (booking.payment == null && booking.status !== "CONFIRMED") {
+    throw new HttpsError("failed-precondition", "The lender hasn't accepted this booking");
+  }
   const [renterWallet, lenderWallet] = await Promise.all([
     walletOf(db, booking.renterUid),
     walletOf(db, booking.lenderUid),

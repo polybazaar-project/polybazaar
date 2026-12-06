@@ -139,6 +139,18 @@ describe("syncEscrowPayment", () => {
     assert.equal(await stored(), undefined);
   });
 
+  test("a deposit is mirrored only once the lender accepted", async () => {
+    await db.doc("bookings/b1").update({ status: "REQUESTED" });
+    const chain = fakeChain(1);
+
+    await assert.rejects(sync(chain), { code: "failed-precondition" });
+    assert.deepEqual(chain.reads, []);
+    assert.equal(await stored(), undefined);
+
+    await db.doc("bookings/b1").update({ status: "CONFIRMED" });
+    assert.equal((await sync(chain)).state, "FUNDED");
+  });
+
   test("a renter without a wallet has no escrow to read", async () => {
     await db.doc(`users/${RENTER}`).update({ walletAddress: null });
     const chain = fakeChain(1);
