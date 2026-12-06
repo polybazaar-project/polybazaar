@@ -103,7 +103,8 @@ Other places:
 - **`firestore.rules`, `storage.rules`, `firestore.indexes.json`**: the security rules and indexes, deployed with `firebase.json`.
 - **`rules-tests/`**: tests of both rule files on the emulator (Node).
 - **`functions/`**: Cloud Functions (Node 22) that send push notifications for new messages and photos, and for booking requests, accepts, declines and cancellations. Setup and deploy are in the README.
-- **`.github/`**: CI workflows (`ci.yml` for the app, `rules.yml`, `functions.yml`), the PR template and the team skills.
+- **`contracts/`**: `RentalEscrow`, the Solidity escrow for bookings paid in USDC (#554), with its Foundry tests and deploy script. Build, test, deploy and the map to the app's code are in `contracts/README.md`.
+- **`.github/`**: CI workflows (`ci.yml` for the app, `rules.yml`, `functions.yml`, `contracts.yml`), the PR template and the team skills.
 - **`.githooks/`**: a pre-commit hook that runs `ktfmtCheck`.
 
 ## Layers and rules
