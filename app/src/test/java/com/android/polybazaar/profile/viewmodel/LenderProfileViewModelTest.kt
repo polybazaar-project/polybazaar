@@ -134,7 +134,7 @@ class LenderProfileViewModelTest {
     viewModel.loadLender(lender.uid)
     testDispatcher.scheduler.advanceUntilIdle()
 
-    // Listings are in, but the profile has not arrived: this must not look like a missing lender.
+    // Listings are in, but the profile has not arrived: this must not look like a missing user.
     val waiting = viewModel.uiState.value
     assertTrue(waiting.isLoading)
     assertNull(waiting.profile)
