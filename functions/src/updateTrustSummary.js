@@ -7,7 +7,8 @@ import { mergeSummary, ROLES, roleRating } from "./trustSummary.js";
 // run) it writes nothing and returns whether it would have. Two reviews about the same user can be
 // shown at once, so two runs may overlap: the summary is read in the same transaction as the
 // counts, which retries if the other run wrote it in between, and mergeSummary never lowers a
-// count. Equalities only, so Firestore serves the queries from its single-field indexes.
+// count. The average needs the composite index on subjectRole, subjectUid, visible and rating in
+// firestore.indexes.json; the emulator doesn't check indexes, so the tests can't catch it missing.
 export async function updateTrustSummary(db, { uid, force = false, write = true }) {
   const ref = db.doc(`trustSummaries/${uid}`);
   return db.runTransaction(async (tx) => {
