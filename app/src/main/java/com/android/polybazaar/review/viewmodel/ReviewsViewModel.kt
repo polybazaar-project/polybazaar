@@ -43,8 +43,8 @@ import kotlinx.coroutines.launch
  */
 data class ReviewRow(
     val review: Review,
-    val authorName: String? = null,
-    val authorPhotoPath: String? = null,
+    val authorName: String?,
+    val authorPhotoPath: String?,
 )
 
 /** Where the list of reviews about the user in one role stands. */
@@ -284,6 +284,7 @@ class ReviewsViewModel(
       }
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
+      // Not shown to the user, but an unexpected failure is logged, to explain a missing average.
       exception.toAppError()
       summaryFailed = true
       _uiState.update { it.copy(summary = null) }
