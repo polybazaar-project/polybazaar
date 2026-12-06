@@ -137,7 +137,7 @@
     <string name="nav_conversations">Conversations</string>
     <string name="nav_profile">Profile</string>
 
-    <!-- Listing cards, in Browse, the Toolbox and the lender profile -->
+    <!-- Listing cards, in Browse, the Toolbox and another user's profile -->
     <string name="open_listing">Open listing</string>
 
     <!-- Browse screen -->
@@ -176,12 +176,12 @@
     <string name="browse_filters_button_count">Filters, %1$d on</string>
     <string name="session_retry">Retry</string>
 
-    <!-- Lender profile screen -->
-    <string name="lender_profile_eyebrow">LENDER</string>
-    <string name="lender_profile_title">Lender profile</string>
+    <!-- Another user's profile screen, a lender's or a renter's -->
+    <string name="lender_profile_eyebrow">STUDENT</string>
+    <string name="lender_profile_title">Profile</string>
     <string name="lender_profile_verified">Verified</string>
     <string name="lender_profile_listings_title">Their listings</string>
-    <string name="lender_profile_no_listings">This lender has no listings yet.</string>
+    <string name="lender_profile_no_listings">No listings yet.</string>
     <string name="lender_profile_not_found">This profile no longer exists.</string>
 
     <!-- Create listing screen -->
