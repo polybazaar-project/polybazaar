@@ -8,10 +8,11 @@
   },
   "scripts": {
     "test": "npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-polybazaar \"node --test --test-concurrency=1\"",
-    "test:unit": "node --test test/payload.test.js test/booking.test.js test/review.test.js test/reviewAge.test.js test/trustSummary.test.js"
+    "test:unit": "node --test test/payload.test.js test/booking.test.js test/escrow.test.js test/review.test.js test/reviewAge.test.js test/trustSummary.test.js"
   },
   "dependencies": {
     "firebase-admin": "14.5.1",
-    "firebase-functions": "7.4.0"
+    "firebase-functions": "7.4.0",
+    "viem": "2.58.8"
   }
 }
