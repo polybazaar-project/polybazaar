@@ -106,6 +106,9 @@
     <string name="listing_refund_placeholder">Same as the price if left empty</string>
     <string name="listing_price_range_error">Enter a price between CHF 0 and CHF %1$s</string>
     <string name="listing_refund_range_error">Enter a refund value between CHF 0 and CHF %1$s</string>
+    <string name="listing_max_rental_days_label">Max rental days</string>
+    <string name="listing_max_rental_days_placeholder">No limit if left empty</string>
+    <string name="listing_max_rental_days_error">Enter a number of days between 1 and %1$d</string>
     <string name="listing_photos_label">Photos</string>
     <string name="listing_photos_empty_help">A clear photo works best</string>
     <string name="listing_photo_take">Take photo</string>
