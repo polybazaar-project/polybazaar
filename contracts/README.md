@@ -47,16 +47,18 @@ forge test
 
 ## Deployed on Arc testnet
 
-The address below runs the version from before `keyOf` (one escrow per booking id). It is redeployed with the renter in the key before the app uses it; until then the app hides USDC (`EscrowConfig.IS_USDC_OFFERED = false`).
+The current version, with the renter in the key (`keyOf`), deployed on 2026-12-06:
 
 | | |
 |---|---|
-| `RentalEscrow` | `0xE0F6baF5C0Bf2C561C3fab5566f1E7169FdaE38F` |
-| Deployment transaction | `0x37b8e2eadb8d03d8110fa817f8725777172f6f908e509839a894aeb3f75ea7cc` |
+| `RentalEscrow` | `0xc33e832ed8e1afdf157672e84736a58868d8371b` |
+| Deployment transaction | `0x1f1885b2891c2f337dc207bd898846638ae250f74994bb93738ae707395afa89` |
 | Token | USDC, `0x3600000000000000000000000000000000000000` |
 | Admin | `0xB4Fa236625AbF3b98DFe087963593827D16Ec7E7` (a testnet-only wallet) |
 
-Checked live after deploying: a 0.01 USDC `deposit` (`0x7f8c5638…88b43bf`) and the admin's `resolve` refunding it (`0xdb27c392…0e662e9b`), with the escrow's balance back to 0.
+It was deployed through Arc Studio's testnet deployer, so the transaction's sender is not one of our wallets. That changes nothing: the contract has no owner, and `token` and `admin` are fixed by the constructor. Checked after deploying: `token()` and `admin()` return the values above, and the code at the address is the same as `src/RentalEscrow.sol` built here (solc 0.8.30, Cancun, no optimizer), apart from the metadata hash at the end, which depends on the file's path. A live deposit on this version is still to be done.
+
+The first version, from before `keyOf` (one escrow per booking id), is at `0xE0F6baF5C0Bf2C561C3fab5566f1E7169FdaE38F` (transaction `0x37b8e2ea…3f75ea7cc`). Nothing uses it any more. A 0.01 USDC `deposit` (`0x7f8c5638…88b43bf`) and the admin's `resolve` refunding it (`0xdb27c392…0e662e9b`) were checked on it live, with the escrow's balance back to 0.
 
 ## Deploy on Arc testnet
 
