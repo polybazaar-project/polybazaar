@@ -53,6 +53,9 @@ contract RentalEscrowTest is Test {
 
     bytes32 constant BOOKING = keccak256("booking-1");
     uint96 constant PRICE = 45_000_000; // 45 USDC with 6 decimals
+    // keyOf(keccak256("booking-1"), 0x…AA), also asserted in functions/test/escrow.test.js.
+    bytes32 constant KEY_VECTOR =
+        0x36d5b9b31f2a4ea3b87fa0c7e37b07a4419b4fc23876cfd08eb55ae48bb7f8a8;
 
     function setUp() public {
         token = new MockToken();
@@ -68,7 +71,7 @@ contract RentalEscrowTest is Test {
     }
 
     function _state() private view returns (RentalEscrow.State state) {
-        (,,, state) = escrow.escrows(BOOKING);
+        (,,, state) = escrow.escrows(escrow.keyOf(BOOKING, renter));
     }
 
     // --- constructor ---
@@ -87,7 +90,8 @@ contract RentalEscrowTest is Test {
         emit RentalEscrow.Deposited(BOOKING, renter, lender, PRICE);
         _deposit();
 
-        (address r, uint96 amount, address l, RentalEscrow.State state) = escrow.escrows(BOOKING);
+        (address r, uint96 amount, address l, RentalEscrow.State state) =
+            escrow.escrows(escrow.keyOf(BOOKING, renter));
         assertEq(r, renter);
         assertEq(amount, PRICE);
         assertEq(l, lender);
@@ -120,6 +124,34 @@ contract RentalEscrowTest is Test {
         vm.stopPrank();
     }
 
+    /// The booking id is public once the renter's deposit is in the mempool. A stranger who
+    /// deposits first fills only their own escrow: the renter can still pay, and the stranger's
+    /// 1 unit never counts as this renter's payment.
+    function test_deposit_strangerCannotBlockTheRenter() public {
+        token.mint(stranger, 1);
+        vm.startPrank(stranger);
+        token.approve(address(escrow), 1);
+        escrow.deposit(BOOKING, lender, 1);
+        vm.stopPrank();
+
+        _deposit();
+
+        assertEq(uint8(_state()), uint8(RentalEscrow.State.Funded));
+        (address r, uint96 amount,,) = escrow.escrows(escrow.keyOf(BOOKING, renter));
+        assertEq(r, renter);
+        assertEq(amount, PRICE);
+        assertEq(token.balanceOf(address(escrow)), PRICE + 1);
+    }
+
+    /// The same value as escrowKey() in functions/src/escrow.js, whose test checks this vector,
+    /// so the app and the contract can't drift apart on the key.
+    function test_keyOf_matchesTheFunctionsVector() public view {
+        bytes32 bookingId = keccak256("booking-1");
+        address wallet = 0x00000000000000000000000000000000000000AA;
+        assertEq(escrow.keyOf(bookingId, wallet), keccak256(abi.encode(bookingId, wallet)));
+        assertEq(escrow.keyOf(bookingId, wallet), KEY_VECTOR);
+    }
+
     function test_deposit_revertsWithoutApproval() public {
         vm.prank(stranger); // has neither balance nor approval
         vm.expectRevert();
@@ -139,7 +171,7 @@ contract RentalEscrowTest is Test {
     function test_release_paysTheLender() public {
         _deposit();
         vm.expectEmit(address(escrow));
-        emit RentalEscrow.Released(BOOKING, renter);
+        emit RentalEscrow.Released(BOOKING, renter, renter);
         vm.prank(renter);
         escrow.release(BOOKING);
 
@@ -148,14 +180,16 @@ contract RentalEscrowTest is Test {
         assertEq(uint8(_state()), uint8(RentalEscrow.State.Released));
     }
 
+    /// release() looks up the caller's own escrow, so anyone else finds nothing funded.
     function test_release_onlyTheRenter() public {
         _deposit();
         vm.prank(lender);
-        vm.expectRevert(RentalEscrow.NotRenter.selector);
+        vm.expectRevert(RentalEscrow.NotFunded.selector);
         escrow.release(BOOKING);
         vm.prank(stranger);
-        vm.expectRevert(RentalEscrow.NotRenter.selector);
+        vm.expectRevert(RentalEscrow.NotFunded.selector);
         escrow.release(BOOKING);
+        assertEq(uint8(_state()), uint8(RentalEscrow.State.Funded));
     }
 
     // --- refund (lender agrees) ---
@@ -164,9 +198,9 @@ contract RentalEscrowTest is Test {
         uint256 before = token.balanceOf(renter);
         _deposit();
         vm.expectEmit(address(escrow));
-        emit RentalEscrow.Refunded(BOOKING, lender);
+        emit RentalEscrow.Refunded(BOOKING, renter, lender);
         vm.prank(lender);
-        escrow.refund(BOOKING);
+        escrow.refund(BOOKING, renter);
 
         assertEq(token.balanceOf(renter), before);
         assertEq(token.balanceOf(address(escrow)), 0);
@@ -177,10 +211,10 @@ contract RentalEscrowTest is Test {
         _deposit();
         vm.prank(renter);
         vm.expectRevert(RentalEscrow.NotLender.selector);
-        escrow.refund(BOOKING);
+        escrow.refund(BOOKING, renter);
         vm.prank(admin);
         vm.expectRevert(RentalEscrow.NotLender.selector);
-        escrow.refund(BOOKING);
+        escrow.refund(BOOKING, renter);
     }
 
     // --- resolve (admin) ---
@@ -188,9 +222,9 @@ contract RentalEscrowTest is Test {
     function test_resolve_paysTheLender() public {
         _deposit();
         vm.expectEmit(address(escrow));
-        emit RentalEscrow.Released(BOOKING, admin);
+        emit RentalEscrow.Released(BOOKING, renter, admin);
         vm.prank(admin);
-        escrow.resolve(BOOKING, true);
+        escrow.resolve(BOOKING, renter, true);
         assertEq(token.balanceOf(lender), PRICE);
         assertEq(token.balanceOf(admin), 0);
     }
@@ -199,7 +233,7 @@ contract RentalEscrowTest is Test {
         uint256 before = token.balanceOf(renter);
         _deposit();
         vm.prank(admin);
-        escrow.resolve(BOOKING, false);
+        escrow.resolve(BOOKING, renter, false);
         assertEq(token.balanceOf(renter), before);
         assertEq(token.balanceOf(admin), 0);
         assertEq(uint8(_state()), uint8(RentalEscrow.State.Refunded));
@@ -209,10 +243,10 @@ contract RentalEscrowTest is Test {
         _deposit();
         vm.prank(renter);
         vm.expectRevert(RentalEscrow.NotAdmin.selector);
-        escrow.resolve(BOOKING, false);
+        escrow.resolve(BOOKING, renter, false);
         vm.prank(lender);
         vm.expectRevert(RentalEscrow.NotAdmin.selector);
-        escrow.resolve(BOOKING, true);
+        escrow.resolve(BOOKING, renter, true);
     }
 
     // --- settled or unknown escrows ---
@@ -224,13 +258,13 @@ contract RentalEscrowTest is Test {
 
         vm.prank(lender);
         vm.expectRevert(RentalEscrow.NotFunded.selector);
-        escrow.refund(BOOKING);
+        escrow.refund(BOOKING, renter);
         vm.prank(renter);
         vm.expectRevert(RentalEscrow.NotFunded.selector);
         escrow.release(BOOKING);
         vm.prank(admin);
         vm.expectRevert(RentalEscrow.NotFunded.selector);
-        escrow.resolve(BOOKING, false);
+        escrow.resolve(BOOKING, renter, false);
     }
 
     function test_unknownBooking_cannotBeSettled() public {
@@ -239,7 +273,7 @@ contract RentalEscrowTest is Test {
         escrow.release(BOOKING);
         vm.prank(admin);
         vm.expectRevert(RentalEscrow.NotFunded.selector);
-        escrow.resolve(BOOKING, true);
+        escrow.resolve(BOOKING, renter, true);
     }
 
     function test_settle_revertsWhenTheTokenReturnsFalse() public {
@@ -265,7 +299,7 @@ contract RentalEscrowTest is Test {
         vm.stopPrank();
 
         vm.prank(admin);
-        escrow.resolve(BOOKING, payLender);
+        escrow.resolve(BOOKING, renter, payLender);
 
         assertEq(token.balanceOf(address(escrow)), b);
         assertEq(token.balanceOf(lender), payLender ? a : 0);

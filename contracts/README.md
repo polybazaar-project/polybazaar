@@ -7,10 +7,10 @@
 |---|---|---|
 | Renter | `deposit(bookingId, lender, amount)` after `approve` | The price waits in the escrow. |
 | Renter | `release(bookingId)` ("Satisfied") | The lender is paid. |
-| Lender | `refund(bookingId)` ("Refund") | The renter is paid back. |
-| Admin | `resolve(bookingId, payLender)` | Settles a dispute, paying the lender or the renter. |
+| Lender | `refund(bookingId, renter)` ("Refund") | The renter is paid back. |
+| Admin | `resolve(bookingId, renter, payLender)` | Settles a dispute, paying the lender or the renter. |
 
-`bookingId` is `keccak256` of the Firestore booking id. Disagreements and the 3-day deadline are tracked by the app, which notifies the admins (#561).
+`bookingId` is `keccak256` of the Firestore booking id. An escrow is stored under `keyOf(bookingId, renter)`, not the booking id alone: the id is public as soon as a deposit is in the mempool, and keyed by the booking alone a stranger could front-run the renter with a 1-unit deposit and block that booking for good. Disagreements and the 3-day deadline are tracked by the app, which notifies the admins (#561).
 
 ## Traceability
 
@@ -24,7 +24,7 @@ Where each part of the contract lives in the app, so a payment can be followed f
 | `deposit` amount | `Booking.escrowTotal` (agreed price × days), `agreedPrice` checked by `validPayment` in `firestore.rules` | #557 |
 | `deposit` | Pay card, renter's wallet via WalletConnect | #558, #559 |
 | `escrows()` | `syncEscrow` callable (`functions/index.js`) → `syncEscrowPayment` (`functions/src/escrowSync.js`) writes `bookings/{id}.payment` (`state`, `amount`, `txHash`); `functions/src/chain.js` reads it | #559 |
-| `bytes32 bookingId` | `escrowKey()` in `functions/src/escrow.js`: keccak256 of the Firestore id | #559 |
+| `bytes32 bookingId`, `keyOf` | `escrowKey()` in `functions/src/escrow.js`: `keyOf(keccak256 of the Firestore id, the renter's wallet)` | #559 |
 | `deposit` amount check | `expectedAmount()` and `paymentFromEscrow()` in `functions/src/escrow.js`: the price, the renter's and the lender's `users/{uid}.walletAddress` | #558, #559 |
 | Funded escrow | `isPaidOrCash` (no handover before payment) and `isCancel` (no cancel while funded) in `firestore.rules` | #557 |
 | `release` / `Released` | Renter's "Satisfied" | #560 |
@@ -44,6 +44,8 @@ forge test
 ```
 
 ## Deployed on Arc testnet
+
+The address below runs the version from before `keyOf` (one escrow per booking id). It is redeployed with the renter in the key before the app uses it; until then the app hides USDC (`EscrowConfig.IS_USDC_OFFERED = false`).
 
 | | |
 |---|---|
