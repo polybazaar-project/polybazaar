@@ -268,13 +268,31 @@ class FirebaseBookingRepository(
     queueStatus(id, BookingStatus.DECLINED, onWriteFailure)
   }
 
+  override suspend fun requestRefund(id: String, onWriteFailure: (Exception) -> Unit) {
+    signedInUid("Sign in to ask for a refund")
+    queueField(id, RENTER_REFUND_REQUESTED, true, onWriteFailure)
+  }
+
+  override suspend fun confirmSatisfied(id: String, onWriteFailure: (Exception) -> Unit) {
+    signedInUid("Sign in to confirm the rental")
+    queueField(id, LENDER_SATISFIED, true, onWriteFailure)
+  }
+
   /** Queues [status] on the booking [id], reporting a later rejection to [onWriteFailure]. */
   private fun queueStatus(
       id: String,
       status: BookingStatus,
       onWriteFailure: (Exception) -> Unit,
+  ) = queueField(id, STATUS, status.name, onWriteFailure)
+
+  /** Queues one [field] of the booking [id], reporting a later rejection to [onWriteFailure]. */
+  private fun queueField(
+      id: String,
+      field: String,
+      value: Any,
+      onWriteFailure: (Exception) -> Unit,
   ) {
-    firestore.collection(BOOKINGS).document(id).update(STATUS, status.name).addOnFailureListener(
+    firestore.collection(BOOKINGS).document(id).update(field, value).addOnFailureListener(
         Executor { it.run() }
     ) {
       logWriteFailure(it)
@@ -507,6 +525,8 @@ class FirebaseBookingRepository(
             getString(PAYMENT_METHOD)?.let(PaymentMethod::valueOf) ?: PaymentMethod.CASH,
         agreedPrice = (get(AGREED_PRICE) as? Number)?.toDouble(),
         payment = escrowPayment(get(PAYMENT)),
+        renterRefundRequested = confirmation(RENTER_REFUND_REQUESTED),
+        lenderSatisfied = confirmation(LENDER_SATISFIED),
         damageClaim = damageClaim(),
     )
   }
@@ -551,6 +571,10 @@ class FirebaseBookingRepository(
     /** The escrow's mirror, written only by Cloud Functions (#559). */
     const val PAYMENT = "payment"
 
+    /** The answers that move no money (#560); missing means not given. */
+    const val RENTER_REFUND_REQUESTED = "renterRefundRequested"
+    const val LENDER_SATISFIED = "lenderSatisfied"
+
     /** The lender's damage report (#32), a map of its amount, note and server time. */
     const val DAMAGE_CLAIM = "damageClaim"
     const val CLAIM_AMOUNT = "amount"
@@ -576,11 +600,11 @@ class FirebaseBookingRepository(
 
 /**
  * Reads a booking's `payment` map, the escrow as the Cloud Function of #559 mirrors it from
- * `RentalEscrow.sol`: `{state, amount, txHash}`. Null when there is none yet, or when the map can't
- * be read: the booking then shows as unpaid rather than failing to load, and the function writes it
- * again on the next escrow event.
+ * `RentalEscrow.sol`: `{state, amount, txHash}`. Null when there is none yet (`syncEscrow` answers
+ * `{state: "NONE"}`), or when the map can't be read: the booking then shows as unpaid rather than
+ * failing to load, and the function writes it again on the next escrow event.
  */
-private fun escrowPayment(value: Any?): EscrowPayment? {
+internal fun escrowPayment(value: Any?): EscrowPayment? {
   val map = value as? Map<*, *> ?: return null
   val state = EscrowState.entries.firstOrNull { it.name == map["state"] } ?: return null
   // Firestore returns a whole amount such as 45 as a Long.

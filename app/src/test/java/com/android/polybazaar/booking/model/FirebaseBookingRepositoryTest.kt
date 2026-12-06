@@ -190,6 +190,7 @@ class FirebaseBookingRepositoryTest {
     whenever(stored.getString("status")).thenReturn("CONFIRMED")
     whenever(stored.id).thenReturn("booking-id")
     fields.forEach { (key, value) ->
+      whenever(stored.contains(key)).thenReturn(true)
       whenever(stored.get(key)).thenReturn(value)
       if (value is String) whenever(stored.getString(key)).thenReturn(value)
     }
@@ -221,6 +222,69 @@ class FirebaseBookingRepositoryTest {
     assertEquals(PaymentMethod.USDC, read.paymentMethod)
     assertEquals(15.0, read.agreedPrice)
     assertEquals(EscrowPayment(EscrowState.FUNDED, 45.0, "0xabc"), read.payment)
+  }
+
+  @Test
+  fun theEscrowAnswers_areQueuedAsOneFieldEach() = runTest {
+    val renter = mock<FirebaseUser>()
+    whenever(renter.uid).thenReturn("renter")
+    whenever(auth.currentUser).thenReturn(renter)
+    whenever(document.update(any<String>(), any())).thenReturn(Tasks.forResult(null))
+
+    repository.requestRefund("booking-id")
+    repository.confirmSatisfied("booking-id")
+
+    // One field each, as the rules require (#560); neither moves money.
+    verify(document).update("renterRefundRequested", true)
+    verify(document).update("lenderSatisfied", true)
+  }
+
+  @Test
+  fun theEscrowAnswers_rejectASignedOutUser_withoutWriting() = runTest {
+    whenever(auth.currentUser).thenReturn(null)
+
+    for (answer in
+        listOf<suspend () -> Unit>(
+            { repository.requestRefund("booking-id") },
+            { repository.confirmSatisfied("booking-id") },
+        )) {
+      val failure = runCatching { answer() }.exceptionOrNull()
+      assertEquals(
+          FirebaseFirestoreException.Code.UNAUTHENTICATED,
+          (failure as FirebaseFirestoreException).code,
+      )
+    }
+    verify(document, never()).update(any<String>(), any())
+  }
+
+  @Test
+  fun theEscrowAnswers_reportALaterRejectedWrite() = runTest {
+    val renter = mock<FirebaseUser>()
+    whenever(renter.uid).thenReturn("renter")
+    whenever(auth.currentUser).thenReturn(renter)
+    val refundWrite = TaskCompletionSource<Void>()
+    val satisfiedWrite = TaskCompletionSource<Void>()
+    whenever(document.update("renterRefundRequested", true)).thenReturn(refundWrite.task)
+    whenever(document.update("lenderSatisfied", true)).thenReturn(satisfiedWrite.task)
+    val reported = mutableListOf<Exception>()
+
+    repository.requestRefund("booking-id") { reported += it }
+    repository.confirmSatisfied("booking-id") { reported += it }
+    // Queued offline, then refused by the rules once synced (the escrow was settled meanwhile).
+    val refused =
+        FirebaseFirestoreException("refused", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    refundWrite.setException(refused)
+    satisfiedWrite.setException(refused)
+
+    assertEquals(listOf<Exception>(refused, refused), reported)
+  }
+
+  @Test
+  fun getBookings_readsTheEscrowAnswers() = runTest {
+    val read = readStoredBooking(mapOf("renterRefundRequested" to true, "lenderSatisfied" to true))
+
+    assertTrue(read.renterRefundRequested)
+    assertTrue(read.lenderSatisfied)
   }
 
   @Test
