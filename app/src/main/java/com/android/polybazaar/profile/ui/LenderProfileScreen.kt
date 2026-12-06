@@ -122,6 +122,8 @@ private val RatingIconSize = 18.dp
  *
  * @param onBack called when the user taps the back button.
  * @param onOpenListing called with a listing's id when the user taps its card.
+ * @param onOpenReviews called with the user's uid and a role when one of their average ratings is
+ *   tapped, to show their reviews in that role. Does nothing by default.
  */
 @Composable
 fun LenderProfileScreen(
@@ -129,27 +131,37 @@ fun LenderProfileScreen(
     lenderUid: String,
     onBack: () -> Unit,
     onOpenListing: (String) -> Unit,
+    onOpenReviews: (uid: String, role: ReviewRole) -> Unit = { _, _ -> },
 ) {
   // Keyed on the uid, so the screen loads again only when it is given another user.
   LaunchedEffect(lenderUid) { viewModel.loadLender(lenderUid) }
   val uiState by viewModel.uiState.collectAsState()
-  LenderProfileContent(uiState = uiState, onBack = onBack, onOpenListing = onOpenListing)
+  LenderProfileContent(
+      uiState = uiState,
+      onBack = onBack,
+      onOpenListing = onOpenListing,
+      onOpenReviews = onOpenReviews,
+  )
 }
 
 /**
- * Another user's profile, a lender's or a renter's: their photo, name, bio and listings.
+ * Another user's profile, a lender's or a renter's: their photo, name, bio, average ratings and
+ * listings.
  *
  * The email is deliberately not shown (open question in #231).
  *
  * @param uiState what [LenderProfileViewModel] loaded.
  * @param onBack called when the user taps the back button.
  * @param onOpenListing called with a listing's id when the user taps its card.
+ * @param onOpenReviews called with the user's uid and a role when one of their average ratings is
+ *   tapped, to show their reviews in that role. Does nothing by default.
  */
 @Composable
 fun LenderProfileContent(
     uiState: LenderProfileUiState,
     onBack: () -> Unit,
     onOpenListing: (String) -> Unit,
+    onOpenReviews: (uid: String, role: ReviewRole) -> Unit = { _, _ -> },
 ) {
   // A single lazy list, so the header, the card and any number of listings scroll together.
   LazyColumn(
@@ -179,7 +191,7 @@ fun LenderProfileContent(
                 tag = LenderProfileScreenTags.NOT_FOUND,
             )
           }
-      LenderProfileBody.PROFILE -> profileItems(uiState, onOpenListing, onOpenReviews = { _, _ -> })
+      LenderProfileBody.PROFILE -> profileItems(uiState, onOpenListing, onOpenReviews)
     }
   }
 }
