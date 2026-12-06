@@ -265,12 +265,12 @@ class ListingRulesTest {
                 photos = uris(1),
                 imagePaths = paths,
                 listingId = "l",
-                maxRentalDays = 7,
+                maxRentalDays = "7",
             )
         )
             as ItemListing
     val service =
-        buildListing(serviceForm.copy(imagePaths = paths, listingId = "l", maxRentalDays = 7))
+        buildListing(serviceForm.copy(imagePaths = paths, listingId = "l", maxRentalDays = "7"))
 
     assertEquals(paths, item.imagePaths)
     assertEquals("l", item.listingId)

@@ -149,7 +149,7 @@ data class ListingFormUiState(
                 refundValue = refundValue,
                 imagePaths = storedPhotos,
                 listingId = listingId,
-                maxRentalDays = maxRentalDays,
+                maxRentalDays = maxRentalDays?.toString().orEmpty(),
                 availableDates = availableDates,
                 location = location,
             )
