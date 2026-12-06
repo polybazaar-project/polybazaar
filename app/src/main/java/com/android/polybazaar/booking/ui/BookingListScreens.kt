@@ -230,8 +230,13 @@ fun BookingListContent(
                     utcToday = utcToday,
                     onWithdraw = { withdrawingId = it },
                 )
-                // Only once confirmed: the escrow pays the lender, so a request isn't paid yet.
-                if (booking.status == BookingStatus.CONFIRMED && booking.awaitsPayment) {
+                // Only once confirmed, and only before any deposit: a refunded escrow is never paid
+                // again (RentalEscrow.deposit refuses a settled booking).
+                if (
+                    booking.status == BookingStatus.CONFIRMED &&
+                        booking.payment == null &&
+                        booking.awaitsPayment
+                ) {
                   payCard(booking)
                 }
               }

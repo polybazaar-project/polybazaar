@@ -146,11 +146,14 @@ class EscrowPayCardTest {
     val request = BOOKING.copy(id = "request", status = BookingStatus.REQUESTED)
     val funded =
         BOOKING.copy(id = "funded", payment = EscrowPayment(EscrowState.FUNDED, 25.5, "0x1"))
+    // Refunded by the lender: the escrow never takes a second deposit for it.
+    val refunded =
+        BOOKING.copy(id = "refunded", payment = EscrowPayment(EscrowState.REFUNDED, 25.5, "0x2"))
     val shown = mutableListOf<String>()
     composeTestRule.setContent {
       BookingListContent(
           title = "Bookings",
-          uiState = BookingUiState(bookings = listOf(BOOKING, cash, request, funded)),
+          uiState = BookingUiState(bookings = listOf(BOOKING, cash, request, funded, refunded)),
           onBack = {},
           onRetry = {},
           onCancel = {},
