@@ -148,7 +148,8 @@ class ReviewsViewModel(
 
   /**
    * Each profile read for the current user, the reviewed user's and the authors', started once and
-   * shared by both lists. A failed read is removed, so the next emission reads it again.
+   * shared by both lists. A read that failed or found no profile is removed, so the next emission
+   * or [retry] reads it again: offline, a profile missing from the cache reads as no profile.
    */
   private val profileLookups = mutableMapOf<String, Deferred<Result<User?>>>()
 
@@ -163,7 +164,9 @@ class ReviewsViewModel(
   /** Whether the summary failed, so [retry] reads it again. */
   private var summaryFailed = false
 
-  /** Whether reading the reviewed user's name failed, so [retry] reads it again. */
+  /**
+   * Whether reading the reviewed user's name failed or found no profile, so [retry] reads it again.
+   */
   private var subjectNameFailed = false
 
   /**
@@ -200,18 +203,25 @@ class ReviewsViewModel(
   }
 
   /**
-   * Loads again what failed for the current user: each role's list that failed, the summary and the
-   * reviewed user's name. The lists and profiles already loaded and the downloaded photos are kept.
-   * Does nothing before [load].
+   * Loads again what failed for the current user: each role's list that failed, the authors whose
+   * name is missing, the summary and the reviewed user's name. A loaded list keeps its rows while
+   * its authors are read again. The profiles already found and the downloaded photos are kept. Does
+   * nothing before [load].
    */
   fun retry() {
     val (uid, scope) = session?.let { it.uid to it.scope } ?: return
-    ReviewRole.entries
-        .filter { _uiState.value.roleReviews[it] is RoleReviews.Failed }
-        .forEach { role ->
+    ReviewRole.entries.forEach { role ->
+      when (val reviews = _uiState.value.roleReviews.getValue(role)) {
+        is RoleReviews.Failed -> {
           setRole(role, RoleReviews.Loading)
           startReviews(scope, uid, role)
         }
+        // Read again from the start, so a newer emission can't be overwritten by an older list.
+        is RoleReviews.Loaded ->
+            if (reviews.rows.any { it.authorName == null }) startReviews(scope, uid, role)
+        RoleReviews.Loading -> Unit
+      }
+    }
     if (summaryFailed) startSummary(scope, uid)
     if (subjectNameFailed) startSubjectName(scope, uid)
   }
@@ -291,18 +301,21 @@ class ReviewsViewModel(
     }
   }
 
-  /** Reads the reviewed user's name once; a failure leaves it null, without an error. */
+  /**
+   * Reads the reviewed user's name once; a failure or a missing profile leaves it null, without an
+   * error, and [retry] reads it again.
+   */
   private suspend fun loadSubjectName(scope: CoroutineScope, uid: String) {
-    lookupProfile(scope, uid)
-        .await()
-        .onSuccess { user -> _uiState.update { it.copy(subjectName = user?.username) } }
-        .onFailure { subjectNameFailed = true }
+    val user = lookupProfile(scope, uid).await().getOrNull()
+    if (user == null) subjectNameFailed = true
+    else _uiState.update { it.copy(subjectName = user.username) }
   }
 
   /**
    * The read of [uid]'s profile, started in [scope] unless one is already running or done. The
-   * profile is read once, not followed. A failure is removed from [profileLookups] when it ends, so
-   * the next caller reads it again; it is never shown as an error.
+   * profile is read once, not followed. A failure or a missing profile is removed from
+   * [profileLookups] when it ends, so the next caller reads it again; it is never shown as an
+   * error.
    */
   private fun lookupProfile(scope: CoroutineScope, uid: String): Deferred<Result<User?>> {
     profileLookups[uid]?.let {
@@ -317,8 +330,8 @@ class ReviewsViewModel(
                 // Not shown to the user, but an unexpected failure is logged, to explain a missing
                 // name.
                 it.toAppError()
-                profileLookups -= uid
               }
+              .also { if (it.getOrNull() == null) profileLookups -= uid }
         }
     profileLookups[uid] = lookup
     lookup.start()

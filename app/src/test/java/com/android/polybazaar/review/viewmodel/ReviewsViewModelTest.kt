@@ -469,6 +469,60 @@ class ReviewsViewModelTest {
     assertEquals(setOf("photos/bob"), viewModel.uiState.value.photos.keys)
   }
 
+  // Offline, a profile missing from the cache reads as no profile; it must not stick once online.
+  @Test
+  fun retry_afterAnAuthorReadAsMissing_readsThemAgain() {
+    reviews.visibleReviews.value =
+        listOf(review("l-1", ReviewRole.LENDER, rating = 4, day = 1, author = "carol"))
+    viewModel.load(subject.uid, ReviewRole.LENDER)
+    idle()
+    assertNull(viewModel.uiState.value.reviews.single().authorName)
+
+    profiles.users += "carol" to User(uid = "carol", email = "", username = "Carol")
+    viewModel.retry()
+    idle()
+
+    assertEquals("Carol", viewModel.uiState.value.reviews.single().authorName)
+    assertEquals(2, profiles.lookups["carol"])
+  }
+
+  @Test
+  fun retry_withALoadedRoleWhoseAuthorFailed_readsTheAuthorAgainKeepingTheRows() {
+    reviews.visibleReviews.value = listOf(review("l-1", ReviewRole.LENDER, rating = 4, day = 1))
+    profiles.failingUids += alice.uid
+    viewModel.load(subject.uid, ReviewRole.LENDER)
+    idle()
+    profiles.failingUids -= alice.uid
+    val gate = CompletableDeferred<Unit>()
+    profiles.gate = gate
+
+    viewModel.retry()
+    idle()
+
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertEquals(listOf("l-1"), shownIds())
+
+    gate.complete(Unit)
+    idle()
+
+    assertEquals("Alice", viewModel.uiState.value.reviews.single().authorName)
+    assertEquals(2, profiles.lookups[alice.uid])
+  }
+
+  @Test
+  fun retry_withEveryAuthorFound_readsNoProfileAgain() {
+    givenReviews()
+    viewModel.load(subject.uid, ReviewRole.LENDER)
+    idle()
+
+    viewModel.retry()
+    idle()
+
+    assertEquals(1, profiles.lookups[alice.uid])
+    assertEquals(1, profiles.lookups[bob.uid])
+    assertEquals(listOf("l-new", "l-mid", "l-old"), shownIds())
+  }
+
   @Test
   fun subjectName_isReadFromTheirProfile() {
     viewModel.load(subject.uid, ReviewRole.LENDER)
@@ -485,6 +539,20 @@ class ReviewsViewModelTest {
 
     assertNull(viewModel.uiState.value.subjectName)
     assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun subjectName_readAsMissing_isReadAgainOnRetry() {
+    viewModel.load("tom", ReviewRole.LENDER)
+    idle()
+    assertNull(viewModel.uiState.value.subjectName)
+
+    profiles.users += "tom" to User(uid = "tom", email = "", username = "Tom")
+    viewModel.retry()
+    idle()
+
+    assertEquals("Tom", viewModel.uiState.value.subjectName)
+    assertEquals(2, profiles.lookups["tom"])
   }
 
   @Test
