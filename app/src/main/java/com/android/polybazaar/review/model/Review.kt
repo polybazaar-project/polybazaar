@@ -17,6 +17,8 @@ import java.time.Instant
  * @property rating the number of stars, from 1 to 5.
  * @property comment the optional text, empty when the author wrote none.
  * @property createdAt when the author submitted the review.
+ * @property subjectRole who the subject was in that booking, its lender or its renter; null for a
+ *   review written before the Cloud Functions tagged reviews (#611) that the backfill didn't tag.
  */
 data class Review(
     val bookingId: String,
@@ -25,4 +27,5 @@ data class Review(
     val rating: Int,
     val comment: String = "",
     val createdAt: Instant,
+    val subjectRole: ReviewRole? = null,
 )
