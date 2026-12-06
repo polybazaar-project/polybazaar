@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
 /**
  * A [ReviewRepository] in memory, for tests.
@@ -19,6 +20,9 @@ import kotlinx.coroutines.flow.flow
  *
  * [observeReviewedBookingIds] fails with [observeFailure] when set, otherwise follows
  * [reviewedBookingIds].
+ *
+ * [observeVisibleReviewsAbout] fails with [visibleReviewsFailure] when set, otherwise follows
+ * [visibleReviews], keeping the reviews about the given user in the given role, newest first.
  */
 class FakeReviewRepository : ReviewRepository {
   /** One call to [submitReview]. */
@@ -46,6 +50,15 @@ class FakeReviewRepository : ReviewRepository {
   /** When set, [observeReviewedBookingIds] fails with it instead of emitting. */
   var observeFailure: Exception? = null
 
+  /**
+   * The reviews others may see, about anyone, in any order; [observeVisibleReviewsAbout] filters
+   * and sorts them.
+   */
+  val visibleReviews = MutableStateFlow<List<Review>>(emptyList())
+
+  /** When set, [observeVisibleReviewsAbout] fails with it instead of emitting. */
+  var visibleReviewsFailure: Exception? = null
+
   override suspend fun submitReview(
       booking: Booking,
       rating: Int,
@@ -63,4 +76,16 @@ class FakeReviewRepository : ReviewRepository {
     observeFailure?.let { throw it }
     emitAll(reviewedBookingIds)
   }
+
+  override fun observeVisibleReviewsAbout(uid: String, role: ReviewRole): Flow<List<Review>> =
+      flow {
+        visibleReviewsFailure?.let { throw it }
+        emitAll(
+            visibleReviews.map { reviews ->
+              reviews
+                  .filter { it.subjectUid == uid && it.subjectRole == role }
+                  .sortedByDescending { it.createdAt }
+            }
+        )
+      }
 }

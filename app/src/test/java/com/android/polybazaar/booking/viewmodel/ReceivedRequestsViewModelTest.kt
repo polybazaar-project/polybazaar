@@ -299,6 +299,28 @@ class ReceivedRequestsViewModelTest {
   private val dan = booking("dan", "uid-ann", days(27..28), BookingStatus.CONFIRMED)
 
   @Test
+  fun acceptingARequestWithdrawnMeanwhile_saysSo_andReadsTheRequestsAgain() = runTest {
+    val viewModel = newViewModel()
+    // Ann withdraws her request after the lender's screen read it.
+    bookings.listingBookings = listOf(cy, bob)
+    val readsBefore = bookings.loadCount
+
+    viewModel.accept(ann)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.requestWithdrawn)
+    assertNull(state.acceptError)
+    assertEquals(listOf(bob, cy), state.requests)
+    assertEquals(readsBefore + 1, bookings.loadCount)
+
+    // Answering another request clears the notice.
+    viewModel.decline(bob)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.requestWithdrawn)
+  }
+
+  @Test
   fun decline_takesTheRequestOffTheWaitingOnes_andLeavesTheOthers() = runTest {
     val viewModel = newViewModel()
 
@@ -347,14 +369,15 @@ class ReceivedRequestsViewModelTest {
   }
 
   @Test
-  fun aDeclineRefusedBecauseTheRenterCancelledFirst_doesNotBringTheRequestBack_norAnError() =
+  fun aDeclineRefusedBecauseTheRenterWithdrewFirst_doesNotBringTheRequestBack_norAnError() =
       runTest {
         val viewModel = newViewModel()
         viewModel.decline(bob)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        // The renter's cancel reached the server first, so the rules refuse the decline.
-        bookings.listingBookings = listOf(ann, bob.copy(status = BookingStatus.CANCELLED), cy)
+        // The renter's withdrawal reached the server first and deleted the request (#400), so the
+        // decline fails on the missing document.
+        bookings.listingBookings = listOf(ann, cy)
         bookings.declineWriteFailure!!(refused())
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -378,8 +401,8 @@ class ReceivedRequestsViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
     assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.declineError)
 
-    // The renter cancelled since.
-    bookings.listingBookings = listOf(ann, bob.copy(status = BookingStatus.CANCELLED), cy)
+    // The renter withdrew it since, which deleted it (#400).
+    bookings.listingBookings = listOf(ann, cy)
     viewModel.loadRequests()
     testDispatcher.scheduler.advanceUntilIdle()
     assertEquals(listOf(ann, cy), viewModel.uiState.value.requests)
