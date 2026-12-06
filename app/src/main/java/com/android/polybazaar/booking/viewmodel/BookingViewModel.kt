@@ -8,8 +8,10 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
+import com.android.polybazaar.booking.model.DamageClaimRules
 import com.android.polybazaar.booking.model.ObservedBookings
 import com.android.polybazaar.booking.model.awaitsPayment
+import com.android.polybazaar.booking.model.canReportDamage
 import com.android.polybazaar.booking.model.isEnded
 import com.android.polybazaar.booking.model.isRecorded
 import com.android.polybazaar.error.model.AppError
@@ -91,6 +93,10 @@ data class BookingUiState(
     /** Usernames of the renters by uid, filled in once read; a missing one is unknown. */
     val renterNames: Map<String, String> = emptyMap(),
     /**
+     * The note last sent with a damage report, by booking id, to refill the form on retry (#32).
+     */
+    val damageNotes: Map<String, String> = emptyMap(),
+    /**
      * The bookings the signed-in user has reviewed, a review queued offline included, or null while
      * not known: not read yet, or never read because it failed.
      */
@@ -102,7 +108,8 @@ data class BookingUiState(
  * Submits a booking request through [bookingRepository] and lists bookings. [listingRepository] and
  * [profileRepository] only name the bookings (listing titles for a renter, renter usernames for a
  * lender); when a name cannot be read, the booking is listed without it. [reviewRepository] tells
- * which of the renter's bookings they have reviewed; without it, that is never known.
+ * which of the listed bookings the signed-in user, renter or lender, has reviewed; without it, that
+ * is never known.
  */
 class BookingViewModel(
     private val bookingRepository: BookingRepository,
@@ -158,12 +165,17 @@ class BookingViewModel(
     )
   }
 
+  /**
+   * Loads the bookings of the lender's listing [listingId], with the usernames of their renters and
+   * the ids of the bookings the lender reviewed.
+   */
   fun observeListingBookings(listingId: String) {
     party = BookingParty.LENDER
     observeBookings(
         observe = { bookingRepository.observeBookingsForListing(listingId) },
         nameId = { it.renterUid },
         name = { nameRenters(it) },
+        observeReviewedIds = reviewRepository?.let { it::observeReviewedBookingIds },
     )
   }
 
@@ -188,10 +200,7 @@ class BookingViewModel(
           val reviewedJob = observeReviewedIds?.let { launch { collectReviewedIds(it) } }
           try {
             observe().collect { observed ->
-              val bookings =
-                  observed.bookings.sortedWith(
-                      compareBy({ it.days.minOrNull() ?: LocalDate.MAX }, { it.id })
-                  )
+              val bookings = observed.bookings.sortedWith(BOOKING_ORDER)
               _uiState.update { it.withObservedBookings(observed, bookings) }
               ids.value = bookings.mapTo(mutableSetOf(), nameId)
             }
@@ -217,9 +226,9 @@ class BookingViewModel(
   /**
    * Keeps [BookingUiState.reviewedBookingIds] up to date. A failure, signed out for one, is no
    * error to show and must not stop the bookings: the last known set stays, or null when none was
-   * ever read, so the list offers no "Rate lender" it cannot check. A set out of date can at worst
-   * offer it for a booking already reviewed, and the review's fixed id and the rules refuse a
-   * second review.
+   * ever read, so the list offers no "Rate lender" or "Rate renter" it cannot check. A set out of
+   * date can at worst offer it for a booking already reviewed, and the review's fixed id and the
+   * rules refuse a second review.
    */
   private suspend fun collectReviewedIds(observe: () -> Flow<Set<String>>) {
     try {
@@ -259,22 +268,32 @@ class BookingViewModel(
                 observed.confirmationFailures.mapValues { (_, failure) ->
                   ConfirmationFailure(failure.action, failure.error)
                 },
+        // A refused damage report found again in the journal, for example after a restart, brings
+        // its note back, so "Report damage again" opens with it instead of an empty form (#32).
+        damageNotes =
+            damageNotes +
+                observed.confirmationFailures.mapNotNull { (id, failure) ->
+                  failure.note?.let { id to it }
+                },
     )
   }
+
+  /**
+   * Whether booking [id] can take a confirmation or a damage report now: the bookings are up to
+   * date, and nothing is in flight or being checked for it.
+   */
+  private fun BookingUiState.isFreeToConfirm(id: String): Boolean =
+      observationError == null &&
+          !isLoadingBookings &&
+          id !in checkingConfirmationIds &&
+          id !in pendingBookingIds &&
+          id !in submittingConfirmations
 
   fun confirmBooking(id: String, action: ConfirmationAction) {
     val state = _uiState.value
     val booking = state.bookings.firstOrNull { it.id == id } ?: return
     val currentParty = party ?: return
-    if (
-        booking.confirmationAction(currentParty) != action ||
-            state.observationError != null ||
-            state.isLoadingBookings ||
-            id in state.checkingConfirmationIds ||
-            id in state.pendingBookingIds ||
-            id in state.submittingConfirmations
-    )
-        return
+    if (booking.confirmationAction(currentParty) != action || !state.isFreeToConfirm(id)) return
 
     _uiState.update {
       it.copy(
@@ -299,7 +318,57 @@ class BookingViewModel(
           ConfirmationAction.CONFIRM_HANDOVER -> bookingRepository.confirmHandover(id, ::failed)
           ConfirmationAction.NOTIFY_RETURN -> bookingRepository.notifyReturn(id, ::failed)
           ConfirmationAction.CONFIRM_RETURN -> bookingRepository.confirmReturn(id, ::failed)
+          // Needs the lender's note, so the damage report has its own entry point (#542).
+          ConfirmationAction.REPORT_DAMAGE ->
+              throw IllegalArgumentException("A damage report is sent with its note")
         }
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        failed(exception)
+      }
+    }
+  }
+
+  /**
+   * Sends the lender's damage report on booking [id] with [note] (#32), which also closes the
+   * return. Ignored unless the lender can report damage on it now, with a valid note, and nothing
+   * is in flight for it. Queued offline like a confirmation; a failure keeps the note for a retry.
+   */
+  fun reportDamage(id: String, note: String) {
+    val state = _uiState.value
+    val booking = state.bookings.firstOrNull { it.id == id } ?: return
+    if (
+        party != BookingParty.LENDER ||
+            !booking.canReportDamage() ||
+            !DamageClaimRules.isValidNote(note) ||
+            !state.isFreeToConfirm(id)
+    )
+        return
+    _uiState.update {
+      it.copy(
+          submittingConfirmations =
+              it.submittingConfirmations + (id to ConfirmationAction.REPORT_DAMAGE),
+          confirmationFailures = it.confirmationFailures - id,
+          damageNotes = it.damageNotes + (id to note),
+      )
+    }
+    fun failed(exception: Exception) {
+      _uiState.update {
+        it.copy(
+            submittingConfirmations = it.submittingConfirmations - id,
+            confirmationFailures =
+                it.confirmationFailures +
+                    (id to
+                        ConfirmationFailure(
+                            ConfirmationAction.REPORT_DAMAGE,
+                            exception.toAppError(),
+                        )),
+        )
+      }
+    }
+    viewModelScope.launch {
+      try {
+        bookingRepository.reportDamage(booking, note, ::failed)
       } catch (exception: Exception) {
         if (exception is CancellationException) throw exception
         failed(exception)
@@ -363,8 +432,11 @@ class BookingViewModel(
   fun cancelBooking(id: String) {
     val booking = _uiState.value.bookings.firstOrNull { it.id == id } ?: return
     val previousStatus = booking.status
-    // A cancelled or declined booking is over: there is nothing left to cancel.
-    if (id in _uiState.value.cancellingBookingIds || previousStatus.isEnded) return
+    // Only a confirmed booking is cancelled: a request is withdrawn instead (#400), and a cancelled
+    // or declined booking is over.
+    if (id in _uiState.value.cancellingBookingIds || previousStatus != BookingStatus.CONFIRMED) {
+      return
+    }
     _uiState.update {
       it.copy(
           cancellingBookingIds = it.cancellingBookingIds + id,
@@ -378,20 +450,12 @@ class BookingViewModel(
         bookingRepository.cancelBooking(booking) { exception ->
           rejected = true
           _uiState.update {
-            // The rules refuse to cancel a declined request. Once a live update has shown it
-            // declined, the refusal is no error to retry, and the request must not come back.
-            if (
-                it.bookings.any { kept -> kept.id == id && kept.status == BookingStatus.DECLINED }
-            ) {
-              it.copy(cancellingBookingIds = it.cancellingBookingIds - id)
-            } else {
-              it.copy(
-                  bookings = it.bookings.withStatus(id, previousStatus),
-                  cancellingBookingIds = it.cancellingBookingIds - id,
-                  failedCancelId = id,
-                  error = exception.toAppError(),
-              )
-            }
+            it.copy(
+                bookings = it.bookings.withStatus(id, previousStatus),
+                cancellingBookingIds = it.cancellingBookingIds - id,
+                failedCancelId = id,
+                error = exception.toAppError(),
+            )
           }
         }
         if (!rejected) {
@@ -410,6 +474,54 @@ class BookingViewModel(
     }
   }
 
+  /**
+   * Withdraws the renter's request [id], which deletes it (#400). Its row disappears at once, also
+   * offline. If the server later refuses the delete, the row comes back with the error, unless the
+   * lender answered the request meanwhile: the live list then shows their answer, with no error to
+   * retry. Ignored for a booking not listed or no longer waiting: a confirmed booking is cancelled
+   * instead.
+   */
+  fun withdrawBooking(id: String) {
+    val request = _uiState.value.bookings.firstOrNull { it.id == id } ?: return
+    if (request.status != BookingStatus.REQUESTED || id in _uiState.value.cancellingBookingIds) {
+      return
+    }
+    _uiState.update {
+      it.copy(bookings = it.bookings - request, failedCancelId = null, error = null)
+    }
+    viewModelScope.launch {
+      try {
+        bookingRepository.withdrawBooking(id) { exception -> putBack(request, exception) }
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        putBack(request, exception)
+      }
+    }
+  }
+
+  /**
+   * Lists [request] again, in its place, after its withdrawal failed with [exception]. When the
+   * live list already shows it answered by the lender, the refusal is no error: their answer stays.
+   */
+  private fun putBack(request: Booking, exception: Exception) {
+    _uiState.update {
+      val listed = it.bookings.firstOrNull { kept -> kept.id == request.id }
+      when {
+        listed != null && listed.status != BookingStatus.REQUESTED -> it
+        listed != null -> it.copy(error = exception.toAppError())
+        else ->
+            it.copy(
+                bookings = (it.bookings + request).sortedWith(BOOKING_ORDER),
+                error = exception.toAppError(),
+            )
+      }
+    }
+  }
+
   private fun List<Booking>.withStatus(id: String, status: BookingStatus?): List<Booking> =
       if (status == null) this else map { if (it.id == id) it.copy(status = status) else it }
 }
+
+/** Earliest first; the ID only keeps the order stable between bookings of the same day. */
+private val BOOKING_ORDER: Comparator<Booking> =
+    compareBy({ it.days.minOrNull() ?: LocalDate.MAX }, { it.id })

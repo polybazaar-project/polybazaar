@@ -7,13 +7,19 @@ const CONFIRMED = "CONFIRMED";
 const CANCELLED = "CANCELLED";
 const DECLINED = "DECLINED";
 
-// `before` is null for a new booking, which the rules only allow as a request. A booking names its
-// parties as a conversation does, so a cancel goes to the one who did not write it, and to no one
-// (`recipientUid` null) when `writerUid` is neither. A decline goes to the renter, whether the
-// lender declined the request alone or by accepting another one for the same days. Handover and
-// return steps keep the status, so they send nothing.
+// `before` is null for a new booking, which the rules only allow as a request, and `after` is null
+// for a deleted one: only its renter can delete it, while it is a request, to withdraw it (#400).
+// The lender hears of it as a cancelled request, which every app version shows as withdrawn. A
+// booking names its parties as a conversation does, so a cancel goes to the one who did not write
+// it, and to no one (`recipientUid` null) when `writerUid` is neither. A decline goes to the
+// renter, whether the lender declined the request alone or by accepting another one for the same
+// days. Handover and return steps keep the status, so they send nothing.
 export function bookingNotice(before, after, writerUid) {
   if (before == null) return { type: "booking_requested", recipientUid: after.lenderUid };
+  if (after == null) {
+    if (before.status !== REQUESTED) return null;
+    return { type: "booking_cancelled", recipientUid: before.lenderUid, wasRequest: true };
+  }
   if (before.status === after.status) return null;
   if (before.status === REQUESTED && after.status === CONFIRMED) {
     return { type: "booking_confirmed", recipientUid: after.renterUid };

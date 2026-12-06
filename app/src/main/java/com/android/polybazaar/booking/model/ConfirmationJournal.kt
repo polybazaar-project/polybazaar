@@ -1,3 +1,4 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.booking.model
 
@@ -25,6 +26,9 @@ data class ConfirmationAttempt(
     val action: ConfirmationAction,
     val token: String,
     val error: AppError? = null,
+    // The damage report's note (#32), kept so a refused report can be sent again with it, even
+    // after the app restarts. Null for the other actions.
+    val note: String? = null,
 )
 
 interface ConfirmationJournal {
@@ -92,6 +96,8 @@ class SharedPreferencesConfirmationJournal(
                     .put("action", it.action.name)
                     .put("token", it.token)
                     .put("error", it.error?.name)
+                    // JSONObject leaves the key out when the note is null.
+                    .put("note", it.note)
             )
           }
           if (!preferences.edit().putString("attempts", json.toString()).commit()) {
@@ -126,6 +132,8 @@ class SharedPreferencesConfirmationJournal(
             action = ConfirmationAction.valueOf(requiredString("action")),
             token = requiredString("token"),
             error = if (item.isNull("error")) null else AppError.valueOf(requiredString("error")),
+            // Optional: attempts saved before #32 have no note, nor do other actions.
+            note = if (item.isNull("note")) null else item.getString("note"),
         )
       } catch (exception: JSONException) {
         Log.w(LOG_TAG, "Skipping invalid confirmation attempt at index $index", exception)

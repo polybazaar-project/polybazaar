@@ -39,11 +39,14 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.testing.hasClickLabel
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.viewmodel.ToolboxUiState
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import java.net.UnknownHostException
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,6 +62,8 @@ class ToolboxCardTest {
   @get:Rule val composeTestRule = createComposeRule()
 
   private val bookings = FakeBookingRepository()
+  private val uid = "owner-uid"
+  private val syncLog = FakeToolboxSyncLog()
   private val today = LocalDate.of(2026, 11, 19)
 
   private val myListings =
@@ -399,7 +404,8 @@ class ToolboxCardTest {
 
   @Test
   fun card_showsTheListingsLoadedByTheViewModel() {
-    val viewModel = ToolboxViewModel(FakeListingRepository(myListings = myListings), bookings)
+    val viewModel =
+        ToolboxViewModel(FakeListingRepository(myListings = myListings), bookings, uid, syncLog)
     composeTestRule.setContent { ToolboxCard(viewModel = viewModel) }
 
     composeTestRule.onNodeWithText(string(R.string.toolbox_title)).assertIsDisplayed()
@@ -409,7 +415,8 @@ class ToolboxCardTest {
 
   @Test
   fun card_tappingTheFilterButtonsSelectsSwitchesAndShowsAllAgain() {
-    val viewModel = ToolboxViewModel(FakeListingRepository(myListings = myListings), bookings)
+    val viewModel =
+        ToolboxViewModel(FakeListingRepository(myListings = myListings), bookings, uid, syncLog)
     composeTestRule.setContent { ToolboxCard(viewModel = viewModel) }
     val all = composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_ALL)
     val items = composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_ITEMS)
@@ -446,7 +453,7 @@ class ToolboxCardTest {
   @Test
   fun card_retryKeepsTheSelectedFilter() {
     val repository = FakeListingRepository(myListings = myListings)
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     composeTestRule.setContent { ToolboxCard(viewModel = viewModel) }
     composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_SERVICES).performClick()
     repository.failure = UnknownHostException("offline")
@@ -469,7 +476,7 @@ class ToolboxCardTest {
         FakeListingRepository(myListings = myListings).apply {
           failure = UnknownHostException("offline")
         }
-    val viewModel = ToolboxViewModel(repository, bookings)
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
     composeTestRule.setContent { ToolboxCard(viewModel = viewModel) }
     composeTestRule.onNodeWithTag(ToolboxCardTags.ERROR).assertIsDisplayed()
 
@@ -503,6 +510,92 @@ class ToolboxCardTest {
     composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).assertHasNoClickAction()
   }
 
+  private val draft = ItemListing(ListingCategory.ITEM_BOOKS, 3.0, "Novel", "", listingId = "d1")
+
+  @Test
+  fun waitingRows_sayWaitingToSync_andADraftHasNoBadgeAndCannotBeOpened() {
+    val opened = mutableListOf<String>()
+    setContent(
+        uiState =
+            ToolboxUiState(
+                listings = listOf(draft) + myListings,
+                bookings = emptyList(),
+                draftIds = setOf("d1"),
+                waitingToSync = setOf("d1", "drill"),
+            ),
+        onOpenListing = { opened += it },
+    )
+
+    val waiting = string(R.string.toolbox_waiting_to_sync)
+    composeTestRule
+        .onAllNodesWithTag(ToolboxCardTags.WAITING_TO_SYNC, useUnmergedTree = true)
+        .assertCountEquals(2)[0]
+        .assertTextEquals(waiting)
+    val rows = composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW)
+    rows[0].assert(hasText("Novel")).assert(hasText(waiting)).assertHasNoClickAction()
+    rows[1].assert(hasText("Bosch drill set")).assert(hasText(waiting))
+    rows[2].assert(hasText("Math tutoring")).assert(!hasText(waiting))
+    // Available on the two published listings only, not on the draft.
+    composeTestRule
+        .onAllNodesWithTag(ToolboxCardTags.STATUS_BADGE, useUnmergedTree = true)
+        .assertCountEquals(2)
+    rows[1].performClick()
+    assertEquals(listOf("drill"), opened)
+  }
+
+  @Test
+  fun neverSyncedWithADraft_showsTheDraftUnderTheConnectOnceMessage_andTheItemsFilterKeepsIt() {
+    setContent(
+        ToolboxUiState(
+            listings = listOf(draft),
+            neverSynced = true,
+            isFromCache = true,
+            selectedType = ListingType.ITEM,
+            draftIds = setOf("d1"),
+            waitingToSync = setOf("d1"),
+        )
+    )
+
+    // Otherwise the draft would look like the user's only listing.
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_ITEMS).assertIsSelected()
+    composeTestRule
+        .onNodeWithTag(ToolboxCardTags.LISTING_ROW)
+        .assertIsDisplayed()
+        .assert(hasText("Novel"))
+    composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_EMPTY).assertDoesNotExist()
+  }
+
+  @Test
+  fun firstLoadWithADraft_showsTheSpinnerAboveTheDraft() {
+    setContent(
+        ToolboxUiState(
+            listings = listOf(draft),
+            isLoading = true,
+            draftIds = setOf("d1"),
+            waitingToSync = setOf("d1"),
+        )
+    )
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LOADING_INDICATOR).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).assert(hasText("Novel"))
+  }
+
+  @Test
+  fun reloadWithADraftAndLoadedListings_keepsThemWithoutTheSpinner() {
+    setContent(
+        ToolboxUiState(
+            listings = listOf(draft) + myListings,
+            isLoading = true,
+            draftIds = setOf("d1"),
+            waitingToSync = setOf("d1"),
+        )
+    )
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LOADING_INDICATOR).assertDoesNotExist()
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(3)
+  }
+
   private fun setContent(
       uiState: ToolboxUiState,
       onRetry: () -> Unit = {},
@@ -516,6 +609,7 @@ class ToolboxCardTest {
           onTypeSelected = onTypeSelected,
           onOpenListing = onOpenListing,
           today = today,
+          zone = ZoneOffset.UTC,
       )
     }
   }
@@ -606,7 +700,8 @@ class ToolboxCardTest {
   @Test
   fun card_showsTheStatusFromTheLenderBookings() {
     bookings.lenderBookings = listOf(Booking("drill", "renter", "me", setOf(LocalDate.now())))
-    val viewModel = ToolboxViewModel(FakeListingRepository(myListings = myListings), bookings)
+    val viewModel =
+        ToolboxViewModel(FakeListingRepository(myListings = myListings), bookings, uid, syncLog)
     composeTestRule.setContent { ToolboxCard(viewModel = viewModel) }
 
     val rows = composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW)
@@ -617,7 +712,8 @@ class ToolboxCardTest {
   @Test
   fun card_aFailedRefreshOfTheBookings_showsNoStaleBadge() {
     bookings.lenderBookings = listOf(Booking("drill", "renter", "me", setOf(LocalDate.now())))
-    val viewModel = ToolboxViewModel(FakeListingRepository(myListings = myListings), bookings)
+    val viewModel =
+        ToolboxViewModel(FakeListingRepository(myListings = myListings), bookings, uid, syncLog)
     composeTestRule.setContent { ToolboxCard(viewModel = viewModel) }
     composeTestRule
         .onAllNodesWithTag(ToolboxCardTags.STATUS_BADGE, useUnmergedTree = true)
@@ -631,6 +727,158 @@ class ToolboxCardTest {
         .onAllNodesWithTag(ToolboxCardTags.STATUS_BADGE, useUnmergedTree = true)
         .assertCountEquals(0)
     composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(2)
+  }
+
+  private val syncedToday = Instant.parse("2026-11-19T14:32:00Z")
+  private val syncedEarlier = Instant.parse("2026-11-03T09:05:00Z")
+
+  @Test
+  fun cachedListings_syncedToday_sayTheTimeOfTheLastSync() {
+    setContent(
+        ToolboxUiState(listings = myListings, lastSyncedAt = syncedToday, isFromCache = true)
+    )
+
+    composeTestRule
+        .onNodeWithTag(ToolboxCardTags.LAST_UPDATED)
+        .assertIsDisplayed()
+        .assertTextEquals("Last updated today at 14:32")
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(2)
+  }
+
+  @Test
+  fun cachedListings_syncedOnAnotherDay_sayTheDateAndTime() {
+    setContent(
+        ToolboxUiState(listings = myListings, lastSyncedAt = syncedEarlier, isFromCache = true)
+    )
+
+    composeTestRule
+        .onNodeWithTag(ToolboxCardTags.LAST_UPDATED)
+        .assertIsDisplayed()
+        .assertTextEquals("Last updated 3 Nov at 09:05")
+  }
+
+  @Test
+  fun lastUpdated_sitsBelowTheTitleAndAboveTheFilters() {
+    setContent(
+        ToolboxUiState(listings = myListings, lastSyncedAt = syncedToday, isFromCache = true)
+    )
+
+    val title =
+        composeTestRule.onNodeWithText(string(R.string.toolbox_title)).getUnclippedBoundsInRoot()
+    val line =
+        composeTestRule.onNodeWithTag(ToolboxCardTags.LAST_UPDATED).getUnclippedBoundsInRoot()
+    val all = composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_ALL).getUnclippedBoundsInRoot()
+    assertTrue(title.bottom <= line.top)
+    assertTrue(line.bottom <= all.top)
+  }
+
+  @Test
+  fun freshListings_hideTheLastUpdatedLine() {
+    setContent(ToolboxUiState(listings = myListings, lastSyncedAt = syncedToday))
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LAST_UPDATED).assertDoesNotExist()
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(2)
+  }
+
+  @Test
+  fun failedReload_keepsTheRowsAndShowsTheErrorAndTheLastUpdatedLine() {
+    setContent(
+        ToolboxUiState(
+            listings = myListings,
+            lastSyncedAt = syncedEarlier,
+            error = AppError.NETWORK,
+        )
+    )
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.ERROR).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(ToolboxCardTags.LAST_UPDATED)
+        .assertTextEquals("Last updated 3 Nov at 09:05")
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(2)
+  }
+
+  @Test
+  fun neverSynced_showsOnlyTheConnectOnceMessage() {
+    setContent(ToolboxUiState(isFromCache = true, neverSynced = true))
+
+    composeTestRule
+        .onNodeWithTag(ToolboxCardTags.NEVER_SYNCED)
+        .assertIsDisplayed()
+        .assertTextEquals(string(R.string.toolbox_never_synced))
+    composeTestRule.onNodeWithTag(ToolboxCardTags.EMPTY).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.FILTER_ALL).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LAST_UPDATED).assertDoesNotExist()
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(0)
+  }
+
+  @Test
+  fun neverSynced_withAnError_showsTheErrorAndTheConnectOnceMessage() {
+    setContent(ToolboxUiState(neverSynced = true, isFromCache = true, error = AppError.NETWORK))
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.ERROR).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.EMPTY).assertDoesNotExist()
+    // The error's Retry is enough: a second one would only repeat it.
+    composeTestRule.onNodeWithTag(ToolboxCardTags.RETRY_BUTTON).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED_RETRY_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
+  fun neverSynced_retryCallsOnRetry() {
+    var retries = 0
+    setContent(ToolboxUiState(isFromCache = true, neverSynced = true), onRetry = { retries++ })
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED_RETRY_BUTTON).performClick()
+
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun card_neverSynced_retryOnceOnline_showsTheListings() {
+    val repository =
+        FakeListingRepository(myListings = myListings).apply { myListingsFromCache = true }
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
+    composeTestRule.setContent { ToolboxCard(viewModel = viewModel) }
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED).assertIsDisplayed()
+
+    repository.myListingsFromCache = false
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED_RETRY_BUTTON).performClick()
+
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED).assertDoesNotExist()
+  }
+
+  @Test
+  fun neverSynced_whileLoading_showsTheSpinnerOnly() {
+    setContent(ToolboxUiState(neverSynced = true, isLoading = true))
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LOADING_INDICATOR).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED).assertDoesNotExist()
+  }
+
+  @Test
+  fun card_offlineAfterASync_showsTheCachedListingsAndTheLastUpdatedLine() {
+    syncLog.recordSync(uid, syncedEarlier)
+    val repository =
+        FakeListingRepository(myListings = myListings).apply { myListingsFromCache = true }
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
+    composeTestRule.setContent { ToolboxCard(viewModel = viewModel) }
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LAST_UPDATED).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED).assertDoesNotExist()
+  }
+
+  @Test
+  fun card_offlineNeverSynced_showsTheConnectOnceMessageEvenWithCachedListings() {
+    val repository =
+        FakeListingRepository(myListings = myListings).apply { myListingsFromCache = true }
+    val viewModel = ToolboxViewModel(repository, bookings, uid, syncLog)
+    composeTestRule.setContent { ToolboxCard(viewModel = viewModel) }
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.NEVER_SYNCED).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LAST_UPDATED).assertDoesNotExist()
   }
 
   private fun string(id: Int): String =

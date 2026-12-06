@@ -7,12 +7,14 @@ import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.EventListener
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
@@ -22,10 +24,13 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.WriteBatch
+import java.time.Instant
 import java.time.LocalDate
+import java.util.Date
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
@@ -665,6 +670,152 @@ class FirebaseBookingRepositoryTest {
     assertSame(failure, withContext(Dispatchers.IO) { withTimeout(5_000) { reported.await() } })
   }
 
+  // ---- Damage reports (#32) ----
+
+  /** An item brought back to "lender", the signed-in user, waiting for the return to be closed. */
+  private fun returnedToLender(): Booking {
+    val lender = mock<FirebaseUser>()
+    whenever(lender.uid).thenReturn("lender")
+    whenever(auth.currentUser).thenReturn(lender)
+    return booking.copy(
+        id = "booking-id",
+        status = BookingStatus.CONFIRMED,
+        handoverNotified = true,
+        renterHandoverConfirmed = true,
+        returnNotified = true,
+        agreedCompensation = 120.0,
+    )
+  }
+
+  @Test
+  fun reportDamage_writesTheClaimAndClosesTheReturnTogether() = runTest {
+    val pending = TaskCompletionSource<Void>()
+    whenever(document.update(any<Map<String, Any>>())).thenReturn(pending.task)
+
+    withTimeout(1_000) { repository.reportDamage(returnedToLender(), "  Scratched case \n") }
+
+    val written = argumentCaptor<Map<String, Any>>()
+    verify(document).update(written.capture())
+    assertEquals(
+        mapOf(
+            "damageClaim" to
+                mapOf(
+                    "amount" to 120.0,
+                    "note" to "Scratched case",
+                    "reportedAt" to FieldValue.serverTimestamp(),
+                ),
+            "lenderReturnConfirmed" to true,
+        ),
+        written.firstValue,
+    )
+    // Queued like the other confirmations, so offline it is kept and retried.
+    assertEquals(
+        ConfirmationAction.REPORT_DAMAGE,
+        journal.attempts.value.single().action,
+    )
+    assertFalse(pending.task.isComplete)
+  }
+
+  @Test
+  fun reportDamage_refusesAnEmptyNote_andABookingThatCantBeClaimed() = runTest {
+    val returned = returnedToLender()
+
+    assertTrue(
+        runCatching { repository.reportDamage(returned, "   ") }.exceptionOrNull()
+            is IllegalArgumentException
+    )
+    assertTrue(
+        runCatching { repository.reportDamage(returned.copy(agreedCompensation = null), "Dent") }
+            .exceptionOrNull() is IllegalArgumentException
+    )
+    assertTrue(
+        runCatching { repository.reportDamage(returned.copy(returnNotified = false), "Dent") }
+            .exceptionOrNull() is IllegalArgumentException
+    )
+    verify(document, never()).update(any<Map<String, Any>>())
+  }
+
+  @Test
+  fun getBookings_readsTheDamageClaim_withItsServerTime() = runTest {
+    val stored = mock<DocumentSnapshot>()
+    val lender = mock<FirebaseUser>()
+    whenever(lender.uid).thenReturn("lender")
+    whenever(auth.currentUser).thenReturn(lender)
+    whenever(lenderQuery.get()).thenReturn(Tasks.forResult(snapshot))
+    whenever(snapshot.documents).thenReturn(listOf(stored))
+    whenever(stored.getString("listingId")).thenReturn(booking.listingId)
+    whenever(stored.getString("renterUid")).thenReturn(booking.renterUid)
+    whenever(stored.getString("lenderUid")).thenReturn(booking.lenderUid)
+    whenever(stored.get("days")).thenReturn(booking.days.map { it.toEpochDay() })
+    whenever(stored.getString("status")).thenReturn("CONFIRMED")
+    whenever(stored.id).thenReturn("booking-id")
+    val reportedAt = Instant.parse("2026-12-01T10:00:00Z")
+    whenever(stored.get("damageClaim"))
+        .thenReturn(
+            mapOf(
+                "amount" to 120L,
+                "note" to "Scratched case",
+                "reportedAt" to Timestamp(Date.from(reportedAt)),
+            )
+        )
+
+    assertEquals(
+        DamageClaim(120.0, "Scratched case", reportedAt),
+        repository.getBookingsForListing("listing").single().damageClaim,
+    )
+    // Only on this device so far: the server hasn't set the time yet.
+    whenever(stored.get("damageClaim"))
+        .thenReturn(mapOf("amount" to 120.0, "note" to "Dent", "reportedAt" to null))
+    assertEquals(
+        DamageClaim(120.0, "Dent", null),
+        repository.getBookingsForListing("listing").single().damageClaim,
+    )
+  }
+
+  @Test
+  fun getBookings_rejectsAMalformedDamageClaim() = runTest {
+    val stored = mock<DocumentSnapshot>()
+    val lender = mock<FirebaseUser>()
+    whenever(lender.uid).thenReturn("lender")
+    whenever(auth.currentUser).thenReturn(lender)
+    whenever(lenderQuery.get()).thenReturn(Tasks.forResult(snapshot))
+    whenever(snapshot.documents).thenReturn(listOf(stored))
+    whenever(stored.getString("listingId")).thenReturn(booking.listingId)
+    whenever(stored.getString("renterUid")).thenReturn(booking.renterUid)
+    whenever(stored.getString("lenderUid")).thenReturn(booking.lenderUid)
+    whenever(stored.get("days")).thenReturn(booking.days.map { it.toEpochDay() })
+    whenever(stored.getString("status")).thenReturn("CONFIRMED")
+    whenever(stored.id).thenReturn("booking-id")
+
+    // Like the other fields: a claim that isn't what the app writes is an error, not a guess.
+    for (claim in listOf(mapOf("note" to "Dent"), mapOf("amount" to 120.0))) {
+      whenever(stored.get("damageClaim")).thenReturn(claim)
+      assertTrue(
+          runCatching { repository.getBookingsForListing("listing") }.exceptionOrNull()
+              is IllegalStateException
+      )
+    }
+  }
+
+  @Test
+  fun reportDamage_thatTheServerRefuses_isKeptAsAFailure_withTheDefaultCallback() = runTest {
+    val refused = TaskCompletionSource<Void>()
+    whenever(document.update(any<Map<String, Any>>())).thenReturn(refused.task)
+
+    // No callback passed: the default one must still let the failure be recorded.
+    withTimeout(1_000) { repository.reportDamage(returnedToLender(), "Scratched case") }
+    refused.setException(
+        FirebaseFirestoreException("Refused", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    )
+
+    withContext(Dispatchers.IO) {
+      withTimeout(5_000) { while (journal.attempts.value.singleOrNull()?.error == null) delay(10) }
+    }
+    assertEquals(AppError.PERMISSION_DENIED, journal.attempts.value.single().error)
+    // Kept trimmed with the failure, so the report can be sent again after a restart.
+    assertEquals("Scratched case", journal.attempts.value.single().note)
+  }
+
   @Test
   fun confirmationRejectsSignedOutUser() = runTest {
     whenever(auth.currentUser).thenReturn(null)
@@ -956,6 +1107,7 @@ class FirebaseBookingRepositoryTest {
     whenever(document.getString("lenderUid")).thenReturn("lender")
     whenever(document.get("days")).thenReturn(days.map { LocalDate.of(2026, 12, it).toEpochDay() })
     whenever(document.getString("status")).thenReturn(status.name)
+    whenever(document.exists()).thenReturn(true)
     return document
   }
 
@@ -1060,6 +1212,86 @@ class FirebaseBookingRepositoryTest {
 
     verify(transaction).update(bookingDocument("accepted"), "status", "CONFIRMED")
     verify(transaction, never()).update(eq(bookingDocument("overlapping")), any<String>(), any())
+  }
+
+  @Test
+  fun acceptBookingOfARequestWithdrawnMeanwhile_failsSayingSo_withoutWriting() = runTest {
+    val withdrawn = storedBooking("accepted", listOf(1), BookingStatus.REQUESTED)
+    val transaction =
+        givenLenderWith(
+            storedBooking("accepted", listOf(1), BookingStatus.REQUESTED),
+            readAgain = mapOf("accepted" to withdrawn),
+        )
+    whenever(withdrawn.exists()).thenReturn(false)
+    whenever(firestore.collection("listings")).thenReturn(mock())
+    val accepted =
+        Booking(
+            "listing",
+            "renter-accepted",
+            "lender",
+            setOf(LocalDate.of(2026, 12, 1)),
+            id = "accepted",
+        )
+
+    val error = runCatching { repository.acceptBooking(accepted) }.exceptionOrNull()
+
+    assertTrue(error is BookingWithdrawnException)
+    verify(transaction, never()).update(any<DocumentReference>(), any<String>(), any())
+  }
+
+  @Test
+  fun acceptBookingSkipsAnOverlappingRequestWithdrawnMeanwhile() = runTest {
+    val gone = storedBooking("overlapping", listOf(1), BookingStatus.REQUESTED)
+    val transaction =
+        givenLenderWith(
+            storedBooking("accepted", listOf(1), BookingStatus.REQUESTED),
+            storedBooking("overlapping", listOf(1), BookingStatus.REQUESTED),
+            readAgain = mapOf("overlapping" to gone),
+        )
+    // A deleted document reads as missing, without fields.
+    whenever(gone.exists()).thenReturn(false)
+    whenever(gone.getString("status")).thenReturn(null)
+    whenever(firestore.collection("listings")).thenReturn(mock())
+    val accepted =
+        Booking(
+            "listing",
+            "renter-accepted",
+            "lender",
+            setOf(LocalDate.of(2026, 12, 1)),
+            id = "accepted",
+        )
+
+    repository.acceptBooking(accepted)
+
+    verify(transaction).update(bookingDocument("accepted"), "status", "CONFIRMED")
+    verify(transaction, never()).update(eq(bookingDocument("overlapping")), any<String>(), any())
+  }
+
+  @Test
+  fun withdrawBookingQueuesTheDelete_andReportsALaterRefusal() = runTest {
+    val pendingDelete = TaskCompletionSource<Void>()
+    whenever(document.delete()).thenReturn(pendingDelete.task)
+    var reported: Exception? = null
+
+    withTimeout(1_000) { repository.withdrawBooking("booking-id") { reported = it } }
+
+    assertTrue(!pendingDelete.task.isComplete)
+    val refused = IllegalStateException("refused")
+    pendingDelete.setException(refused)
+    assertSame(refused, reported)
+  }
+
+  @Test
+  fun withdrawBookingRejectsSignedOutUser() = runTest {
+    whenever(auth.currentUser).thenReturn(null)
+
+    val error = runCatching { repository.withdrawBooking("booking-id") }.exceptionOrNull()
+
+    assertEquals(
+        FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        (error as FirebaseFirestoreException).code,
+    )
+    verify(document, never()).delete()
   }
 
   @Test

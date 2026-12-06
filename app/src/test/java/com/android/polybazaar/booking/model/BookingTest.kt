@@ -41,13 +41,86 @@ class BookingTest {
             "id",
         )
 
-    // Its last day is today: not over yet. A request can be cancelled too.
+    // Its last day is today: not over yet. A request is withdrawn or declined instead (#400).
     assertTrue(booking.canBeCancelled(today))
-    assertTrue(booking.copy(status = BookingStatus.REQUESTED).canBeCancelled(today))
+    assertFalse(booking.copy(status = BookingStatus.REQUESTED).canBeCancelled(today))
     assertFalse(booking.copy(status = BookingStatus.CANCELLED).canBeCancelled(today))
     assertFalse(booking.copy(status = BookingStatus.DECLINED).canBeCancelled(today))
     assertFalse(booking.copy(handoverNotified = true).canBeCancelled(today))
     assertFalse(booking.canBeCancelled(today.plusDays(1)))
+  }
+
+  @Test
+  fun canBeWithdrawn_onlyARequestNotOverYet() {
+    val today = LocalDate.of(2026, 11, 27)
+    val request =
+        Booking(
+            "listing",
+            "renter",
+            "lender",
+            setOf(today.minusDays(1), today),
+            BookingStatus.REQUESTED,
+            "id",
+        )
+
+    // Its last day is today: not over yet (#400).
+    assertTrue(request.canBeWithdrawn(today))
+    assertFalse(request.canBeWithdrawn(today.plusDays(1)))
+    assertFalse(request.copy(status = BookingStatus.CONFIRMED).canBeWithdrawn(today))
+    assertFalse(request.copy(status = BookingStatus.DECLINED).canBeWithdrawn(today))
+    assertFalse(request.copy(status = BookingStatus.CANCELLED).canBeWithdrawn(today))
+  }
+
+  // ---- Damage reports (#32) ----
+
+  /** An item handed over and brought back, waiting for the lender to close the return. */
+  private val returned =
+      Booking(
+          "listing",
+          "renter",
+          "lender",
+          setOf(LocalDate.of(2026, 12, 1)),
+          BookingStatus.CONFIRMED,
+          "id",
+          handoverNotified = true,
+          renterHandoverConfirmed = true,
+          returnNotified = true,
+          agreedCompensation = 120.0,
+      )
+
+  @Test
+  fun damage_canBeReportedOnlyOnceTheItemIsBack_andBeforeTheReturnIsClosed() {
+    assertTrue(returned.canReportDamage())
+    assertFalse(returned.copy(returnNotified = false).canReportDamage())
+    assertFalse(returned.copy(lenderReturnConfirmed = true).canReportDamage())
+    assertFalse(returned.copy(status = BookingStatus.CANCELLED).canReportDamage())
+    assertFalse(returned.copy(damageClaim = DamageClaim(120.0, "Dent")).canReportDamage())
+  }
+
+  @Test
+  fun damage_cannotBeReported_withoutAnAgreedCompensation() {
+    // A service, or an item booked before #32: it can only be confirmed.
+    assertFalse(returned.copy(agreedCompensation = null).canReportDamage())
+  }
+
+  @Test
+  fun aDamageNote_needsTextAndAtMost500Characters() {
+    assertTrue(DamageClaimRules.isValidNote("Scratched case"))
+    assertTrue(DamageClaimRules.isValidNote("a".repeat(500)))
+    // Trimmed first, like the repository stores it.
+    assertTrue(DamageClaimRules.isValidNote("  " + "a".repeat(500) + "  "))
+    assertFalse(DamageClaimRules.isValidNote("   "))
+    assertFalse(DamageClaimRules.isValidNote("a".repeat(501)))
+  }
+
+  @Test
+  fun aDamageReport_isRecordedOnceTheClaimIsThere() {
+    assertFalse(ConfirmationAction.REPORT_DAMAGE.isRecorded(returned))
+    assertTrue(
+        ConfirmationAction.REPORT_DAMAGE.isRecorded(
+            returned.copy(damageClaim = DamageClaim(120.0, "Dent"), lenderReturnConfirmed = true)
+        )
+    )
   }
 
   private val usdcBooking =
