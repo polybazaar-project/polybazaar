@@ -223,6 +223,7 @@ dependencies {
   implementation(platform(libs.reown.bom))
   implementation(libs.reown.core)
   implementation(libs.reown.appkit)
+  implementation(libs.bouncycastle.prov)
   implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
   implementation(libs.firebase.auth)
   implementation(libs.firebase.firestore)
