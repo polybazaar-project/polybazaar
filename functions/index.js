@@ -3,6 +3,7 @@ import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { logger } from "firebase-functions";
+import { defineString } from "firebase-functions/params";
 import { setGlobalOptions } from "firebase-functions/v2";
 import {
   onDocumentCreated,
@@ -10,6 +11,9 @@ import {
   onDocumentUpdated,
   onDocumentUpdatedWithAuthContext,
 } from "firebase-functions/v2/firestore";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { arcChain } from "./src/chain.js";
+import { syncEscrowPayment } from "./src/escrowSync.js";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { notifyBookingChange, notifyNewMessage, notifyUploadedPhoto } from "./src/notify.js";
 import { revealOldReviews } from "./src/revealReviews.js";
@@ -74,6 +78,25 @@ export const onBookingUpdated = onDocumentUpdatedWithAuthContext(
     );
   },
 );
+
+// The deployed RentalEscrow (contracts/README.md) and Arc's RPC, set per project in functions/.env.
+// Empty until the escrow is deployed: syncing then fails clearly instead of reading a wrong address.
+const ESCROW_ADDRESS = defineString("ESCROW_ADDRESS", { default: "" });
+const ARC_RPC_URL = defineString("ARC_RPC_URL", { default: "https://rpc.testnet.arc.io" });
+
+// Called by the app after each escrow transaction (deposit, release, refund) and on refresh (#559):
+// reads the escrow and stores it as the booking's `payment`. Signed-in parties only.
+export const syncEscrow = onCall(async (request) => {
+  if (request.auth == null) throw new HttpsError("unauthenticated", "Sign in to sync a payment");
+  if (ESCROW_ADDRESS.value() === "") {
+    throw new HttpsError("failed-precondition", "The escrow isn't deployed yet");
+  }
+  return syncEscrowPayment(getFirestore(), arcChain(ARC_RPC_URL.value(), ESCROW_ADDRESS.value()), {
+    uid: request.auth.uid,
+    bookingId: request.data?.bookingId,
+    txHash: request.data?.txHash,
+  });
+});
 
 // A review written offline is created when it syncs, so it is tagged then.
 export const onReviewCreated = onDocumentCreated("reviews/{reviewId}", (event) => {
