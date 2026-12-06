@@ -144,10 +144,14 @@ class BookingTest {
 
   @Test
   fun aUsdcBookingAwaitsPayment_untilTheEscrowHasIt() {
+    fun paid(state: EscrowState) = usdcBooking.copy(payment = EscrowPayment(state, 25.0, "0x1"))
+
     assertTrue(usdcBooking.awaitsPayment)
-    assertFalse(
-        usdcBooking.copy(payment = EscrowPayment(EscrowState.FUNDED, 25.0, "0x1")).awaitsPayment
-    )
+    assertFalse(paid(EscrowState.FUNDED).awaitsPayment)
+    // Released early: the lender already has the money.
+    assertFalse(paid(EscrowState.RELEASED).awaitsPayment)
+    // Refunded: the money is back with the renter, as the rules see it too.
+    assertTrue(paid(EscrowState.REFUNDED).awaitsPayment)
     assertFalse(usdcBooking.copy(paymentMethod = PaymentMethod.CASH).awaitsPayment)
   }
 

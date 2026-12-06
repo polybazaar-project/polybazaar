@@ -173,6 +173,25 @@ class BookingListScreensTest {
   }
 
   @Test
+  fun aUsdcBookingRefundedBeforeTheHandover_waitsForThePaymentAgain() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    show(
+        BookingUiState(
+            bookings = listOf(usdcBooking(EscrowPayment(EscrowState.REFUNDED, 8.0, "0xabc")))
+        ),
+        asLender = true,
+    )
+
+    // The rules refuse the handover of a refunded booking, so the button isn't offered.
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals(context.getString(R.string.booking_wait_payment))
+    composeTestRule
+        .onAllNodesWithTag(BookingListScreenTags.CONFIRMATION_ACTION)
+        .assertCountEquals(0)
+  }
+
+  @Test
   fun anUnpaidUsdcBooking_asksTheRenterToPay() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     show(BookingUiState(bookings = listOf(usdcBooking())))

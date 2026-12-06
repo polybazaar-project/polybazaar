@@ -149,11 +149,12 @@ service cloud.firestore {
                 || (data.get('paymentMethod', 'CASH') == 'USDC' && data.get('agreedPrice', null) == listing.price));
       }
 
-      // Whether a USDC booking's price is in the escrow (RentalEscrow.State.Funded). A cash booking
-      // has nothing to wait for.
+      // Whether a USDC booking's price was paid: in the escrow (Funded) or already released to the
+      // lender. A refunded one is back with the renter, so it isn't. A cash booking has nothing to
+      // wait for. Booking.awaitsPayment in the app is the same check.
       function isPaidOrCash(data) {
         return data.get('paymentMethod', 'CASH') != 'USDC'
-            || data.get(['payment', 'state'], '') == 'FUNDED';
+            || data.get(['payment', 'state'], '') in ['FUNDED', 'RELEASED'];
       }
 
       // Either party cancels a confirmed booking before handover. A request is withdrawn (deleted)

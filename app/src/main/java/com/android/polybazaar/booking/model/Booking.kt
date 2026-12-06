@@ -119,11 +119,16 @@ val Booking.escrowTotal: Double?
   get() = agreedPrice?.takeIf { paymentMethod == PaymentMethod.USDC }?.let { it * days.size }
 
 /**
- * Whether a USDC booking still waits for the renter's deposit. The lender can't notify the handover
- * before it is paid, and the rules refuse it too, so the item never leaves without the money.
+ * Whether a USDC booking still waits for the renter's money before the handover: nothing deposited
+ * yet, or refunded since. FUNDED (in the escrow) and RELEASED (already with the lender) both count
+ * as paid. The lender can't notify the handover before, and `isPaidOrCash` in the rules refuses it
+ * the same way, so the item never leaves without the money.
  */
 val Booking.awaitsPayment: Boolean
-  get() = paymentMethod == PaymentMethod.USDC && payment == null
+  get() =
+      paymentMethod == PaymentMethod.USDC &&
+          payment?.state != EscrowState.FUNDED &&
+          payment?.state != EscrowState.RELEASED
 
 /**
  * A lender's damage report when an item comes back (#32): the compensation agreed on the booking

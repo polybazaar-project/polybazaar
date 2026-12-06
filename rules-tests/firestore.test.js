@@ -499,11 +499,20 @@ describe("listings", () => {
       test("a USDC booking is handed over only once paid into the escrow", async () => {
         await seed("bookings/unpaid", usdc({ status: "CONFIRMED" }));
         await seed("bookings/paid", usdc({ status: "CONFIRMED", payment: payment("FUNDED") }));
+        await seed("bookings/released", usdc({ status: "CONFIRMED", payment: payment("RELEASED") }));
+        await seed("bookings/refunded", usdc({ status: "CONFIRMED", payment: payment("REFUNDED") }));
         await refusedBooking(
           "handover before payment",
           updateDoc(doc(verified(ALICE), "bookings/unpaid"), { lenderHandoverConfirmed: true }),
         );
+        // The money went back to the renter: nothing paid any more.
+        await refusedBooking(
+          "handover after a refund",
+          updateDoc(doc(verified(ALICE), "bookings/refunded"), { lenderHandoverConfirmed: true }),
+        );
         await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/paid"), { lenderHandoverConfirmed: true }));
+        // Released early, the lender already has the money.
+        await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/released"), { lenderHandoverConfirmed: true }));
       });
 
       test("a booking with money in the escrow can't be cancelled until it is refunded", async () => {

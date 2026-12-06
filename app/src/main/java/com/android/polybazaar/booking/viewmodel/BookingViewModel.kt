@@ -63,12 +63,14 @@ val Booking.confirmationStage: ConfirmationStage
       }
 
 /**
- * The action available to this party at the current stage, if any. None while a USDC booking waits
- * for the renter's payment: the rules refuse the handover until the escrow holds it (#557).
+ * The action available to this party at the current stage, if any. None at the handover while a
+ * USDC booking waits for the renter's payment: the rules refuse it until the money is paid (#557).
+ * Only the handover waits for it: once the item has left, a later refund must not hide the return.
  */
 fun Booking.confirmationAction(party: BookingParty): ConfirmationAction? {
-  if (status != BookingStatus.CONFIRMED || awaitsPayment) return null
+  if (status != BookingStatus.CONFIRMED) return null
   val stage = confirmationStage
+  if (stage == ConfirmationStage.HANDOVER && awaitsPayment) return null
   return stage.action.takeIf { stage.party == party }
 }
 
