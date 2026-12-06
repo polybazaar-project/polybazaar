@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -152,6 +153,17 @@ class ReviewsViewModel(
   /** The photo paths downloading or failed for the current user, so none is downloaded twice. */
   private val downloadingOrFailed = mutableSetOf<String>()
 
+  /** The stream of each role's list, cancelled before [retry] starts it again. */
+  private val roleJobs = mutableMapOf<ReviewRole, Job>()
+  private var summaryJob: Job? = null
+  private var subjectJob: Job? = null
+
+  /** Whether the summary failed, so [retry] reads it again. */
+  private var summaryFailed = false
+
+  /** Whether reading the reviewed user's name failed, so [retry] reads it again. */
+  private var subjectNameFailed = false
+
   /**
    * Loads the reviews about [uid], starting on [initialRole], and keeps them updated while the
    * screen is open. Whatever was shown for a previous user is dropped. Called again with the same
@@ -164,6 +176,8 @@ class ReviewsViewModel(
     loadScope?.cancel()
     profileLookups.clear()
     downloadingOrFailed.clear()
+    summaryFailed = false
+    subjectNameFailed = false
     loadedUid = uid
     loadedRole = initialRole
     _uiState.value = ReviewsUiState(selectedRole = initialRole)
@@ -172,9 +186,46 @@ class ReviewsViewModel(
             viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext.job)
         )
     loadScope = scope
-    ReviewRole.entries.forEach { role -> scope.launch { collectReviews(scope, uid, role) } }
-    scope.launch { collectSummary(uid) }
-    scope.launch { loadSubjectName(scope, uid) }
+    ReviewRole.entries.forEach { role -> startReviews(scope, uid, role) }
+    startSummary(scope, uid)
+    startSubjectName(scope, uid)
+  }
+
+  /**
+   * Loads again what failed for the current user: each role's list that failed, the summary and the
+   * reviewed user's name. The lists and profiles already loaded and the downloaded photos are kept.
+   * Does nothing before [load].
+   */
+  fun retry() {
+    val scope = loadScope ?: return
+    val uid = loadedUid ?: return
+    ReviewRole.entries
+        .filter { _uiState.value.roleReviews[it] is RoleReviews.Failed }
+        .forEach { role ->
+          setRole(role, RoleReviews.Loading)
+          startReviews(scope, uid, role)
+        }
+    if (summaryFailed) startSummary(scope, uid)
+    if (subjectNameFailed) startSubjectName(scope, uid)
+  }
+
+  // Each start cancels the stream it replaces, so a retry never leaves two collectors running.
+
+  private fun startReviews(scope: CoroutineScope, uid: String, role: ReviewRole) {
+    roleJobs[role]?.cancel()
+    roleJobs[role] = scope.launch { collectReviews(scope, uid, role) }
+  }
+
+  private fun startSummary(scope: CoroutineScope, uid: String) {
+    summaryJob?.cancel()
+    summaryFailed = false
+    summaryJob = scope.launch { collectSummary(uid) }
+  }
+
+  private fun startSubjectName(scope: CoroutineScope, uid: String) {
+    subjectJob?.cancel()
+    subjectNameFailed = false
+    subjectJob = scope.launch { loadSubjectName(scope, uid) }
   }
 
   /** Switches the list to [role]; the grade filter stays. */
@@ -227,15 +278,17 @@ class ReviewsViewModel(
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
       exception.toAppError()
+      summaryFailed = true
       _uiState.update { it.copy(summary = null) }
     }
   }
 
   /** Reads the reviewed user's name once; a failure leaves it null, without an error. */
   private suspend fun loadSubjectName(scope: CoroutineScope, uid: String) {
-    lookupProfile(scope, uid).await().onSuccess { user ->
-      _uiState.update { it.copy(subjectName = user?.username) }
-    }
+    lookupProfile(scope, uid)
+        .await()
+        .onSuccess { user -> _uiState.update { it.copy(subjectName = user?.username) } }
+        .onFailure { subjectNameFailed = true }
   }
 
   /**
