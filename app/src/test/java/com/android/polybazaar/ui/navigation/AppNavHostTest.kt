@@ -10,11 +10,15 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.view.View
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -23,6 +27,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -55,15 +60,26 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
+import androidx.lifecycle.SavedStateViewModelFactory
+import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.enableSavedStateHandles
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -114,9 +130,14 @@ import com.android.polybazaar.map.ui.MapSlot
 import com.android.polybazaar.map.ui.StandInMapTags
 import com.android.polybazaar.map.ui.standInMap
 import com.android.polybazaar.map.viewmodel.MapUiState
+import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
+import com.android.polybazaar.notification.model.NotificationTap
+import com.android.polybazaar.notification.model.NotificationTarget
 import com.android.polybazaar.notification.model.OpenConversation
 import com.android.polybazaar.notification.model.PushNotification
 import com.android.polybazaar.notification.model.PushNotifier
+import com.android.polybazaar.notification.ui.NotificationPermissionTags
+import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.LenderProfileScreenTags
@@ -127,6 +148,7 @@ import com.android.polybazaar.profile.ui.waitForAvatar
 import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
+import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import com.android.polybazaar.wallet.model.FakeWalletConnection
 import com.android.polybazaar.wallet.model.FakeWalletRepository
@@ -193,6 +215,11 @@ class AppNavHostTest {
       )
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
   private val pendingQueue = FakePendingListingQueue(ownerUid = user.uid)
+  // Already asked, so the notification permission dialog stays off Browse unless a test wants it.
+  private val notificationPermissionStore = FakeNotificationPermissionStore(asked = true)
+
+  /** The notification tap waiting to be opened, cleared once handled as `MainActivity` does. */
+  private var notificationTap by mutableStateOf<NotificationTap?>(null)
 
   /** What the Map tab last gave its map, recorded by [mapStandIn]. */
   private var mapState: MapUiState? = null
@@ -242,8 +269,13 @@ class AppNavHostTest {
             connectivityRepository = connectivity,
             photoOutbox = photoOutbox,
             pendingListingQueue = pendingQueue,
+            profilePhotoCache = FakeProfilePhotoCache(),
+            toolboxSyncLog = FakeToolboxSyncLog(),
+            notificationPermissionStore = notificationPermissionStore,
             navController = navController,
             wallet = wallet,
+            notificationTap = notificationTap,
+            onNotificationTapHandled = { notificationTap = null },
         )
       }
     }
@@ -260,18 +292,20 @@ class AppNavHostTest {
 
   /**
    * Rebuilds the UI from its saved state with a new [AuthViewModel] and new ViewModel stores, as
-   * after process death. With [keptAuthViewModel], that one is kept instead, as the activity-scoped
-   * one is on rotation.
+   * after process death: the activity's ViewModels get back their saved state, not themselves. With
+   * [keptAuthViewModel], that one is kept instead, as on rotation; the others are still rebuilt,
+   * unless [keepsActivityViewModels], as on rotation too.
    */
   private fun restoreSavedState(
       before: FakeAuthRepository,
       after: FakeAuthRepository = before,
       keptAuthViewModel: AuthViewModel? = null,
+      keepsActivityViewModels: Boolean = false,
       actions: () -> Unit,
   ) {
     val tester = StateRestorationTester(composeTestRule)
     var repository = before
-    var storeOwner = newViewModelStoreOwner()
+    var storeOwner = ActivityStandIn(savedState = null)
     tester.setContent {
       CompositionLocalProvider(LocalViewModelStoreOwner provides storeOwner) {
         val viewModel = keptAuthViewModel ?: remember { AuthViewModel(repository) }
@@ -292,20 +326,56 @@ class AppNavHostTest {
             connectivityRepository = FakeConnectivityRepository(),
             photoOutbox = FakePhotoOutbox(),
             pendingListingQueue = FakePendingListingQueue(),
+            profilePhotoCache = FakeProfilePhotoCache(),
+            toolboxSyncLog = FakeToolboxSyncLog(),
+            notificationPermissionStore = notificationPermissionStore,
             navController = navController,
         )
       }
     }
     actions()
     repository = after
-    storeOwner = newViewModelStoreOwner()
+    if (!keepsActivityViewModels) storeOwner = ActivityStandIn(storeOwner.save())
     tester.emulateSavedInstanceStateRestore()
   }
 
-  private fun newViewModelStoreOwner() =
-      object : ViewModelStoreOwner {
-        override val viewModelStore = ViewModelStore()
-      }
+  /**
+   * The ViewModel store and saved state of an activity, restored from [savedState], so that the
+   * activity's ViewModels can keep a [androidx.lifecycle.SavedStateHandle] like a real one's.
+   */
+  private class ActivityStandIn(savedState: Bundle?) :
+      ViewModelStoreOwner, SavedStateRegistryOwner, HasDefaultViewModelProviderFactory {
+    private val lifecycleRegistry = LifecycleRegistry.createUnsafe(this)
+    private val savedStateController = SavedStateRegistryController.create(this)
+
+    override val lifecycle: Lifecycle
+      get() = lifecycleRegistry
+
+    override val viewModelStore = ViewModelStore()
+
+    override val savedStateRegistry: SavedStateRegistry
+      get() = savedStateController.savedStateRegistry
+
+    override val defaultViewModelProviderFactory: ViewModelProvider.Factory =
+        SavedStateViewModelFactory()
+
+    override val defaultViewModelCreationExtras: CreationExtras
+      get() =
+          MutableCreationExtras().apply {
+            set(SAVED_STATE_REGISTRY_OWNER_KEY, this@ActivityStandIn)
+            set(VIEW_MODEL_STORE_OWNER_KEY, this@ActivityStandIn)
+          }
+
+    init {
+      savedStateController.performAttach()
+      enableSavedStateHandles()
+      savedStateController.performRestore(savedState)
+      lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+    }
+
+    /** The state Android would keep for this activity when killing the app. */
+    fun save(): Bundle = Bundle().also(savedStateController::performSave)
+  }
 
   private fun openProfile() {
     composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).performClick()
@@ -391,6 +461,15 @@ class AppNavHostTest {
     setContent(FakeAuthRepository(currentUser = user))
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(sdk = [33])
+  fun browse_asksForNotificationsWhenNotAskedYet() {
+    notificationPermissionStore.asked = false
+    setContent(FakeAuthRepository(currentUser = user))
+
+    composeTestRule.onNodeWithTag(NotificationPermissionTags.DIALOG).assertIsDisplayed()
   }
 
   @Test
@@ -979,6 +1058,9 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          profilePhotoCache = FakeProfilePhotoCache(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
+          notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
       )
@@ -1423,7 +1505,7 @@ class AppNavHostTest {
    */
   private fun assertOnConversation(title: String, listingId: String, renterUid: String) {
     composeTestRule.onNodeWithTag(ConversationScreenTags.SCREEN).assertIsDisplayed()
-    // Merged into the button that opens the other user's profile.
+    // Merged into the card that opens the listing.
     composeTestRule
         .onNodeWithTag(ConversationScreenTags.LISTING_TITLE, useUnmergedTree = true)
         .assertTextEquals(title)
@@ -1443,6 +1525,74 @@ class AppNavHostTest {
     // Shown only if the screen observes the conversation with the viewer as the renter.
     composeTestRule.onNodeWithTag(ConversationScreenTags.myMessage("m1")).assertIsDisplayed()
     assertBottomBarHidden()
+  }
+
+  @Test
+  fun coldStart_withATapForTheSignedInLender_opensTheRequests_andBackShowsBrowse() {
+    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    bookingRepository.listingBookings =
+        listOf(
+            Booking(
+                listingId = "drill",
+                renterUid = "uid-grace",
+                lenderUid = user.uid,
+                days = setOf(LocalDate.now().plusDays(10)),
+                id = "b1",
+            )
+        )
+    notificationTap = NotificationTap(user.uid, NotificationTarget.ReceivedRequests("drill"))
+
+    setContent(FakeAuthRepository(currentUser = user))
+
+    assertCurrentRoute(Routes.RECEIVED_REQUESTS, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.request("b1")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun aTapWhileOnProfile_opensTheConversation() {
+    listingRepository.allListings = listOf(gracesDrill)
+    giveMessageTo("drill_uid-ada")
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+
+    composeTestRule.runOnIdle {
+      notificationTap =
+          NotificationTap(user.uid, NotificationTarget.Conversation("drill", user.uid))
+    }
+
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    composeTestRule.onNodeWithTag(ConversationScreenTags.myMessage("m1")).assertIsDisplayed()
+  }
+
+  @Test
+  fun aTapForAConversationDeeperDown_keepsTheDraftOfTheConversationAboveIt() {
+    val gracesTent = gracesDrill.copy(listingId = "tent", title = "Tent")
+    listingRepository.allListings = listOf(gracesDrill, gracesTent)
+    setContent(FakeAuthRepository(currentUser = user))
+    // Drill conversation → Grace's profile → her tent → Message: the tent conversation is on top.
+    composeTestRule.runOnIdle {
+      navController.navigate(Routes.conversation("drill", user.uid))
+      navController.navigate(Routes.lenderProfile("uid-grace"))
+      navController.navigate(Routes.listingDetail("tent"))
+      navController.navigate(Routes.conversation("tent", user.uid))
+    }
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is the tent free too?")
+
+    composeTestRule.runOnIdle {
+      notificationTap =
+          NotificationTap(user.uid, NotificationTarget.Conversation("drill", user.uid))
+    }
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    composeTestRule.onNodeWithTag(ConversationScreenTags.BACK_BUTTON).performClick()
+
+    assertOnConversation("Tent", listingId = "tent", renterUid = user.uid)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is the tent free too?"))
   }
 
   @Test
@@ -1722,6 +1872,105 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
     assertEquals(Routes.RENTER_BOOKINGS, navController.previousBackStackEntry?.destination?.route)
+  }
+
+  /** Grace's booking of Ada's drill, handed over and returned: Ada, its lender, can rate Grace. */
+  private val completedLentBooking =
+      completedDrillBooking.copy(id = "booking-lent", renterUid = "uid-grace", lenderUid = user.uid)
+
+  @Test
+  fun writeReview_asTheLender_ratesTheRenter_andSendsTheReviewOfThatBooking() {
+    bookingRepository.lenderBookings = listOf(completedLentBooking)
+    // The fake gives every uid the same profile: here Grace's, who rented the drill.
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    setContent(FakeAuthRepository(currentUser = user))
+
+    // Opened directly, to check the screen alone.
+    composeTestRule.runOnUiThread { navController.navigate(Routes.writeReview("booking-lent")) }
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.TITLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_title, "grace"))
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.ROLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_rate_renter))
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.star(5)).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SEND_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(
+        listOf(FakeReviewRepository.Submitted(completedLentBooking, 5, "")),
+        reviewRepository.submitted,
+    )
+  }
+
+  /**
+   * Opens Profile → Ada's drill → Requests, where [completedLentBooking], past and not reviewed
+   * yet, is in "Accepted". The fake gives every uid Grace's profile, so the renter is named
+   * "grace".
+   */
+  private fun openRequestsWithACompletedLentBooking() {
+    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    bookingRepository.listingBookings = listOf(completedLentBooking)
+    bookingRepository.lenderBookings = listOf(completedLentBooking)
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
+    assertOnListingDetail("Bosch drill set")
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun receivedRequestsRateRenter_opensTheReviewOfThatBooking_asTheRentersReview() {
+    openRequestsWithACompletedLentBooking()
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_RENTER)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.WRITE_REVIEW, Routes.BOOKING_ID, "booking-lent")
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.TITLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_title, "grace"))
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.ROLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_rate_renter))
+    assertBottomBarHidden()
+  }
+
+  @Test
+  fun reviewBack_returnsToTheReceivedRequests() {
+    openRequestsWithACompletedLentBooking()
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_RENTER)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.BACK_BUTTON).performClick()
+
+    assertCurrentRoute(Routes.RECEIVED_REQUESTS, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_RENTER).assertIsDisplayed()
+  }
+
+  @Test
+  fun receivedRequestsRateRenter_tappedTwice_opensOneReview() {
+    openRequestsWithACompletedLentBooking()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_RENTER).performScrollTo()
+
+    doubleTap(BookingListScreenTags.RATE_RENTER)
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(
+        Routes.RECEIVED_REQUESTS,
+        navController.previousBackStackEntry?.destination?.route,
+    )
   }
 
   @Test
@@ -2191,6 +2440,9 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          profilePhotoCache = FakeProfilePhotoCache(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
+          notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
       )
@@ -2274,6 +2526,9 @@ class AppNavHostTest {
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
+          profilePhotoCache = FakeProfilePhotoCache(),
+          toolboxSyncLog = FakeToolboxSyncLog(),
+          notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
       )
@@ -2389,6 +2644,26 @@ class AppNavHostTest {
     composeTestRule.waitForIdle()
 
     assertEquals(listOf("drill", "tent"), mapState?.markers?.map { it.id })
+  }
+
+  @Test
+  fun campusPickedOnTheMap_isUsedByBrowse_withoutAskingAgain() {
+    listingRepository.allListings =
+        listOf(
+            gracesDrill.copy(location = ListingLocation(46.5185, 6.5683, "Rolex Learning Center"))
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    openMap()
+    composeTestRule.onNodeWithTag(MapLocationTags.NOT_NOW_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(MapLocationTags.campusButton(Campus.EPFL)).performClick()
+
+    openBrowse()
+    composeTestRule.waitForIdle()
+
+    // One place says where the renter is (#467): Browse measures from the campus picked on the map.
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Under 2 km", substring = true).assertIsDisplayed()
   }
 
   @Test
@@ -2796,25 +3071,142 @@ class AppNavHostTest {
         .assertTextEquals("Bosch drill set")
   }
 
-  @Test
-  fun publishingFinishedWhileOnAnotherTab_opensBrowseOnComingBack() {
-    setContent(FakeAuthRepository(currentUser = user))
+  private val publishedMessage
+    get() = context.getString(R.string.listing_published)
+
+  private val publishFailedMessage
+    get() =
+        context.getString(
+            R.string.listing_publish_failed,
+            context.getString(R.string.error_network),
+        )
+
+  /** Starts publishing a listing, held until the returned gate completes, and opens Profile. */
+  private fun publishThenOpenProfile(): CompletableDeferred<Unit> {
     composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
     openCreateListing()
     val upload = CompletableDeferred<Unit>()
     listingRepository.gate = upload
-
     publishListing("Bosch drill set")
     openProfile()
-    composeTestRule.runOnIdle { upload.complete(Unit) }
-    composeTestRule.onNodeWithTag(BottomBarTags.CREATE_LISTING_TAB).performClick()
+    return upload
+  }
 
-    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
-    // Saved as the user's own, so Browse hides it on purpose.
+  @Test
+  fun publishingSucceededWhileOnAnotherTab_saysSoThere_andTheFormIsEmptyOnComingBack() {
+    setContent(FakeAuthRepository(currentUser = user))
+    val upload = publishThenOpenProfile()
+
+    composeTestRule.runOnIdle { upload.complete(Unit) }
+
+    composeTestRule.onNodeWithText(publishedMessage).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).assertIsSelected()
     assertEquals(user.uid, listingRepository.allListings.single().ownerUid)
+    openCreateListing()
+    assertEquals(Routes.CREATE_LISTING, navController.currentDestination?.route)
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
+  fun publishingSucceededWhileOnBrowse_keepsItsSearch() {
+    setContent(FakeAuthRepository(currentUser = user))
+    val upload = publishThenOpenProfile()
+    openBrowse()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("drill")
+
+    composeTestRule.runOnIdle { upload.complete(Unit) }
+
+    composeTestRule.onNodeWithText(publishedMessage).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BottomBarTags.BROWSE_TAB).assertIsSelected()
-    assertNull(navController.previousBackStackEntry)
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
+    // Not rebuilt: the listings were loaded once, on the way in.
+    assertEquals(1, listingRepository.getAllListingsCalls)
+  }
+
+  @Test
+  fun publishingFailedWhileOnAnotherTab_saysSoThere_andOpenShowsTheFormWithTheError() {
+    setContent(FakeAuthRepository(currentUser = user))
+    val upload = publishThenOpenProfile()
+
+    composeTestRule.runOnIdle {
+      listingRepository.failure = UnknownHostException("Network down")
+      upload.complete(Unit)
+    }
+
+    composeTestRule.onNodeWithText(publishFailedMessage).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).assertIsSelected()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_publish_failed_open))
+        .performClick()
+    composeTestRule.onNodeWithTag(BottomBarTags.CREATE_LISTING_TAB).assertIsSelected()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.ERROR_MESSAGE)
+        .assertTextEquals(context.getString(R.string.error_network))
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assertTextEquals("Bosch drill set")
+    assertTrue(listingRepository.allListings.isEmpty())
+  }
+
+  @Test
+  fun publishingFailedWhileOnAnotherTab_isToldAgainAfterARotation() {
+    val repository = FakeAuthRepository(currentUser = user)
+    restoreSavedState(
+        before = repository,
+        keptAuthViewModel = AuthViewModel(repository),
+        keepsActivityViewModels = true,
+    ) {
+      val upload = publishThenOpenProfile()
+      composeTestRule.runOnIdle {
+        listingRepository.failure = UnknownHostException("Network down")
+        upload.complete(Unit)
+      }
+      composeTestRule.onNodeWithText(publishFailedMessage).assertIsDisplayed()
+    }
+
+    composeTestRule.onNodeWithTag(BottomBarTags.PROFILE_TAB).assertIsSelected()
+    composeTestRule.onNodeWithText(publishFailedMessage).assertIsDisplayed()
+  }
+
+  @Test
+  fun publishingFailedOnTheForm_isNotToldAgainOnLeavingIt() {
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    openCreateListing()
+    listingRepository.failure = UnknownHostException("Network down")
+    publishListing("Bosch drill set")
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.ERROR_MESSAGE).assertIsDisplayed()
+
+    openProfile()
+
+    composeTestRule.onAllNodesWithText(publishFailedMessage).assertCountEquals(0)
+  }
+
+  @Test
+  fun signingOut_dismissesTheFailureMessage_andTheNextSignInGetsAnEmptyForm() {
+    val viewModel =
+        setContent(FakeAuthRepository(currentUser = user, signInResult = Result.success(user)))
+    val upload = publishThenOpenProfile()
+    composeTestRule.runOnIdle {
+      listingRepository.failure = UnknownHostException("Network down")
+      upload.complete(Unit)
+    }
+    composeTestRule.onNodeWithText(publishFailedMessage).assertIsDisplayed()
+
+    viewModel.signOut()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    // Gone, so its Open cannot take a signed-out user to the form.
+    composeTestRule.onAllNodesWithText(publishFailedMessage).assertCountEquals(0)
+    assertBottomBarHidden()
+    listingRepository.failure = null
+    submitSignIn()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    openCreateListing()
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
   }
 
   @Test

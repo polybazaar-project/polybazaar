@@ -5,6 +5,8 @@ package com.android.polybazaar.booking.viewmodel
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.PaymentMethod
+import com.android.polybazaar.booking.model.escrowTotal
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
@@ -79,8 +81,10 @@ class BookingRequestViewModelTest {
       listing: Listing = drill,
       auth: AuthRepository = signedInAs(renter),
       listings: FakeListingRepository = FakeListingRepository(allListings = listOf(listing)),
+      isUsdcOffered: Boolean = false,
   ): BookingRequestViewModel {
-    val viewModel = BookingRequestViewModel(listing.listingId!!, listings, auth, today)
+    val viewModel =
+        BookingRequestViewModel(listing.listingId!!, listings, auth, today, isUsdcOffered)
     testDispatcher.scheduler.advanceUntilIdle()
     return viewModel
   }
@@ -395,5 +399,41 @@ class BookingRequestViewModelTest {
   @Test
   fun theState_carriesTheDayTheScreenWasOpenedOn() {
     assertEquals(today, loadedViewModel().uiState.value.today)
+  }
+
+  @Test
+  fun aRequest_isPaidInCashByDefault_withoutAPrice() {
+    val viewModel = loadedViewModel(isUsdcOffered = true)
+    viewModel.updateSelection(days(13..14))
+
+    val booking = viewModel.uiState.value.booking!!
+    assertEquals(PaymentMethod.CASH, booking.paymentMethod)
+    assertNull(booking.agreedPrice)
+  }
+
+  @Test
+  fun choosingUsdc_keepsTheListingsPriceForTheEscrow() {
+    val viewModel = loadedViewModel(isUsdcOffered = true)
+    viewModel.updateSelection(days(13..14))
+    viewModel.selectPaymentMethod(PaymentMethod.USDC)
+
+    val booking = viewModel.uiState.value.booking!!
+    assertEquals(PaymentMethod.USDC, booking.paymentMethod)
+    assertEquals(8.0, booking.agreedPrice)
+    // What RentalEscrow.deposit will receive: the total the screen shows.
+    assertEquals(viewModel.uiState.value.total, booking.escrowTotal)
+
+    viewModel.selectPaymentMethod(PaymentMethod.CASH)
+    assertNull(viewModel.uiState.value.booking!!.agreedPrice)
+  }
+
+  @Test
+  fun usdc_cannotBeChosenBeforeTheEscrowIsDeployed() {
+    val viewModel = loadedViewModel(isUsdcOffered = false)
+    viewModel.updateSelection(days(13..14))
+    viewModel.selectPaymentMethod(PaymentMethod.USDC)
+
+    assertFalse(viewModel.uiState.value.isUsdcOffered)
+    assertEquals(PaymentMethod.CASH, viewModel.uiState.value.booking!!.paymentMethod)
   }
 }
