@@ -10,7 +10,8 @@ Story #554 (E4 Booking) lets a renter pay in USDC through an escrow instead of c
 default.
 
 - The `RentalEscrow` contract (`contracts/src/RentalEscrow.sol`, #562) is deployed on Arc testnet at
-  `0xE0F6baF5C0Bf2C561C3fab5566f1E7169FdaE38F`, and a live deposit and refund were tested.
+  `0xc33E832Ed8e1aFdF157672E84736A58868d8371B` (redeployed on 2026-12-06 with the renter in the
+  escrow's key). A live deposit and refund were tested on the first deployment.
 - The renter deposits, the renter's "Satisfied" releases to the lender, the lender's "Refund"
   refunds the renter, and an admin resolves disputes.
 - Users own their wallets (MetaMask etc.); the app never holds keys. A custodial option may come
