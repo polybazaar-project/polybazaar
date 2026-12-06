@@ -1,0 +1,46 @@
+# Co-authored-by: Claude Code (Claude Opus 5.5)
+name: CI - Smart contracts
+
+# Build and test only; deploying stays manual (see contracts/README.md).
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - contracts/**
+      - .github/workflows/contracts.yml
+  pull_request:
+    paths:
+      - contracts/**
+      - .github/workflows/contracts.yml
+
+jobs:
+  contracts:
+    name: Foundry tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: contracts
+
+    steps:
+      # forge-std is a submodule in contracts/lib.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # The same Foundry version as the one the tests were written with.
+      - name: Setup Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.0
+
+      - name: Check formatting
+        run: forge fmt --check
+
+      - name: Build
+        run: forge build --sizes
+
+      - name: Run tests
+        run: forge test -vvv

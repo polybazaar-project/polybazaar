@@ -21,6 +21,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,22 +39,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appNote
 
 @Composable
 internal fun FieldError(text: String, tag: String) {
   Text(
       text = text,
-      color = AuthColors.Danger,
-      fontSize = 12.sp,
+      color = MaterialTheme.colorScheme.error,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
       modifier = Modifier.testTag(tag),
   )
 }
@@ -61,8 +63,8 @@ internal fun FieldError(text: String, tag: String) {
 internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
   Text(
       text = text.uppercase(),
-      color = AuthColors.Accent,
-      fontSize = 11.sp,
+      color = MaterialTheme.colorScheme.primary,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       fontWeight = FontWeight.SemiBold,
       modifier = modifier,
   )
@@ -93,8 +95,8 @@ internal fun FormField(
       counter?.let {
         Text(
             text = it,
-            color = AuthColors.TextSecondary,
-            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
             modifier = if (counterTag != null) Modifier.testTag(counterTag) else Modifier,
         )
       }
@@ -115,15 +117,15 @@ internal fun FormTextField(
     prefix: String? = null,
     onFocusLost: () -> Unit = {},
 ) {
-  val textStyle = TextStyle(fontSize = 13.sp)
+  val textStyle = MaterialTheme.typography.appNote
   // onFocusChanged also fires when the field is first composed, so only react to losing focus.
   var wasFocused by remember { mutableStateOf(false) }
   BasicTextField(
       value = value,
       onValueChange = onValueChange,
       singleLine = singleLine,
-      textStyle = textStyle.copy(color = AuthColors.TextPrimary),
-      cursorBrush = SolidColor(AuthColors.Accent),
+      textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+      cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
       keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
       modifier =
           Modifier.fillMaxWidth().testTag(tag).onFocusChanged { state ->
@@ -135,8 +137,8 @@ internal fun FormTextField(
             modifier =
                 Modifier.fillMaxWidth()
                     .heightIn(min = minHeight)
-                    .background(AuthColors.Background, RoundedCornerShape(14.dp))
-                    .border(1.dp, AuthColors.Outline, RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.background, RoundedCornerShape(14.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                     .padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -145,14 +147,17 @@ internal fun FormTextField(
                 text = it,
                 style =
                     textStyle.copy(
-                        color = AuthColors.TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold,
                     ),
             )
           }
           Box(modifier = Modifier.weight(1f)) {
             if (value.isEmpty()) {
-              Text(text = placeholder, style = textStyle.copy(color = AuthColors.TextSecondary))
+              Text(
+                  text = placeholder,
+                  style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+              )
             }
             innerTextField()
           }
@@ -172,8 +177,8 @@ internal fun CategoryDropdown(
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .background(AuthColors.Background, RoundedCornerShape(14.dp))
-                .border(1.dp, AuthColors.Outline, RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.background, RoundedCornerShape(14.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                 .clickable(role = Role.DropdownList) { expanded = true }
                 .padding(horizontal = 12.dp, vertical = 12.dp)
                 .testTag(CreateListingScreenTags.CATEGORY_FIELD),
@@ -181,30 +186,32 @@ internal fun CategoryDropdown(
     ) {
       Text(
           text = stringResource(selected?.displayNameRes ?: R.string.listing_category_choose),
-          color = if (selected == null) AuthColors.TextSecondary else AuthColors.TextPrimary,
-          fontSize = 13.sp,
+          color =
+              if (selected == null) MaterialTheme.colorScheme.onSurfaceVariant
+              else MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           maxLines = 1,
           modifier = Modifier.weight(1f),
       )
       Icon(
           painter = painterResource(R.drawable.ic_chevron_down),
           contentDescription = null,
-          tint = AuthColors.TextSecondary,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.size(16.dp),
       )
     }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = { expanded = false },
-        containerColor = AuthColors.CardBackground,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
       options.forEach { option ->
         DropdownMenuItem(
             text = {
               Text(
                   text = stringResource(option.displayNameRes),
-                  color = AuthColors.TextPrimary,
-                  fontSize = 13.sp,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
               )
             },
             onClick = {

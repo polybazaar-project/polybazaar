@@ -3,7 +3,9 @@
 package com.android.polybazaar.booking.model
 
 import java.time.LocalDate
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -119,5 +121,47 @@ class BookingTest {
             returned.copy(damageClaim = DamageClaim(120.0, "Dent"), lenderReturnConfirmed = true)
         )
     )
+  }
+
+  private val usdcBooking =
+      Booking(
+          "listing",
+          "renter",
+          "lender",
+          setOf(LocalDate.of(2027, 1, 4), LocalDate.of(2027, 1, 8)),
+          BookingStatus.CONFIRMED,
+          paymentMethod = PaymentMethod.USDC,
+          agreedPrice = 12.5,
+      )
+
+  @Test
+  fun escrowTotal_isTheAgreedPriceForEachDay_onlyInUsdc() {
+    // Two days that don't follow each other still count as two, like the request screen's total.
+    assertEquals(25.0, usdcBooking.escrowTotal)
+    assertNull(usdcBooking.copy(paymentMethod = PaymentMethod.CASH).escrowTotal)
+    assertNull(usdcBooking.copy(agreedPrice = null).escrowTotal)
+  }
+
+  @Test
+  fun aUsdcBookingAwaitsPayment_untilTheEscrowHasIt() {
+    fun paid(state: EscrowState) = usdcBooking.copy(payment = EscrowPayment(state, 25.0, "0x1"))
+
+    assertTrue(usdcBooking.awaitsPayment)
+    assertFalse(paid(EscrowState.FUNDED).awaitsPayment)
+    // Released early: the lender already has the money.
+    assertFalse(paid(EscrowState.RELEASED).awaitsPayment)
+    // Refunded: the money is back with the renter, as the rules see it too.
+    assertTrue(paid(EscrowState.REFUNDED).awaitsPayment)
+    assertFalse(usdcBooking.copy(paymentMethod = PaymentMethod.CASH).awaitsPayment)
+  }
+
+  @Test
+  fun aFundedBooking_cannotBeCancelledUntilRefunded() {
+    val today = LocalDate.of(2027, 1, 1)
+    fun paid(state: EscrowState) = usdcBooking.copy(payment = EscrowPayment(state, 25.0, "0x1"))
+
+    assertTrue(usdcBooking.canBeCancelled(today))
+    assertFalse(paid(EscrowState.FUNDED).canBeCancelled(today))
+    assertTrue(paid(EscrowState.REFUNDED).canBeCancelled(today))
   }
 }
