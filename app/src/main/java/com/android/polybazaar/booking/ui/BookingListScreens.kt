@@ -109,7 +109,7 @@ object BookingListScreenTags {
  * The renter's own bookings, loaded by [viewModel]. A waiting request can be withdrawn, and a
  * confirmed booking cancelled while still to come. A completed booking not reviewed yet offers
  * "Rate lender", which calls [onRateLender] with its id. A confirmed USDC booking not paid yet
- * shows [payCard] under it (#559).
+ * shows [payCard] under it (#559), and a paid one [settleCard] (#560).
  */
 @Composable
 fun RenterBookingsScreen(
@@ -117,6 +117,7 @@ fun RenterBookingsScreen(
     onBack: () -> Unit,
     onRateLender: (String) -> Unit,
     payCard: @Composable (Booking) -> Unit = {},
+    settleCard: @Composable (Booking) -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsState()
   DisposableEffect(viewModel) {
@@ -134,6 +135,7 @@ fun RenterBookingsScreen(
       onRateLender = onRateLender,
       onWithdraw = viewModel::withdrawBooking,
       payCard = payCard,
+      settleCard = settleCard,
   )
 }
 
@@ -146,7 +148,8 @@ fun RenterBookingsScreen(
  * booking the renter may review on [utcToday] ([ReviewRules.canReview]: completed, or its return
  * overdue) shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed. A waiting request
  * is withdrawn instead of cancelled (#400): after confirmation, [onWithdraw] deletes it. A
- * confirmed booking waiting for its USDC shows [payCard] under it (#559).
+ * confirmed booking waiting for its USDC shows [payCard] under it (#559), and once paid into the
+ * escrow, [settleCard] (#560).
  */
 @Composable
 fun BookingListContent(
@@ -162,6 +165,7 @@ fun BookingListContent(
     utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
     onWithdraw: (String) -> Unit = {},
     payCard: @Composable (Booking) -> Unit = {},
+    settleCard: @Composable (Booking) -> Unit = {},
 ) {
   // The request waiting for the renter to confirm its withdrawal. Saveable, so the dialog survives
   // a rotation.
@@ -239,6 +243,8 @@ fun BookingListContent(
                 ) {
                   payCard(booking)
                 }
+                // Paid, then released or refunded: where the money is, and the answers (#560).
+                if (booking.payment != null) settleCard(booking)
               }
             }
           }
