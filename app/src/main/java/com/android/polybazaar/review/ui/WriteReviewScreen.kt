@@ -76,6 +76,7 @@ import com.android.polybazaar.photo.rememberPhoto
 import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.viewmodel.WriteReviewUiState
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import java.time.LocalDate
 
 object WriteReviewScreenTags {
@@ -109,23 +110,19 @@ object WriteReviewScreenTags {
 }
 
 /**
- * The screen where one party of a completed booking rates and reviews the other (#38, #39).
+ * The screen where one party of a completed booking rates and reviews the other (#38, #39). It says
+ * "Rate lender" or "Rate renter" as [WriteReviewUiState.reviewingLender] says.
  *
- * @param reviewingLender whether the party reviewed is the lender (the renter reviews), or the
- *   renter (the lender reviews). Only changes the labels: [viewModel] always reviews the other
- *   party.
  * @param onBack leaves the screen.
  */
 @Composable
 fun WriteReviewScreen(
     viewModel: WriteReviewViewModel,
-    reviewingLender: Boolean,
     onBack: () -> Unit,
 ) {
   val state by viewModel.uiState.collectAsState()
   WriteReviewContent(
       state = state,
-      reviewingLender = reviewingLender,
       onBack = onBack,
       onRetry = viewModel::load,
       onRatingChange = viewModel::setRating,
@@ -145,7 +142,6 @@ private val PageMargin = 18.dp
 @Composable
 fun WriteReviewContent(
     state: WriteReviewUiState,
-    reviewingLender: Boolean,
     onBack: () -> Unit = {},
     onRetry: () -> Unit = {},
     onRatingChange: (Int) -> Unit = {},
@@ -161,7 +157,7 @@ fun WriteReviewContent(
               .safeDrawingPadding()
               .testTag(WriteReviewScreenTags.SCREEN)
   ) {
-    Body(state, reviewingLender, onBack, onRetry, onRatingChange, onCommentChange, onSend)
+    Body(state, onBack, onRetry, onRatingChange, onCommentChange, onSend)
     SnackbarHost(
         hostState = snackbarHostState,
         modifier =
@@ -203,7 +199,6 @@ private fun SentSnackbar(isSent: Boolean, subjectName: String?, hostState: Snack
 @Composable
 private fun Body(
     state: WriteReviewUiState,
-    reviewingLender: Boolean,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onRatingChange: (Int) -> Unit,
@@ -211,7 +206,7 @@ private fun Body(
     onSend: () -> Unit,
 ) {
   Column(modifier = Modifier.fillMaxSize()) {
-    Header(state.subjectName, reviewingLender, onBack)
+    Header(state.subjectName, state.reviewingLender, onBack)
     val error = state.loadError
     when {
       state.booking == null && error != null -> LoadError(text = error.message(), onRetry = onRetry)
@@ -231,7 +226,6 @@ private fun Body(
           ReviewForm(
               state = state,
               booking = state.booking,
-              reviewingLender = reviewingLender,
               onRatingChange = onRatingChange,
               onCommentChange = onCommentChange,
               onSend = onSend,
@@ -247,9 +241,13 @@ private fun roleText(reviewingLender: Boolean): String =
         if (reviewingLender) R.string.review_rate_lender else R.string.review_rate_renter
     )
 
-/** The back arrow and "Rate James", or "Rate lender" while the name is unknown. */
+/**
+ * The back arrow and "Rate James", or "Rate lender" / "Rate renter" while the name is unknown.
+ * While the side is unknown too (loading), only the back arrow: no role word that could turn out
+ * wrong.
+ */
 @Composable
-private fun Header(subjectName: String?, reviewingLender: Boolean, onBack: () -> Unit) {
+private fun Header(subjectName: String?, reviewingLender: Boolean?, onBack: () -> Unit) {
   Row(
       modifier = Modifier.fillMaxWidth().height(70.dp).padding(horizontal = PageMargin),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -259,18 +257,23 @@ private fun Header(subjectName: String?, reviewingLender: Boolean, onBack: () ->
         onClick = onBack,
         modifier = Modifier.testTag(WriteReviewScreenTags.BACK_BUTTON),
     )
-    Text(
-        text =
-            subjectName?.let { stringResource(R.string.review_title, it) }
-                ?: roleText(reviewingLender),
-        color = AuthColors.TextPrimary,
-        fontSize = 22.sp,
-        lineHeight = 31.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f).testTag(WriteReviewScreenTags.TITLE),
-    )
+    val title =
+        subjectName?.let { stringResource(R.string.review_title, it) }
+            ?: reviewingLender?.let { roleText(it) }
+    // No Text at all without a title, so TalkBack reads only the back button. The row's fixed
+    // height keeps the layout still when the title arrives.
+    title?.let {
+      Text(
+          text = it,
+          color = AuthColors.TextPrimary,
+          fontSize = 22.sp,
+          lineHeight = 31.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f).testTag(WriteReviewScreenTags.TITLE),
+      )
+    }
   }
 }
 
@@ -282,7 +285,6 @@ private fun Header(subjectName: String?, reviewingLender: Boolean, onBack: () ->
 private fun ReviewForm(
     state: WriteReviewUiState,
     booking: Booking,
-    reviewingLender: Boolean,
     onRatingChange: (Int) -> Unit,
     onCommentChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -295,7 +297,7 @@ private fun ReviewForm(
                 .padding(start = PageMargin, end = PageMargin, top = 10.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-      BookingCard(state, booking, reviewingLender)
+      BookingCard(state, booking)
       RatingSection(
           rating = state.rating,
           isSent = state.isSent,
@@ -623,7 +625,7 @@ private fun SendingButton(modifier: Modifier) {
  * keeps its height while the name and title arrive, or if they never do.
  */
 @Composable
-private fun BookingCard(state: WriteReviewUiState, booking: Booking, reviewingLender: Boolean) {
+private fun BookingCard(state: WriteReviewUiState, booking: Booking) {
   val shape = RoundedCornerShape(20.dp)
   Column(
       modifier =
@@ -660,11 +662,15 @@ private fun BookingCard(state: WriteReviewUiState, booking: Booking, reviewingLe
               modifier = Modifier.testTag(WriteReviewScreenTags.SUBJECT_NAME),
           )
         }
-        SecondaryLine(
-            text = roleText(reviewingLender),
-            tag = WriteReviewScreenTags.ROLE,
-            fontWeight = FontWeight.Medium,
-        )
+        // The form, and so this card, only shows for a booking the user may review, so one of its
+        // parties: the side is known. Without it the line is left out rather than guessed.
+        state.reviewingLender?.let {
+          SecondaryLine(
+              text = roleText(it),
+              tag = WriteReviewScreenTags.ROLE,
+              fontWeight = FontWeight.Medium,
+          )
+        }
       }
     }
     Row(
@@ -795,16 +801,18 @@ private val PreviewBooking =
 /** The loaded booking, nothing chosen yet. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewEmptyPreview() {
-  WriteReviewContent(
-      state =
-          WriteReviewUiState(
-              booking = PreviewBooking,
-              subjectName = "James Richard",
-              listingTitle = "Bosch drill set",
-          ),
-      reviewingLender = true,
-  )
+internal fun WriteReviewEmptyPreview() {
+  PolyBazaarTheme {
+    WriteReviewContent(
+        state =
+            WriteReviewUiState(
+                booking = PreviewBooking,
+                reviewingLender = true,
+                subjectName = "James Richard",
+                listingTitle = "Bosch drill set",
+            )
+    )
+  }
 }
 
 /** The comment of the Figma frames, 126 characters long. */
@@ -816,6 +824,7 @@ private const val PreviewComment =
 private val PreviewFilled =
     WriteReviewUiState(
         booking = PreviewBooking,
+        reviewingLender = true,
         subjectName = "James Richard",
         listingTitle = "Bosch drill set",
         rating = 4,
@@ -825,40 +834,52 @@ private val PreviewFilled =
 /** Four stars and a comment: "Send review" is enabled. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewFilledPreview() {
-  WriteReviewContent(state = PreviewFilled, reviewingLender = true)
+internal fun WriteReviewFilledPreview() {
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled) }
 }
 
 /** A comment of 512 characters: the counter and the limit in red, "Send review" disabled. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewTooLongPreview() {
-  WriteReviewContent(
-      state = PreviewFilled.copy(comment = PreviewComment.repeat(5).take(512)),
-      reviewingLender = true,
-  )
+internal fun WriteReviewTooLongPreview() {
+  PolyBazaarTheme {
+    WriteReviewContent(state = PreviewFilled.copy(comment = PreviewComment.repeat(5).take(512)))
+  }
 }
 
 /** While sending: the inputs disabled, the button with a spinner. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewSendingPreview() {
-  WriteReviewContent(state = PreviewFilled.copy(isSending = true), reviewingLender = true)
+internal fun WriteReviewSendingPreview() {
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled.copy(isSending = true)) }
 }
 
 /** After a failed send: the reason in red and "Try again". */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewErrorPreview() {
-  WriteReviewContent(
-      state = PreviewFilled.copy(sendError = AppError.NETWORK),
-      reviewingLender = true,
-  )
+internal fun WriteReviewErrorPreview() {
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled.copy(sendError = AppError.NETWORK)) }
 }
 
 /** Once sent: read-only, the confirmation card, no button. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewSentPreview() {
-  WriteReviewContent(state = PreviewFilled.copy(isSent = true), reviewingLender = true)
+internal fun WriteReviewSentPreview() {
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled.copy(isSent = true)) }
+}
+
+/** The lender reviewing the renter, whose name is not loaded yet: "Rate renter". */
+@Preview(showBackground = true, widthDp = 412, heightDp = 917)
+@Composable
+internal fun WriteReviewLenderPreview() {
+  PolyBazaarTheme {
+    WriteReviewContent(
+        state =
+            WriteReviewUiState(
+                booking = PreviewBooking,
+                reviewingLender = false,
+                listingTitle = "Bosch drill set",
+            )
+    )
+  }
 }

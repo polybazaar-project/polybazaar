@@ -7,6 +7,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.AuthRules
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingRepository
+import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.upcomingDays
 import com.android.polybazaar.connectivity.model.ConnectivityRepository
 import com.android.polybazaar.error.model.AppError
@@ -83,6 +86,12 @@ import kotlinx.coroutines.launch
  * @property isEditQueued whether the edited listing has an edit made offline and not saved yet,
  *   which the form then shows instead of the listing as stored.
  * @property saveError why the last save failed, or null.
+ * @property isSaveErrorUnseen true once a save fails, until the app has told the user, see
+ *   [acknowledgeSaveError]: they may have left the create form while it was saving.
+ * @property requestsToDecline when above 0, the save is on hold until the lender confirms that this
+ *   many waiting requests, which ask for days they no longer offer, will be declined (#402).
+ * @property declinesFailed whether the edit in [savedListing] was saved but some of those requests
+ *   could not be read or declined, so they still wait; the next edit saved online tries again.
  * @property isOnline whether the device is online, which choosing a location on the map needs.
  *   Followed live, never saved with the form.
  */
@@ -113,6 +122,9 @@ data class ListingFormUiState(
     val isEditQueued: Boolean = false,
     val isSaving: Boolean = false,
     val saveError: AppError? = null,
+    val isSaveErrorUnseen: Boolean = false,
+    val requestsToDecline: Int = 0,
+    val declinesFailed: Boolean = false,
     val isOnline: Boolean = true,
 ) {
   /** Whether this form edits a saved listing rather than creating one. */
@@ -204,6 +216,14 @@ private fun formFor(listing: Listing, today: LocalDate) =
     )
 
 /**
+ * Whether this booking is a request still waiting for an answer that asks for a day to come that is
+ * not among [offered]: the lender stopped offering it, so the request can never be accepted (#402).
+ * Only days to come count, so a finished request, which the rules refuse to decline, never does.
+ */
+private fun Booking.waitsForDayNotIn(offered: Set<LocalDate>, today: LocalDate): Boolean =
+    status == BookingStatus.REQUESTED && upcomingDays(days, today).any { it !in offered }
+
+/**
  * Holds the listing form and saves it through [listingRepository]: creates a listing when
  * [listingId] is null, otherwise loads that listing and saves the changes to it.
  *
@@ -220,6 +240,8 @@ private fun formFor(listing: Listing, today: LocalDate) =
  * @param connectivityRepository tells whether the device is online, see
  *   [ListingFormUiState.isOnline].
  * @param pendingListingQueue keeps a listing created offline, or an edit made offline, for later.
+ * @param bookingRepository reads the edited listing's waiting requests, and declines those asking
+ *   for days no longer offered once the edit is saved, see [save].
  * @param today the current day, to leave past available days out of an edited listing.
  */
 class ListingFormViewModel(
@@ -231,6 +253,7 @@ class ListingFormViewModel(
     private val placeNameRepository: PlaceNameRepository,
     connectivityRepository: ConnectivityRepository,
     private val pendingListingQueue: PendingListingQueue,
+    private val bookingRepository: BookingRepository,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
@@ -263,6 +286,9 @@ class ListingFormViewModel(
 
   /** The running request for the name of the picked point's town, see [setLocationPoint]. */
   private var geocodeJob: Job? = null
+
+  /** The running save, see [save]. */
+  private var saveJob: Job? = null
 
   /** The photo the camera app is taking, until it closes. */
   private var pendingPhoto: Uri?
@@ -538,8 +564,30 @@ class ListingFormViewModel(
    * Creates the listing, or saves the changes to the edited one. Offline, a new listing is kept as
    * a draft instead, and an edit kept to save later, as is an online edit while a change to the
    * listing is still queued, see [ListingFormUiState.isQueued].
+   *
+   * Saved online, an edit first reads the listing's waiting requests. If some ask for a day to come
+   * that the form no longer offers, the save waits for [confirmDecline] or [dismissDecline], see
+   * [ListingFormUiState.requestsToDecline]. Once the edit is saved, the waiting requests asking for
+   * a day the saved listing does not offer are declined, read again so that one sent meanwhile is
+   * declined too (#402). If some cannot be read or declined then, the listing stays saved and
+   * [ListingFormUiState.declinesFailed] says so. Offline, no request is read or declined.
    */
-  fun save() {
+  fun save() = startSave(declineConfirmed = false)
+
+  /** Saves the edit held by [ListingFormUiState.requestsToDecline], declining those requests. */
+  fun confirmDecline() {
+    if (_uiState.value.requestsToDecline == 0) return
+    updateState { it.copy(requestsToDecline = 0) }
+    startSave(declineConfirmed = true)
+  }
+
+  /**
+   * Drops the save held by [ListingFormUiState.requestsToDecline]: nothing is saved or declined.
+   */
+  fun dismissDecline() = updateState { it.copy(requestsToDecline = 0) }
+
+  /** See [save]. [declineConfirmed] skips asking whether to decline the requests. */
+  private fun startSave(declineConfirmed: Boolean) {
     if (!_uiState.value.canSave) return
     // The form may have been open since an earlier day: the days now past are not saved.
     val now = today()
@@ -554,35 +602,74 @@ class ListingFormViewModel(
     retakeIndex = null
 
     updateState {
-      it.copy(savedListing = null, isQueued = false, isSaving = true, saveError = null)
+      it.copy(
+          savedListing = null,
+          isQueued = false,
+          isSaving = true,
+          saveError = null,
+          isSaveErrorUnseen = false,
+          requestsToDecline = 0,
+          declinesFailed = false,
+      )
     }
-    viewModelScope.launch {
+    saveJob = viewModelScope.launch {
       try {
-        // Also online while a change to the edited listing is still queued: written now, the sync
-        // could save that change after this edit and undo it. Queued, both are saved in order.
-        if (!state.isOnline || queuedChange() != null) {
-          keepForSync(state, listing)
-          return@launch
-        }
-        val savedListing = saveOnline(state, listing)
-        // Uploaded, so the camera photos are no longer needed on the phone.
-        listing.images.forEach(photoStorage::delete)
-        // A fresh form, so coming back to it cannot create the same listing twice. An edit form
-        // shows the listing as saved, its new photos now stored ones.
-        updateState {
-          val form =
-              if (state.isEditing) formFor(savedListing, today())
-              else ListingFormUiState(today = today())
-          form.copy(savedListing = savedListing, isOnline = it.isOnline)
-        }
+        finishSave(state, listing, now, declineConfirmed)
       } catch (exception: Exception) {
         if (exception is CancellationException) {
           updateState { it.copy(isSaving = false) }
           throw exception
         }
-        updateState { it.copy(isSaving = false, saveError = exception.toAppError()) }
+        updateState {
+          it.copy(isSaving = false, saveError = exception.toAppError(), isSaveErrorUnseen = true)
+        }
       }
     }
+  }
+
+  /**
+   * Keeps [listing], built from [state] on [now], for the sync, holds it for the lender to confirm
+   * the declines, or saves it now, see [save]. Failures reach the caller.
+   */
+  private suspend fun finishSave(
+      state: ListingFormUiState,
+      listing: Listing,
+      now: LocalDate,
+      declineConfirmed: Boolean,
+  ) {
+    // Also online while a change to the edited listing is still queued: written now, the sync
+    // could save that change after this edit and undo it. Queued, both are saved in order.
+    if (!state.isOnline || queuedChange() != null) {
+      keepForSync(state, listing)
+      return
+    }
+    if (state.isEditing && !declineConfirmed && heldForDeclines(state, now)) return
+    val savedListing = saveOnline(state, listing)
+    // After the save, so a save that fails declines nothing: the renters must not hear
+    // "declined" for days that are still offered.
+    val declined = !state.isEditing || declineRequestsNotOffered(savedListing.availableDates, now)
+    // Uploaded, so the camera photos are no longer needed on the phone.
+    listing.images.forEach(photoStorage::delete)
+    // A fresh form, so coming back to it cannot create the same listing twice. An edit form
+    // shows the listing as saved, its new photos now stored ones.
+    updateState {
+      val form =
+          if (state.isEditing) formFor(savedListing, today())
+          else ListingFormUiState(today = today())
+      form.copy(savedListing = savedListing, declinesFailed = !declined, isOnline = it.isOnline)
+    }
+  }
+
+  /**
+   * Holds the save when waiting requests ask for a day to come that [state] no longer offers, for
+   * the lender to confirm their decline, see [ListingFormUiState.requestsToDecline].
+   *
+   * @return whether the save is held.
+   */
+  private suspend fun heldForDeclines(state: ListingFormUiState, now: LocalDate): Boolean {
+    val toDecline = waitingRequestsNotOffered(state.availableDates, now).size
+    if (toDecline > 0) updateState { it.copy(isSaving = false, requestsToDecline = toDecline) }
+    return toDecline > 0
   }
 
   /**
@@ -595,9 +682,61 @@ class ListingFormViewModel(
       else
           listingRepository.updateListing(listing, base = loadedListing).also { loadedListing = it }
 
-  fun clearSavedListing() = updateState { it.copy(savedListing = null) }
+  /** The edited listing's waiting requests that ask for a day to come not among [offered]. */
+  private suspend fun waitingRequestsNotOffered(
+      offered: Set<LocalDate>,
+      today: LocalDate,
+  ): List<Booking> {
+    val id = listingId ?: return emptyList()
+    return bookingRepository.getBookingsForListing(id).filter {
+      it.waitsForDayNotIn(offered, today)
+    }
+  }
+
+  /**
+   * Declines the edited listing's waiting requests that ask for a day to come not among [offered],
+   * the days of the listing as saved. If they cannot be read or declined, they stay waiting as
+   * before: the listing is saved all the same, and its next edit saved online asks again. A decline
+   * the server refuses later is not reported: its request was answered or withdrawn meanwhile, so
+   * it no longer waits.
+   *
+   * @return whether every one of them was declined.
+   */
+  private suspend fun declineRequestsNotOffered(
+      offered: Set<LocalDate>,
+      today: LocalDate,
+  ): Boolean =
+      try {
+        waitingRequestsNotOffered(offered, today).forEach {
+          bookingRepository.declineBooking(it.id)
+        }
+        true
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        false
+      }
+
+  fun clearSavedListing() = updateState { it.copy(savedListing = null, declinesFailed = false) }
 
   fun clearQueued() = updateState { it.copy(isQueued = false) }
+
+  /** Records that the user has been told about [ListingFormUiState.saveError]. */
+  fun acknowledgeSaveError() = updateState { it.copy(isSaveErrorUnseen = false) }
+
+  /**
+   * Stops a running save and empties the create form, deleting its camera photos, for example when
+   * its user signs out: the next user must neither inherit the form nor hear how the save ended. A
+   * write Firestore has already queued may still reach the server.
+   */
+  fun discard() {
+    // Emptied, an edit form would turn into a create form.
+    check(listingId == null) { "Only a create form is discarded" }
+    listOfNotNull(saveJob, locateJob, geocodeJob).forEach(Job::cancel)
+    pendingPhoto = null
+    retakeIndex = null
+    photoStorage.deleteAllExcept(emptyList())
+    updateState { ListingFormUiState(today = today(), isOnline = it.isOnline) }
+  }
 
   /** Keeps [listing] on the device for the sync: a new one as a draft, an edit to save later. */
   private suspend fun keepForSync(state: ListingFormUiState, listing: Listing) {

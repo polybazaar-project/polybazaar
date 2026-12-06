@@ -132,6 +132,7 @@ object ConversationScreenTags {
   const val LISTING_TITLE = "conversation_listing_title"
   const val OTHER_USER = "conversation_other_user"
   const val OTHER_USERNAME = "conversation_other_username"
+  const val OTHER_ROLE = "conversation_other_role"
   const val OTHER_AVATAR = "conversation_other_avatar"
   const val LISTING_SUMMARY = "conversation_listing_summary"
   const val LISTING_STATUS_PILL = "conversation_listing_status_pill"
@@ -332,8 +333,8 @@ fun ConversationScreen(
 }
 
 /**
- * One conversation about a listing: a header with the listing and the other participant, a notice
- * while the listing is paused or deleted, the messages, and the composer at the bottom.
+ * One conversation about a listing: a header with the other participant, a card with the listing, a
+ * notice while the listing is paused or deleted, the messages, and the composer at the bottom.
  *
  * The composer stays open in every body, so the user can write while the conversation loads, and
  * closes for good when the listing is deleted. Send is enabled when it is open and
@@ -400,7 +401,6 @@ fun ConversationContent(
               .testTag(ConversationScreenTags.SCREEN)
   ) {
     Header(
-        listingTitle = uiState.listingTitle,
         otherUser = uiState.otherUser,
         otherUserPhoto = rememberPhoto(uiState.otherUserPhoto),
         isRenter = uiState.isRenter,
@@ -414,8 +414,15 @@ fun ConversationContent(
             ?.listingId
             ?.takeIf { !deleted }
             ?.let { listingId -> { onOpenListing(listingId) } }
-    uiState.listingStatus?.let {
-      ListingSummary(uiState = uiState, status = it, photo = listingPhoto, onOpen = openListing)
+    // The title stored in the conversation is enough: it still says which listing this is about
+    // when the listing itself can't be read, offline or after an error.
+    if (uiState.listingStatus != null || uiState.listingTitle != null) {
+      ListingSummary(
+          uiState = uiState,
+          status = uiState.listingStatus,
+          photo = listingPhoto,
+          onOpen = openListing,
+      )
     }
     HorizontalDivider(color = AuthColors.Outline)
     uiState.listingStatus?.let { ListingNotice(it, uiState.firstMessageBlockedByPause) }
@@ -465,13 +472,12 @@ fun ConversationContent(
 }
 
 /**
- * Back, the listing's title with the other participant's username and role under it, then their
- * photo. Everything after Back is one button that opens the other participant's profile, once it
- * has loaded.
+ * Back, the other participant's username with their role under it, then their photo. Everything
+ * after Back is one button that opens their profile, once it has loaded. Without the profile (still
+ * loading, unreadable or missing), only the role shows.
  */
 @Composable
 private fun Header(
-    listingTitle: String?,
     otherUser: User?,
     otherUserPhoto: ImageBitmap?,
     isRenter: Boolean,
@@ -506,7 +512,7 @@ private fun Header(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-      HeaderTitles(listingTitle = listingTitle, otherUser = otherUser, isRenter = isRenter)
+      HeaderTitles(otherUser = otherUser, isRenter = isRenter)
       // Decorative: the username next to it says who it is.
       Image(
           painter =
@@ -521,68 +527,56 @@ private fun Header(
   }
 }
 
-/** The listing's title, with the other participant's username and role under it once known. */
+/**
+ * The other participant's username once known, with their role in this conversation under it. The
+ * role is known from the start, so the header is never blank.
+ */
 @Composable
-private fun RowScope.HeaderTitles(listingTitle: String?, otherUser: User?, isRenter: Boolean) {
+private fun RowScope.HeaderTitles(otherUser: User?, isRenter: Boolean) {
   Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-    Text(
-        text = listingTitle.orEmpty(),
-        color = AuthColors.TextPrimary,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.testTag(ConversationScreenTags.LISTING_TITLE),
-    )
     otherUser?.let {
-      val role =
-          if (isRenter) R.string.conversation_role_lender else R.string.conversation_role_renter
       Text(
-          text =
-              stringResource(
-                  R.string.conversation_other_username,
-                  it.username,
-                  stringResource(role),
-              ),
-          color = AuthColors.TextSecondary,
-          fontSize = 12.sp,
+          text = it.username,
+          color = AuthColors.TextPrimary,
+          fontSize = 16.sp,
+          fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.testTag(ConversationScreenTags.OTHER_USERNAME),
       )
     }
+    Text(
+        text =
+            stringResource(
+                if (isRenter) R.string.conversation_role_lender
+                else R.string.conversation_role_renter
+            ),
+        color = AuthColors.TextSecondary,
+        fontSize = 12.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag(ConversationScreenTags.OTHER_ROLE),
+    )
   }
 }
 
 /**
- * The listing the conversation is about: its photo, its lender, its price and place, and whether it
+ * The listing the conversation is about: its photo, its title, its price and place, and whether it
  * is a rental or a service, paused or deleted. Without the listing, as when it was deleted before
- * the screen opened, only the lender and the status show.
+ * the screen opened, only the title stored in the conversation and the status show, and the status
+ * only once it is known.
  *
  * @param onOpen called when the user taps the card, which is a button only when this is not null.
  */
 @Composable
 private fun ListingSummary(
     uiState: ConversationUiState,
-    status: ConversationListingStatus,
+    status: ConversationListingStatus?,
     photo: ImageBitmap?,
     onOpen: (() -> Unit)?,
 ) {
   val openLabel = stringResource(R.string.open_listing)
   val listing = uiState.listing
-  // The other participant is the lender when the signed-in user is the renter.
-  val lender =
-      if (uiState.isRenter) uiState.otherUser?.username
-      else stringResource(R.string.conversation_summary_you)
-  // Replaces the lender's name in the card's merged semantics, so TalkBack says whose listing it
-  // is,
-  // then its details, without also saying the bare name.
-  val spokenLender =
-      if (uiState.isRenter)
-          uiState.otherUser?.let {
-            stringResource(R.string.conversation_summary_spoken_lender, it.username)
-          }
-      else stringResource(R.string.conversation_summary_spoken_mine)
   val perDay = stringResource(R.string.browse_price_per_day)
   // Only items are rented by the day; a service has a price alone.
   val details = listing?.let {
@@ -617,7 +611,7 @@ private fun ListingSummary(
   ) {
     ListingPhoto(photo = photo, size = 46.dp)
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      lender?.let {
+      uiState.listingTitle?.let {
         Text(
             text = it,
             color = AuthColors.TextPrimary,
@@ -625,8 +619,7 @@ private fun ListingSummary(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier =
-                Modifier.clearAndSetSemantics { spokenLender?.let { contentDescription = it } },
+            modifier = Modifier.testTag(ConversationScreenTags.LISTING_TITLE),
         )
       }
       details?.let {
@@ -639,7 +632,7 @@ private fun ListingSummary(
         )
       }
     }
-    StatusPill(status = status, isService = listing is ServiceListing)
+    status?.let { StatusPill(status = it, isService = listing is ServiceListing) }
   }
 }
 

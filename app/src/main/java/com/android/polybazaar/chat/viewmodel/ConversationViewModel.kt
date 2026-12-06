@@ -71,7 +71,7 @@ data class PendingPhoto(
  * @property myUid uid of the signed-in user, to tell their messages apart.
  * @property messages the messages, oldest first.
  * @property conversation the conversation, or null while it does not exist yet.
- * @property listingTitle title for the header: the listing's, else the one stored in the
+ * @property listingTitle title for the listing card: the listing's, else the one stored in the
  *   conversation. Null until either is known.
  * @property listingStatus the state of the listing, kept up to date while the screen is open, or
  *   null until it is known.
@@ -664,7 +664,7 @@ class ConversationViewModel(
   private fun onListingAnswered(listing: Listing?) {
     loaded =
         when {
-          // The listing observed before, if any, keeps the header's title.
+          // The listing observed before, if any, keeps the card's title.
           listing == null -> loaded.copy(status = ConversationListingStatus.DELETED)
           listing.isPaused -> LoadedListing(listing, ConversationListingStatus.PAUSED)
           else -> LoadedListing(listing, ConversationListingStatus.ACTIVE)

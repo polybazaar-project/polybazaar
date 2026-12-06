@@ -13,7 +13,15 @@ data class ObservedBookings(
     val confirmationFailures: Map<String, RecoveredConfirmationFailure> = emptyMap(),
 )
 
-data class RecoveredConfirmationFailure(val action: ConfirmationAction, val error: AppError)
+/**
+ * A confirmation the server refused, found again in the journal. [note] is the refused damage
+ * report's note (#32), so the lender can send it again without typing it; null for other actions.
+ */
+data class RecoveredConfirmationFailure(
+    val action: ConfirmationAction,
+    val error: AppError,
+    val note: String? = null,
+)
 
 interface BookingRepository {
   /**
@@ -62,6 +70,16 @@ interface BookingRepository {
   suspend fun cancelBooking(booking: Booking, onWriteFailure: (Exception) -> Unit = {})
 
   /**
+   * Queues the renter's withdrawal of their own request, which deletes it (#400), without waiting
+   * for server confirmation; offline, the delete stays queued until the connection returns. If the
+   * server later refuses it, for example because the lender answered the request meanwhile, the
+   * failure reaches [onWriteFailure].
+   *
+   * @param onWriteFailure receives a write failure that arrives after local queuing.
+   */
+  suspend fun withdrawBooking(id: String, onWriteFailure: (Exception) -> Unit = {})
+
+  /**
    * Queues the lender's decline of a request on one of their listings, without waiting for server
    * confirmation; offline, the write stays queued until the connection returns. The request becomes
    * [BookingStatus.DECLINED]. If the server later rejects it, for example because the request was
@@ -87,6 +105,18 @@ interface BookingRepository {
   /** Queues the lender's return confirmation. */
   suspend fun confirmReturn(id: String, onWriteFailure: (Exception) -> Unit = {})
 
+  /**
+   * Queues the lender's damage report on [booking] (#32), which also confirms the return: one
+   * write, so the return is never closed without the claim or the other way round. Claims
+   * [Booking.agreedCompensation] with [note], trimmed. Requires [Booking.canReportDamage] and a
+   * note [DamageClaimRules.isValidNote] accepts.
+   */
+  suspend fun reportDamage(
+      booking: Booking,
+      note: String,
+      onWriteFailure: (Exception) -> Unit = {},
+  )
+
   /** Dismisses a confirmation failure which can no longer be retried. */
   suspend fun dismissConfirmationFailure(id: String)
 
@@ -98,9 +128,10 @@ interface BookingRepository {
    * [BookingStatus.DECLINED]. Requests for other days, and those answered or cancelled meanwhile,
    * stay as they are.
    *
-   * Needs a connection. Fails when nobody is signed in, or when Firestore cannot answer or refuses
-   * the write: for example when [booking] was already answered, or one of its days was taken by
-   * another request accepted first.
+   * Requests withdrawn meanwhile are skipped. Needs a connection. Fails with
+   * [BookingWithdrawnException] when [booking] itself was withdrawn, when nobody is signed in, or
+   * when Firestore cannot answer or refuses the write: for example when [booking] was already
+   * answered, or one of its days was taken by another request accepted first.
    */
   suspend fun acceptBooking(booking: Booking)
 }

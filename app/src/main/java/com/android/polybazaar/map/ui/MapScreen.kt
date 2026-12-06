@@ -44,6 +44,7 @@ import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.MapMarker
 import com.android.polybazaar.map.viewmodel.MapUiState
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -180,12 +181,14 @@ internal fun markerDescription(type: ListingType): Int =
  * markers drawn differently, with the location layer (#340) over it. Tapping a marker previews its
  * listing at the bottom (#342), and the preview opens it.
  *
+ * @param locationViewModel where the renter is, shared with Browse: the map centres on it.
  * @param onOpenListing opens the detail of the listing with this id.
  * @param map draws the map; the Google map by default, a stand-in in tests.
  */
 @Composable
 fun MapScreen(
     viewModel: MapViewModel,
+    locationViewModel: RenterLocationViewModel,
     modifier: Modifier = Modifier,
     onOpenListing: (String) -> Unit = {},
     map: MapSlot = GoogleListingsMap,
@@ -200,7 +203,7 @@ fun MapScreen(
       uiState = uiState,
       onRetry = viewModel::loadListings,
       map = { map(uiState, actions) },
-      locationLayer = { MapLocationLayer(viewModel) },
+      locationLayer = { MapLocationLayer(locationViewModel) },
       onOpenListing = onOpenListing,
       onClosePreview = viewModel::clearSelection,
       modifier = modifier,

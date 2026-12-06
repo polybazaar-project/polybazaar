@@ -2,6 +2,7 @@
 // Co-authored-by: Copilot (Auto)
 package com.android.polybazaar
 
+import android.content.Intent
 import android.view.WindowManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -13,15 +14,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.auth.ui.SignInScreenTags
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.ConfirmationAttempt
+import com.android.polybazaar.notification.model.NotificationTap
+import com.android.polybazaar.notification.model.NotificationTarget
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
@@ -29,11 +35,12 @@ class MainActivityTest {
 
   @get:Rule val composeTestRule = createEmptyComposeRule()
 
+  private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+
   @Before
   fun initFirebase() {
     // Robolectric does not always run Firebase's init provider, and MainActivity builds the real
     // Firebase repositories.
-    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
     if (FirebaseApp.getApps(context).isEmpty()) FirebaseApp.initializeApp(context)
   }
 
@@ -42,6 +49,53 @@ class MainActivityTest {
     ActivityScenario.launch(MainActivity::class.java).use {
       composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
     }
+  }
+
+  private val bookingTap = NotificationTap("uid-ada", NotificationTarget.RenterBookings)
+
+  /** Runs [test] on a resumed [MainActivity], which Android hands new intents through [it]. */
+  private fun withActivity(test: (ActivityController<MainActivity>) -> Unit) {
+    val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+    try {
+      test(controller)
+    } finally {
+      controller.pause().stop().destroy()
+    }
+  }
+
+  private fun tapIntent() = bookingTap.putInto(Intent(context, MainActivity::class.java))
+
+  @Test
+  fun aTapReachingTheRunningApp_isRead_thenDroppedWhileNobodyIsSignedIn() = withActivity {
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    val tap = tapIntent()
+
+    it.newIntent(tap)
+
+    assertEquals(bookingTap, it.get().pendingNotificationTap.value)
+    assertSame(tap, it.get().intent)
+    composeTestRule.waitForIdle()
+    assertNull(it.get().pendingNotificationTap.value)
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun reopeningFromRecents_opensNoTap() = withActivity {
+    it.newIntent(tapIntent().addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
+
+    assertNull(it.get().pendingNotificationTap.value)
+  }
+
+  @Test
+  fun openingFromTheLauncher_keepsATapStillWaiting() = withActivity {
+    it.newIntent(tapIntent())
+    it.newIntent(
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+    )
+
+    assertEquals(bookingTap, it.get().pendingNotificationTap.value)
   }
 
   @Test
