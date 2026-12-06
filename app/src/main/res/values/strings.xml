@@ -53,6 +53,8 @@
     <string name="verify_email_another_account">Use a different account</string>
     <string name="settings_title">Settings</string>
     <string name="settings_account">Account</string>
+    <string name="settings_payments">Payments</string>
+    <string name="settings_wallet">USDC wallet</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_signing_out">Signing out…</string>
     <string name="settings_sign_out_title">Sign out of PolyBazaar?</string>

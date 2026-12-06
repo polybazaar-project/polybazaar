@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -44,6 +45,7 @@ import com.android.polybazaar.auth.ui.AuthTitleGroup
 object SettingsScreenTags {
   const val SCREEN = "settings_screen"
   const val BACK_BUTTON = "settings_back_button"
+  const val WALLET_BUTTON = "settings_wallet_button"
   const val SIGN_OUT_BUTTON = "settings_sign_out_button"
   const val SIGN_OUT_DIALOG = "settings_sign_out_dialog"
   const val SIGN_OUT_CONFIRM = "settings_sign_out_confirm"
@@ -51,16 +53,22 @@ object SettingsScreenTags {
 }
 
 /**
- * Settings of the signed-in user, opened from the profile. For now it only lets them sign out,
- * after confirming.
+ * Settings of the signed-in user, opened from the profile: their USDC wallet, and signing out after
+ * confirming.
  *
  * @param onBack called when the user taps the back arrow.
+ * @param onOpenWallet opens the USDC wallet screen (#558).
  * @param onSignOut called once the user has confirmed they want to sign out.
  * @param signingOut whether a sign-out is running. Offline it takes a few seconds, so the row says
  *   so and cannot be tapped again meanwhile.
  */
 @Composable
-fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boolean = false) {
+fun SettingsContent(
+    onBack: () -> Unit,
+    onOpenWallet: () -> Unit,
+    onSignOut: () -> Unit,
+    signingOut: Boolean = false,
+) {
   var confirmingSignOut by rememberSaveable { mutableStateOf(false) }
 
   Column(
@@ -82,6 +90,21 @@ fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boole
     Spacer(modifier = Modifier.height(7.dp))
     AuthCard {
       Text(
+          text = stringResource(R.string.settings_payments),
+          color = AuthColors.TextPrimary,
+          fontSize = 15.sp,
+          fontWeight = FontWeight.SemiBold,
+      )
+      SettingsRow(
+          text = stringResource(R.string.settings_wallet),
+          onClick = onOpenWallet,
+          enabled = true,
+          tag = SettingsScreenTags.WALLET_BUTTON,
+          color = AuthColors.TextPrimary,
+      )
+    }
+    AuthCard {
+      Text(
           text = stringResource(R.string.settings_account),
           color = AuthColors.TextPrimary,
           fontSize = 15.sp,
@@ -95,6 +118,7 @@ fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boole
           onClick = { confirmingSignOut = true },
           enabled = !signingOut,
           tag = SettingsScreenTags.SIGN_OUT_BUTTON,
+          color = AuthColors.Danger,
       )
     }
   }
@@ -110,9 +134,15 @@ fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boole
   }
 }
 
-/** A full-width row of the settings list, in the danger color since its only use is signing out. */
+/** A full-width row of the settings list; [color] is the danger color for signing out. */
 @Composable
-private fun SettingsRow(text: String, onClick: () -> Unit, enabled: Boolean, tag: String) {
+private fun SettingsRow(
+    text: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    tag: String,
+    color: Color,
+) {
   Row(
       modifier =
           Modifier.fillMaxWidth()
@@ -124,7 +154,7 @@ private fun SettingsRow(text: String, onClick: () -> Unit, enabled: Boolean, tag
   ) {
     Text(
         text = text,
-        color = AuthColors.Danger,
+        color = color,
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
     )
@@ -174,5 +204,5 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
 @Composable
 private fun SettingsContentPreview() {
-  SettingsContent(onBack = {}, onSignOut = {})
+  SettingsContent(onBack = {}, onOpenWallet = {}, onSignOut = {})
 }
