@@ -164,4 +164,46 @@ class BookingTest {
     assertFalse(paid(EscrowState.FUNDED).canBeCancelled(today))
     assertTrue(paid(EscrowState.REFUNDED).canBeCancelled(today))
   }
+
+  private val funded = usdcBooking.copy(payment = EscrowPayment(EscrowState.FUNDED, 25.0, "0x1"))
+
+  @Test
+  fun onlyARefundAgainstSatisfied_isADispute() {
+    val bothAnswered = funded.copy(renterRefundRequested = true, lenderSatisfied = true)
+
+    assertTrue(bothAnswered.isDisputed)
+    assertFalse(funded.copy(renterRefundRequested = true).isDisputed)
+    assertFalse(funded.copy(lenderSatisfied = true).isDisputed)
+    // Settled onchain meanwhile: nothing left for the admins.
+    val refunded = EscrowPayment(EscrowState.REFUNDED, 25.0, "0x2")
+    assertFalse(bothAnswered.copy(payment = refunded).isDisputed)
+  }
+
+  @Test
+  fun settleDeadline_isThreeDaysAfterTheLastDay() {
+    // usdcBooking's days are 4 and 8 Jan: the last one counts.
+    assertEquals(LocalDate.of(2027, 1, 11), usdcBooking.settleDeadline)
+  }
+
+  @Test
+  fun theRenterAsksForARefund_andTheLenderSaysSatisfied_onceEach_whileFunded() {
+    assertTrue(funded.canRequestRefund)
+    assertFalse(funded.copy(renterRefundRequested = true).canRequestRefund)
+    assertFalse(usdcBooking.canRequestRefund)
+
+    // The lender only once the item is back.
+    assertFalse(funded.canConfirmSatisfied)
+    val returned = funded.copy(lenderReturnConfirmed = true)
+    assertTrue(returned.canConfirmSatisfied)
+    assertFalse(returned.copy(lenderSatisfied = true).canConfirmSatisfied)
+  }
+
+  @Test
+  fun theEscrowAnswers_needAConfirmedBooking_likeTheRules() {
+    val returned = funded.copy(lenderReturnConfirmed = true)
+    for (status in listOf(BookingStatus.REQUESTED, BookingStatus.CANCELLED)) {
+      assertFalse(funded.copy(status = status).canRequestRefund)
+      assertFalse(returned.copy(status = status).canConfirmSatisfied)
+    }
+  }
 }
