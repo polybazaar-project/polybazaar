@@ -19,7 +19,8 @@ interface IERC20 {
 ///   money: it only ever goes to the booking's renter or lender.
 /// No fees, no partial amounts, no upgrades. Disagreements and deadlines are tracked by the app.
 /// @custom:app Every function and the State enum name their counterpart in the app below; the
-/// full map is the "Traceability" table in contracts/README.md. Story #554, tasks #555–#561.
+/// full map is the "Traceability" table in contracts/README.md. Story #554, tasks #555–#561. Most
+/// of that app code is still in open PRs: the table's Status column says which one brings it.
 contract RentalEscrow {
     /// @custom:app Mirrored without None as EscrowState in
     /// app/src/main/java/com/android/polybazaar/booking/model/Booking.kt, stored in a booking's
