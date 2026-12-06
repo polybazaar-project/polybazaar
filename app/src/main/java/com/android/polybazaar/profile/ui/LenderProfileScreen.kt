@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -63,7 +64,6 @@ import com.android.polybazaar.ui.theme.appIntro
 import com.android.polybazaar.ui.theme.appNote
 import com.android.polybazaar.ui.theme.appProfileName
 import com.android.polybazaar.ui.theme.appRegular
-import java.util.Locale
 
 object LenderProfileScreenTags {
   const val SCREEN = "lender_profile_screen"
@@ -352,11 +352,12 @@ private fun RoleAverageRow(
     tag: String,
 ) {
   val average = rating?.average?.takeIf { rating.count > 0 }
+  val locale = LocalConfiguration.current.locales[0]
   val value =
       when {
         rating == null -> stringResource(R.string.lender_profile_rating_loading)
         average == null -> stringResource(R.string.lender_profile_no_ratings)
-        else -> String.format(Locale.getDefault(), "%.1f", average)
+        else -> String.format(locale, "%.1f", average)
       }
   val description = stringResource(R.string.lender_profile_open_reviews, label, value)
   Row(
