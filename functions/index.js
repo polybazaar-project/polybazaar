@@ -2,6 +2,7 @@
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
+import { logger } from "firebase-functions";
 import { defineString } from "firebase-functions/params";
 import { setGlobalOptions } from "firebase-functions/v2";
 import {
@@ -17,6 +18,8 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { notifyBookingChange, notifyNewMessage, notifyUploadedPhoto } from "./src/notify.js";
 import { revealOldReviews } from "./src/revealReviews.js";
 import { tagReview } from "./src/tagReview.js";
+import { becameVisible } from "./src/trustSummary.js";
+import { updateTrustSummary } from "./src/updateTrustSummary.js";
 
 initializeApp();
 
@@ -108,3 +111,18 @@ export const revealReviewsAfterDelay = onSchedule(
   { schedule: "every 60 minutes" },
   () => revealOldReviews(getFirestore()),
 );
+
+// A shown review updates its subject's average ratings. They are recomputed rather than raised by
+// one, since a trigger can run twice for the same change.
+export const onReviewUpdated = onDocumentUpdated("reviews/{reviewId}", (event) => {
+  if (event.data == null) return;
+  const before = event.data.before.data();
+  const after = event.data.after.data();
+  if (!becameVisible({ before, after })) return;
+  if (after.subjectUid == null) {
+    // The review id alone: no uid, rating or comment in the logs.
+    logger.warn("Trust summary not updated", { reviewId: event.params.reviewId });
+    return;
+  }
+  return updateTrustSummary(getFirestore(), { uid: after.subjectUid });
+});
