@@ -51,7 +51,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.profile.ui.ProfileAvatar
@@ -60,6 +59,7 @@ import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.viewmodel.ReviewRow
 import com.android.polybazaar.review.viewmodel.ReviewsUiState
 import com.android.polybazaar.review.viewmodel.ReviewsViewModel
+import com.android.polybazaar.ui.theme.appAverage
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appHeading
@@ -130,9 +130,6 @@ private val RowStarSize = 14.dp
 
 /** Diameter of the author's photo in a review row. */
 private val RowAvatarSize = 40.dp
-
-/** Size of the big average, between the Material display and headline sizes. */
-private val AverageFontSize = 36.sp
 
 /**
  * The reviews about the user [uid]: loads them into [viewModel], starting on [initialRole], and
@@ -345,7 +342,7 @@ private fun AverageBlock(average: Double, count: Int) {
     Text(
         text = value,
         color = MaterialTheme.colorScheme.onSurface,
-        fontSize = AverageFontSize,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appAverage),
         fontWeight = FontWeight.Bold,
         modifier =
             Modifier.testTag(ReviewsScreenTags.AVERAGE).semantics {
