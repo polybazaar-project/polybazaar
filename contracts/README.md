@@ -12,6 +12,8 @@
 
 `bookingId` is `keccak256` of the Firestore booking id. An escrow is stored under `keyOf(bookingId, renter)`, not the booking id alone: the id is public as soon as a deposit is in the mempool, and keyed by the booking alone a stranger could front-run the renter with a 1-unit deposit and block that booking for good. Disagreements and the 3-day deadline are tracked by the app, which notifies the admins (#561).
 
+USDC's issuer can block an address, and a transfer to a blocked address reverts. If the lender's wallet is blocked, `release` and `resolve(…, true)` fail and only a refund to the renter works (the lender's `refund`, or the admin's `resolve(…, false)`); if both wallets are blocked, the money stays in the escrow. This only happens to a wallet blocked for a reason such as sanctions, so the contract doesn't work around it, but it is part of what paying in USDC means.
+
 ## Traceability
 
 Where each part of the contract lives in the app, so a payment can be followed from the screen to the chain and back. Keep this table and the `@custom:app` tags in `src/RentalEscrow.sol` up to date in every PR that touches the escrow.
