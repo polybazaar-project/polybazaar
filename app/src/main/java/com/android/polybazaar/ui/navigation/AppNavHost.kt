@@ -78,14 +78,18 @@ import com.android.polybazaar.auth.ui.VerifyEmailScreen
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordViewModel
 import com.android.polybazaar.auth.viewmodel.VerifyEmailViewModel
+import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
 import com.android.polybazaar.booking.ui.BookingRequestScreen
 import com.android.polybazaar.booking.ui.EscrowPayCard
+import com.android.polybazaar.booking.ui.EscrowSettleCard
 import com.android.polybazaar.booking.ui.ReceivedRequestsScreen
 import com.android.polybazaar.booking.ui.RenterBookingsScreen
+import com.android.polybazaar.booking.viewmodel.BookingParty
 import com.android.polybazaar.booking.viewmodel.BookingRequestViewModel
 import com.android.polybazaar.booking.viewmodel.BookingViewModel
 import com.android.polybazaar.booking.viewmodel.EscrowPaymentViewModel
+import com.android.polybazaar.booking.viewmodel.EscrowSettleViewModel
 import com.android.polybazaar.booking.viewmodel.ReceivedRequestsViewModel
 import com.android.polybazaar.browse.ui.BrowseScreen
 import com.android.polybazaar.browse.viewmodel.BrowseViewModel
@@ -641,6 +645,19 @@ fun AppNavHost(
                     },
                 )
               },
+              settleCard =
+                  rememberSettleCard(
+                      BookingParty.RENTER,
+                      SettleServices(
+                          wallet,
+                          profileRepository,
+                          bookingRepository,
+                          connectivityRepository,
+                      ),
+                      onOpenWallet = {
+                        navController.navigate(Routes.WALLET) { launchSingleTop = true }
+                      },
+                  ),
           )
         }
         composable(
@@ -712,6 +729,19 @@ fun AppNavHost(
               // As on the booking request: a second tap while leaving would also pop the listing.
               onBack = dropUnlessResumed { navController.popBackStack() },
               onRateRenter = { bookingId -> navController.openReview(from = entry, bookingId) },
+              settleCard =
+                  rememberSettleCard(
+                      BookingParty.LENDER,
+                      SettleServices(
+                          wallet,
+                          profileRepository,
+                          bookingRepository,
+                          connectivityRepository,
+                      ),
+                      onOpenWallet = {
+                        navController.navigate(Routes.WALLET) { launchSingleTop = true }
+                      },
+                  ),
           )
         }
         composable(
@@ -1336,5 +1366,53 @@ private fun SessionError(error: AppError, onRetry: () -> Unit) {
           fontWeight = FontWeight.Bold,
       )
     }
+  }
+}
+
+/** What [rememberSettleCard] needs from [AppNavHost]'s parameters. */
+private class SettleServices(
+    val wallet: WalletServices,
+    val profiles: ProfileRepository,
+    val bookings: BookingRepository,
+    val connectivity: ConnectivityRepository,
+)
+
+/**
+ * The settle card of a paid USDC booking for [party] (#560), with the [EscrowSettleViewModel] of
+ * the current screen. AppKit starts only when a card shows, as for the Pay card.
+ */
+@Composable
+private fun rememberSettleCard(
+    party: BookingParty,
+    services: SettleServices,
+    onOpenWallet: () -> Unit,
+): @Composable (Booking) -> Unit {
+  val settleViewModel: EscrowSettleViewModel =
+      viewModel(
+          key = "escrow_settle",
+          factory =
+              viewModelFactory {
+                initializer {
+                  EscrowSettleViewModel(
+                      services.wallet.connection,
+                      services.profiles,
+                      services.wallet.escrowSync,
+                      services.bookings,
+                      services.connectivity,
+                  )
+                }
+              },
+      )
+  val state by settleViewModel.uiState.collectAsState()
+  val application = LocalContext.current.applicationContext as Application
+  return { booking ->
+    LaunchedEffect(Unit) { services.wallet.start(application) }
+    EscrowSettleCard(
+        booking = booking,
+        party = party,
+        state = state,
+        onAnswer = { settleViewModel.answer(booking, it) },
+        onOpenWallet = onOpenWallet,
+    )
   }
 }

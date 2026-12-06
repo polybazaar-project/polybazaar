@@ -103,7 +103,9 @@ import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
 import com.android.polybazaar.booking.ui.BookingListScreenTags
 import com.android.polybazaar.booking.ui.BookingRequestScreenTags
 import com.android.polybazaar.booking.ui.EscrowPayCardTags
+import com.android.polybazaar.booking.ui.EscrowSettleCardTags
 import com.android.polybazaar.booking.ui.ReceivedRequestsScreenTags
+import com.android.polybazaar.booking.viewmodel.EscrowAnswer
 import com.android.polybazaar.browse.ui.BrowseScreenTags
 import com.android.polybazaar.chat.model.ChatMessage
 import com.android.polybazaar.chat.model.Conversation
@@ -1933,6 +1935,33 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(WalletScreenTags.SCREEN).assertIsDisplayed()
     assertTrue(walletConnection.sent.isEmpty())
+  }
+
+  @Test
+  fun myBookingsSettleCard_savesTheRentersRefundRequest() {
+    listingRepository.allListings = listOf(gracesDrill)
+    bookingRepository.renterBookings =
+        listOf(
+            completedDrillBooking.copy(
+                paymentMethod = PaymentMethod.USDC,
+                agreedPrice = 8.0,
+                payment = EscrowPayment(EscrowState.FUNDED, 8.0, "0xdeposit"),
+            )
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.answer(EscrowAnswer.RENTER_REFUND))
+        .performScrollTo()
+        .performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(listOf("booking-drill"), bookingRepository.refundRequests)
   }
 
   /** Grace's booking of Ada's drill, handed over and returned: Ada, its lender, can rate Grace. */
