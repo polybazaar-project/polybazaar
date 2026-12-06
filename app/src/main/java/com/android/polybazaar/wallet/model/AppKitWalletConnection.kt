@@ -4,8 +4,8 @@ package com.android.polybazaar.wallet.model
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Intent
-import android.net.Uri
 import android.util.Log
+import androidx.core.net.toUri
 import com.android.polybazaar.BuildConfig
 import com.reown.android.Core
 import com.reown.android.CoreClient
@@ -43,7 +43,7 @@ private object AppKitSdk : AppKitClient {
   override fun openWallet() {
     val link = (AppKit.getSession() as? Session.WalletConnectSession)?.redirect ?: return
     val context = application ?: return
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val intent = Intent(Intent.ACTION_VIEW, link.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     // A wallet that gave a link it can't open: the user switches to it by hand.
     runCatching { context.startActivity(intent) }
   }
