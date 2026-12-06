@@ -200,12 +200,14 @@ private fun FullScreenPhotos(
 
 /** The image icon in the middle of the photo area, while there is no photo to show. */
 @Composable
-private fun BoxScope.PhotoPlaceholderIcon(tint: Color? = null) {
+private fun BoxScope.PhotoPlaceholderIcon(
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
   // Decorative: the area holds no information without a photo.
   Icon(
       painter = painterResource(R.drawable.ic_image),
       contentDescription = null,
-      tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
+      tint = tint,
       modifier = Modifier.align(Alignment.Center).size(32.dp),
   )
 }

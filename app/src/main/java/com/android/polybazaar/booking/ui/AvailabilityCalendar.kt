@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -260,7 +261,7 @@ private fun WeekdayHeader() {
     DayOfWeek.entries.forEach { weekday ->
       Text(
           text = weekday.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = colorScheme.onSurfaceVariant,
           style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
           textAlign = TextAlign.Center,
           modifier = Modifier.weight(1f),
@@ -301,6 +302,7 @@ private fun DayCell(
     onLongClick: ((LocalDate) -> Unit)?,
     modifier: Modifier,
 ) {
+  val colorScheme = MaterialTheme.colorScheme
   val canBeChosen = state.canBeChosen
   val description = fullDate.format(day)
   val stateText =
@@ -337,10 +339,13 @@ private fun DayCell(
           },
       contentAlignment = Alignment.Center,
   ) {
-    Box(modifier = Modifier.size(36.dp).dayShape(state, isRangeAnchor), Alignment.Center) {
+    Box(
+        modifier = Modifier.size(36.dp).dayShape(state, isRangeAnchor, colorScheme),
+        Alignment.Center,
+    ) {
       Text(
           text = "${day.dayOfMonth}",
-          color = dayTextColor(state, isRangeAnchor),
+          color = dayTextColor(state, isRangeAnchor, colorScheme),
           style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           fontWeight = if (state == CalendarDayState.SELECTED) FontWeight.Bold else null,
           // A marked day is told apart without colour too: crossed out.
@@ -357,32 +362,36 @@ private fun DayCell(
  * filled circle, and the start of a range a thick ring on a tinted circle. A selected day a range
  * starts from is both: the ring, with a smaller filled circle inside it.
  */
-@Composable
-private fun Modifier.dayShape(state: CalendarDayState, isRangeAnchor: Boolean): Modifier =
+private fun Modifier.dayShape(
+    state: CalendarDayState,
+    isRangeAnchor: Boolean,
+    colorScheme: ColorScheme,
+): Modifier =
     when {
       isRangeAnchor && state == CalendarDayState.SELECTED ->
-          border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+          border(2.dp, colorScheme.primary, CircleShape)
               .padding(4.dp)
-              .background(MaterialTheme.colorScheme.primary, CircleShape)
+              .background(colorScheme.primary, CircleShape)
       isRangeAnchor ->
-          background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
-              .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-      state == CalendarDayState.SELECTED ->
-          background(MaterialTheme.colorScheme.primary, CircleShape)
-      state.isMark -> background(MaterialTheme.colorScheme.outline, CircleShape)
+          background(colorScheme.primaryContainer, CircleShape)
+              .border(2.dp, colorScheme.primary, CircleShape)
+      state == CalendarDayState.SELECTED -> background(colorScheme.primary, CircleShape)
+      state.isMark -> background(colorScheme.outline, CircleShape)
       else -> this
     }
 
-@Composable
-private fun dayTextColor(state: CalendarDayState, isRangeAnchor: Boolean): Color =
+private fun dayTextColor(
+    state: CalendarDayState,
+    isRangeAnchor: Boolean,
+    colorScheme: ColorScheme,
+): Color =
     when {
       state == CalendarDayState.SELECTED -> Color.White
       // The start of a range sits on a light circle, where a selected day's white would not show.
-      isRangeAnchor -> MaterialTheme.colorScheme.primary
-      state.isMark -> MaterialTheme.colorScheme.onSurfaceVariant
-      state == CalendarDayState.DISABLED ->
-          MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-      state == CalendarDayState.SELECTABLE -> MaterialTheme.colorScheme.onSurface
+      isRangeAnchor -> colorScheme.primary
+      state.isMark -> colorScheme.onSurfaceVariant
+      state == CalendarDayState.DISABLED -> colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+      state == CalendarDayState.SELECTABLE -> colorScheme.onSurface
       else -> Color.White
     }
 
@@ -408,6 +417,7 @@ private val CalendarDayState.legendRes: Int
  */
 @Composable
 internal fun CalendarLegend(marks: Set<CalendarDayState>, modifier: Modifier = Modifier) {
+  val colorScheme = MaterialTheme.colorScheme
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
     CalendarDayState.entries
         .filter { it.isMark && it in marks }
@@ -419,13 +429,13 @@ internal fun CalendarLegend(marks: Set<CalendarDayState>, modifier: Modifier = M
             Box(
                 modifier =
                     Modifier.size(22.dp)
-                        .dayShape(mark, isRangeAnchor = false)
+                        .dayShape(mark, isRangeAnchor = false, colorScheme = colorScheme)
                         .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center,
             ) {
               Text(
                   text = "1",
-                  color = dayTextColor(mark, isRangeAnchor = false),
+                  color = dayTextColor(mark, isRangeAnchor = false, colorScheme = colorScheme),
                   style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
                   textDecoration = TextDecoration.LineThrough,
               )
