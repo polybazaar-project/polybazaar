@@ -600,11 +600,11 @@ class FirebaseBookingRepository(
 
 /**
  * Reads a booking's `payment` map, the escrow as the Cloud Function of #559 mirrors it from
- * `RentalEscrow.sol`: `{state, amount, txHash}`. Null when there is none yet, or when the map can't
- * be read: the booking then shows as unpaid rather than failing to load, and the function writes it
- * again on the next escrow event.
+ * `RentalEscrow.sol`: `{state, amount, txHash}`. Null when there is none yet (`syncEscrow` answers
+ * `{state: "NONE"}`), or when the map can't be read: the booking then shows as unpaid rather than
+ * failing to load, and the function writes it again on the next escrow event.
  */
-private fun escrowPayment(value: Any?): EscrowPayment? {
+internal fun escrowPayment(value: Any?): EscrowPayment? {
   val map = value as? Map<*, *> ?: return null
   val state = EscrowState.entries.firstOrNull { it.name == map["state"] } ?: return null
   // Firestore returns a whole amount such as 45 as a Long.
