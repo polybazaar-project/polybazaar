@@ -94,7 +94,7 @@ private val ListingSpacing = 14.dp
 private val PageMargin = 18.dp
 
 /**
- * Lender profile screen: loads the lender with [lenderUid] into [viewModel] and shows it.
+ * Another user's profile screen: loads the user with [lenderUid] into [viewModel] and shows it.
  *
  * @param onBack called when the user taps the back button.
  * @param onOpenListing called with a listing's id when the user taps its card.
@@ -106,14 +106,14 @@ fun LenderProfileScreen(
     onBack: () -> Unit,
     onOpenListing: (String) -> Unit,
 ) {
-  // Keyed on the uid, so the screen loads again only when it is given another lender.
+  // Keyed on the uid, so the screen loads again only when it is given another user.
   LaunchedEffect(lenderUid) { viewModel.loadLender(lenderUid) }
   val uiState by viewModel.uiState.collectAsState()
   LenderProfileContent(uiState = uiState, onBack = onBack, onOpenListing = onOpenListing)
 }
 
 /**
- * Profile of a lender as another user sees it: their photo, name, bio and listings.
+ * Another user's profile, a lender's or a renter's: their photo, name, bio and listings.
  *
  * The email is deliberately not shown (open question in #231).
  *
@@ -160,7 +160,7 @@ fun LenderProfileContent(
   }
 }
 
-/** The identity card, then the lender's listings, or why there are none to show. */
+/** The identity card, then the user's listings, or why there are none to show. */
 private fun LazyListScope.profileItems(
     uiState: LenderProfileUiState,
     onOpenListing: (String) -> Unit,
@@ -171,7 +171,7 @@ private fun LazyListScope.profileItems(
   item { ListingsTitle() }
   val error = uiState.error
   when {
-    // A failed load must not read as "no listings": offline, the lender may well have some.
+    // A failed load must not read as "no listings": offline, the user may well have some.
     error != null ->
         item {
           StatusText(
@@ -234,8 +234,8 @@ private fun IdentityCard(profile: User) {
           // Takes what is left of the row, so a long name ends in "…" before the mark.
           modifier = Modifier.weight(1f, fill = false).testTag(LenderProfileScreenTags.NAME),
       )
-      // Every listing owner had a verified EPFL email (see Listing.ownerUid), and this page is
-      // opened from one of their listings.
+      // The person shown owns a listing or started a conversation, and the security rules let
+      // only users with a verified EPFL email create either.
       Text(
           text = stringResource(R.string.lender_profile_verified),
           color = MaterialTheme.colorScheme.primary,
@@ -247,7 +247,7 @@ private fun IdentityCard(profile: User) {
     profile.bio
         .takeIf { it.isNotBlank() }
         ?.let { bio ->
-          // Not cut to two lines as on "My profile": the bio is what a renter reads to judge them.
+          // Not cut to two lines as on "My profile": the bio is what others read to judge them.
           Text(
               text = bio,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -308,7 +308,7 @@ private fun StatusText(text: String, color: Color, tag: String) {
   )
 }
 
-/** A lender with one listing, for the IDE preview. Internal so a test can render it too. */
+/** A user with one listing, for the IDE preview. Internal so a test can render it too. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 844)
 @Composable
 internal fun LenderProfileContentPreview() {

@@ -32,7 +32,7 @@ data class LenderProfileUiState(
     get() = !(profileLoaded && listingsLoaded)
 }
 
-/** Shows a lender's profile and the listings they offer, reached by tapping their name. */
+/** Shows another user's profile and their listings, opened from a listing or a conversation. */
 class LenderProfileViewModel(
     private val profileRepository: ProfileRepository,
     private val listingRepository: ListingRepository,
@@ -45,7 +45,7 @@ class LenderProfileViewModel(
   private var listingsJob: Job? = null
 
   /**
-   * Loads the profile and listings of [uid], dropping whatever was shown for a previous lender. The
+   * Loads the profile and listings of [uid], dropping whatever was shown for a previous user. The
    * profile keeps updating while the screen is open.
    */
   fun loadLender(uid: String) {
