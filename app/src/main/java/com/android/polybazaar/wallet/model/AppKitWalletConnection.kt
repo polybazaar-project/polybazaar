@@ -1,0 +1,97 @@
+// Co-authored-by: Claude Code (Claude Opus 5.5)
+package com.android.polybazaar.wallet.model
+
+import android.annotation.SuppressLint
+import android.app.Application
+import android.util.Log
+import com.android.polybazaar.BuildConfig
+import com.reown.android.Core
+import com.reown.android.CoreClient
+import com.reown.android.relay.ConnectionType
+import com.reown.appkit.client.AppKit
+import com.reown.appkit.client.Modal
+
+/** The real AppKit, for [AppKitSession]. */
+private object AppKitSdk : AppKitClient {
+  override fun connectedAddress(): String? = AppKit.getAccount()?.address
+
+  override fun disconnect(onSuccess: () -> Unit, onError: (Throwable) -> Unit) =
+      AppKit.disconnect(onSuccess = onSuccess, onError = onError)
+}
+
+private val session = AppKitSession(AppKitSdk)
+
+/**
+ * A [WalletConnection] through Reown AppKit (WalletConnect), on Arc testnet.
+ *
+ * AppKit keeps one session for the whole app and calls a single delegate, so this is an object. The
+ * session logic is in [AppKitSession], which is tested; this object only starts AppKit, which needs
+ * the network relay and native libraries and so can't run in tests (excluded from coverage in
+ * `app/build.gradle.kts`).
+ *
+ * [initialize] is called when the wallet screen first opens rather than at app start: WalletConnect
+ * then opens its relay only for users who use USDC, and never in tests.
+ */
+// The project logs with android.util.Log everywhere; Timber isn't a dependency.
+@SuppressLint("LogNotTimber")
+object AppKitWalletConnection : WalletConnection by session {
+
+  private const val TAG = "WalletConnection"
+
+  /** Where the wallet app sends the user back; matches the intent filter in the manifest. */
+  private const val REDIRECT = "polybazaar-wc://request"
+
+  /**
+   * Arc testnet, where `RentalEscrow` is deployed (`contracts/README.md`). USDC is its gas token,
+   * with 18 decimals natively (the escrow uses its 6-decimal ERC-20 interface).
+   */
+  val arcTestnet =
+      Modal.Model.Chain(
+          chainName = "Arc Testnet",
+          chainNamespace = "eip155",
+          chainReference = "5042002",
+          // eth_sendTransaction pays into the escrow (#559). personal_sign is optional: some
+          // wallets ask for it to confirm the account.
+          requiredMethods = listOf("eth_sendTransaction"),
+          optionalMethods = listOf("personal_sign"),
+          events = listOf("chainChanged", "accountsChanged"),
+          token = Modal.Model.Token(name = "USDC", symbol = "USDC", decimal = 18),
+          rpcUrl = "https://rpc.testnet.arc.io",
+          blockExplorerUrl = "https://explorer.testnet.arc.io",
+      )
+
+  // Main thread only (the screen calls it), so a plain flag is enough.
+  private var initialized = false
+
+  /** Starts WalletConnect once, then reads the wallet a previous session left connected. */
+  fun initialize(application: Application) {
+    if (initialized) return
+    initialized = true
+    val metadata =
+        Core.Model.AppMetaData(
+            name = "PolyBazaar",
+            description = "Rent tools between EPFL students",
+            url = "https://polybazaar-63962.web.app",
+            icons = emptyList(),
+            redirect = REDIRECT,
+        )
+    CoreClient.initialize(
+        application = application,
+        projectId = BuildConfig.REOWN_PROJECT_ID,
+        metaData = metadata,
+        connectionType = ConnectionType.AUTOMATIC,
+        onError = { Log.e(TAG, "WalletConnect failed to start", it.throwable) },
+    )
+    // Coinbase's own SDK needs the activity registered; WalletConnect covers its wallet too.
+    AppKit.initialize(
+        init =
+            Modal.Params.Init(core = CoreClient, coinbaseEnabled = false, enableAnalytics = false),
+        onSuccess = {
+          AppKit.setChains(listOf(arcTestnet))
+          AppKit.setDelegate(session)
+          session.refresh()
+        },
+        onError = { Log.e(TAG, "AppKit failed to start", it.throwable) },
+    )
+  }
+}
