@@ -103,6 +103,10 @@ fun Booking.canReportDamage(): Boolean =
         damageClaim == null &&
         agreedCompensation != null
 
+/** Thrown when accepting a request its renter withdrew meanwhile (#400): it no longer exists. */
+class BookingWithdrawnException(bookingId: String) :
+    Exception("Booking $bookingId was withdrawn by its renter")
+
 /** Whether this booking and [other] share at least one day. */
 fun Booking.overlaps(other: Booking): Boolean = days.any { it in other.days }
 
@@ -110,11 +114,20 @@ fun Booking.overlaps(other: Booking): Boolean = days.any { it in other.days }
 fun Booking.isFinished(today: LocalDate): Boolean = days.all { it.isBefore(today) }
 
 /**
- * Whether the booking can still be cancelled on [today]: a request or a confirmed booking, not yet
- * handed over or over. A cancelled or declined one is already ended.
+ * Whether the booking can still be cancelled on [today]: a confirmed booking, not yet handed over
+ * or over. A request is withdrawn by its renter or declined by its lender instead (#400), and a
+ * cancelled or declined booking is already ended.
  */
 fun Booking.canBeCancelled(today: LocalDate): Boolean =
-    !status.isEnded && !handoverNotified && !isFinished(today)
+    status == BookingStatus.CONFIRMED && !handoverNotified && !isFinished(today)
+
+/**
+ * Whether the renter can still withdraw this booking on [today] (#400): a request waiting for an
+ * answer, not over yet. A finished request is history, which the rules refuse to delete, as they
+ * refuse to cancel or decline it.
+ */
+fun Booking.canBeWithdrawn(today: LocalDate): Boolean =
+    status == BookingStatus.REQUESTED && !isFinished(today)
 
 /** Whether a booking with this status will not happen: cancelled, or declined by the lender. */
 val BookingStatus.isEnded: Boolean
