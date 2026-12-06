@@ -1,8 +1,17 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { keccak256, toHex } from "viem";
-import { escrowKey, expectedAmount, isNewer, MismatchError, paymentFromEscrow } from "../src/escrow.js";
+import { keccak256, pad, toHex } from "viem";
+import {
+  bookingHash,
+  escrowKey,
+  expectedAmount,
+  isAboutEscrow,
+  isNewer,
+  isSettled,
+  MismatchError,
+  paymentFromEscrow,
+} from "../src/escrow.js";
 
 const RENTER_WALLET = "0x1111111111111111111111111111111111111111";
 const LENDER_WALLET = "0x2222222222222222222222222222222222222222";
@@ -23,10 +32,46 @@ const mirror = (escrow, wallets = {}) =>
     txHash: "0xabc",
   });
 
-describe("escrowKey", () => {
+describe("bookingHash", () => {
   test("is keccak256 of the booking id's UTF-8 bytes, as the app passes it to deposit", () => {
-    assert.equal(escrowKey("booking-1"), keccak256(toHex("booking-1")));
-    assert.notEqual(escrowKey("booking-1"), escrowKey("booking-2"));
+    assert.equal(bookingHash("booking-1"), keccak256(toHex("booking-1")));
+    assert.notEqual(bookingHash("booking-1"), bookingHash("booking-2"));
+  });
+});
+
+describe("escrowKey", () => {
+  test("is RentalEscrow.keyOf: the same vector as test_keyOf_matchesTheFunctionsVector", () => {
+    const wallet = "0x00000000000000000000000000000000000000AA";
+    assert.equal(
+      escrowKey("booking-1", wallet),
+      "0x36d5b9b31f2a4ea3b87fa0c7e37b07a4419b4fc23876cfd08eb55ae48bb7f8a8",
+    );
+  });
+
+  test("differs for another renter, so a stranger's deposit is another escrow", () => {
+    assert.notEqual(escrowKey("booking-1", RENTER_WALLET), escrowKey("booking-1", OTHER_WALLET));
+  });
+});
+
+describe("isAboutEscrow", () => {
+  // Topics as RentalEscrow emits them: signature, then the indexed bookingId and renter.
+  const topics = (bookingId, renter) => ["0xsig", bookingHash(bookingId), pad(renter)];
+
+  test("finds this renter's escrow for this booking among the events", () => {
+    const events = [topics("booking-2", RENTER_WALLET), topics("booking-1", RENTER_WALLET)];
+    assert.equal(isAboutEscrow(events, "booking-1", RENTER_WALLET), true);
+  });
+
+  test("ignores the case of the renter's address", () => {
+    const checksummed = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01";
+    const events = [topics("booking-1", checksummed.toLowerCase())];
+    assert.equal(isAboutEscrow(events, "booking-1", checksummed), true);
+  });
+
+  test("refuses another booking's, another renter's, or no event at all", () => {
+    assert.equal(isAboutEscrow([topics("booking-2", RENTER_WALLET)], "booking-1", RENTER_WALLET), false);
+    assert.equal(isAboutEscrow([topics("booking-1", OTHER_WALLET)], "booking-1", RENTER_WALLET), false);
+    assert.equal(isAboutEscrow([], "booking-1", RENTER_WALLET), false);
   });
 });
 
@@ -40,9 +85,10 @@ describe("expectedAmount", () => {
     assert.equal(expectedAmount({ ...booking, agreedPrice: 12.1 }), 36_300_000n);
   });
 
-  test("is null for cash or without a price", () => {
+  test("is null for cash, or without a price or days", () => {
     assert.equal(expectedAmount({ ...booking, paymentMethod: "CASH" }), null);
     assert.equal(expectedAmount({ paymentMethod: "USDC", days: [1] }), null);
+    assert.equal(expectedAmount({ paymentMethod: "USDC", agreedPrice: 12.5 }), null);
   });
 });
 
@@ -79,6 +125,21 @@ describe("paymentFromEscrow", () => {
     }
   });
 
+  test("refuses an escrow on a booking without days, with a clear error", () => {
+    const withoutDays = { ...booking, days: undefined };
+    assert.throws(
+      () =>
+        paymentFromEscrow({
+          booking: withoutDays,
+          escrow: funded,
+          renterWallet: RENTER_WALLET,
+          lenderWallet: LENDER_WALLET,
+          txHash: "0xabc",
+        }),
+      MismatchError,
+    );
+  });
+
   test("refuses an escrow on a cash booking", () => {
     assert.throws(
       () =>
@@ -91,6 +152,15 @@ describe("paymentFromEscrow", () => {
         }),
       MismatchError,
     );
+  });
+});
+
+describe("isSettled", () => {
+  test("is true only once the money was released or refunded", () => {
+    assert.equal(isSettled({ state: "RELEASED" }), true);
+    assert.equal(isSettled({ state: "REFUNDED" }), true);
+    assert.equal(isSettled({ state: "FUNDED" }), false);
+    assert.equal(isSettled(undefined), false);
   });
 });
 

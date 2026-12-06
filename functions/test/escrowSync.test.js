@@ -4,7 +4,8 @@ import { after, beforeEach, describe, test } from "node:test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { syncEscrowPayment } from "../src/escrowSync.js";
-import { escrowKey } from "../src/escrow.js";
+import { pad } from "viem";
+import { bookingHash, escrowKey } from "../src/escrow.js";
 
 const PROJECT_ID = "demo-polybazaar";
 const RENTER = "renter-uid";
@@ -43,9 +44,13 @@ beforeEach(async () => {
   await db.doc(`users/${LENDER}`).set({ username: "lender", walletAddress: LENDER_WALLET });
 });
 
+// The escrow's event topics for a transaction about `bookingId`'s escrow paid by `wallet`.
+const eventOf = (bookingId, wallet = RENTER_WALLET) => [["0xsig", bookingHash(bookingId), pad(wallet)]];
+const deposited = { status: "success", toEscrow: true, escrowTopics: eventOf("b1") };
+
 // RentalEscrow as the chain would answer for b1, with `state` (0 None … 3 Refunded). Transactions
 // listed in `receipts` exist; any other hash isn't mined.
-function fakeChain(state, receipts = { "0xdeposit": { status: "success", toEscrow: true } }) {
+function fakeChain(state, receipts = { "0xdeposit": deposited }) {
   const reads = [];
   return {
     reads,
@@ -65,13 +70,13 @@ const sync = (chain, args = {}) =>
 const stored = async () => (await db.doc("bookings/b1").get()).get("payment");
 
 describe("syncEscrowPayment", () => {
-  test("stores a deposit as FUNDED, read with the booking's escrow key", async () => {
+  test("stores a deposit as FUNDED, read with the renter's escrow key", async () => {
     const chain = fakeChain(1);
     const payment = await sync(chain);
 
     assert.deepEqual(payment, { state: "FUNDED", amount: 37.5, txHash: "0xdeposit" });
     assert.deepEqual(await stored(), payment);
-    assert.deepEqual(chain.reads, [escrowKey("b1")]);
+    assert.deepEqual(chain.reads, [escrowKey("b1", RENTER_WALLET)]);
   });
 
   test("the lender can sync too, and a refresh keeps the stored transaction", async () => {
@@ -95,6 +100,17 @@ describe("syncEscrowPayment", () => {
     assert.equal((await stored()).state, "REFUNDED");
   });
 
+  test("a settled payment is returned as stored, even after a wallet change", async () => {
+    const released = { state: "RELEASED", amount: 37.5, txHash: "0xrelease" };
+    await db.doc("bookings/b1").update({ payment: released });
+    // Allowed once the escrow is no longer funded (#558).
+    await db.doc(`users/${LENDER}`).update({ walletAddress: "0x3333333333333333333333333333333333333333" });
+    const chain = fakeChain(2);
+
+    assert.deepEqual(await sync(chain, { uid: LENDER, txHash: undefined }), released);
+    assert.deepEqual(chain.reads, []);
+  });
+
   test("only the booking's parties can sync it", async () => {
     await assert.rejects(sync(fakeChain(1), { uid: "eve-uid" }), { code: "permission-denied" });
     // The admin's script (#561) runs trusted.
@@ -105,14 +121,42 @@ describe("syncEscrowPayment", () => {
   test("refuses a missing booking, a cash booking and a bad transaction", async () => {
     await assert.rejects(sync(fakeChain(1), { bookingId: "nope" }), { code: "not-found" });
     await assert.rejects(sync(fakeChain(1), { bookingId: "" }), { code: "invalid-argument" });
+    await assert.rejects(sync(fakeChain(1), { bookingId: "b1/x/y" }), { code: "invalid-argument" });
     await assert.rejects(sync(fakeChain(1), { txHash: "0xunknown" }), { code: "invalid-argument" });
-    const failed = { "0xdeposit": { status: "reverted", toEscrow: true } };
+    const failed = { "0xdeposit": { ...deposited, status: "reverted" } };
     await assert.rejects(sync(fakeChain(1, failed)), { code: "invalid-argument" });
-    const elsewhere = { "0xdeposit": { status: "success", toEscrow: false } };
+    const elsewhere = { "0xdeposit": { ...deposited, toEscrow: false } };
     await assert.rejects(sync(fakeChain(1, elsewhere)), { code: "invalid-argument" });
 
     await db.doc("bookings/b1").update({ paymentMethod: "CASH" });
     await assert.rejects(sync(fakeChain(1)), { code: "failed-precondition" });
+    assert.equal(await stored(), undefined);
+  });
+
+  test("refuses another booking's escrow transaction, so its hash is never stored here", async () => {
+    const otherBooking = { "0xdeposit": { ...deposited, escrowTopics: eventOf("b2") } };
+    await assert.rejects(sync(fakeChain(1, otherBooking)), { code: "invalid-argument" });
+    assert.equal(await stored(), undefined);
+  });
+
+  test("a deposit is mirrored only once the lender accepted", async () => {
+    await db.doc("bookings/b1").update({ status: "REQUESTED" });
+    const chain = fakeChain(1);
+
+    await assert.rejects(sync(chain), { code: "failed-precondition" });
+    assert.deepEqual(chain.reads, []);
+    assert.equal(await stored(), undefined);
+
+    await db.doc("bookings/b1").update({ status: "CONFIRMED" });
+    assert.equal((await sync(chain)).state, "FUNDED");
+  });
+
+  test("a renter without a wallet has no escrow to read", async () => {
+    await db.doc(`users/${RENTER}`).update({ walletAddress: null });
+    const chain = fakeChain(1);
+
+    await assert.rejects(sync(chain), { code: "failed-precondition" });
+    assert.deepEqual(chain.reads, []);
     assert.equal(await stored(), undefined);
   });
 

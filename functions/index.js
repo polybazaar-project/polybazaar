@@ -2,10 +2,12 @@
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
+import { logger } from "firebase-functions";
 import { defineString } from "firebase-functions/params";
 import { setGlobalOptions } from "firebase-functions/v2";
 import {
   onDocumentCreated,
+  onDocumentDeleted,
   onDocumentUpdated,
   onDocumentUpdatedWithAuthContext,
 } from "firebase-functions/v2/firestore";
@@ -15,6 +17,10 @@ import { checkOverdueEscrows, notifyDispute } from "./src/adminNotify.js";
 import { arcChain } from "./src/chain.js";
 import { syncEscrowPayment } from "./src/escrowSync.js";
 import { notifyBookingChange, notifyNewMessage, notifyUploadedPhoto } from "./src/notify.js";
+import { revealOldReviews } from "./src/revealReviews.js";
+import { tagReview } from "./src/tagReview.js";
+import { becameVisible } from "./src/trustSummary.js";
+import { updateTrustSummary } from "./src/updateTrustSummary.js";
 
 initializeApp();
 
@@ -47,6 +53,15 @@ export const onBookingCreated = onDocumentCreated("bookings/{bookingId}", (event
   return notifyBookingChange(getFirestore(), getMessaging(), event.params, {
     before: null,
     after: event.data.data(),
+  });
+});
+
+// Only a renter withdrawing their request deletes a booking (#400), so no auth context is needed.
+export const onBookingDeleted = onDocumentDeleted("bookings/{bookingId}", (event) => {
+  if (event.data == null) return;
+  return notifyBookingChange(getFirestore(), getMessaging(), event.params, {
+    before: event.data.data(),
+    after: null,
   });
 });
 
@@ -100,3 +115,32 @@ export const checkEscrowDeadlines = onSchedule(
     );
   },
 );
+
+// A review written offline is created when it syncs, so it is tagged then.
+export const onReviewCreated = onDocumentCreated("reviews/{reviewId}", (event) => {
+  if (event.data == null) return;
+  return tagReview(getFirestore(), event.params);
+});
+
+// A review is shown 7 days after it was written even without a counter-review. Hourly, so lists are
+// at most an hour late (a read by id already follows the rules' exact time). It only writes
+// visible: true, so it can't fight with onReviewCreated.
+export const revealReviewsAfterDelay = onSchedule(
+  { schedule: "every 60 minutes" },
+  () => revealOldReviews(getFirestore()),
+);
+
+// A shown review updates its subject's average ratings. They are recomputed rather than raised by
+// one, since a trigger can run twice for the same change.
+export const onReviewUpdated = onDocumentUpdated("reviews/{reviewId}", (event) => {
+  if (event.data == null) return;
+  const before = event.data.before.data();
+  const after = event.data.after.data();
+  if (!becameVisible({ before, after })) return;
+  if (after.subjectUid == null) {
+    // The review id alone: no uid, rating or comment in the logs.
+    logger.warn("Trust summary not updated", { reviewId: event.params.reviewId });
+    return;
+  }
+  return updateTrustSummary(getFirestore(), { uid: after.subjectUid });
+});

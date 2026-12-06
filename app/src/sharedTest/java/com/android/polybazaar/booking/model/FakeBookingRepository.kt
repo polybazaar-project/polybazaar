@@ -26,6 +26,12 @@ import kotlinx.coroutines.flow.onEach
  * [listingBookings]: it waits for [pendingDecline], throws [declineFailure], reports
  * [immediateDeclineWriteFailure] at once instead, or keeps its callback in [declineWriteFailure]
  * for a test to report a later rejection, which first undoes the decline in [listingBookings].
+ * [withdrawBooking] records the id in [withdrawnIds] and deletes that booking from
+ * [listingBookings] and [renterBookings]: it waits for [pendingWithdraw], throws [withdrawFailure],
+ * or reports [immediateWithdrawWriteFailure] at once instead, keeping the booking; its callback
+ * stays in [withdrawWriteFailure] for a test to report a later rejection. [acceptBooking] fails
+ * with [BookingWithdrawnException] for a booking no longer in [listingBookings], as a request
+ * withdrawn meanwhile.
  *
  * [getBookingsForLender] returns [lenderBookings], or throws [lenderLoadFailure], after
  * [pendingLenderLoad]; it has its own fields so that a screen loading both kinds of bookings can
@@ -55,6 +61,11 @@ class FakeBookingRepository : BookingRepository {
   var pendingCancel: CompletableDeferred<Unit>? = null
   var cancelWriteFailure: ((Exception) -> Unit)? = null
   var immediateCancelWriteFailure: Exception? = null
+  val withdrawnIds = mutableListOf<String>()
+  var pendingWithdraw: CompletableDeferred<Unit>? = null
+  var withdrawWriteFailure: ((Exception) -> Unit)? = null
+  var immediateWithdrawWriteFailure: Exception? = null
+  var withdrawFailure: Exception? = null
   val declinedIds = mutableListOf<String>()
   var pendingDecline: CompletableDeferred<Unit>? = null
   var declineWriteFailure: ((Exception) -> Unit)? = null
@@ -103,6 +114,8 @@ class FakeBookingRepository : BookingRepository {
     accepted += booking
     acceptGate?.await()
     acceptFailure?.let { throw it }
+    // As the real repository: a request withdrawn meanwhile no longer exists (#400).
+    if (listingBookings.none { it.id == booking.id }) throw BookingWithdrawnException(booking.id)
     listingBookings = listingBookings.map {
       when {
         it.id == booking.id -> it.copy(status = BookingStatus.CONFIRMED)
@@ -138,6 +151,19 @@ class FakeBookingRepository : BookingRepository {
     pendingCancel?.await()
     immediateCancelWriteFailure?.let(onWriteFailure)
     cancelFailure?.let { throw it }
+  }
+
+  override suspend fun withdrawBooking(id: String, onWriteFailure: (Exception) -> Unit) {
+    withdrawnIds += id
+    withdrawWriteFailure = onWriteFailure
+    pendingWithdraw?.await()
+    withdrawFailure?.let { throw it }
+    immediateWithdrawWriteFailure?.let {
+      onWriteFailure(it)
+      return
+    }
+    listingBookings = listingBookings.filterNot { it.id == id }
+    renterBookings = renterBookings.filterNot { it.id == id }
   }
 
   override suspend fun declineBooking(id: String, onWriteFailure: (Exception) -> Unit) {
@@ -181,6 +207,18 @@ class FakeBookingRepository : BookingRepository {
 
   override suspend fun confirmReturn(id: String, onWriteFailure: (Exception) -> Unit) {
     returnConfirmations += id
+    recordConfirmationFailure(onWriteFailure)
+  }
+
+  /** The damage reports sent, as (booking id, note), in order. */
+  val damageReports = mutableListOf<Pair<String, String>>()
+
+  override suspend fun reportDamage(
+      booking: Booking,
+      note: String,
+      onWriteFailure: (Exception) -> Unit,
+  ) {
+    damageReports += booking.id to note
     recordConfirmationFailure(onWriteFailure)
   }
 

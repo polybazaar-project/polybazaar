@@ -3,16 +3,26 @@
 // mirror the app reads (EscrowPayment in Booking.kt, #557). The chain is the source of truth: users
 // can't write `payment` (firestore.rules), only this function, after reading the escrow (#559).
 import { HttpsError } from "firebase-functions/v2/https";
-import { escrowKey, isNewer, MismatchError, paymentFromEscrow } from "./escrow.js";
+import { isAddress } from "viem";
+import {
+  escrowKey,
+  isAboutEscrow,
+  isNewer,
+  isSettled,
+  MismatchError,
+  paymentFromEscrow,
+} from "./escrow.js";
 
 // `chain` reads Arc: readEscrow(key) → { renter, amount, lender, state } (RentalEscrow.escrows) and
-// readReceipt(txHash) → { status, to }, so tests can replace it. `uid` is the caller, who must be a
+// readReceipt(txHash) → { status, toEscrow, escrowTopics }, so tests can replace it. `uid` is the caller, who must be a
 // party of the booking; `trusted` is for the admin's script (#561), which runs with the admin SDK.
 // `txHash` is the transaction the caller just sent (deposit, release, refund or resolve); it must
-// have succeeded on the escrow contract, so the stored hash always leads to a real escrow call.
+// have succeeded on the escrow contract and be about this booking's escrow, so the stored hash
+// always leads to this booking's payment, never to someone else's.
 export async function syncEscrowPayment(db, chain, { uid, bookingId, txHash, trusted = false }) {
-  if (typeof bookingId !== "string" || bookingId === "") {
-    throw new HttpsError("invalid-argument", "bookingId is required");
+  // A "/" would make db.doc() point at a nested document under bookings, not at a booking.
+  if (typeof bookingId !== "string" || bookingId === "" || bookingId.includes("/")) {
+    throw new HttpsError("invalid-argument", "bookingId must be a booking's id");
   }
   const ref = db.doc(`bookings/${bookingId}`);
   const snapshot = await ref.get();
@@ -24,13 +34,27 @@ export async function syncEscrowPayment(db, chain, { uid, bookingId, txHash, tru
   if (booking.paymentMethod !== "USDC") {
     throw new HttpsError("failed-precondition", "This booking is paid in cash");
   }
-  if (txHash != null) await checkReceipt(chain, txHash);
-
-  const [escrow, renterWallet, lenderWallet] = await Promise.all([
-    chain.readEscrow(escrowKey(bookingId)),
+  // A settled escrow never changes again (isNewer), so there is nothing left to read. Returning
+  // early also keeps a lender who switched wallet after the release (#558 only locks it while
+  // funded) from failing every later refresh on the wallet check.
+  if (isSettled(booking.payment)) return booking.payment;
+  // The renter pays once the lender accepted (#559). A request mirrored as FUNDED could still be
+  // withdrawn (deleted) or declined, leaving the money with no booking to settle it from, so a
+  // first deposit is only mirrored on a confirmed booking; an early one is mirrored after the accept.
+  if (booking.payment == null && booking.status !== "CONFIRMED") {
+    throw new HttpsError("failed-precondition", "The lender hasn't accepted this booking");
+  }
+  const [renterWallet, lenderWallet] = await Promise.all([
     walletOf(db, booking.renterUid),
     walletOf(db, booking.lenderUid),
   ]);
+  // The escrow is keyed by the renter's wallet too (RentalEscrow.keyOf), so without one there is
+  // nothing to read: the renter connects a wallet before paying (#558).
+  if (!isAddress(renterWallet ?? "", { strict: false })) {
+    throw new HttpsError("failed-precondition", "The renter hasn't connected a wallet");
+  }
+  if (txHash != null) await checkReceipt(chain, txHash, bookingId, renterWallet);
+  const escrow = await chain.readEscrow(escrowKey(bookingId, renterWallet));
   let payment;
   try {
     payment = paymentFromEscrow({
@@ -57,10 +81,15 @@ export async function syncEscrowPayment(db, chain, { uid, bookingId, txHash, tru
   });
 }
 
-async function checkReceipt(chain, txHash) {
+async function checkReceipt(chain, txHash, bookingId, renterWallet) {
   const receipt = await chain.readReceipt(txHash);
   if (receipt == null || receipt.status !== "success" || !receipt.toEscrow) {
     throw new HttpsError("invalid-argument", "Not a successful transaction on the escrow");
+  }
+  // A real escrow call, but maybe another booking's: storing its hash would link this booking to
+  // someone else's payment.
+  if (!isAboutEscrow(receipt.escrowTopics, bookingId, renterWallet)) {
+    throw new HttpsError("invalid-argument", "This transaction is about another booking");
   }
 }
 

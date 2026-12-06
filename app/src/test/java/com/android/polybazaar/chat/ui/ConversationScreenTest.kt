@@ -573,7 +573,7 @@ class ConversationScreenTest {
     }
 
     node(ConversationScreenTags.BACK_BUTTON).assertIsDisplayed()
-    unmerged(ConversationScreenTags.LISTING_TITLE).assertIsDisplayed()
+    unmerged(ConversationScreenTags.OTHER_USERNAME).assertIsDisplayed()
     val field = node(ConversationScreenTags.MESSAGE_FIELD).getBoundsInRoot()
     val screen = composeTestRule.onRoot().getBoundsInRoot()
     assertTrue(field.bottom <= screen.bottom - keyboard)
@@ -969,12 +969,16 @@ class ConversationScreenTest {
   }
 
   @Test
-  fun header_showsTheListingAndTheOtherUser_andBackLeaves() {
+  fun header_showsTheOtherUserAndTheirRole_andBackLeaves() {
     var backs = 0
     setContent(loaded, onBack = { backs++ })
 
-    unmerged(ConversationScreenTags.LISTING_TITLE).assertTextEquals("Bosch drill set")
-    unmerged(ConversationScreenTags.OTHER_USERNAME).assertTextEquals("@james · Lender")
+    unmerged(ConversationScreenTags.OTHER_USERNAME).assertTextEquals("james")
+    unmerged(ConversationScreenTags.OTHER_ROLE)
+        .assertTextEquals(string(R.string.conversation_role_lender))
+    // The listing's title belongs to the card that opens the listing.
+    unmerged(ConversationScreenTags.LISTING_TITLE)
+        .assert(hasAnyAncestor(hasTestTag(ConversationScreenTags.LISTING_SUMMARY)))
     unmerged(ConversationScreenTags.OTHER_AVATAR).assertIsDisplayed()
     node(ConversationScreenTags.PAUSED_NOTICE).assertDoesNotExist()
     node(ConversationScreenTags.DELETED_NOTICE).assertDoesNotExist()
@@ -990,23 +994,27 @@ class ConversationScreenTest {
     node(ConversationScreenTags.OTHER_USER)
         .assert(hasClickLabel(string(R.string.conversation_open_profile)))
         .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-        .assertTextEquals("Bosch drill set", "@james · Lender")
+        .assertTextEquals("james", string(R.string.conversation_role_lender))
         .performClick()
 
     assertEquals(listOf(james.uid), opened)
   }
 
   @Test
-  fun header_isNotAButton_untilTheProfileLoads() {
+  fun header_showsTheRole_andIsNotAButton_untilTheProfileLoads() {
     var uiState by mutableStateOf(loaded.copy(otherUser = null))
     composeTestRule.setContent {
       ConversationContent(uiState = uiState, zone = ZoneOffset.UTC, now = now)
     }
 
     node(ConversationScreenTags.OTHER_USER).assertHasNoClickAction()
+    unmerged(ConversationScreenTags.OTHER_USERNAME).assertDoesNotExist()
+    unmerged(ConversationScreenTags.OTHER_ROLE)
+        .assertTextEquals(string(R.string.conversation_role_lender))
 
     uiState = uiState.copy(otherUser = james)
     node(ConversationScreenTags.OTHER_USER).assertHasClickAction()
+    unmerged(ConversationScreenTags.OTHER_USERNAME).assertTextEquals("james")
   }
 
   @Test
@@ -1455,17 +1463,18 @@ class ConversationScreenTest {
   }
 
   @Test
-  fun summary_forAnItem_showsTheLenderThePricePerDayAndThePlace_asARental() {
+  fun summary_forAnItem_showsTheTitleThePricePerDayAndThePlace_asARental() {
     setContent(
         loaded.copy(listing = drill.copy(location = ListingLocation(46.54, 6.58, "Renens VD")))
     )
 
     node(ConversationScreenTags.LISTING_SUMMARY)
         .assertIsDisplayed()
-        .assertContentDescriptionEquals(
-            string(R.string.conversation_summary_spoken_lender, "james")
+        .assertTextEquals(
+            "Bosch drill set",
+            "CHF 8 / day · Renens VD",
+            string(R.string.conversation_status_rental),
         )
-    text("CHF 8 / day · Renens VD").assertIsDisplayed()
     pill().assertTextEquals(string(R.string.conversation_status_rental))
   }
 
@@ -1507,15 +1516,35 @@ class ConversationScreenTest {
   }
 
   @Test
-  fun summary_ofAListingDeletedBeforeTheScreenOpened_showsOnlyTheLenderAndTheStatus() {
+  fun summary_ofAListingDeletedBeforeTheScreenOpened_showsTheStoredTitleAndTheStatus() {
     setContent(loaded.copy(listing = null, listingStatus = ConversationListingStatus.DELETED))
 
-    // The lender is spoken through its content description, so the status is the only text.
-    summaryTexts().assertCountEquals(1)
-    node(ConversationScreenTags.LISTING_SUMMARY)
-        .assertContentDescriptionEquals(
-            string(R.string.conversation_summary_spoken_lender, "james")
+    summaryTexts().assertCountEquals(2)
+    unmerged(ConversationScreenTags.LISTING_TITLE).assertTextEquals("Bosch drill set")
+    pill().assertTextEquals(string(R.string.conversation_status_deleted))
+  }
+
+  @Test
+  fun summary_whenTheListingCantBeRead_stillShowsTheStoredTitle() {
+    setContent(loaded.copy(listing = null, listingStatus = null, loadError = AppError.NETWORK))
+
+    unmerged(ConversationScreenTags.LISTING_TITLE).assertTextEquals("Bosch drill set")
+    node(ConversationScreenTags.LISTING_SUMMARY).assertHasNoClickAction()
+    pill().assertDoesNotExist()
+  }
+
+  @Test
+  fun summary_withoutAnyTitle_showsOnlyTheStatus() {
+    setContent(
+        loaded.copy(
+            listingTitle = null,
+            listing = null,
+            listingStatus = ConversationListingStatus.DELETED,
         )
+    )
+
+    summaryTexts().assertCountEquals(1)
+    unmerged(ConversationScreenTags.LISTING_TITLE).assertDoesNotExist()
     pill().assertTextEquals(string(R.string.conversation_status_deleted))
   }
 
@@ -1525,9 +1554,10 @@ class ConversationScreenTest {
 
     setContent(loaded.copy(myUid = james.uid, isRenter = false, otherUser = remi, listing = drill))
 
-    node(ConversationScreenTags.LISTING_SUMMARY)
-        .assertContentDescriptionEquals(string(R.string.conversation_summary_spoken_mine))
-    unmerged(ConversationScreenTags.OTHER_USERNAME).assertTextEquals("@remi · Renter")
+    unmerged(ConversationScreenTags.OTHER_USERNAME).assertTextEquals("remi")
+    unmerged(ConversationScreenTags.OTHER_ROLE)
+        .assertTextEquals(string(R.string.conversation_role_renter))
+    unmerged(ConversationScreenTags.LISTING_TITLE).assertTextEquals("Bosch drill set")
   }
 
   @Test
@@ -1606,22 +1636,21 @@ class ConversationScreenTest {
   }
 
   @Test
-  fun listingSummary_tellsTalkBackWhoseListingItIs() {
+  fun listingSummary_tellsTalkBackTheListing_notWhoseItIs() {
     var uiState by mutableStateOf(loaded.copy(listing = drill))
     composeTestRule.setContent {
       ConversationContent(uiState = uiState, zone = ZoneOffset.UTC, now = now)
     }
-    // The merged card: who it belongs to, then the details and the status, without the bare name.
+    // The header says who the other person is; the card reads as the listing alone.
+    val rental = string(R.string.conversation_status_rental)
     node(ConversationScreenTags.LISTING_SUMMARY)
-        .assertContentDescriptionEquals(
-            string(R.string.conversation_summary_spoken_lender, "james")
-        )
-        .assertTextEquals("CHF 8 / day", "Rental")
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        .assertTextEquals("Bosch drill set", "CHF 8 / day", rental)
 
     uiState = uiState.copy(myUid = james.uid, isRenter = false)
     node(ConversationScreenTags.LISTING_SUMMARY)
-        .assertContentDescriptionEquals(string(R.string.conversation_summary_spoken_mine))
-        .assertTextEquals("CHF 8 / day", "Rental")
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        .assertTextEquals("Bosch drill set", "CHF 8 / day", rental)
   }
 
   // Photo button and attached photo
