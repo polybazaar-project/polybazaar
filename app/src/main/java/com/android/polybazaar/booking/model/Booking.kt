@@ -114,6 +114,10 @@ data class Booking(
 /**
  * What the renter pays into the escrow: the agreed price for each booked day, like the total the
  * request screen shows. Null when paying cash. `RentalEscrow.deposit` gets it in 6-decimal units.
+ *
+ * Prices are in CHF and the escrow holds USDC, counted 1 CHF = 1 USDC on purpose (#554): only test
+ * USDC is used on Arc testnet, and a CHF stablecoin can replace USDC later by deploying the escrow
+ * with another token, with no conversion. The request screen's USDC help says so.
  */
 val Booking.escrowTotal: Double?
   get() = agreedPrice?.takeIf { paymentMethod == PaymentMethod.USDC }?.let { it * days.size }
