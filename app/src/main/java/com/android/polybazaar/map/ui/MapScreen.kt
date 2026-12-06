@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.map.ui
 
@@ -18,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,9 +35,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ListingType
@@ -44,6 +45,8 @@ import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.MapMarker
 import com.android.polybazaar.map.viewmodel.MapUiState
 import com.android.polybazaar.map.viewmodel.MapViewModel
+import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
+import com.android.polybazaar.ui.theme.appCaption
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -180,12 +183,14 @@ internal fun markerDescription(type: ListingType): Int =
  * markers drawn differently, with the location layer (#340) over it. Tapping a marker previews its
  * listing at the bottom (#342), and the preview opens it.
  *
+ * @param locationViewModel where the renter is, shared with Browse: the map centres on it.
  * @param onOpenListing opens the detail of the listing with this id.
  * @param map draws the map; the Google map by default, a stand-in in tests.
  */
 @Composable
 fun MapScreen(
     viewModel: MapViewModel,
+    locationViewModel: RenterLocationViewModel,
     modifier: Modifier = Modifier,
     onOpenListing: (String) -> Unit = {},
     map: MapSlot = GoogleListingsMap,
@@ -200,7 +205,7 @@ fun MapScreen(
       uiState = uiState,
       onRetry = viewModel::loadListings,
       map = { map(uiState, actions) },
-      locationLayer = { MapLocationLayer(viewModel) },
+      locationLayer = { MapLocationLayer(locationViewModel) },
       onOpenListing = onOpenListing,
       onClosePreview = viewModel::clearSelection,
       modifier = modifier,
@@ -266,14 +271,14 @@ private fun ListingsStatus(uiState: MapUiState, onRetry: () -> Unit) {
     uiState.isLoading && uiState.markers.isEmpty() ->
         BottomPill(MapScreenTags.LOADING) {
           CircularProgressIndicator(
-              color = AuthColors.Accent,
+              color = MaterialTheme.colorScheme.primary,
               strokeWidth = 2.dp,
               modifier = Modifier.size(16.dp),
           )
           Text(
               text = stringResource(R.string.map_loading_listings),
-              color = AuthColors.TextSecondary,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               modifier = Modifier.padding(vertical = 12.dp),
           )
         }
@@ -281,8 +286,8 @@ private fun ListingsStatus(uiState: MapUiState, onRetry: () -> Unit) {
         BottomPill(MapScreenTags.EMPTY) {
           Text(
               text = stringResource(R.string.map_no_listings),
-              color = AuthColors.TextSecondary,
-              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
               modifier = Modifier.padding(vertical = 12.dp),
           )
         }
@@ -295,8 +300,8 @@ private fun ErrorPill(error: AppError, onRetry: () -> Unit) {
   BottomPill(MapScreenTags.ERROR) {
     Text(
         text = error.message(),
-        color = AuthColors.Danger,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier = Modifier.weight(1f, fill = false),
     )
     TextButton(
@@ -305,8 +310,8 @@ private fun ErrorPill(error: AppError, onRetry: () -> Unit) {
     ) {
       Text(
           text = stringResource(R.string.map_retry),
-          color = AuthColors.Accent,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.primary,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           fontWeight = FontWeight.SemiBold,
       )
     }
@@ -320,8 +325,8 @@ private fun BottomPill(tag: String, content: @Composable RowScope.() -> Unit) {
       modifier =
           Modifier.padding(horizontal = 18.dp)
               .shadow(2.dp, RoundedCornerShape(24.dp))
-              .background(AuthColors.CardBackground, RoundedCornerShape(24.dp))
-              .border(1.dp, AuthColors.Outline, RoundedCornerShape(24.dp))
+              .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
+              .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
               .padding(horizontal = 14.dp)
               .testTag(tag),
       verticalAlignment = Alignment.CenterVertically,
@@ -338,14 +343,14 @@ internal fun MarkerPin(@DrawableRes icon: Int, modifier: Modifier = Modifier) {
       modifier =
           modifier
               .size(32.dp)
-              .background(AuthColors.Accent, CircleShape)
-              .border(2.dp, AuthColors.CardBackground, CircleShape),
+              .background(MaterialTheme.colorScheme.primary, CircleShape)
+              .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
       contentAlignment = Alignment.Center,
   ) {
     Icon(
         painter = painterResource(icon),
         contentDescription = null,
-        tint = AuthColors.CardBackground,
+        tint = MaterialTheme.colorScheme.surface,
         modifier = Modifier.size(16.dp),
     )
   }

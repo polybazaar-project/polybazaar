@@ -52,6 +52,9 @@
     <string name="verify_email_wrong_email">Wrong email?</string>
     <string name="verify_email_another_account">Use a different account</string>
     <string name="settings_title">Settings</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_open">Notification settings</string>
+    <string name="settings_notifications_unavailable">Couldn\'t open notification settings</string>
     <string name="settings_account">Account</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_signing_out">Signing out…</string>
@@ -134,7 +137,7 @@
     <string name="nav_conversations">Conversations</string>
     <string name="nav_profile">Profile</string>
 
-    <!-- Listing cards, in Browse, the Toolbox and the lender profile -->
+    <!-- Listing cards, in Browse, the Toolbox and another user's profile -->
     <string name="open_listing">Open listing</string>
 
     <!-- Browse screen -->
@@ -142,7 +145,11 @@
     <string name="browse_header_subtitle">Good tools. Great neighbours.</string>
     <string name="browse_search_placeholder">What would you like to borrow?</string>
     <string name="browse_nearby_title">Near you</string>
-    <string name="browse_nearby_location">Zürich · within 2 km</string>
+    <string name="browse_show_distances">Show distances</string>
+    <string name="browse_distance_from_you">From your location</string>
+    <string name="browse_distance_from_campus">From %1$s</string>
+    <string name="browse_distance_near">Under 2 km</string>
+    <string name="browse_distance_about">About %1$d km</string>
     <string name="browse_price_per_day">/ day</string>
     <string name="browse_price_per_hour">/ hour</string>
     <string name="browse_retry">Retry</string>
@@ -169,15 +176,18 @@
     <string name="browse_filters_button_count">Filters, %1$d on</string>
     <string name="session_retry">Retry</string>
 
-    <!-- Lender profile screen -->
-    <string name="lender_profile_eyebrow">LENDER</string>
-    <string name="lender_profile_title">Lender profile</string>
+    <!-- Another user's profile screen, a lender's or a renter's -->
+    <string name="lender_profile_eyebrow">STUDENT</string>
+    <string name="lender_profile_title">Profile</string>
     <string name="lender_profile_verified">Verified</string>
     <string name="lender_profile_listings_title">Their listings</string>
-    <string name="lender_profile_no_listings">This lender has no listings yet.</string>
+    <string name="lender_profile_no_listings">No listings yet.</string>
     <string name="lender_profile_not_found">This profile no longer exists.</string>
 
     <!-- Create listing screen -->
+    <string name="listing_published">Your listing was published.</string>
+    <string name="listing_publish_failed">Your listing couldn’t be published. %1$s</string>
+    <string name="listing_publish_failed_open">Open</string>
     <string name="listing_saved_offline">Saved offline. Your listing will be published when you’re back online.</string>
     <plurals name="listing_drafts_published">
         <item quantity="one">Your listing created offline was published.</item>
@@ -203,6 +213,7 @@
         <item quantity="one">A change made offline wasn’t saved because the listing was changed elsewhere.</item>
         <item quantity="other">%d changes made offline weren’t saved because their listings were changed elsewhere.</item>
     </plurals>
+    <string name="listing_edit_declines_failed">Saved, but some waiting requests could not be declined. Save the listing again to retry.</string>
     <string name="listing_edit_saved_offline">Saved on your phone. Your changes will be saved once they sync.</string>
 
     <!-- Listing detail screen -->
@@ -254,12 +265,8 @@
     <string name="listing_detail_renter_paused_text">The lender isn\'t taking bookings right now.</string>
 
     <!-- Conversation screen -->
-    <string name="conversation_other_username">@%1$s · %2$s</string>
     <string name="conversation_role_lender">Lender</string>
     <string name="conversation_role_renter">Renter</string>
-    <string name="conversation_summary_you">You</string>
-    <string name="conversation_summary_spoken_lender">Listing by %1$s</string>
-    <string name="conversation_summary_spoken_mine">Your listing</string>
     <string name="conversation_open_profile">Open profile</string>
     <string name="conversation_status_rental">Rental</string>
     <string name="conversation_status_service">Service</string>
@@ -307,11 +314,11 @@
 
     <!-- Map: renter location and campus fallback (#340) -->
     <string name="map_location_reason_title">See what\'s near you</string>
-    <string name="map_location_reason_text">PolyBazaar uses your approximate location only to centre the map on you. It\'s never saved or shared with other students.</string>
+    <string name="map_location_reason_text">PolyBazaar uses your approximate location only to show how far listings are and to centre the map on you. It\'s never saved or shared with other students.</string>
     <string name="map_location_continue">Continue</string>
     <string name="map_location_not_now">Not now</string>
     <string name="map_campus_title">Where are you studying?</string>
-    <string name="map_campus_text">Pick your campus to centre the map. You can change it any time from the map.</string>
+    <string name="map_campus_text">Pick your campus to see what\'s near it. You can change it any time.</string>
     <string name="map_campus_epfl">EPFL</string>
     <string name="map_campus_epfl_area">Écublens</string>
     <string name="map_campus_unil">UNIL</string>
@@ -345,6 +352,12 @@
     <string name="edit_listing_save">Save changes</string>
     <string name="edit_listing_saving">Saving…</string>
     <string name="edit_listing_retry">Retry</string>
+    <string name="edit_listing_decline_title">Decline requests?</string>
+    <plurals name="edit_listing_decline_text">
+        <item quantity="one">%1$d waiting request asks for days you no longer offer. It will be declined.</item>
+        <item quantity="other">%1$d waiting requests ask for days you no longer offer. They will be declined.</item>
+    </plurals>
+    <string name="edit_listing_decline_confirm">Save and decline</string>
 
     <!-- Toolbox -->
     <string name="toolbox_title">My Toolbox</string>
@@ -356,6 +369,10 @@
     <string name="toolbox_empty_services">You have no service listings.</string>
     <string name="toolbox_status_available">Available</string>
     <string name="toolbox_status_booked_today">Booked today</string>
+    <string name="toolbox_last_updated_today">Last updated today at %1$s</string>
+    <string name="toolbox_last_updated">Last updated %1$s at %2$s</string>
+    <string name="toolbox_never_synced">Connect to the internet once to see your Toolbox offline.</string>
+    <string name="toolbox_waiting_to_sync">Waiting to sync</string>
 
     <!-- Forgot password screen -->
     <string name="forgot_password_title">Forgot password</string>
@@ -489,6 +506,10 @@
     <string name="booking_request_total_label">Total</string>
     <string name="booking_request_damage">Damage compensation: %1$s if the item is damaged.</string>
     <string name="booking_request_payment">Payment is arranged between you and the lender.</string>
+    <string name="booking_request_payment_title">How you pay</string>
+    <string name="booking_request_pay_cash">Cash, arranged with the lender</string>
+    <string name="booking_request_pay_usdc">USDC through an escrow (safer)</string>
+    <string name="booking_request_usdc_help">Once the lender accepts, you pay the total in USDC from your own wallet, 1 USDC for each CHF. The money waits in an escrow smart contract until you are both satisfied, so neither of you can lose it.</string>
     <string name="booking_request_refused_hint">The listing may have changed since you opened it. Check the days and the damage compensation above, then send again.</string>
     <string name="booking_request_not_allowed">You cannot request this listing.</string>
     <string name="booking_request_account_unknown">We could not check your account.</string>
@@ -502,6 +523,10 @@
     <string name="bookings_cancel">Cancel</string>
     <string name="bookings_review_sent_help">Sent reviews can’t be edited.</string>
     <string name="bookings_cancelling">Cancelling…</string>
+    <string name="bookings_withdraw">Withdraw</string>
+    <string name="bookings_withdraw_title">Withdraw this request?</string>
+    <string name="bookings_withdraw_text">Withdraw your request for %1$s? The lender will no longer see it.</string>
+    <string name="bookings_withdraw_keep">Keep request</string>
     <string name="bookings_status_requested">Requested</string>
     <string name="bookings_status_confirmed">Confirmed</string>
     <string name="bookings_status_cancelled">Cancelled</string>
@@ -515,6 +540,10 @@
     <string name="booking_confirmation_not_saved">Your confirmation wasn\'t saved.</string>
     <string name="booking_confirmation_dismiss">Dismiss</string>
     <string name="booking_ready_handover">Ready for handover</string>
+    <string name="booking_wait_payment">Waiting for the renter\'s payment</string>
+    <string name="booking_ready_payment">Waiting for your payment</string>
+    <string name="booking_payment_lender_wait_help">The renter pays the price in USDC into the escrow before the handover. The money waits there until you both settle.</string>
+    <string name="booking_payment_renter_help">Pay the price in USDC into the escrow before the handover. The money waits there until you both settle.</string>
     <string name="booking_wait_handover">Waiting for handover</string>
     <string name="booking_handover_notified">Handover notified</string>
     <string name="booking_wait_renter">Waiting for renter</string>
@@ -527,6 +556,16 @@
     <string name="booking_confirm_handover">Confirm handover</string>
     <string name="booking_notify_return">Notify return</string>
     <string name="booking_confirm_return">Confirm return</string>
+    <string name="booking_report_damage">Report damage</string>
+    <string name="booking_damage_report_again">Report damage again</string>
+    <string name="booking_damage_form_text">You claim the compensation agreed for this booking: %1$s. Describe what was damaged; the renter will see it. This also confirms the return.</string>
+    <string name="booking_damage_note_placeholder">What was damaged?</string>
+    <string name="booking_damage_note_counter">%1$d/%2$d</string>
+    <string name="booking_damage_send">Send report</string>
+    <string name="booking_damage_cancel">Cancel</string>
+    <string name="booking_damage_payment">Settle the payment directly with each other: PolyBazaar doesn\'t handle money.</string>
+    <string name="booking_damage_reported_title">Damage reported</string>
+    <string name="booking_damage_reported_amount">%1$s claimed</string>
     <string name="booking_handover_lender_help">Tell the renter when you hand over the item.</string>
     <string name="booking_handover_renter_wait_help">The lender will notify you when they hand over the item.</string>
     <string name="booking_handover_lender_wait_help">The renter needs to confirm the handover.</string>
@@ -570,6 +609,7 @@
     <string name="received_requests_decline_title">Decline this request?</string>
     <string name="received_requests_keep_request">Keep request</string>
     <string name="received_requests_decline_text">Decline the request of %1$s for %2$s? They will see it as declined.</string>
+    <string name="received_requests_withdrawn">This request was withdrawn by its renter.</string>
 
     <!-- Review screen (#441) -->
     <string name="review_title">Rate %1$s</string>
@@ -632,4 +672,9 @@
     <string name="notification_booking_cancelled_title">Booking cancelled</string>
     <string name="notification_booking_cancelled_by_renter_text">The renter cancelled their booking of %1$s.</string>
     <string name="notification_booking_cancelled_by_lender_text">The lender cancelled your booking of %1$s.</string>
+    <!-- Asked once on Browse, from Android 13, before the system's permission prompt -->
+    <string name="notification_permission_title">Stay in the loop</string>
+    <string name="notification_permission_message">PolyBazaar sends notifications for new messages and booking updates, so you can reply and react quickly.</string>
+    <string name="notification_permission_turn_on">Turn on</string>
+    <string name="notification_permission_no_thanks">No thanks</string>
 </resources>

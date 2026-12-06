@@ -15,8 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -35,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthCard
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.auth.ui.AuthSecondaryButton
 import com.android.polybazaar.auth.ui.AuthTitleGroup
@@ -45,6 +49,10 @@ import com.android.polybazaar.listing.model.ListingRules
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appNote
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 
@@ -63,6 +71,10 @@ object EditListingScreenTags {
   const val CANCEL_BUTTON = "edit_listing_cancel_button"
   const val SAVE_BUTTON = "edit_listing_save_button"
   const val SYNC_BADGE = "edit_listing_sync_badge"
+  const val DECLINE_DIALOG = "edit_listing_decline_dialog"
+  const val DECLINE_TEXT = "edit_listing_decline_text"
+  const val DECLINE_CONFIRM = "edit_listing_decline_confirm"
+  const val DECLINE_DISMISS = "edit_listing_decline_dismiss"
 }
 
 /**
@@ -73,6 +85,8 @@ object EditListingScreenTags {
  *   while saving: leaving cancels the save, which can leave the listing pointing at deleted photos.
  * @param onListingSaved called once the changes have been saved.
  * @param onListingQueued called once the changes, made offline, have been kept to save later.
+ * @param onDeclinesFailed called just before [onListingSaved] when the changes were saved but some
+ *   waiting requests for days no longer offered could not be declined (#402).
  */
 @Composable
 fun EditListingScreen(
@@ -80,6 +94,7 @@ fun EditListingScreen(
     onBack: () -> Unit = {},
     onListingSaved: (Listing) -> Unit = {},
     onListingQueued: () -> Unit = {},
+    onDeclinesFailed: () -> Unit = {},
 ) {
   // Collected without dispatching for the same reason as on the Create screen: a text field that
   // lags behind its input can jump its cursor or drop characters.
@@ -88,6 +103,7 @@ fun EditListingScreen(
   val actions = remember(listingViewModel) { listingFormActions(listingViewModel) }
   LaunchedEffect(uiState.savedListing) {
     uiState.savedListing?.let { savedListing ->
+      if (uiState.declinesFailed) onDeclinesFailed()
       onListingSaved(savedListing)
       // Handled, so recreating the screen (on rotation, say) must not handle it again.
       listingViewModel.clearSavedListing()
@@ -109,6 +125,8 @@ fun EditListingScreen(
       onBack = onBack,
       onRetry = listingViewModel::loadListing,
       storedPhotoBytes = storedPhotoBytes,
+      onConfirmDecline = listingViewModel::confirmDecline,
+      onDismissDecline = listingViewModel::dismissDecline,
   )
 }
 
@@ -121,6 +139,9 @@ fun EditListingScreen(
  * @param storedPhotoBytes the saved photos downloaded so far, by Storage path, for their
  *   thumbnails.
  * @param locationMap the location picker's map, replaced in tests.
+ * @param onConfirmDecline saves the edit and declines the requests
+ *   [ListingFormUiState.requestsToDecline] counts.
+ * @param onDismissDecline closes that dialog without saving.
  */
 @Composable
 fun EditListingContent(
@@ -130,11 +151,20 @@ fun EditListingContent(
     onRetry: () -> Unit,
     storedPhotoBytes: Map<String, ByteArray> = emptyMap(),
     locationMap: ListingLocationMap = DefaultListingLocationMap,
+    onConfirmDecline: () -> Unit = {},
+    onDismissDecline: () -> Unit = {},
 ) {
+  if (uiState.requestsToDecline > 0) {
+    DeclineRequestsDialog(
+        count = uiState.requestsToDecline,
+        onConfirm = onConfirmDecline,
+        onDismiss = onDismissDecline,
+    )
+  }
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .verticalScroll(rememberScrollState())
               .testTag(EditListingScreenTags.SCREEN)
@@ -161,8 +191,8 @@ fun EditListingContent(
         )
         Text(
             text = stringResource(R.string.edit_listing_type_locked),
-            color = AuthColors.TextSecondary,
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
             modifier =
                 Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
                     .testTag(EditListingScreenTags.TYPE_LOCKED),
@@ -219,8 +249,8 @@ private fun EditListingFooter(
   uiState.saveError?.let {
     Text(
         text = it.message(),
-        color = AuthColors.Danger,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier =
             Modifier.padding(horizontal = 18.dp).testTag(EditListingScreenTags.ERROR_MESSAGE),
     )
@@ -249,6 +279,63 @@ private fun EditListingFooter(
   }
 }
 
+/**
+ * Asks the lender to confirm saving, which declines [count] waiting requests asking for days they
+ * no longer offer (#402). Dismissing saves nothing.
+ */
+@Composable
+private fun DeclineRequestsDialog(count: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      containerColor = MaterialTheme.colorScheme.surface,
+      shape = RoundedCornerShape(20.dp),
+      modifier = Modifier.testTag(EditListingScreenTags.DECLINE_DIALOG),
+      title = {
+        Text(
+            text = stringResource(R.string.edit_listing_decline_title),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
+            fontWeight = FontWeight.Bold,
+        )
+      },
+      text = {
+        Text(
+            text = pluralStringResource(R.plurals.edit_listing_decline_text, count, count),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+            lineHeight = 18.sp,
+            modifier = Modifier.testTag(EditListingScreenTags.DECLINE_TEXT),
+        )
+      },
+      confirmButton = {
+        TextButton(
+            onClick = onConfirm,
+            modifier = Modifier.testTag(EditListingScreenTags.DECLINE_CONFIRM),
+        ) {
+          Text(
+              text = stringResource(R.string.edit_listing_decline_confirm),
+              color = MaterialTheme.colorScheme.error,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+              fontWeight = FontWeight.SemiBold,
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag(EditListingScreenTags.DECLINE_DISMISS),
+        ) {
+          Text(
+              text = stringResource(R.string.common_cancel),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+              fontWeight = FontWeight.SemiBold,
+          )
+        }
+      },
+  )
+}
+
 @Composable
 private fun LoadingIndicator() {
   Box(
@@ -256,7 +343,7 @@ private fun LoadingIndicator() {
       contentAlignment = Alignment.Center,
   ) {
     CircularProgressIndicator(
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(32.dp).testTag(EditListingScreenTags.LOADING_INDICATOR),
     )
   }
@@ -271,14 +358,14 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
   ) {
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.weight(1f).testTag(EditListingScreenTags.LOAD_ERROR),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(EditListingScreenTags.RETRY_BUTTON)) {
       Text(
           text = stringResource(R.string.edit_listing_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
