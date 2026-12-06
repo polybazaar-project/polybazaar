@@ -32,6 +32,7 @@ class CameraPermissionTest : PolyBazaarTestCase() {
     const val CAMERA_TIMEOUT_MS = 15_000L
     const val MAX_BACK_PRESSES = 3
     const val HIERARCHY_DUMP_LIMIT = 3_000
+    const val ANR_DIALOG_TIMEOUT_MS = 5_000L
   }
 
   private val appPackage: String
@@ -50,10 +51,13 @@ class CameraPermissionTest : PolyBazaarTestCase() {
   // On the CI emulator a tap on "Take photo" was sometimes lost and the dialog never came, even
   // after 60 s (#525): a dialog missing after a third of the wait may mean a lost tap, so it is
   // tapped again, but only when no request is pending (see [tapWasLost]). A dialog that is only
-  // slow still has the whole wait across the attempts.
+  // slow still has the whole wait across the attempts. The slow emulator also shows "System UI
+  // isn't responding" over everything at times, which hides the permission dialog: it is closed
+  // first (see [waitThroughSystemUiNotResponding]).
   private fun tapTakePhotoUntilPermissionDialog(buttonId: String) {
     val button = By.res("com.android.permissioncontroller", buttonId)
     repeat(TAP_ATTEMPTS) { attempt ->
+      waitThroughSystemUiNotResponding()
       if (attempt == 0 || tapWasLost()) {
         onComposeScreen<CreateListingPage>(composeTestRule) { takePhoto.performClick() }
       }
@@ -76,6 +80,17 @@ class CameraPermissionTest : PolyBazaarTestCase() {
               .onAllNodesWithTag(CreateListingScreenTags.CAMERA_PERMISSION_DIALOG)
               .fetchSemanticsNodes()
               .isEmpty()
+
+  /**
+   * Taps "Wait" on Android's "System UI isn't responding" dialog if it shows. The CI failures
+   * of #525 had it in front: the window dump showed only package "android" and that title. "Wait"
+   * keeps System UI running, which the permission dialog needs, where "Close app" would restart it.
+   */
+  private fun waitThroughSystemUiNotResponding() {
+    val wait = device.uiDevice.findObject(By.res("android", "aerr_wait")) ?: return
+    wait.click()
+    device.uiDevice.wait(Until.gone(By.res("android", "aerr_wait")), ANR_DIALOG_TIMEOUT_MS)
+  }
 
   private fun foregroundDiagnostics(): String {
     val hierarchy = ByteArrayOutputStream()
