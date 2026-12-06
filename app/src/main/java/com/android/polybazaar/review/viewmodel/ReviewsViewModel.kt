@@ -3,6 +3,7 @@ package com.android.polybazaar.review.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.attempt
 import com.android.polybazaar.error.model.toAppError
@@ -15,12 +16,19 @@ import com.android.polybazaar.review.model.RoleRating
 import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.model.TrustSummaryRepository
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /**
@@ -131,7 +139,18 @@ class ReviewsViewModel(
 
   private var loadedUid: String? = null
   private var loadedRole: ReviewRole? = null
-  private val jobs = mutableListOf<Job>()
+
+  /** Runs everything started for the current user; cancelled when another user is loaded. */
+  private var loadScope: CoroutineScope? = null
+
+  /**
+   * Each profile read for the current user, the reviewed user's and the authors', started once and
+   * shared by both lists. A failed read is removed, so the next emission reads it again.
+   */
+  private val profileLookups = mutableMapOf<String, Deferred<Result<User?>>>()
+
+  /** The photo paths downloading or failed for the current user, so none is downloaded twice. */
+  private val downloadingOrFailed = mutableSetOf<String>()
 
   /**
    * Loads the reviews about [uid], starting on [initialRole], and keeps them updated while the
@@ -141,16 +160,21 @@ class ReviewsViewModel(
    */
   fun load(uid: String, initialRole: ReviewRole) {
     if (uid == loadedUid && initialRole == loadedRole) return
-    jobs.forEach { it.cancel() }
-    jobs.clear()
+    // A late profile or photo for the previous user is dropped with its scope.
+    loadScope?.cancel()
+    profileLookups.clear()
+    downloadingOrFailed.clear()
     loadedUid = uid
     loadedRole = initialRole
     _uiState.value = ReviewsUiState(selectedRole = initialRole)
-    ReviewRole.entries.forEach { role ->
-      jobs += viewModelScope.launch { collectReviews(uid, role) }
-    }
-    jobs += viewModelScope.launch { collectSummary(uid) }
-    jobs += viewModelScope.launch { loadSubjectName(uid) }
+    val scope =
+        CoroutineScope(
+            viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext.job)
+        )
+    loadScope = scope
+    ReviewRole.entries.forEach { role -> scope.launch { collectReviews(scope, uid, role) } }
+    scope.launch { collectSummary(uid) }
+    scope.launch { loadSubjectName(scope, uid) }
   }
 
   /** Switches the list to [role]; the grade filter stays. */
@@ -167,10 +191,26 @@ class ReviewsViewModel(
     _uiState.update { it.copy(selectedGrade = grade) }
   }
 
-  private suspend fun collectReviews(uid: String, role: ReviewRole) {
+  /**
+   * Shows each emission of [role]'s list once its authors are known, then downloads their missing
+   * photos in the background. Authors not looked up yet are read first, in parallel; a failed read
+   * leaves the name null and is tried again on the next emission.
+   */
+  private suspend fun collectReviews(scope: CoroutineScope, uid: String, role: ReviewRole) {
     try {
       reviewRepository.observeVisibleReviewsAbout(uid, role).collect { reviews ->
-        setRole(role, RoleReviews.Loaded(reviews.map { ReviewRow(it) }))
+        val authorUids = reviews.map { it.authorUid }.distinct()
+        val authors =
+            authorUids
+                .map { lookupProfile(scope, it) }
+                .awaitAll()
+                .let { results -> authorUids.zip(results).toMap() }
+        val rows = reviews.map { review ->
+          val author = authors.getValue(review.authorUid).getOrNull()
+          ReviewRow(review, authorName = author?.username, authorPhotoPath = author?.photoPath)
+        }
+        setRole(role, RoleReviews.Loaded(rows))
+        rows.mapNotNull { it.authorPhotoPath }.distinct().forEach { downloadPhoto(scope, it) }
       }
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
@@ -192,11 +232,49 @@ class ReviewsViewModel(
   }
 
   /** Reads the reviewed user's name once; a failure leaves it null, without an error. */
-  private suspend fun loadSubjectName(uid: String) {
-    attempt { profileRepository.observeProfile(uid).first() }
-        .onSuccess { user -> _uiState.update { it.copy(subjectName = user?.username) } }
-        // Not shown to the user, but an unexpected failure is logged, to explain a missing name.
-        .onFailure { it.toAppError() }
+  private suspend fun loadSubjectName(scope: CoroutineScope, uid: String) {
+    lookupProfile(scope, uid).await().onSuccess { user ->
+      _uiState.update { it.copy(subjectName = user?.username) }
+    }
+  }
+
+  /**
+   * The read of [uid]'s profile, started in [scope] unless one is already running or done. The
+   * profile is read once, not followed. A failure is removed from [profileLookups] when it ends, so
+   * the next caller reads it again; it is never shown as an error.
+   */
+  private fun lookupProfile(scope: CoroutineScope, uid: String): Deferred<Result<User?>> {
+    profileLookups[uid]?.let {
+      return it
+    }
+    // Lazy, so it is in the map before it runs: on Main.immediate a read that fails at once would
+    // otherwise remove itself before being added, and never be read again.
+    val lookup =
+        scope.async(start = CoroutineStart.LAZY) {
+          attempt { profileRepository.observeProfile(uid).first() }
+              .onFailure {
+                // Not shown to the user, but an unexpected failure is logged, to explain a missing
+                // name.
+                it.toAppError()
+                profileLookups.remove(uid)
+              }
+        }
+    profileLookups[uid] = lookup
+    lookup.start()
+    return lookup
+  }
+
+  /**
+   * Downloads the photo at [path] into [ReviewsUiState.photos] unless it is downloaded, downloading
+   * or failed already. A failure leaves the default avatar, without an error, and isn't tried again
+   * for this user.
+   */
+  private fun downloadPhoto(scope: CoroutineScope, path: String) {
+    if (path in _uiState.value.photos || !downloadingOrFailed.add(path)) return
+    scope.launch {
+      attempt { profileRepository.loadProfilePhoto(path) }
+          .onSuccess { photo -> _uiState.update { it.copy(photos = it.photos + (path to photo)) } }
+    }
   }
 
   private fun setRole(role: ReviewRole, reviews: RoleReviews) {
