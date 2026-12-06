@@ -31,13 +31,17 @@ class WalletServices(
     val connectSheet: @Composable (onClose: () -> Unit) -> Unit,
 )
 
+// Created on the first save: AppNavHost reads AppKitWallet as a default argument on every
+// composition, including in tests where Firebase isn't set up.
+private val firebaseWallets by lazy { FirebaseWalletRepository() }
+
 /**
- * Reown AppKit on Arc testnet, the wallet the app uses. Lazy, so Firebase and AppKit are only
- * touched once someone opens the wallet screen.
+ * Reown AppKit on Arc testnet, the wallet the app uses. Neither Firebase nor AppKit is touched
+ * until someone opens the wallet screen.
  */
 val AppKitWallet: WalletServices by lazy {
   WalletServices(
-      repository = FirebaseWalletRepository(),
+      repository = { uid, address -> firebaseWallets.saveWalletAddress(uid, address) },
       connection = AppKitWalletConnection,
       start = AppKitWalletConnection::initialize,
       connectSheet = { onClose -> AppKitSheet(onClose) },
