@@ -136,16 +136,17 @@ service cloud.firestore {
                 || (listing.type == 'SERVICE' && !('agreedCompensation' in data)));
       }
 
-      // Either party cancels a request, or a confirmed booking before handover. Accepting a
-      // request declines the other requests for its days instead, through isDecline().
+      // Either party cancels a confirmed booking before handover. A request is withdrawn (deleted)
+      // by its renter or declined by its lender instead, through isDecline().
       function isCancel() {
         let listingPath = /databases/$(database)/documents/listings/$(resource.data.listingId);
         return (resource.data.lenderUid == request.auth.uid || resource.data.renterUid == request.auth.uid)
             && request.resource.data.status == 'CANCELLED'
-            // Cancelling a cancelled booking changes nothing, so it is allowed: both parties may
-            // cancel the same booking at once, and the second must not fail.
+            // Cancelling a cancelled booking changes nothing, so it is allowed: the renter and the
+            // lender may cancel it at the same time. Only a confirmed booking is cancelled (#400): a
+            // request ends by being withdrawn, declined or accepted.
             && (resource.data.status == 'CANCELLED'
-                || (resource.data.status in ['REQUESTED', 'CONFIRMED']
+                || (resource.data.status == 'CONFIRMED'
                     && resource.data.get('lenderHandoverConfirmed', false) == false
                     // A finished booking is history. The app stores the days earliest first, so the
                     // last one decides; it must not be before today by server time.
@@ -211,14 +212,51 @@ service cloud.firestore {
                 && resource.data.get('renterReturnConfirmed', false) == true);
       }
 
+      // A missing booking reads as missing rather than refused: accepting a request reads it, and
+      // the overlapping ones, again in a transaction, and one withdrawn meanwhile no longer exists
+      // (#400). It tells only that a random id is unused.
       allow read: if isVerified()
-          && (resource.data.lenderUid == request.auth.uid || resource.data.renterUid == request.auth.uid);
+          && (resource == null
+              || resource.data.lenderUid == request.auth.uid
+              || resource.data.renterUid == request.auth.uid);
       allow create: if isVerified() && validBooking(request.resource.data);
+      // The lender reports damage when the item comes back (#32), instead of only confirming the
+      // return: the claim and the return confirmation in one write, once. It claims the
+      // compensation agreed on the booking, never another amount; a booking made before #32 has
+      // none and can only be confirmed. Same limits as DamageClaimRules in the app.
+      function isDamageReport() {
+        let claim = request.resource.data.damageClaim;
+        return resource.data.status == 'CONFIRMED'
+            && request.auth.uid == resource.data.lenderUid
+            && resource.data.get('lenderHandoverConfirmed', false) == true
+            && resource.data.get('renterHandoverConfirmed', false) == true
+            && resource.data.get('renterReturnConfirmed', false) == true
+            && resource.data.get('lenderReturnConfirmed', false) == false
+            && !('damageClaim' in resource.data)
+            && 'agreedCompensation' in resource.data
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['damageClaim', 'lenderReturnConfirmed'])
+            && request.resource.data.get('lenderReturnConfirmed', false) == true
+            && claim is map
+            && claim.keys().hasAll(['amount', 'note', 'reportedAt'])
+            && claim.keys().hasOnly(['amount', 'note', 'reportedAt'])
+            && claim.amount == resource.data.agreedCompensation
+            && claim.note is string && claim.note.trim().size() > 0 && claim.note.size() <= 500
+            && claim.reportedAt == request.time;
+      }
+
       allow update: if isVerified()
           && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
               && (isCancel() || isAccept() || isDecline()))
-              || isHandoverOrReturn());
-      allow delete: if false;
+              || isHandoverOrReturn()
+              || isDamageReport());
+      // The renter withdraws their own request while it waits for an answer, which deletes it
+      // (#400): a withdrawn request tells nobody anything worth keeping. A finished request is
+      // history, as in isCancel() and isDecline(): its last day must not be before today by server
+      // time, so the lender isn't told of a withdrawal for days long gone.
+      allow delete: if isVerified()
+          && resource.data.renterUid == request.auth.uid
+          && resource.data.status == 'REQUESTED'
+          && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000;
     }
 
     // A review is one party's rating of the other after a completed booking: one per booking and
@@ -236,12 +274,35 @@ service cloud.firestore {
             || (data.authorUid == booking.lenderUid && data.subjectUid == booking.renterUid);
       }
 
+      // Same rule as ReviewRules.isReturnOverdue in the app, for the renter only (#549): from 7
+      // days after the last booked day, included, the renter of a confirmed booking may review it
+      // even if the lender never confirmed the return, whatever the handover steps. A cancelled or
+      // declined booking never qualifies, and the lender still needs the return confirmation. The
+      // days are epoch days, stored earliest first, so the last one is the end of the booking; the
+      // server's day is the UTC day, the app's "today" for this rule.
+      // The first day is checked too: creating a booking checks only days[0] against server time,
+      // not the order, so a modified client could put a past day the listing still offers last
+      // (#346) and review before the booking starts. Rules can't loop over the days, so a later day
+      // hidden in the middle is the same accepted limit as #346. Sorted days, as the app stores
+      // them, are not affected; the app's max() is never more lenient than this.
+      function isReturnOverdueForRenter(data, booking) {
+        let today = request.time.toMillis() / 86400000;
+        return data.authorUid == booking.renterUid
+            && booking.status == 'CONFIRMED'
+            && booking.get('lenderReturnConfirmed', false) == false
+            && today >= booking.days[0] + 7
+            && today >= booking.days[booking.days.size() - 1] + 7;
+      }
+
       // Call after validReview has checked bookingId, so this get names a booking that exists.
       function validReviewOfBooking(data) {
         let booking = get(/databases/$(database)/documents/bookings/$(data.bookingId)).data;
-        return isCompleted(booking) && isPartyReviewingOther(data, booking);
+        return (isCompleted(booking) || isReturnOverdueForRenter(data, booking))
+            && isPartyReviewingOther(data, booking);
       }
 
+      // subjectRole and visible are written only by the Cloud Functions (#611, #612): hasOnly keeps
+      // clients from setting them.
       function validReview(data) {
         return data.keys().hasAll(['bookingId', 'authorUid', 'subjectUid', 'rating', 'comment', 'createdAt'])
             && data.keys().hasOnly(['bookingId', 'authorUid', 'subjectUid', 'rating', 'comment', 'createdAt'])
@@ -273,11 +334,20 @@ service cloud.firestore {
       }
 
       // The author can always read, and list, their own reviews (the app's authorUid == me query).
-      // Anyone else gets a review only by id, once both sides reviewed or 7 days passed. Rules are
-      // not filters, so a query of the reviews about a user (subjectUid == x) cannot pass this
-      // rule: a profile listing (#40) will need a field its query can filter on, and a change here.
+      // Anyone verified can read, and list, a review once the server marked it visible (the Cloud
+      // Function onReviewCreated, #611, and the 7-day job, #612): the Reviews screen's query
+      // subjectUid == x && subjectRole == r && visible == true relies on it (#613). Rules are not
+      // filters, so a query about a user without visible == true still fails. A query on
+      // visible == true alone lists every visible review; that is fine, since each one is already
+      // readable by id. The visible check comes before the other two as a precaution, so a list
+      // query never depends on counterpartReviewed's exists, whose path comes from resource.data.
+      // Older reviews without the field stay readable by id once both sides reviewed or 7 days
+      // passed.
       allow read: if isVerified()
-          && (resource.data.authorUid == request.auth.uid || counterpartReviewed() || shownByTime());
+          && (resource.data.authorUid == request.auth.uid
+              || resource.data.get('visible', false) == true
+              || counterpartReviewed()
+              || shownByTime());
       allow create: if isVerified() && validReview(request.resource.data);
       // A review is final; writing the same id again is an update, so a booking gets one review per
       // author.

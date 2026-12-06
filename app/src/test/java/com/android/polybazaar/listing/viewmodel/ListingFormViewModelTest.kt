@@ -7,7 +7,11 @@ import android.os.Parcel
 import androidx.core.os.bundleOf
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
+import com.android.polybazaar.connectivity.model.Fetched
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakePendingListingQueue
@@ -64,6 +68,7 @@ class ListingFormViewModelTest {
   private val placeNameRepository = FakePlaceNameRepository()
   private val connectivity = FakeConnectivityRepository()
   private val pendingQueue = FakePendingListingQueue()
+  private val bookings = FakeBookingRepository()
   private lateinit var viewModel: ListingFormViewModel
 
   private val listing =
@@ -98,6 +103,7 @@ class ListingFormViewModelTest {
           placeNameRepository,
           connectivity,
           pendingQueue,
+          bookings,
           today,
       )
 
@@ -534,6 +540,61 @@ class ListingFormViewModelTest {
 
     assertFalse(viewModel.uiState.value.isSaving)
     assertNull(viewModel.uiState.value.saveError)
+  }
+
+  @Test
+  fun create_failureStaysUnseenUntilAcknowledged_andTheNextSaveClearsIt() = runTest {
+    repository.failure = UnknownHostException("offline")
+    fillForm()
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.isSaveErrorUnseen)
+    viewModel.acknowledgeSaveError()
+
+    // Told, but still shown on the form.
+    assertFalse(viewModel.uiState.value.isSaveErrorUnseen)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.saveError)
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.isSaveErrorUnseen)
+    repository.failure = null
+    repository.result = listing
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.isSaveErrorUnseen)
+    assertNull(viewModel.uiState.value.saveError)
+  }
+
+  @Test
+  fun discard_whileSaving_stopsTheSaveAndEmptiesTheForm() = runTest {
+    val gate = CompletableDeferred<Listing>()
+    repository.pendingResult = gate
+    fillForm()
+    viewModel.addPhotos(uris(1))
+    viewModel.save()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.discard()
+    gate.complete(listing)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.savedListing)
+    assertFalse(state.isSaving)
+    assertEquals("", state.title)
+    assertTrue(state.photos.isEmpty())
+    assertEquals(emptyList<Uri>(), photoStorage.keptOnCleanup.last())
+    assertEquals("", newForm(null).uiState.value.title)
+  }
+
+  @Test
+  fun discard_ofAnEditForm_fails() {
+    val editForm = newForm("listing-1")
+
+    val failure = runCatching { editForm.discard() }.exceptionOrNull()
+
+    assertTrue(failure is IllegalStateException)
   }
 
   @Test
@@ -1093,7 +1154,8 @@ class ListingFormViewModelTest {
     override suspend fun publishListing(listingId: String, listing: Listing) =
         error("Not used here")
 
-    override suspend fun getMyListings(): Result<List<Listing>> = Result.success(emptyList())
+    override suspend fun getMyListings(): Result<Fetched<List<Listing>>> =
+        Result.success(Fetched(emptyList(), isFromCache = false))
 
     override suspend fun getListingsByOwner(ownerUid: String): Result<List<Listing>> =
         Result.success(emptyList())
@@ -1251,6 +1313,270 @@ class ListingFormViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(chosenDays, repository.updatedListings.single().availableDates)
+  }
+
+  // Declining the waiting requests for days no longer offered (#402)
+
+  private fun day(fromToday: Long): LocalDate = today.plusDays(fromToday)
+
+  private fun request(
+      id: String,
+      vararg days: LocalDate,
+      status: BookingStatus = BookingStatus.REQUESTED,
+  ) =
+      Booking(
+          listingId = "l1",
+          renterUid = "renter-$id",
+          lenderUid = "owner",
+          days = days.toSet(),
+          status = status,
+          id = id,
+      )
+
+  /**
+   * An edit form for [storedItem] offered on the 2nd, 3rd and 4th day from [today], after its load,
+   * whose save returns it offered on [savedDays].
+   */
+  private fun offeredEditForm(
+      savedDays: Set<LocalDate> = setOf(day(2), day(4)),
+  ): ListingFormViewModel {
+    repository.storedListing = storedItem.copy(availableDates = setOf(day(2), day(3), day(4)))
+    repository.result = storedItem.copy(availableDates = savedDays)
+    return newForm("l1") { today }.also { testDispatcher.scheduler.advanceUntilIdle() }
+  }
+
+  /** [offeredEditForm] with the 3rd day unticked and Save tapped. */
+  private fun saveWithoutTheThirdDay(form: ListingFormViewModel = offeredEditForm()) = form.also {
+    it.updateAvailableDates(setOf(day(2), day(4)))
+    it.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+  }
+
+  @Test
+  fun edit_removingADayAWaitingRequestAsksFor_asksBeforeSaving() = runTest {
+    bookings.listingBookings = listOf(request("a", day(2), day(3)), request("b", day(4)))
+
+    val state = saveWithoutTheThirdDay().uiState.value
+
+    assertEquals(1, state.requestsToDecline)
+    assertFalse(state.isSaving)
+    assertTrue(repository.updatedListings.isEmpty())
+    assertTrue(bookings.declinedIds.isEmpty())
+  }
+
+  @Test
+  fun edit_confirming_savesThenDeclinesTheRequestsForDaysNoLongerOffered() = runTest {
+    bookings.listingBookings = listOf(request("a", day(2), day(3)), request("b", day(4)))
+    val form = saveWithoutTheThirdDay()
+
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(setOf(day(2), day(4)), repository.updatedListings.single().availableDates)
+    assertEquals(listOf("a"), bookings.declinedIds)
+    assertEquals(0, form.uiState.value.requestsToDecline)
+    assertEquals(setOf(day(2), day(4)), form.uiState.value.savedListing?.availableDates)
+    assertFalse(form.uiState.value.declinesFailed)
+  }
+
+  @Test
+  fun edit_dismissing_savesAndDeclinesNothing() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    val form = saveWithoutTheThirdDay()
+
+    form.dismissDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(0, form.uiState.value.requestsToDecline)
+    assertTrue(repository.updatedListings.isEmpty())
+    assertTrue(bookings.declinedIds.isEmpty())
+    // The form keeps the change, to save again or undo.
+    assertEquals(setOf(day(2), day(4)), form.uiState.value.availableDates)
+  }
+
+  @Test
+  fun edit_aSaveThatFails_declinesNothing() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    val form = saveWithoutTheThirdDay()
+    repository.failure = UnknownHostException()
+
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(bookings.declinedIds.isEmpty())
+    assertEquals(AppError.NETWORK, form.uiState.value.saveError)
+  }
+
+  @Test
+  fun edit_noRequestAffected_savesWithoutAsking() = runTest {
+    bookings.listingBookings =
+        listOf(
+            request("kept", day(4)),
+            request("answered", day(3), status = BookingStatus.DECLINED),
+            request("cancelled", day(3), status = BookingStatus.CANCELLED),
+            // Over, so history: the rules refuse to decline it.
+            request("finished", day(-2), day(-1)),
+        )
+
+    val form = saveWithoutTheThirdDay()
+
+    assertEquals(0, form.uiState.value.requestsToDecline)
+    assertEquals(1, repository.updatedListings.size)
+    assertTrue(bookings.declinedIds.isEmpty())
+  }
+
+  // Saving leaves out the days now past, which is no choice of the lender to stop offering them.
+  @Test
+  fun edit_aRequestsPastDays_doNotCountAsRemoved() = runTest {
+    bookings.listingBookings = listOf(request("a", day(-1), day(2)))
+    val form = offeredEditForm(savedDays = setOf(day(2), day(3), day(4)))
+
+    form.updateTitle("Cordless drill")
+    form.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(0, form.uiState.value.requestsToDecline)
+    assertEquals(1, repository.updatedListings.size)
+    assertTrue(bookings.declinedIds.isEmpty())
+  }
+
+  @Test
+  fun edit_aRequestSentDuringTheSave_isDeclinedToo() = runTest {
+    val saved = CompletableDeferred<Listing>()
+    repository.pendingResult = saved
+    val form = saveWithoutTheThirdDay()
+    // Sent after the check, while the day was still offered.
+    bookings.listingBookings = listOf(request("late", day(3)))
+
+    saved.complete(storedItem.copy(availableDates = setOf(day(2), day(4))))
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("late"), bookings.declinedIds)
+    assertTrue(form.uiState.value.savedListing != null)
+  }
+
+  // A day given back since the form loaded, by a cancelled booking, stays offered (#399).
+  @Test
+  fun edit_aRequestForADayTheSavedListingStillOffers_staysWaiting() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    val form = saveWithoutTheThirdDay(offeredEditForm(savedDays = setOf(day(2), day(3), day(4))))
+
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(bookings.declinedIds.isEmpty())
+  }
+
+  @Test
+  fun edit_requestsThatCannotBeRead_failTheSave() = runTest {
+    bookings.loadFailure = UnknownHostException()
+
+    val form = saveWithoutTheThirdDay()
+
+    assertEquals(AppError.NETWORK, form.uiState.value.saveError)
+    assertTrue(repository.updatedListings.isEmpty())
+  }
+
+  @Test
+  fun edit_aDeclineThatFails_stillSavesTheListing() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    bookings.declineFailure = UnknownHostException()
+    val form = saveWithoutTheThirdDay()
+
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(1, repository.updatedListings.size)
+    assertTrue(form.uiState.value.savedListing != null)
+    assertNull(form.uiState.value.saveError)
+    assertTrue(form.uiState.value.declinesFailed)
+  }
+
+  @Test
+  fun edit_requestsThatCannotBeReadAfterTheSave_stillSaveTheListingAndSaySo() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    val saved = CompletableDeferred<Listing>()
+    repository.pendingResult = saved
+    val form = saveWithoutTheThirdDay()
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+    // Read fine before the save, then the connection drops.
+    bookings.loadFailure = UnknownHostException()
+
+    saved.complete(storedItem.copy(availableDates = setOf(day(2), day(4))))
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(form.uiState.value.savedListing != null)
+    assertNull(form.uiState.value.saveError)
+    assertTrue(form.uiState.value.declinesFailed)
+    assertTrue(bookings.declinedIds.isEmpty())
+  }
+
+  @Test
+  fun clearSavedListing_forgetsThatDeclinesFailed() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    bookings.declineFailure = UnknownHostException()
+    val form = saveWithoutTheThirdDay()
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    form.clearSavedListing()
+
+    assertFalse(form.uiState.value.declinesFailed)
+  }
+
+  @Test
+  fun edit_anotherSave_forgetsThatDeclinesFailed() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    bookings.declineFailure = UnknownHostException()
+    val form = saveWithoutTheThirdDay()
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+    bookings.declineFailure = null
+
+    form.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertFalse(form.uiState.value.declinesFailed)
+    assertEquals(BookingStatus.DECLINED, bookings.listingBookings.single().status)
+  }
+
+  @Test
+  fun edit_offline_neitherReadsNorDeclinesRequests() = runTest {
+    bookings.listingBookings = listOf(request("a", day(3)))
+    val form = offeredEditForm()
+    connectivity.isOnline.value = false
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    saveWithoutTheThirdDay(form)
+
+    assertEquals(0, form.uiState.value.requestsToDecline)
+    assertEquals(0, bookings.loadCount)
+    assertTrue(bookings.declinedIds.isEmpty())
+    assertTrue(form.uiState.value.isQueued)
+  }
+
+  @Test
+  fun create_neverReadsRequests() = runTest {
+    fillForm()
+    repository.result = listing
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(0, bookings.loadCount)
+  }
+
+  @Test
+  fun confirmDecline_withoutAHeldSave_doesNothing() = runTest {
+    val form = offeredEditForm()
+
+    form.confirmDecline()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(repository.updatedListings.isEmpty())
   }
 
   // Location
