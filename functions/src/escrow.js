@@ -69,6 +69,11 @@ function sameAddress(a, b) {
   return typeof b === "string" && isAddress(b, { strict: false }) && isAddressEqual(a, b);
 }
 
+// Whether a stored payment is final: RentalEscrow never moves a released or refunded escrow again.
+export function isSettled(stored) {
+  return stored?.state === "RELEASED" || stored?.state === "REFUNDED";
+}
+
 // Settled escrows never go back to FUNDED: a slow sync that read the chain before the release must
 // not overwrite the newer state another sync already stored.
 export function isNewer(stored, next) {

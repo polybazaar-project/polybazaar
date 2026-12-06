@@ -100,6 +100,17 @@ describe("syncEscrowPayment", () => {
     assert.equal((await stored()).state, "REFUNDED");
   });
 
+  test("a settled payment is returned as stored, even after a wallet change", async () => {
+    const released = { state: "RELEASED", amount: 37.5, txHash: "0xrelease" };
+    await db.doc("bookings/b1").update({ payment: released });
+    // Allowed once the escrow is no longer funded (#558).
+    await db.doc(`users/${LENDER}`).update({ walletAddress: "0x3333333333333333333333333333333333333333" });
+    const chain = fakeChain(2);
+
+    assert.deepEqual(await sync(chain, { uid: LENDER, txHash: undefined }), released);
+    assert.deepEqual(chain.reads, []);
+  });
+
   test("only the booking's parties can sync it", async () => {
     await assert.rejects(sync(fakeChain(1), { uid: "eve-uid" }), { code: "permission-denied" });
     // The admin's script (#561) runs trusted.

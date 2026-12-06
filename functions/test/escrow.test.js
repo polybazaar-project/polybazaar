@@ -8,6 +8,7 @@ import {
   expectedAmount,
   isAboutEscrow,
   isNewer,
+  isSettled,
   MismatchError,
   paymentFromEscrow,
 } from "../src/escrow.js";
@@ -135,6 +136,15 @@ describe("paymentFromEscrow", () => {
         }),
       MismatchError,
     );
+  });
+});
+
+describe("isSettled", () => {
+  test("is true only once the money was released or refunded", () => {
+    assert.equal(isSettled({ state: "RELEASED" }), true);
+    assert.equal(isSettled({ state: "REFUNDED" }), true);
+    assert.equal(isSettled({ state: "FUNDED" }), false);
+    assert.equal(isSettled(undefined), false);
   });
 });
 

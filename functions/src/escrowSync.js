@@ -4,7 +4,14 @@
 // can't write `payment` (firestore.rules), only this function, after reading the escrow (#559).
 import { HttpsError } from "firebase-functions/v2/https";
 import { isAddress } from "viem";
-import { escrowKey, isAboutEscrow, isNewer, MismatchError, paymentFromEscrow } from "./escrow.js";
+import {
+  escrowKey,
+  isAboutEscrow,
+  isNewer,
+  isSettled,
+  MismatchError,
+  paymentFromEscrow,
+} from "./escrow.js";
 
 // `chain` reads Arc: readEscrow(key) → { renter, amount, lender, state } (RentalEscrow.escrows) and
 // readReceipt(txHash) → { status, toEscrow, escrowTopics }, so tests can replace it. `uid` is the caller, who must be a
@@ -26,6 +33,10 @@ export async function syncEscrowPayment(db, chain, { uid, bookingId, txHash, tru
   if (booking.paymentMethod !== "USDC") {
     throw new HttpsError("failed-precondition", "This booking is paid in cash");
   }
+  // A settled escrow never changes again (isNewer), so there is nothing left to read. Returning
+  // early also keeps a lender who switched wallet after the release (#558 only locks it while
+  // funded) from failing every later refresh on the wallet check.
+  if (isSettled(booking.payment)) return booking.payment;
   const [renterWallet, lenderWallet] = await Promise.all([
     walletOf(db, booking.renterUid),
     walletOf(db, booking.lenderUid),
