@@ -379,6 +379,14 @@ class ReviewsScreenTest {
   }
 
   @Test
+  fun roleEmpty_asALender_saysSoForTheLenderRole() {
+    setContent(loaded(rows = emptyList(), renterRows = listOf(oldest)))
+
+    node(ReviewsScreenTags.ROLE_EMPTY).assertTextEquals(string(R.string.reviews_empty_lender))
+    node(ReviewsScreenTags.CHIP_ALL).assertDoesNotExist()
+  }
+
+  @Test
   fun noMatch_saysSoAndKeepsTheChips() {
     setContent(loaded(selectedGrade = 1))
 
