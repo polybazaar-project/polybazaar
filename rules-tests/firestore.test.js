@@ -1439,8 +1439,9 @@ describe("listings", () => {
     await assertSucceeds(updateDoc(listing, { availableDates: deleteField() }));
   });
 
-  // On the app's 0.02° grid, as ListingLocation.approximate() stores it (#23).
-  const epfl = { latitude: 46.52, longitude: 6.56, name: "Rolex Learning Center" };
+  // On the app's 0.005° grid, as ListingLocation.approximate() stores it (#23, #666): the snap of
+  // exactRolex.
+  const epfl = { latitude: 46.52, longitude: 6.565, name: "Rolex Learning Center" };
   // The exact point a lender picked, before snapping.
   const exactRolex = { latitude: 46.5191, longitude: 6.5668, name: "Rolex Learning Center" };
 
@@ -1510,21 +1511,35 @@ describe("listings", () => {
       "exact longitude",
       setDoc(doc(db, "listings/s1"), serviceListing({ location: { ...epfl, longitude: 6.5668 } })),
     );
+    await assertSucceeds(
+      setDoc(doc(db, "listings/l2"), itemListing({ location: { latitude: 46.525, longitude: 6.565, name: "North" } })),
+    );
     // Whole and negative degrees are on the grid too.
     await assertSucceeds(
-      setDoc(doc(db, "listings/l2"), itemListing({ location: { latitude: -33.86, longitude: 151.22, name: "Opera" } })),
+      setDoc(doc(db, "listings/l3"), itemListing({ location: { latitude: -33.855, longitude: 151.215, name: "Opera" } })),
     );
     await assertSucceeds(
-      setDoc(doc(db, "listings/l3"), itemListing({ location: { latitude: 46, longitude: -6, name: "Whole" } })),
+      setDoc(doc(db, "listings/l4"), itemListing({ location: { latitude: 46, longitude: -6, name: "Whole" } })),
     );
+  });
+
+  test("a point on the earlier 0.02° grid is still accepted", async () => {
+    const old = { latitude: 46.52, longitude: 6.56, name: "Rolex Learning Center" };
+    await assertSucceeds(setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ location: old })));
+    await seed("listings/l2", itemListing({ location: epfl }));
+    await assertSucceeds(updateDoc(doc(verified(ALICE), "listings/l2"), { location: old }));
   });
 
   test("an edit cannot move the location to an exact point", async () => {
     await seed("listings/l1", itemListing({ location: epfl }));
     const listing = doc(verified(ALICE), "listings/l1");
     await refused("exact point", updateDoc(listing, { location: exactRolex }));
+    await refused("exact longitude", updateDoc(listing, { location: { ...epfl, longitude: 6.5668 } }));
     await assertSucceeds(
-      updateDoc(listing, { location: { latitude: 46.54, longitude: 6.62, name: "Renens" } }),
+      updateDoc(listing, { location: { latitude: 46.535, longitude: 6.585, name: "Renens" } }),
+    );
+    await assertSucceeds(
+      updateDoc(listing, { location: { latitude: -33.855, longitude: 151.215, name: "Opera" } }),
     );
   });
 

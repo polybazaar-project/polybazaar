@@ -680,11 +680,12 @@ service cloud.firestore {
             && location.name.size() <= 80;
       }
 
-      // Only the approximate point is stored (#23): both coordinates on the app's 0.02° grid, as
-      // ListingLocation.approximate() snaps them (APPROXIMATE_STEPS_PER_DEGREE = 50). The
-      // tolerance absorbs floating point, since 46.52 * 50 is not exactly 2326 as a double.
+      // Only the approximate point is stored (#23, #666): both coordinates on the app's 0.005°
+      // grid, as ListingLocation.approximate() snaps them (APPROXIMATE_STEPS_PER_DEGREE = 200).
+      // Points saved on the earlier 0.02° grid still pass, since they lie on this one. The
+      // tolerance absorbs floating point, since a coordinate like 46.525 is not exact as a double.
       function onApproximateGrid(degrees) {
-        return math.abs(degrees * 50 - math.round(degrees * 50)) < 0.000001;
+        return math.abs(degrees * 200 - math.round(degrees * 200)) < 0.000001;
       }
 
       function approximateLocation(location) {
