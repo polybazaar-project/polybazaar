@@ -184,6 +184,12 @@
     <string name="lender_profile_listings_title">Their listings</string>
     <string name="lender_profile_no_listings">No listings yet.</string>
     <string name="lender_profile_not_found">This profile no longer exists.</string>
+    <string name="lender_profile_as_lender">As a lender</string>
+    <string name="lender_profile_as_renter">As a renter</string>
+    <string name="lender_profile_no_ratings">No ratings yet</string>
+    <string name="lender_profile_rating_loading">—</string>
+    <string name="lender_profile_ratings_error">Couldn\'t load ratings</string>
+    <string name="lender_profile_open_reviews">%1$s, %2$s. Open the reviews</string>
 
     <!-- Create listing screen -->
     <string name="listing_published">Your listing was published.</string>
