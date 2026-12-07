@@ -2,7 +2,7 @@
 package com.android.polybazaar.listing.viewmodel
 
 import android.net.Uri
-import com.android.polybazaar.auth.model.AuthRepository
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
@@ -953,36 +953,6 @@ class ListingDetailViewModelTest {
     override suspend fun removeProfilePhoto(uid: String) = error("Not used")
 
     override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) =
-        error("Not used")
-  }
-
-  /**
-   * An [AuthRepository] whose [getCurrentUser] answers [currentUser], or throws when it is null,
-   * and counts its calls in [getCurrentUserCalls].
-   */
-  private class FakeAuthRepository(var currentUser: User?) : AuthRepository {
-    var getCurrentUserCalls = 0
-      private set
-
-    override suspend fun getCurrentUser(): User {
-      getCurrentUserCalls++
-      return currentUser ?: throw IllegalStateException("No user is currently logged in")
-    }
-
-    override suspend fun signIn(email: String, password: String): Result<User> = error("Not used")
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        error("Not used")
-
-    override suspend fun signOut() = error("Not used")
-
-    override suspend fun sendVerificationEmail(): Result<Unit> = error("Not used")
-
-    override suspend fun refreshUser(): Result<User> = error("Not used")
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> = error("Not used")
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
         error("Not used")
   }
 }
