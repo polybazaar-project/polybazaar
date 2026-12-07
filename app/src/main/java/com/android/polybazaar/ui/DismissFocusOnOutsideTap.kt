@@ -57,7 +57,13 @@ internal fun Modifier.dismissFocusOnOutsideTap(state: FocusDismissalState): Modi
             }
           } while (change.pressed)
           val layout = coordinates[0]
-          if (isTap && !change.pressed && !state.preserveFocus && layout != null && layout.isAttached) {
+          if (
+              isTap &&
+                  !change.pressed &&
+                  !state.preserveFocus &&
+                  layout != null &&
+                  layout.isAttached
+          ) {
             val tap = layout.localToRoot(change.position)
             val focusedRect = Rect()
             view.getFocusedRect(focusedRect)
