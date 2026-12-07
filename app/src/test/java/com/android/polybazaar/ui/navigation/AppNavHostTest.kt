@@ -1598,7 +1598,8 @@ class AppNavHostTest {
     setContent(FakeAuthRepository(currentUser = user))
     messageTheLender("Bosch drill set")
     val field = composeTestRule.onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
-    field.performTextInput("Hello").assertIsFocused()
+    field.performTextInput("Hello")
+    field.assertIsFocused()
 
     composeTestRule.onNodeWithTag(ConversationScreenTags.SEND_BUTTON).performTouchInput { click() }
     assertEquals(listOf("Hello"), chatRepository.sentMessages.map { it.second })
