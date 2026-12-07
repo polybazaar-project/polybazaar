@@ -24,6 +24,7 @@ object Routes {
   const val PROFILE = "profile"
   const val EDIT_PROFILE = "edit_profile"
   const val SETTINGS = "settings"
+  const val BLOCKED_USERS = "blocked_users"
   const val INBOX = "inbox"
   const val RENTER_UID = "renterUid"
   const val CONVERSATION = "conversation/{$LISTING_ID}/{$RENTER_UID}"

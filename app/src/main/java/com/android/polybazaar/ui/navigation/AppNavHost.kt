@@ -137,13 +137,17 @@ import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.safety.model.SafetyRepository
 import com.android.polybazaar.safety.ui.BlockUserMenu
+import com.android.polybazaar.safety.ui.BlockedUsersContent
 import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
+import com.android.polybazaar.safety.viewmodel.BlockedUsersViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.offlineBanner
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 object AppNavHostTags {
@@ -951,11 +955,43 @@ fun AppNavHost(
               authViewModel.clearError()
             }
           }
+          // Only a count: a failure leaves it out, and the Blocked users screen shows the error.
+          val blockedCount by
+              remember(safetyRepository) {
+                    safetyRepository.observeBlocked().map<Set<String>, Int?> { it.size }.catch {}
+                  }
+                  .collectAsState(initial = null)
           SettingsContent(
               onBack = { navController.popBackStack() },
               onSignOut = authViewModel::signOut,
               // A signed-in user's only loading state is a sign-out.
               signingOut = uiState.isLoading,
+              onOpenBlockedUsers =
+                  dropUnlessResumed { navController.navigate(Routes.BLOCKED_USERS) },
+              blockedCount = blockedCount,
+          )
+        }
+        composable(Routes.BLOCKED_USERS) {
+          val blockedViewModel: BlockedUsersViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory {
+                        initializer { BlockedUsersViewModel(safetyRepository, profileRepository) }
+                      }
+              )
+          val blockedState by blockedViewModel.uiState.collectAsState()
+          // A failed unblock is shown once, like the other passing errors.
+          val unblockError = blockedState.error?.message()
+          LaunchedEffect(blockedState.error) {
+            unblockError?.let {
+              showMessage(it)
+              blockedViewModel.dismissError()
+            }
+          }
+          BlockedUsersContent(
+              uiState = blockedState,
+              onBack = { navController.popBackStack() },
+              onUnblock = blockedViewModel::unblock,
           )
         }
       }
