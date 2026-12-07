@@ -636,6 +636,37 @@ describe("listings", () => {
         await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/released"), { lenderHandoverConfirmed: true }));
       });
 
+      test("on a funded escrow, the renter can ask for a refund and the lender say satisfied (#560)", async () => {
+        const funded = (overrides = {}) => usdc({ status: "CONFIRMED", payment: payment("FUNDED"), ...overrides });
+        await seed("bookings/funded", funded());
+        await seed("bookings/returned", funded({ lenderHandoverConfirmed: true, renterHandoverConfirmed: true,
+          renterReturnConfirmed: true, lenderReturnConfirmed: true }));
+        await seed("bookings/unpaid", usdc({ status: "CONFIRMED" }));
+        await seed("bookings/released", usdc({ status: "CONFIRMED", payment: payment("RELEASED"),
+          lenderReturnConfirmed: true }));
+        // syncEscrow never mirrors a request as funded, but the rules don't rely on it.
+        await seed("bookings/request", funded({ status: "REQUESTED" }));
+        const as = (uid, id) => doc(verified(uid), `bookings/${id}`);
+
+        // Before anyone answers: repeating an answer already given changes nothing and is allowed,
+        // like the handover steps, so these must run first.
+        await refusedBooking("the lender asking a refund", updateDoc(as(ALICE, "returned"), { renterRefundRequested: true }));
+        await refusedBooking("the renter saying satisfied for the lender", updateDoc(as(BOB, "returned"), { lenderSatisfied: true }));
+        await assertSucceeds(updateDoc(as(BOB, "funded"), { renterRefundRequested: true }));
+        await assertSucceeds(updateDoc(as(ALICE, "returned"), { lenderSatisfied: true }));
+
+        await refusedBooking("satisfied before the return", updateDoc(as(ALICE, "funded"), { lenderSatisfied: true }));
+        await refusedBooking("a refund on an unpaid booking", updateDoc(as(BOB, "unpaid"), { renterRefundRequested: true }));
+        await refusedBooking("a refund once released", updateDoc(as(BOB, "released"), { renterRefundRequested: true }));
+        await refusedBooking("taking an answer back", updateDoc(as(BOB, "funded"), { renterRefundRequested: false }));
+        await refusedBooking(
+          "an answer with another change",
+          updateDoc(as(BOB, "returned"), { renterRefundRequested: true, payment: payment("REFUNDED") }),
+        );
+        await refusedBooking("an outsider", updateDoc(as(EVE, "funded"), { renterRefundRequested: true }));
+        await refusedBooking("a refund on a request", updateDoc(as(BOB, "request"), { renterRefundRequested: true }));
+      });
+
       test("a booking with money in the escrow can't be cancelled until it is refunded", async () => {
         await seed("bookings/funded", usdc({ status: "CONFIRMED", payment: payment("FUNDED") }));
         await seed("bookings/refunded", usdc({ status: "CONFIRMED", payment: payment("REFUNDED") }));
