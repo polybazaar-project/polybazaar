@@ -7,18 +7,21 @@ import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
+import com.android.polybazaar.profile.model.PendingProfileEdit
+import com.android.polybazaar.profile.model.PendingProfileEditStore
 import com.android.polybazaar.profile.model.ProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -28,19 +31,37 @@ data class ProfileUiState(
     val photo: ByteArray? = null,
     val isLoading: Boolean = false,
     val error: AppError? = null,
+    /** Whether the bio and photo shown are an edit saved offline, not sent yet. */
+    val isWaitingToSync: Boolean = false,
 )
 
-/** @param photoCache keeps the last downloaded photo, shown at once and offline. */
+/**
+ * @param photoCache keeps the last downloaded photo, shown at once and offline.
+ * @param pendingEdits keeps the edits saved offline, shown over the saved profile until sent.
+ */
 class ProfileViewModel(
     private val profileRepository: ProfileRepository,
     private val photoCache: ProfilePhotoCache,
+    pendingEdits: PendingProfileEditStore,
 ) : ViewModel() {
 
+  /** The saved profile and its photo, which the edit saved offline is shown over. */
   private val _uiState = MutableStateFlow(ProfileUiState())
-  val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
   private var profileObservation: Job? = null
-  private var observedUid: String? = null
+  private val observedUid = MutableStateFlow<String?>(null)
+
+  /** The observed user's edit saved offline, with the bytes of its new photo if it has one. */
+  private val queuedEdit =
+      combine(observedUid, pendingEdits.edits) { uid, edits -> edits.find { it.uid == uid } }
+          .distinctUntilChanged()
+          .map { edit -> edit?.let { it to pendingEdits.readPhoto(it) } }
+
+  val uiState: StateFlow<ProfileUiState> =
+      combine(_uiState, queuedEdit) { state, queued ->
+            queued?.let { (edit, photo) -> state.withQueuedEdit(edit, photo) } ?: state
+          }
+          .stateIn(viewModelScope, SharingStarted.Eagerly, ProfileUiState())
   private val photoReloads = MutableStateFlow(0)
   /** Whether this observation's latest download succeeded; until then the photo may be outdated. */
   private var isPhotoDownloaded = false
@@ -49,13 +70,13 @@ class ProfileViewModel(
     // The screen calls this every time it comes back from another screen, but the observation keeps
     // running behind that screen. Only a photo that could not be downloaded needs another try, even
     // when the kept copy is shown, since it may be outdated.
-    if (uid == observedUid && profileObservation?.isActive == true) {
+    if (uid == observedUid.value && profileObservation?.isActive == true) {
       if (!isPhotoDownloaded) reloadPhoto()
       return
     }
     profileObservation?.cancel()
-    val shouldClearProfile = observedUid != null && observedUid != uid
-    observedUid = uid
+    val shouldClearProfile = observedUid.value != null && observedUid.value != uid
+    observedUid.value = uid
     isPhotoDownloaded = false
     profileObservation = viewModelScope.launch {
       showLoading(clearProfile = shouldClearProfile)
@@ -136,6 +157,17 @@ class ProfileViewModel(
       Log.w(TAG, "Could not load the profile photo", exception)
     }
   }
+
+  /** [edit]'s bio and photo shown over the saved ones; a photo that cannot be read is not. */
+  private fun ProfileUiState.withQueuedEdit(
+      edit: PendingProfileEdit,
+      editPhoto: ByteArray?,
+  ): ProfileUiState =
+      copy(
+          profile = profile?.copy(bio = edit.bio),
+          photo = if (edit.removePhoto) null else editPhoto ?: photo,
+          isWaitingToSync = true,
+      )
 
   private companion object {
     const val TAG = "ProfileViewModel"
