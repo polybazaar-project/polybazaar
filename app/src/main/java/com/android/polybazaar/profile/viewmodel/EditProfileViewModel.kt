@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -48,6 +49,8 @@ data class EditProfileUiState(
  * @param connectivityRepository tells whether to save the profile now or keep the edit on the
  *   device.
  * @param pendingEdits keeps the edits saved offline; the screen starts from the user's kept edit.
+ *   While one is kept, a save online is kept too, replacing it: [ProfileEditSyncViewModel] may be
+ *   sending the kept edit, and saving directly could land before it.
  */
 class EditProfileViewModel(
     private val profileRepository: ProfileRepository,
@@ -71,6 +74,7 @@ class EditProfileViewModel(
 
   init {
     observeProfile()
+    forgetSentPhoto()
   }
 
   fun updateBio(bio: String) {
@@ -95,7 +99,7 @@ class EditProfileViewModel(
 
     _uiState.update { it.copy(isSaving = true, isSaved = false, error = null) }
 
-    if (!connectivityRepository.isOnline.value) {
+    if (!connectivityRepository.isOnline.value || pendingEdits.edits.value.any { it.uid == uid }) {
       keepOffline(state)
       return
     }
@@ -107,9 +111,6 @@ class EditProfileViewModel(
             state.selectedPhotoUri?.let { profileRepository.uploadProfilePhoto(uid, it) }
         profileRepository.updateProfile(uid, photoPath = photoPath, bio = state.bio)
         profileUpdateSucceeded = true
-        // So the older edit kept offline never overwrites this save, even if the photo removal
-        // below fails: the screen retries that itself.
-        pendingEdits.edits.value.find { it.uid == uid }?.let { pendingEdits.remove(it) }
         if (state.isPhotoRemoved) {
           profileRepository.removeProfilePhoto(uid)
         }
@@ -122,7 +123,7 @@ class EditProfileViewModel(
     }
   }
 
-  /** Keeps the edit on the device, to send once back online (#538). */
+  /** Keeps the edit on the device, for [ProfileEditSyncViewModel] to send once online. */
   private fun keepOffline(state: EditProfileUiState) {
     // Nothing to send: keeping it would only show the profile waiting to sync. An edit already
     // kept is still replaced, so it is not sent later.
@@ -142,6 +143,18 @@ class EditProfileViewModel(
         if (exception is CancellationException) throw exception
         _uiState.update { it.copy(isSaving = false, error = exception.toAppError()) }
       }
+    }
+  }
+
+  /**
+   * Once the edit the screen started from is sent, its photo copy is deleted: the photo is saved,
+   * so it is no longer a change to save.
+   */
+  private fun forgetSentPhoto() {
+    val photo = queuedEdit?.photo ?: return
+    viewModelScope.launch {
+      pendingEdits.edits.first { queuedEdit !in it }
+      _uiState.update { if (it.selectedPhotoUri == photo) it.copy(selectedPhotoUri = null) else it }
     }
   }
 
