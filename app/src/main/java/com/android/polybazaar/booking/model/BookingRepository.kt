@@ -100,6 +100,19 @@ interface BookingRepository {
   suspend fun confirmReturn(id: String, onWriteFailure: (Exception) -> Unit = {})
 
   /**
+   * Queues the renter's "Refund" on a funded USDC booking (#560), without waiting for the server.
+   * It moves no money: with the lender's "Satisfied" it makes a dispute for the admins (#561). The
+   * rules refuse it unless the escrow holds the money; the failure reaches [onWriteFailure].
+   */
+  suspend fun requestRefund(id: String, onWriteFailure: (Exception) -> Unit = {})
+
+  /**
+   * Queues the lender's "Satisfied" after the return of a funded USDC booking (#560). It moves no
+   * money: the renter's "Satisfied" releases it (`RentalEscrow.release`).
+   */
+  suspend fun confirmSatisfied(id: String, onWriteFailure: (Exception) -> Unit = {})
+
+  /**
    * Queues the lender's damage report on [booking] (#32), which also confirms the return: one
    * write, so the return is never closed without the claim or the other way round. Claims
    * [Booking.agreedCompensation] with [note], trimmed. Requires [Booking.canReportDamage] and a
