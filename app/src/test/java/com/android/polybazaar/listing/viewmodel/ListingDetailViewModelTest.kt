@@ -4,6 +4,9 @@ package com.android.polybazaar.listing.viewmodel
 import android.net.Uri
 import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.User
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
@@ -16,6 +19,7 @@ import com.android.polybazaar.profile.model.ProfileRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.IOException
 import java.net.UnknownHostException
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -151,6 +155,78 @@ class ListingDetailViewModelTest {
     auth.currentUser = null
 
     assertFalse(loadedViewModel().uiState.value.isOwner)
+  }
+
+  // The renter's own requests and bookings (#401)
+
+  private val ownToday = LocalDate.of(2026, 11, 18)
+
+  private fun own(id: String, day: Int, status: BookingStatus, listingId: String = "drill") =
+      Booking(
+          listingId = listingId,
+          renterUid = verifiedViewer.uid,
+          lenderUid = lender.uid,
+          days = setOf(LocalDate.of(2026, 11, day)),
+          status = status,
+          id = id,
+      )
+
+  private fun withBookings(bookings: FakeBookingRepository): ListingDetailViewModel =
+      ListingDetailViewModel(
+              listing.listingId!!,
+              listings,
+              profiles,
+              auth,
+              pendingQueue,
+              connectivity,
+              bookings,
+              ownToday,
+          )
+          .also { testDispatcher.scheduler.advanceUntilIdle() }
+
+  @Test
+  fun aRenter_seesTheirWaitingAndConfirmedBookingsToCome_earliestFirst() {
+    val bookings =
+        FakeBookingRepository().apply {
+          renterBookings =
+              listOf(
+                  own("confirmed", 25, BookingStatus.CONFIRMED),
+                  own("waiting", 20, BookingStatus.REQUESTED),
+                  own("past", 10, BookingStatus.CONFIRMED),
+                  own("declined", 22, BookingStatus.DECLINED),
+                  own("cancelled", 23, BookingStatus.CANCELLED),
+                  own("elsewhere", 21, BookingStatus.REQUESTED, listingId = "other"),
+              )
+        }
+
+    val state = withBookings(bookings).uiState.value
+
+    assertEquals(listOf("waiting", "confirmed"), state.ownBookings.map { it.id })
+  }
+
+  @Test
+  fun theOwner_hasNoOwnBookingsRead() {
+    auth.currentUser = lender.copy(isEmailVerified = true)
+    val bookings =
+        FakeBookingRepository().apply {
+          renterBookings = listOf(own("waiting", 20, BookingStatus.REQUESTED))
+        }
+
+    val state = withBookings(bookings).uiState.value
+
+    assertTrue(state.ownBookings.isEmpty())
+    assertEquals(0, bookings.loadCount)
+  }
+
+  @Test
+  fun ownBookingsThatCannotBeRead_leaveTheListingShown() {
+    val bookings = FakeBookingRepository().apply { loadFailure = IllegalStateException("offline") }
+
+    val state = withBookings(bookings).uiState.value
+
+    assertEquals(listing, state.listing)
+    assertNull(state.error)
+    assertTrue(state.ownBookings.isEmpty())
   }
 
   /** The listing's detail as its owner sees it, loaded. */
