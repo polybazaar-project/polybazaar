@@ -122,6 +122,7 @@ import com.android.polybazaar.notification.model.NotificationTap
 import com.android.polybazaar.notification.ui.NotificationPermissionPrompt
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
+import com.android.polybazaar.profile.model.PendingProfileEditStore
 import com.android.polybazaar.profile.model.ProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileActions
@@ -187,6 +188,7 @@ object AppNavHostTags {
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
  * @param profilePhotoCache keeps the signed-in user's profile photo, shown at once and offline.
+ * @param pendingProfileEdits keeps the profile edits saved offline, shown on the profile.
  * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
  * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
  * @param notificationTap the tapped notification whose target to open, if any.
@@ -210,6 +212,7 @@ fun AppNavHost(
     photoOutbox: PhotoOutbox,
     pendingListingQueue: PendingListingQueue,
     profilePhotoCache: ProfilePhotoCache,
+    pendingProfileEdits: PendingProfileEditStore,
     toolboxSyncLog: ToolboxSyncLog,
     notificationPermissionStore: NotificationPermissionStore,
     navController: NavHostController = rememberNavController(),
@@ -229,7 +232,8 @@ fun AppNavHost(
     }
   }
 
-  val profileViewModelFactory = profileViewModelFactory(profileRepository, profilePhotoCache)
+  val profileViewModelFactory =
+      profileViewModelFactory(profileRepository, profilePhotoCache, pendingProfileEdits)
 
   LaunchedEffect(Unit) { authViewModel.restoreSession() }
 
@@ -885,6 +889,7 @@ fun AppNavHost(
               photo = profileState.photo,
               isLoading = profileState.isLoading,
               error = profileState.error,
+              isWaitingToSync = profileState.isWaitingToSync,
               onEditProfile = {
                 navController.navigate(Routes.EDIT_PROFILE) { launchSingleTop = true }
               },
@@ -910,7 +915,14 @@ fun AppNavHost(
                   key = uid,
                   factory =
                       viewModelFactory {
-                        initializer { EditProfileViewModel(profileRepository, uid) }
+                        initializer {
+                          EditProfileViewModel(
+                              profileRepository,
+                              uid,
+                              connectivityRepository,
+                              pendingProfileEdits,
+                          )
+                        }
                       },
               )
           val editState by editViewModel.uiState.collectAsState()
@@ -1033,7 +1045,10 @@ private val signedInRoutes =
 private fun profileViewModelFactory(
     profileRepository: ProfileRepository,
     profilePhotoCache: ProfilePhotoCache,
-) = viewModelFactory { initializer { ProfileViewModel(profileRepository, profilePhotoCache) } }
+    pendingProfileEdits: PendingProfileEditStore,
+) = viewModelFactory {
+  initializer { ProfileViewModel(profileRepository, profilePhotoCache, pendingProfileEdits) }
+}
 
 /**
  * Where a signed-in [user] belongs: Browse once their email is verified, the verify screen before.
