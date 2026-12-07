@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.listing.ui
 
@@ -18,6 +19,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,11 +39,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthRoundIconButton
-
-/** Text of the "Paused" badge, the same as the Inbox's "Listing paused" badge. */
-private val PausedBadgeText = Color(0xFF8C491F)
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.pausedBadgeText
 
 /**
  * The owner's ⋮ button on the photo area and its menu: Pause or Resume, and Delete. Delete only
@@ -70,8 +75,8 @@ internal fun OwnerMenu(
         expanded = expanded,
         onDismissRequest = { expanded = false },
         shape = RoundedCornerShape(14.dp),
-        containerColor = AuthColors.CardBackground,
-        border = BorderStroke(1.dp, AuthColors.Outline),
+        containerColor = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
       // One item that flips, so the menu never offers what the listing already is.
       OwnerMenuItem(
@@ -80,7 +85,7 @@ internal fun OwnerMenu(
                   if (isPaused) R.string.listing_detail_resume else R.string.listing_detail_pause
               ),
           iconRes = if (isPaused) R.drawable.ic_play else R.drawable.ic_pause,
-          color = AuthColors.TextPrimary,
+          color = MaterialTheme.colorScheme.onSurface,
           tag =
               if (isPaused) ListingDetailScreenTags.RESUME_ITEM
               else ListingDetailScreenTags.PAUSE_ITEM,
@@ -92,7 +97,7 @@ internal fun OwnerMenu(
       OwnerMenuItem(
           text = stringResource(R.string.listing_detail_delete),
           iconRes = R.drawable.ic_trash,
-          color = AuthColors.Danger,
+          color = MaterialTheme.colorScheme.error,
           tag = ListingDetailScreenTags.DELETE_ITEM,
           onClick = {
             expanded = false
@@ -114,7 +119,12 @@ private fun OwnerMenuItem(
 ) {
   DropdownMenuItem(
       text = {
-        Text(text = text, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            text = text,
+            color = color,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+            fontWeight = FontWeight.SemiBold,
+        )
       },
       // Decorative: the text says what the item does.
       leadingIcon = {
@@ -138,22 +148,22 @@ private fun OwnerMenuItem(
 internal fun DeleteListingDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
   AlertDialog(
       onDismissRequest = onDismiss,
-      containerColor = AuthColors.CardBackground,
+      containerColor = MaterialTheme.colorScheme.surface,
       shape = RoundedCornerShape(20.dp),
       modifier = Modifier.testTag(ListingDetailScreenTags.DELETE_DIALOG),
       title = {
         Text(
             text = stringResource(R.string.listing_detail_delete_title),
-            color = AuthColors.TextPrimary,
-            fontSize = 18.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
             fontWeight = FontWeight.Bold,
         )
       },
       text = {
         Text(
             text = stringResource(R.string.listing_detail_delete_text),
-            color = AuthColors.TextSecondary,
-            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
             lineHeight = 18.sp,
         )
       },
@@ -164,8 +174,8 @@ internal fun DeleteListingDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         ) {
           Text(
               text = stringResource(R.string.listing_detail_delete_confirm),
-              color = AuthColors.Danger,
-              fontSize = 14.sp,
+              color = MaterialTheme.colorScheme.error,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -177,8 +187,8 @@ internal fun DeleteListingDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         ) {
           Text(
               text = stringResource(R.string.listing_detail_delete_cancel),
-              color = AuthColors.Accent,
-              fontSize = 14.sp,
+              color = MaterialTheme.colorScheme.primary,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -196,11 +206,11 @@ internal fun BookingRequestsButton(onClick: () -> Unit) {
       onClick = onClick,
       modifier = Modifier.fillMaxWidth().testTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON),
       shape = RoundedCornerShape(10.dp),
-      border = BorderStroke(1.dp, AuthColors.Outline),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       colors =
           ButtonDefaults.outlinedButtonColors(
-              containerColor = AuthColors.CardBackground,
-              contentColor = AuthColors.Accent,
+              containerColor = MaterialTheme.colorScheme.surface,
+              contentColor = MaterialTheme.colorScheme.primary,
           ),
   ) {
     // Decorative: the text says what the button does.
@@ -211,7 +221,7 @@ internal fun BookingRequestsButton(onClick: () -> Unit) {
     )
     Text(
         text = stringResource(R.string.listing_detail_booking_requests),
-        fontSize = 13.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 8.dp),
     )
@@ -235,13 +245,13 @@ internal fun ListingStatusBadge(
 ) {
   Text(
       text = stringResource(text).uppercase(),
-      color = PausedBadgeText,
-      fontSize = 11.sp,
+      color = MaterialTheme.colorScheme.pausedBadgeText,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       fontWeight = FontWeight.SemiBold,
       maxLines = 1,
       modifier =
           modifier
-              .background(AuthColors.AccentContainer, CircleShape)
+              .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
               .padding(horizontal = 10.dp, vertical = verticalPadding),
   )
 }
@@ -255,7 +265,7 @@ internal fun PausedNotice(text: String) {
   Row(
       modifier =
           Modifier.fillMaxWidth()
-              .background(AuthColors.SelectedBackground, RoundedCornerShape(14.dp))
+              .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp))
               .padding(12.dp)
               .testTag(ListingDetailScreenTags.PAUSED_NOTICE),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -264,17 +274,22 @@ internal fun PausedNotice(text: String) {
     Icon(
         painter = painterResource(R.drawable.ic_pause),
         contentDescription = null,
-        tint = AuthColors.Accent,
+        tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(18.dp),
     )
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Text(
           text = stringResource(R.string.listing_detail_paused_title),
-          color = AuthColors.TextPrimary,
-          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           fontWeight = FontWeight.SemiBold,
       )
-      Text(text = text, color = AuthColors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+      Text(
+          text = text,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+          lineHeight = 17.sp,
+      )
     }
   }
 }

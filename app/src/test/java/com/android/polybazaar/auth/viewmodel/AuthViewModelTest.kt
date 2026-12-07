@@ -2,8 +2,7 @@
 package com.android.polybazaar.auth.viewmodel
 
 import androidx.lifecycle.viewModelScope
-import com.android.polybazaar.auth.model.AuthRepository
-import com.android.polybazaar.auth.model.NoSessionException
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
@@ -172,11 +171,11 @@ class AuthViewModelTest {
     repository.signInResult = Result.success(User("user-1", "user@example.com", "User"))
     viewModel.signIn("user@example.com", "password")
     testDispatcher.scheduler.advanceUntilIdle()
-    repository.signOutException = UnknownHostException("offline")
+    repository.signOutError = UnknownHostException("offline")
     viewModel.signOut()
     testDispatcher.scheduler.advanceUntilIdle()
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
-    repository.signOutException = null
+    repository.signOutError = null
     val signOutGate = CompletableDeferred<Unit>()
     repository.signOutGate = signOutGate
 
@@ -193,7 +192,7 @@ class AuthViewModelTest {
 
   @Test
   fun signOut_offline_exposesNetworkError() = runTest {
-    repository.signOutException = UnknownHostException("raw offline text")
+    repository.signOutError = UnknownHostException("raw offline text")
 
     viewModel.signOut()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -222,7 +221,7 @@ class AuthViewModelTest {
     repository.signInResult = Result.success(user)
     viewModel.signIn("user@example.com", "password")
     testDispatcher.scheduler.advanceUntilIdle()
-    repository.signOutException = IllegalStateException()
+    repository.signOutError = IllegalStateException()
 
     viewModel.signOut()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -238,7 +237,7 @@ class AuthViewModelTest {
     repository.signInResult = Result.success(user)
     viewModel.signIn("user@example.com", "password")
     testDispatcher.scheduler.advanceUntilIdle()
-    repository.signOutException = IllegalStateException()
+    repository.signOutError = IllegalStateException()
     viewModel.signOut()
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -278,7 +277,7 @@ class AuthViewModelTest {
   @Test
   fun restoreSession_networkFailure_keepsSessionUncheckedWithNetworkError() = runTest {
     repository.currentUser = User("user-1", "user@example.com", "User")
-    repository.getCurrentUserError = UnknownHostException("offline")
+    repository.currentUserError = UnknownHostException("offline")
 
     viewModel.restoreSession()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -293,11 +292,11 @@ class AuthViewModelTest {
   fun restoreSession_retryAfterNetworkFailure_restoresUserAndClearsError() = runTest {
     val user = User("user-1", "user@example.com", "User")
     repository.currentUser = user
-    repository.getCurrentUserError = UnknownHostException("offline")
+    repository.currentUserError = UnknownHostException("offline")
     viewModel.restoreSession()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    repository.getCurrentUserError = null
+    repository.currentUserError = null
     viewModel.restoreSession()
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -310,7 +309,7 @@ class AuthViewModelTest {
   fun restoreSession_otherFailure_signsOutWithoutSessionErrorAndLogsIt() = runTest {
     repository.currentUser = User("user-1", "user@example.com", "User")
     val failure = IllegalStateException("Username not found")
-    repository.getCurrentUserError = failure
+    repository.currentUserError = failure
 
     viewModel.restoreSession()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -324,7 +323,7 @@ class AuthViewModelTest {
 
   @Test
   fun restoreSession_networkFailure_isNotLogged() = runTest {
-    repository.getCurrentUserError = UnknownHostException("offline")
+    repository.currentUserError = UnknownHostException("offline")
 
     viewModel.restoreSession()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -347,7 +346,7 @@ class AuthViewModelTest {
   fun restoreSession_resultArrivingAfterSignIn_doesNotOverwriteSignedInUser() = runTest {
     val user = User(uid = "user-1", email = "user@example.com", username = "User")
     val restoreGate = CompletableDeferred<User?>()
-    repository.getCurrentUserGate = restoreGate
+    repository.currentUserGate = restoreGate
     repository.signInResult = Result.success(user)
     viewModel.restoreSession()
     testDispatcher.scheduler.runCurrent()
@@ -365,8 +364,8 @@ class AuthViewModelTest {
   fun restoreSession_networkFailureArrivingAfterSignIn_doesNotShowSessionError() = runTest {
     val user = User(uid = "user-1", email = "user@example.com", username = "User")
     val restoreGate = CompletableDeferred<User?>()
-    repository.getCurrentUserGate = restoreGate
-    repository.getCurrentUserError = UnknownHostException("offline")
+    repository.currentUserGate = restoreGate
+    repository.currentUserError = UnknownHostException("offline")
     repository.signInResult = Result.success(user)
     viewModel.restoreSession()
     testDispatcher.scheduler.runCurrent()
@@ -506,7 +505,7 @@ class AuthViewModelTest {
     repository.signInResult = Result.success(verifiedUser)
     viewModel.signIn("user@example.com", "password")
     testDispatcher.scheduler.advanceUntilIdle()
-    repository.signOutException = IllegalStateException()
+    repository.signOutError = IllegalStateException()
 
     viewModel.signOut()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -579,58 +578,5 @@ class AuthViewModelTest {
 
     assertEquals(listOf("user-1"), pushDevices.unregistered)
     assertTrue(repository.didSignOut)
-  }
-
-  private class FakeAuthRepository : AuthRepository {
-    var signInResult: Result<User> = Result.failure(IllegalStateException("Not configured"))
-    var signUpResult: Result<User> = Result.failure(IllegalStateException("Not configured"))
-    var signInCredentials: Pair<String, String>? = null
-    var signInGate: CompletableDeferred<Result<User>>? = null
-    var signUpDetails: Triple<String, String, String>? = null
-    var signUpGate: CompletableDeferred<Result<User>>? = null
-    var signOutException: Exception? = null
-    var signOutGate: CompletableDeferred<Unit>? = null
-    var didSignOut = false
-    var currentUser: User? = null
-    var getCurrentUserCalls = 0
-    var getCurrentUserGate: CompletableDeferred<User?>? = null
-    var getCurrentUserError: Exception? = null
-
-    override suspend fun signIn(email: String, password: String): Result<User> {
-      signInCredentials = email to password
-      return signInGate?.await() ?: signInResult
-    }
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> {
-      signUpDetails = Triple(email, password, username)
-      return signUpGate?.await() ?: signUpResult
-    }
-
-    override suspend fun signOut() {
-      signOutGate?.await()
-      didSignOut = true
-      signOutException?.let { throw it }
-    }
-
-    override suspend fun getCurrentUser(): User {
-      getCurrentUserCalls++
-      // The gate comes first, so a test can make the check fail after something else happened.
-      val gate = getCurrentUserGate
-      val user = if (gate != null) gate.await() else currentUser
-      getCurrentUserError?.let { throw it }
-      return user ?: throw NoSessionException()
-    }
-
-    override suspend fun sendVerificationEmail(): Result<Unit> =
-        Result.failure(IllegalStateException("Not configured"))
-
-    override suspend fun refreshUser(): Result<User> =
-        Result.failure(IllegalStateException("Not configured"))
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
   }
 }

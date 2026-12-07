@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,9 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
@@ -53,6 +53,14 @@ import com.android.polybazaar.listing.ui.ListingStatusBadge
 import com.android.polybazaar.toolbox.model.ToolboxListingStatus
 import com.android.polybazaar.toolbox.viewmodel.ToolboxUiState
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.appPrice
+import com.android.polybazaar.ui.theme.availableBackground
+import com.android.polybazaar.ui.theme.availableText
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -79,10 +87,6 @@ object ToolboxCardTags {
   /** Under a listing created or changed offline and not saved yet. */
   const val WAITING_TO_SYNC = "toolbox_waiting_to_sync"
 }
-
-/** Green for a listing anyone can book, so it reads apart from the busy ones. */
-private val AvailableText = Color(0xFF2E6B3A)
-private val AvailableBackground = Color(0xFFE3F1E1)
 
 /** @param onOpenListing called with a listing's id when the user taps its row. */
 @Composable
@@ -128,8 +132,8 @@ fun ToolboxContent(
       modifier =
           modifier
               .fillMaxSize()
-              .background(AuthColors.CardBackground, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -137,8 +141,8 @@ fun ToolboxContent(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(
           text = stringResource(R.string.toolbox_title),
-          color = AuthColors.TextPrimary,
-          fontSize = 18.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -149,8 +153,8 @@ fun ToolboxContent(
         val locale = LocalConfiguration.current.locales[0]
         Text(
             text = lastUpdated(lastSyncedAt, today, zone, locale).label(),
-            color = AuthColors.TextSecondary,
-            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
             modifier = Modifier.testTag(ToolboxCardTags.LAST_UPDATED),
         )
       }
@@ -185,14 +189,14 @@ fun ToolboxContent(
       ) {
         Text(
             text = error.message(),
-            color = AuthColors.Danger,
-            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.error,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
             modifier = Modifier.weight(1f),
         )
         TextButton(onClick = onRetry, modifier = Modifier.testTag(ToolboxCardTags.RETRY_BUTTON)) {
           Text(
               text = stringResource(R.string.browse_retry),
-              color = AuthColors.Accent,
+              color = MaterialTheme.colorScheme.primary,
               fontWeight = FontWeight.Bold,
           )
         }
@@ -205,7 +209,7 @@ fun ToolboxContent(
       uiState.isLoading && onlyDrafts ->
           Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(
-                color = AuthColors.Accent,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp).testTag(ToolboxCardTags.LOADING_INDICATOR),
             )
           }
@@ -216,8 +220,8 @@ fun ToolboxContent(
       uiState.listings.isEmpty() && uiState.error == null ->
           Text(
               text = stringResource(R.string.toolbox_empty),
-              color = AuthColors.TextSecondary,
-              fontSize = 15.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
               modifier = Modifier.testTag(ToolboxCardTags.EMPTY),
           )
     }
@@ -248,8 +252,8 @@ fun ToolboxContent(
                     else -> R.string.toolbox_empty_items
                   }
               ),
-          color = AuthColors.TextSecondary,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
           modifier = Modifier.testTag(ToolboxCardTags.FILTER_EMPTY),
       )
     }
@@ -265,8 +269,8 @@ private fun NeverSyncedMessage(onRetry: (() -> Unit)?) {
   Column {
     Text(
         text = stringResource(R.string.toolbox_never_synced),
-        color = AuthColors.TextSecondary,
-        fontSize = 15.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
         modifier = Modifier.testTag(ToolboxCardTags.NEVER_SYNCED),
     )
     onRetry?.let {
@@ -276,7 +280,7 @@ private fun NeverSyncedMessage(onRetry: (() -> Unit)?) {
       ) {
         Text(
             text = stringResource(R.string.browse_retry),
-            color = AuthColors.Accent,
+            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold,
         )
       }
@@ -298,17 +302,25 @@ private fun TypeFilterButton(
   val shape = RoundedCornerShape(24.dp)
   Text(
       text = text,
-      color = if (isSelected) AuthColors.Accent else AuthColors.TextSecondary,
-      fontSize = 14.sp,
+      color =
+          if (isSelected) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
       fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
       modifier =
           modifier
               .semantics { selected = isSelected }
               .clip(shape)
               .background(
-                  if (isSelected) AuthColors.SelectedBackground else AuthColors.CardBackground
+                  if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                  else MaterialTheme.colorScheme.surface
               )
-              .border(1.dp, if (isSelected) AuthColors.Accent else AuthColors.Outline, shape)
+              .border(
+                  1.dp,
+                  if (isSelected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outline,
+                  shape,
+              )
               .clickable(onClick = onClick)
               .padding(horizontal = 16.dp, vertical = 6.dp),
   )
@@ -340,8 +352,8 @@ private fun ToolboxListingRow(
       modifier =
           Modifier.fillMaxWidth()
               .then(clickModifier)
-              .background(AuthColors.Background, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.background, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(horizontal = 14.dp, vertical = 12.dp)
               .testTag(ToolboxCardTags.LISTING_ROW),
       verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -352,8 +364,8 @@ private fun ToolboxListingRow(
     ) {
       Text(
           text = listing.title,
-          color = AuthColors.TextPrimary,
-          fontSize = 17.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appPrice),
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -365,27 +377,27 @@ private fun ToolboxListingRow(
     Row {
       Text(
           text = "${stringResource(listing.category.displayNameRes)} · ",
-          color = AuthColors.TextSecondary,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
       )
       Text(
           text = formatChf(listing.price),
-          color = AuthColors.Accent,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.primary,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
           fontWeight = FontWeight.Bold,
       )
       Spacer(modifier = Modifier.width(4.dp))
       Text(
           text = stringResource(R.string.browse_price_per_day),
-          color = AuthColors.TextSecondary,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
       )
     }
     if (isWaitingToSync) {
       Text(
           text = stringResource(R.string.toolbox_waiting_to_sync),
-          color = AuthColors.TextSecondary,
-          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           modifier = Modifier.testTag(ToolboxCardTags.WAITING_TO_SYNC),
       )
     }
@@ -405,14 +417,14 @@ private fun StatusBadge(status: ToolboxListingStatus) {
     ToolboxListingStatus.Available ->
         StatusPill(
             text = stringResource(R.string.toolbox_status_available),
-            textColor = AvailableText,
-            background = AvailableBackground,
+            textColor = MaterialTheme.colorScheme.availableText,
+            background = MaterialTheme.colorScheme.availableBackground,
         )
     ToolboxListingStatus.BookedToday ->
         StatusPill(
             text = stringResource(R.string.toolbox_status_booked_today),
-            textColor = AuthColors.CardBackground,
-            background = AuthColors.Accent,
+            textColor = MaterialTheme.colorScheme.surface,
+            background = MaterialTheme.colorScheme.primary,
         )
   }
 }
@@ -423,7 +435,7 @@ private fun StatusPill(text: String, textColor: Color, background: Color) {
   Text(
       text = text.uppercase(),
       color = textColor,
-      fontSize = 11.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       fontWeight = FontWeight.SemiBold,
       maxLines = 1,
       modifier =

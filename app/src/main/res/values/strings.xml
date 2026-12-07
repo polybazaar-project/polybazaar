@@ -69,6 +69,7 @@
     <string name="profile_bio_placeholder">Tell your neighbours a bit about yourself</string>
     <string name="profile_photo_remove">Remove</string>
     <string name="profile_photo_change">Change</string>
+    <string name="profile_waiting_to_sync">Waiting to sync</string>
     <string name="profile_photo_help">Use a clear photo that helps neighbours recognise you.</string>
     <string name="listing_create_eyebrow">SHARE WITH FELLOW STUDENTS</string>
     <string name="listing_offer_question">What would you like to offer?</string>
@@ -137,7 +138,7 @@
     <string name="nav_conversations">Conversations</string>
     <string name="nav_profile">Profile</string>
 
-    <!-- Listing cards, in Browse, the Toolbox and the lender profile -->
+    <!-- Listing cards, in Browse, the Toolbox and another user's profile -->
     <string name="open_listing">Open listing</string>
 
     <!-- Browse screen -->
@@ -176,12 +177,12 @@
     <string name="browse_filters_button_count">Filters, %1$d on</string>
     <string name="session_retry">Retry</string>
 
-    <!-- Lender profile screen -->
-    <string name="lender_profile_eyebrow">LENDER</string>
-    <string name="lender_profile_title">Lender profile</string>
+    <!-- Another user's profile screen, a lender's or a renter's -->
+    <string name="lender_profile_eyebrow">STUDENT</string>
+    <string name="lender_profile_title">Profile</string>
     <string name="lender_profile_verified">Verified</string>
     <string name="lender_profile_listings_title">Their listings</string>
-    <string name="lender_profile_no_listings">This lender has no listings yet.</string>
+    <string name="lender_profile_no_listings">No listings yet.</string>
     <string name="lender_profile_not_found">This profile no longer exists.</string>
 
     <!-- Create listing screen -->
@@ -510,6 +511,10 @@
     <string name="booking_request_total_label">Total</string>
     <string name="booking_request_damage">Damage compensation: %1$s if the item is damaged.</string>
     <string name="booking_request_payment">Payment is arranged between you and the lender.</string>
+    <string name="booking_request_payment_title">How you pay</string>
+    <string name="booking_request_pay_cash">Cash, arranged with the lender</string>
+    <string name="booking_request_pay_usdc">USDC through an escrow (safer)</string>
+    <string name="booking_request_usdc_help">Once the lender accepts, you pay the total in USDC from your own wallet, 1 USDC for each CHF. The money waits in an escrow smart contract until you are both satisfied, so neither of you can lose it.</string>
     <string name="booking_request_refused_hint">The listing may have changed since you opened it. Check the days and the damage compensation above, then send again.</string>
     <string name="booking_request_not_allowed">You cannot request this listing.</string>
     <string name="booking_request_account_unknown">We could not check your account.</string>
@@ -540,6 +545,10 @@
     <string name="booking_confirmation_not_saved">Your confirmation wasn\'t saved.</string>
     <string name="booking_confirmation_dismiss">Dismiss</string>
     <string name="booking_ready_handover">Ready for handover</string>
+    <string name="booking_wait_payment">Waiting for the renter\'s payment</string>
+    <string name="booking_ready_payment">Waiting for your payment</string>
+    <string name="booking_payment_lender_wait_help">The renter pays the price in USDC into the escrow before the handover. The money waits there until you both settle.</string>
+    <string name="booking_payment_renter_help">Pay the price in USDC into the escrow before the handover. The money waits there until you both settle.</string>
     <string name="booking_wait_handover">Waiting for handover</string>
     <string name="booking_handover_notified">Handover notified</string>
     <string name="booking_wait_renter">Waiting for renter</string>

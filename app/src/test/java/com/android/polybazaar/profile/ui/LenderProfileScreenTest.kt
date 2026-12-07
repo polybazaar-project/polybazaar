@@ -6,10 +6,13 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -132,6 +135,40 @@ class LenderProfileScreenTest {
 
     node(LenderProfileScreenTags.NO_LISTINGS)
         .assertTextEquals(context.getString(R.string.lender_profile_no_listings))
+  }
+
+  @Test
+  fun copy_fitsAnyUser_withListings() {
+    setContent(loaded())
+
+    // The card must be composed, or the scan below would skip it.
+    node(LenderProfileScreenTags.listing("drill")).assertExists()
+    assertCopyFitsAnyUser()
+  }
+
+  @Test
+  fun copy_fitsAnyUser_withoutListings() {
+    setContent(loaded(listings = emptyList()))
+
+    assertCopyFitsAnyUser()
+    node(LenderProfileScreenTags.NO_LISTINGS).assertTextEquals("No listings yet.")
+  }
+
+  /**
+   * Literal text, so wording or a TalkBack label that names the person a lender again fails here.
+   */
+  private fun assertCopyFitsAnyUser() {
+    composeTestRule.onNodeWithText("STUDENT").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Profile").assertIsDisplayed()
+    composeTestRule
+        .onAllNodesWithText("lender", substring = true, ignoreCase = true, useUnmergedTree = true)
+        .assertCountEquals(0)
+    composeTestRule
+        .onAllNodes(
+            hasContentDescription("lender", substring = true, ignoreCase = true),
+            useUnmergedTree = true,
+        )
+        .assertCountEquals(0)
   }
 
   @Test

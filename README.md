@@ -1,3 +1,4 @@
+<!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
 # PolyBazaar
 
 ### Pitch
@@ -24,13 +25,22 @@ GPS powers the live map of nearby tools and specialized services. The camera is 
 Users can access their toolbox (owned and currently rented items), profile details, and transaction history, without connection. Users can also draft posts, messages, and change their profile, the changes will be synced when connection is retrieved.
 
 ### Cloud Functions
-`functions/` holds the Cloud Functions (Node 22): they send push notifications, and tag each new review with its subject's role and whether others may see it. An hourly job (`revealReviewsAfterDelay`) also shows a review 7 days after it was written, even if the other party never reviews back. Their tests start the Firestore emulator, which needs Java 21 or later:
+`functions/` holds the Cloud Functions (Node 22): they send push notifications, tag each new review with its subject's role and whether others may see it, and keep each user's number of visible reviews and average rating as a lender and as a renter in `trustSummaries`. An hourly job (`revealReviewsAfterDelay`) also shows a review 7 days after it was written, even if the other party never reviews back. The `syncEscrow` callable copies a USDC booking's escrow from the chain into the booking's `payment`. Their tests start the Firestore emulator, which needs Java 21 or later:
 
 ```sh
 cd functions && npm ci && npm test
 ```
 
-`npm run test:unit` runs only the payload, booking, review and review age tests, with no emulator.
+`npm run test:unit` runs only the payload, booking, escrow, review, review age and trust summary tests, with no emulator.
+
+`syncEscrow` reads the deployed `RentalEscrow` (see `contracts/README.md`). Set its address in `functions/.env`, which Firebase loads at deploy time; it is a public address, not a secret:
+
+```sh
+ESCROW_ADDRESS=0x…            # the deployed RentalEscrow, the same as EscrowConfig.ESCROW_ADDRESS in the app
+ARC_RPC_URL=https://rpc.testnet.arc.io   # optional, this is the default
+```
+
+Without `ESCROW_ADDRESS`, `syncEscrow` refuses every call with "The escrow isn't deployed yet".
 
 Deploying needs the project on the Blaze plan and owner access. firebase-tools loads the functions to find them, so install them first: `(cd functions && npm ci) && npx firebase-tools@15.37.0 deploy --only functions`, from the repo root. That firebase-tools is newer than the one `rules-tests/` pins, which cannot load firebase-functions v7. The first deploy asks for a cleanup policy for old container images; accept it. CI runs the tests but never deploys.
 
@@ -43,3 +53,13 @@ gcloud auth application-default login
 ```
 
 It is safe to run again: a second run tags and shows nothing, and only counts again the reviews it can't tag (booking gone).
+
+After the first deploy of `onReviewUpdated`, write the average ratings of the users whose reviews were already visible, once. Same account and `--dry-run` as above:
+
+```sh
+gcloud auth application-default login
+(cd functions && node scripts/backfillTrustSummaries.js --project polybazaar-63962 --dry-run)
+(cd functions && node scripts/backfillTrustSummaries.js --project polybazaar-63962)
+```
+
+It is safe to run again: a second run writes nothing.

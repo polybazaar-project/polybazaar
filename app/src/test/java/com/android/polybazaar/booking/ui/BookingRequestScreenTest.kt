@@ -7,6 +7,8 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -21,6 +23,7 @@ import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.FakeBookingRepository
+import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.viewmodel.BookingRequestUiState
 import com.android.polybazaar.booking.viewmodel.BookingRequestViewModel
 import com.android.polybazaar.booking.viewmodel.BookingUiState
@@ -462,5 +465,52 @@ class BookingRequestScreenTest {
     composeTestRule.waitForIdle()
     assertEquals(2, bookings.requestCount)
     assertEquals(150.0, bookings.requestedBooking?.agreedCompensation)
+  }
+
+  @Test
+  fun withoutTheEscrow_noPaymentChoiceIsOffered() {
+    setContent(drillState())
+
+    node(BookingRequestScreenTags.PAY_CASH).assertDoesNotExist()
+    node(BookingRequestScreenTags.PAY_USDC).assertDoesNotExist()
+  }
+
+  @Test
+  fun withTheEscrow_cashIsChosen_andUsdcCanBePicked() {
+    val chosen = mutableListOf<PaymentMethod>()
+    setContent(
+        drillState().copy(isUsdcOffered = true),
+        actions = BookingRequestActions(onPaymentMethodChange = { chosen += it }),
+    )
+
+    // The choice replaces "Payment is arranged between you".
+    node(BookingRequestScreenTags.PAYMENT).assertDoesNotExist()
+    node(BookingRequestScreenTags.PAY_CASH).assertIsSelected()
+    node(BookingRequestScreenTags.PAY_USDC)
+        .assertIsNotSelected()
+        .assertTextEquals(context.getString(R.string.booking_request_pay_usdc))
+    node(BookingRequestScreenTags.USDC_HELP).assertDoesNotExist()
+
+    node(BookingRequestScreenTags.PAY_USDC).performClick()
+    assertEquals(listOf(PaymentMethod.USDC), chosen)
+  }
+
+  @Test
+  fun choosingUsdc_explainsTheEscrow() {
+    setContent(drillState().copy(isUsdcOffered = true, paymentMethod = PaymentMethod.USDC))
+
+    node(BookingRequestScreenTags.PAY_USDC).assertIsSelected()
+    node(BookingRequestScreenTags.USDC_HELP)
+        .assertTextEquals(context.getString(R.string.booking_request_usdc_help))
+  }
+
+  @Test
+  fun whileSending_thePaymentChoiceIsLocked() {
+    setContent(
+        drillState().copy(isUsdcOffered = true),
+        submitState = BookingUiState(isSubmitting = true),
+    )
+
+    node(BookingRequestScreenTags.PAY_USDC).assertIsNotEnabled()
   }
 }

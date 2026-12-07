@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.booking.ui
@@ -12,14 +13,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,8 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
+import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.booking.viewmodel.BookingRequestUiState
@@ -60,6 +67,10 @@ import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.formatChf
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appHeading
+import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.appRegular
 import java.time.LocalDate
 
 object BookingRequestScreenTags {
@@ -75,6 +86,9 @@ object BookingRequestScreenTags {
   const val TOTAL = "booking_request_total"
   const val DAMAGE = "booking_request_damage"
   const val PAYMENT = "booking_request_payment"
+  const val PAY_CASH = "booking_request_pay_cash"
+  const val PAY_USDC = "booking_request_pay_usdc"
+  const val USDC_HELP = "booking_request_usdc_help"
   const val NOT_ALLOWED = "booking_request_not_allowed"
   const val ACCOUNT_UNKNOWN = "booking_request_account_unknown"
   const val ACCOUNT_RETRY_BUTTON = "booking_request_account_retry_button"
@@ -91,6 +105,7 @@ class BookingRequestActions(
     val onRetry: () -> Unit = {},
     val onSelectionChange: (Set<LocalDate>) -> Unit = {},
     val onRequest: () -> Unit = {},
+    val onPaymentMethodChange: (PaymentMethod) -> Unit = {},
     val onDone: () -> Unit = {},
 )
 
@@ -122,6 +137,7 @@ fun BookingRequestScreen(
               onBack = onBack,
               onRetry = viewModel::loadListing,
               onSelectionChange = viewModel::updateSelection,
+              onPaymentMethodChange = viewModel::selectPaymentMethod,
               onRequest = { uiState.booking?.let(bookingViewModel::requestBooking) },
               // The request stays marked as sent: the screen is still shown while it leaves, and
               // the form coming back could be sent a second time.
@@ -147,7 +163,7 @@ fun BookingRequestContent(
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(BookingRequestScreenTags.SCREEN)
   ) {
@@ -191,6 +207,13 @@ private fun RequestForm(
         enabled = !submitState.isSubmitting,
     )
     Summary(listing, uiState)
+    if (uiState.isUsdcOffered) {
+      PaymentChoice(
+          selected = uiState.paymentMethod,
+          onSelect = actions.onPaymentMethodChange,
+          enabled = !submitState.isSubmitting,
+      )
+    }
     if (uiState.isViewerUnknown) {
       // Not a refusal: the account could not be read, so the renter can try again from here.
       MessageWithRetry(
@@ -204,14 +227,14 @@ private fun RequestForm(
       Message(
           text = stringResource(R.string.booking_request_not_allowed),
           tag = BookingRequestScreenTags.NOT_ALLOWED,
-          color = AuthColors.Danger,
+          color = MaterialTheme.colorScheme.error,
       )
     }
     submitState.error?.let {
       Message(
           text = it.message(),
           tag = BookingRequestScreenTags.SUBMIT_ERROR,
-          color = AuthColors.Danger,
+          color = MaterialTheme.colorScheme.error,
       )
     }
     // Says why it was refused and what to check: the listing above was just reloaded.
@@ -219,7 +242,7 @@ private fun RequestForm(
       Message(
           text = stringResource(R.string.booking_request_refused_hint),
           tag = BookingRequestScreenTags.REFUSED_HINT,
-          color = AuthColors.TextSecondary,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
     AuthPrimaryButton(
@@ -238,14 +261,14 @@ private fun Heading(title: String, listingTitle: String) {
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text(
         text = title,
-        color = AuthColors.TextPrimary,
-        fontSize = 22.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appHeading),
         fontWeight = FontWeight.Bold,
     )
     Text(
         text = listingTitle,
-        color = AuthColors.TextSecondary,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.testTag(BookingRequestScreenTags.LISTING_TITLE),
     )
   }
@@ -272,15 +295,15 @@ private fun DatesField(
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(
         text = label,
-        color = AuthColors.TextPrimary,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
     )
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .background(AuthColors.CardBackground, shape)
-                .border(1.dp, AuthColors.Outline, shape)
+                .background(MaterialTheme.colorScheme.surface, shape)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 .clickable(enabled = enabled && hasDays, role = Role.Button) { isChoosing = true }
                 // TalkBack reads "Dates" before the days: the label above is not part of the
                 // button.
@@ -295,8 +318,9 @@ private fun DatesField(
                 stringResource(R.string.booking_request_dates_placeholder)
               },
           color =
-              if (uiState.selection.isEmpty()) AuthColors.TextSecondary else AuthColors.TextPrimary,
-          fontSize = 13.sp,
+              if (uiState.selection.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+              else MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f),
@@ -304,7 +328,7 @@ private fun DatesField(
       Icon(
           painter = painterResource(R.drawable.ic_calendar),
           contentDescription = null,
-          tint = AuthColors.TextSecondary,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.size(16.dp),
       )
     }
@@ -321,7 +345,9 @@ private fun DatesField(
       Message(
           text = message,
           tag = BookingRequestScreenTags.DATES_MESSAGE,
-          color = if (hasDays) AuthColors.Danger else AuthColors.TextSecondary,
+          color =
+              if (hasDays) MaterialTheme.colorScheme.error
+              else MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
   }
@@ -364,15 +390,15 @@ private fun Summary(listing: Listing, uiState: BookingRequestUiState) {
       Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = stringResource(R.string.booking_request_total_label),
-            color = AuthColors.TextPrimary,
-            fontSize = 16.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
         Text(
             text = formatChf(total),
-            color = AuthColors.TextPrimary,
-            fontSize = 22.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appHeading),
             fontWeight = FontWeight.Bold,
             modifier = Modifier.testTag(BookingRequestScreenTags.TOTAL),
         )
@@ -384,9 +410,85 @@ private fun Summary(listing: Listing, uiState: BookingRequestUiState) {
           tag = BookingRequestScreenTags.DAMAGE,
       )
     }
-    Message(
-        text = stringResource(R.string.booking_request_payment),
-        tag = BookingRequestScreenTags.PAYMENT,
+    // Without the USDC option, payment stays between the two users as before (#557).
+    if (!uiState.isUsdcOffered) {
+      Message(
+          text = stringResource(R.string.booking_request_payment),
+          tag = BookingRequestScreenTags.PAYMENT,
+      )
+    }
+  }
+}
+
+/**
+ * Cash or USDC (#557). Cash stays the default; USDC is presented as the safer option, with what the
+ * escrow (`RentalEscrow.sol`) does for the renter.
+ */
+@Composable
+private fun PaymentChoice(
+    selected: PaymentMethod,
+    onSelect: (PaymentMethod) -> Unit,
+    enabled: Boolean,
+) {
+  Column(modifier = Modifier.selectableGroup()) {
+    Text(
+        text = stringResource(R.string.booking_request_payment_title),
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
+        fontWeight = FontWeight.SemiBold,
+    )
+    PaymentOption(
+        text = stringResource(R.string.booking_request_pay_cash),
+        selected = selected == PaymentMethod.CASH,
+        onClick = { onSelect(PaymentMethod.CASH) },
+        enabled = enabled,
+        tag = BookingRequestScreenTags.PAY_CASH,
+    )
+    PaymentOption(
+        text = stringResource(R.string.booking_request_pay_usdc),
+        selected = selected == PaymentMethod.USDC,
+        onClick = { onSelect(PaymentMethod.USDC) },
+        enabled = enabled,
+        tag = BookingRequestScreenTags.PAY_USDC,
+    )
+    if (selected == PaymentMethod.USDC) {
+      Message(
+          text = stringResource(R.string.booking_request_usdc_help),
+          tag = BookingRequestScreenTags.USDC_HELP,
+      )
+    }
+  }
+}
+
+/** One radio row: the whole 48dp row is the touch target, and TalkBack reads it as a radio. */
+@Composable
+private fun PaymentOption(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    tag: String,
+) {
+  Row(
+      modifier =
+          Modifier.fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .selectable(
+                  selected = selected,
+                  onClick = onClick,
+                  enabled = enabled,
+                  role = Role.RadioButton,
+              )
+              .testTag(tag),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    // onClick null: the row handles the click, so the button isn't a second touch target.
+    RadioButton(selected = selected, onClick = null, enabled = enabled)
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+        modifier = Modifier.padding(start = 12.dp),
     )
   }
 }
@@ -409,7 +511,7 @@ private fun RequestSent(uiState: BookingRequestUiState, onDone: () -> Unit) {
                 formatRuns(groupIntoRuns(uiState.selection)),
             ),
         tag = BookingRequestScreenTags.SENT_MESSAGE,
-        color = AuthColors.TextPrimary,
+        color = MaterialTheme.colorScheme.onSurface,
     )
     AuthPrimaryButton(
         text = stringResource(R.string.booking_request_done),
@@ -426,12 +528,12 @@ private fun RequestSent(uiState: BookingRequestUiState, onDone: () -> Unit) {
 private fun Message(
     text: String,
     tag: String,
-    color: Color = AuthColors.TextSecondary,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
   Text(
       text = text,
       color = color,
-      fontSize = 13.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
       lineHeight = 18.sp,
       modifier = Modifier.testTag(tag),
   )
@@ -444,7 +546,7 @@ private fun LoadingIndicator() {
       contentAlignment = Alignment.Center,
   ) {
     CircularProgressIndicator(
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(32.dp).testTag(BookingRequestScreenTags.LOADING_INDICATOR),
     )
   }
@@ -475,14 +577,14 @@ private fun MessageWithRetry(
   Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.weight(1f).testTag(messageTag),
     )
     TextButton(onClick = onRetry, enabled = enabled, modifier = Modifier.testTag(retryTag)) {
       Text(
           text = stringResource(R.string.booking_request_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }

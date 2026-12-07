@@ -23,6 +23,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,10 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
+import com.android.polybazaar.booking.model.awaitsPayment
 import com.android.polybazaar.booking.model.canBeCancelled
 import com.android.polybazaar.booking.model.canBeWithdrawn
 import com.android.polybazaar.booking.model.canReportDamage
@@ -63,6 +65,14 @@ import com.android.polybazaar.booking.viewmodel.confirmationAction
 import com.android.polybazaar.booking.viewmodel.confirmationStage
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.review.model.ReviewRules
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appDisplay
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.appRegular
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -154,7 +164,7 @@ fun BookingListContent(
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(BookingListScreenTags.SCREEN)
   ) {
@@ -165,8 +175,8 @@ fun BookingListContent(
     )
     Text(
         text = title,
-        color = AuthColors.TextPrimary,
-        fontSize = 24.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appDisplay),
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
     )
@@ -181,15 +191,15 @@ fun BookingListContent(
       uiState.isLoadingBookings && uiState.bookings.isEmpty() ->
           Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(
-                color = AuthColors.Accent,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp).testTag(BookingListScreenTags.LOADING_INDICATOR),
             )
           }
       uiState.bookings.isEmpty() && error == null && uiState.observationError == null ->
           Text(
               text = stringResource(R.string.bookings_empty),
-              color = AuthColors.TextSecondary,
-              fontSize = 14.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               modifier = Modifier.padding(horizontal = 18.dp).testTag(BookingListScreenTags.EMPTY),
           )
       else ->
@@ -236,22 +246,22 @@ fun BookingListContent(
 private fun WithdrawDialog(days: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
   AlertDialog(
       onDismissRequest = onDismiss,
-      containerColor = AuthColors.CardBackground,
+      containerColor = MaterialTheme.colorScheme.surface,
       shape = RoundedCornerShape(20.dp),
       modifier = Modifier.testTag(BookingListScreenTags.WITHDRAW_DIALOG),
       title = {
         Text(
             text = stringResource(R.string.bookings_withdraw_title),
-            color = AuthColors.TextPrimary,
-            fontSize = 18.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
             fontWeight = FontWeight.Bold,
         )
       },
       text = {
         Text(
             text = stringResource(R.string.bookings_withdraw_text, days),
-            color = AuthColors.TextSecondary,
-            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
             lineHeight = 18.sp,
             modifier = Modifier.testTag(BookingListScreenTags.WITHDRAW_DIALOG_TEXT),
         )
@@ -263,7 +273,7 @@ private fun WithdrawDialog(days: String, onConfirm: () -> Unit, onDismiss: () ->
         ) {
           Text(
               text = stringResource(R.string.bookings_withdraw),
-              color = AuthColors.Danger,
+              color = MaterialTheme.colorScheme.error,
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -275,7 +285,7 @@ private fun WithdrawDialog(days: String, onConfirm: () -> Unit, onDismiss: () ->
         ) {
           Text(
               text = stringResource(R.string.bookings_withdraw_keep),
-              color = AuthColors.TextSecondary,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
               fontWeight = FontWeight.SemiBold,
           )
         }
@@ -330,14 +340,14 @@ private fun ErrorRow(
   Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.weight(1f).testTag(textTag),
     )
     TextButton(onClick = onRetry, enabled = retryEnabled, modifier = Modifier.testTag(retryTag)) {
       Text(
           text = stringResource(R.string.booking_request_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
@@ -436,8 +446,8 @@ private fun BookingRow(
       modifier =
           modifier
               .fillMaxWidth()
-              .background(AuthColors.CardBackground, RoundedCornerShape(20.dp))
-              .border(1.dp, AuthColors.Outline, RoundedCornerShape(20.dp))
+              .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+              .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
               .padding(14.dp),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -445,22 +455,28 @@ private fun BookingRow(
         if (label != null) {
           Text(
               text = label,
-              color = AuthColors.TextPrimary,
+              color = MaterialTheme.colorScheme.onSurface,
               fontWeight = FontWeight.Bold,
-              fontSize = 15.sp,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
               modifier = Modifier.testTag(BookingListScreenTags.LABEL),
           )
         }
         Text(
             text = formatRuns(groupIntoRuns(booking.days)),
-            color = AuthColors.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = if (label == null) FontWeight.Bold else FontWeight.Normal,
-            fontSize = if (label == null) 15.sp else 13.sp,
+            style =
+                LocalTextStyle.current.merge(
+                    if (label == null) MaterialTheme.typography.appIntro
+                    else MaterialTheme.typography.appNote
+                ),
         )
         Text(
             text = stringResource(booking.status.labelRes),
-            color = if (booking.status.isEnded) AuthColors.Danger else AuthColors.TextSecondary,
-            fontSize = 13.sp,
+            color =
+                if (booking.status.isEnded) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
             modifier = Modifier.testTag(BookingListScreenTags.STATUS),
         )
       }
@@ -468,8 +484,8 @@ private fun BookingRow(
         isCancelling ->
             Text(
                 text = stringResource(R.string.bookings_cancelling),
-                color = AuthColors.TextSecondary,
-                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
                 modifier = Modifier.testTag(BookingListScreenTags.CANCELLING),
             )
         canCancel ->
@@ -480,7 +496,9 @@ private fun BookingRow(
             ) {
               Text(
                   text = stringResource(R.string.bookings_cancel),
-                  color = if (cancelEnabled) AuthColors.Danger else AuthColors.TextSecondary,
+                  color =
+                      if (cancelEnabled) MaterialTheme.colorScheme.error
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
                   fontWeight = FontWeight.Bold,
               )
             }
@@ -491,7 +509,7 @@ private fun BookingRow(
             ) {
               Text(
                   text = stringResource(R.string.bookings_withdraw),
-                  color = AuthColors.Danger,
+                  color = MaterialTheme.colorScheme.error,
                   fontWeight = FontWeight.Bold,
               )
             }
@@ -517,7 +535,7 @@ private fun BookingRow(
     } else if (failure != null) {
       Text(
           text = failure.error.message(),
-          color = AuthColors.Danger,
+          color = MaterialTheme.colorScheme.error,
           modifier = Modifier.testTag(BookingListScreenTags.CONFIRMATION_ERROR),
       )
       TextButton(
@@ -549,49 +567,28 @@ private fun ConfirmationContent(
 ) {
   val lender = party == BookingParty.LENDER
   val stage = booking.confirmationStage
-  val status =
-      when (stage) {
-        ConfirmationStage.HANDOVER ->
-            if (lender) R.string.booking_ready_handover else R.string.booking_wait_handover
-        ConfirmationStage.HANDOVER_CONFIRMATION ->
-            if (lender) R.string.booking_wait_renter else R.string.booking_handover_notified
-        ConfirmationStage.RETURN ->
-            if (lender) R.string.booking_wait_return else R.string.booking_ready_return
-        ConfirmationStage.RETURN_CONFIRMATION ->
-            if (lender) R.string.booking_return_notified else R.string.booking_wait_lender
-        ConfirmationStage.COMPLETED -> R.string.booking_return_completed
-      }
-  val help =
-      when (stage) {
-        ConfirmationStage.HANDOVER ->
-            if (lender) R.string.booking_handover_lender_help
-            else R.string.booking_handover_renter_wait_help
-        ConfirmationStage.HANDOVER_CONFIRMATION ->
-            if (lender) R.string.booking_handover_lender_wait_help
-            else R.string.booking_handover_renter_help
-        ConfirmationStage.RETURN ->
-            if (lender) R.string.booking_return_lender_wait_help
-            else R.string.booking_return_renter_help
-        ConfirmationStage.RETURN_CONFIRMATION ->
-            if (lender) R.string.booking_return_lender_help
-            else R.string.booking_return_renter_wait_help
-        ConfirmationStage.COMPLETED -> R.string.booking_completed_help
-      }
+  // A USDC booking waits for the renter's deposit before the handover can start (#557).
+  val awaitingPayment = stage == ConfirmationStage.HANDOVER && booking.awaitsPayment
+  val status = if (awaitingPayment) awaitingPaymentStatus(lender) else stage.statusRes(lender)
+  val help = if (awaitingPayment) awaitingPaymentHelp(lender) else stage.helpRes(lender)
   val action = booking.confirmationAction(party)
-  HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = AuthColors.Outline)
+  HorizontalDivider(
+      modifier = Modifier.padding(vertical = 14.dp),
+      color = MaterialTheme.colorScheme.outline,
+  )
   Row(verticalAlignment = Alignment.CenterVertically) {
     Text(
         text = stringResource(R.string.booking_handover_return),
-        color = AuthColors.TextSecondary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
         modifier = Modifier.weight(1f),
     )
     if (!observationUnavailable) {
       Text(
           stringResource(R.string.booking_step, stage.step),
-          color = AuthColors.TextSecondary,
-          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       )
     }
   }
@@ -606,9 +603,9 @@ private fun ConfirmationContent(
                 else -> status
               }
           ),
-      color = AuthColors.TextPrimary,
+      color = MaterialTheme.colorScheme.onSurface,
       fontWeight = FontWeight.Bold,
-      fontSize = 16.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
       modifier = Modifier.padding(top = 8.dp).testTag(BookingListScreenTags.CONFIRMATION_STATUS),
   )
   Text(
@@ -622,8 +619,8 @@ private fun ConfirmationContent(
                 else -> help
               }
           ),
-      color = AuthColors.TextSecondary,
-      fontSize = 13.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
       modifier =
           Modifier.padding(top = 4.dp)
               .then(
@@ -655,8 +652,8 @@ private fun ConfirmationContent(
   ) {
     Text(
         text = failure.error.message(),
-        color = AuthColors.Danger,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         modifier = Modifier.padding(top = 8.dp).testTag(BookingListScreenTags.CONFIRMATION_ERROR),
     )
   }
@@ -671,7 +668,7 @@ private fun ConfirmationContent(
     val label = action.labelRes
     Button(
         onClick = { onConfirm(action) },
-        colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Accent),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
         modifier =
             Modifier.fillMaxWidth()
                 .padding(top = 12.dp)
@@ -734,20 +731,20 @@ private fun ReviewEntry(
       Icon(
           painter = painterResource(R.drawable.ic_check_circle),
           contentDescription = null,
-          tint = AuthColors.Accent,
+          tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(20.dp),
       )
       Column {
         Text(
             text = stringResource(R.string.review_sent_title),
-            color = AuthColors.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         )
         Text(
             text = stringResource(R.string.bookings_review_sent_help),
-            color = AuthColors.TextSecondary,
-            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         )
       }
     }
@@ -755,7 +752,7 @@ private fun ReviewEntry(
     val lender = party == BookingParty.LENDER
     Button(
         onClick = onReview,
-        colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Accent),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
         modifier =
             Modifier.fillMaxWidth()
                 .padding(top = 12.dp)
@@ -769,6 +766,45 @@ private fun ReviewEntry(
     }
   }
 }
+
+/** What the handover and return step says to the lender, or else the renter, at this stage. */
+private fun ConfirmationStage.statusRes(lender: Boolean): Int =
+    when (this) {
+      ConfirmationStage.HANDOVER ->
+          if (lender) R.string.booking_ready_handover else R.string.booking_wait_handover
+      ConfirmationStage.HANDOVER_CONFIRMATION ->
+          if (lender) R.string.booking_wait_renter else R.string.booking_handover_notified
+      ConfirmationStage.RETURN ->
+          if (lender) R.string.booking_wait_return else R.string.booking_ready_return
+      ConfirmationStage.RETURN_CONFIRMATION ->
+          if (lender) R.string.booking_return_notified else R.string.booking_wait_lender
+      ConfirmationStage.COMPLETED -> R.string.booking_return_completed
+    }
+
+/** The line under [statusRes]: what the lender, or else the renter, does or waits for. */
+private fun ConfirmationStage.helpRes(lender: Boolean): Int =
+    when (this) {
+      ConfirmationStage.HANDOVER ->
+          if (lender) R.string.booking_handover_lender_help
+          else R.string.booking_handover_renter_wait_help
+      ConfirmationStage.HANDOVER_CONFIRMATION ->
+          if (lender) R.string.booking_handover_lender_wait_help
+          else R.string.booking_handover_renter_help
+      ConfirmationStage.RETURN ->
+          if (lender) R.string.booking_return_lender_wait_help
+          else R.string.booking_return_renter_help
+      ConfirmationStage.RETURN_CONFIRMATION ->
+          if (lender) R.string.booking_return_lender_help
+          else R.string.booking_return_renter_wait_help
+      ConfirmationStage.COMPLETED -> R.string.booking_completed_help
+    }
+
+/** A USDC booking not paid into the escrow yet: the renter pays, the lender waits. */
+private fun awaitingPaymentStatus(lender: Boolean): Int =
+    if (lender) R.string.booking_wait_payment else R.string.booking_ready_payment
+
+private fun awaitingPaymentHelp(lender: Boolean): Int =
+    if (lender) R.string.booking_payment_lender_wait_help else R.string.booking_payment_renter_help
 
 /** The button label of each confirmation action. */
 internal val ConfirmationAction.labelRes: Int

@@ -10,6 +10,7 @@ import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.DamageClaimRules
 import com.android.polybazaar.booking.model.ObservedBookings
+import com.android.polybazaar.booking.model.awaitsPayment
 import com.android.polybazaar.booking.model.canReportDamage
 import com.android.polybazaar.booking.model.isEnded
 import com.android.polybazaar.booking.model.isRecorded
@@ -61,10 +62,15 @@ val Booking.confirmationStage: ConfirmationStage
         else -> ConfirmationStage.COMPLETED
       }
 
-/** The action available to this party at the current stage, if any. */
+/**
+ * The action available to this party at the current stage, if any. None at the handover while a
+ * USDC booking waits for the renter's payment: the rules refuse it until the money is paid (#557).
+ * Only the handover waits for it: once the item has left, a later refund must not hide the return.
+ */
 fun Booking.confirmationAction(party: BookingParty): ConfirmationAction? {
   if (status != BookingStatus.CONFIRMED) return null
   val stage = confirmationStage
+  if (stage == ConfirmationStage.HANDOVER && awaitsPayment) return null
   return stage.action.takeIf { stage.party == party }
 }
 
