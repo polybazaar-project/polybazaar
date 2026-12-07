@@ -93,7 +93,6 @@ class LenderProfileScreenTest {
       listings: List<BrowseListing> = listOf(drill),
       error: AppError? = null,
       trustSummary: TrustSummary? = TrustSummary.NONE,
-      trustSummaryLoaded: Boolean = true,
       trustSummaryError: AppError? = null,
   ) =
       LenderProfileUiState(
@@ -103,7 +102,6 @@ class LenderProfileScreenTest {
           listingsLoaded = true,
           error = error,
           trustSummary = trustSummary,
-          trustSummaryLoaded = trustSummaryLoaded,
           trustSummaryError = trustSummaryError,
       )
 
@@ -234,15 +232,6 @@ class LenderProfileScreenTest {
   }
 
   @Test
-  fun answeredWithoutASummary_isShownAsNoRatings() {
-    setContent(loaded(trustSummary = null, trustSummaryLoaded = true))
-
-    assertLenderRating(noRatings)
-    assertRenterRating(noRatings)
-    ratingTags.forEach { node(it).assertIsEnabled() }
-  }
-
-  @Test
   fun tappingEachRow_opensTheReviewsOfTheProfileInThatRole() {
     val opened = mutableListOf<Pair<String, ReviewRole>>()
     setContent(
@@ -273,7 +262,7 @@ class LenderProfileScreenTest {
   fun ratingsLoading_showDashesThatCannotBeTapped() {
     val opened = mutableListOf<Pair<String, ReviewRole>>()
     setContent(
-        loaded(trustSummary = null, trustSummaryLoaded = false),
+        loaded(trustSummary = null),
         onOpenReviews = { uid, role -> opened += uid to role },
     )
 
@@ -288,7 +277,7 @@ class LenderProfileScreenTest {
 
   @Test
   fun averagesArriving_keepTheRowsHeight() {
-    var uiState by mutableStateOf(loaded(trustSummary = null, trustSummaryLoaded = false))
+    var uiState by mutableStateOf(loaded(trustSummary = null))
     composeTestRule.setContent {
       LenderProfileContent(uiState = uiState, onBack = {}, onOpenListing = {})
     }

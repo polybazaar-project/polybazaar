@@ -57,7 +57,6 @@ import com.android.polybazaar.profile.viewmodel.LenderProfileUiState
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
 import com.android.polybazaar.review.model.ReviewRole
 import com.android.polybazaar.review.model.RoleRating
-import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appIntro
@@ -320,8 +319,8 @@ private fun RoleAverages(uiState: LenderProfileUiState, onOpenReviews: (ReviewRo
     )
     return
   }
-  // Answered without an error means a summary arrived; NONE only guards against a null one.
-  val summary = if (uiState.trustSummaryLoaded) uiState.trustSummary ?: TrustSummary.NONE else null
+  // Null while the averages are loading.
+  val summary = uiState.trustSummary
   Column {
     RoleAverageRow(
         label = stringResource(R.string.lender_profile_as_lender),
