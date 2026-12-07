@@ -1607,7 +1607,6 @@ describe("listings", () => {
   });
 });
 
-// Alice rented Bob's item in booking b1; each of them may review the other once it is completed.
 describe("admins (#561)", () => {
   test("nobody in the app can read, list or write the admins, not even an admin", async () => {
     await seed(`admins/${ALICE}`, { addedAt: 1 });
@@ -1620,6 +1619,7 @@ describe("admins (#561)", () => {
   });
 });
 
+// Alice rented Bob's item in booking b1; each of them may review the other once it is completed.
 describe("reviews", () => {
   /** Booking b1 once the lender confirmed the return. */
   const completed = {
