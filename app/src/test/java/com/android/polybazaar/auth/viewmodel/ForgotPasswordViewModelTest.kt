@@ -1,8 +1,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.auth.viewmodel
 
-import com.android.polybazaar.auth.model.AuthRepository
-import com.android.polybazaar.auth.model.User
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
 import com.google.firebase.FirebaseNetworkException
@@ -76,7 +75,7 @@ class ForgotPasswordViewModelTest {
   @Test
   fun sendResetLink_showsLoadingWhileRequestIsPending() = runTest {
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.resetEmailGate = gate
     viewModel.onEmailChange("user@example.com")
 
     viewModel.sendResetLink()
@@ -96,7 +95,7 @@ class ForgotPasswordViewModelTest {
   @Test
   fun sendResetLink_isIgnoredWhileARequestIsInFlight() = runTest {
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.resetEmailGate = gate
     viewModel.onEmailChange("user@example.com")
 
     viewModel.sendResetLink()
@@ -139,7 +138,7 @@ class ForgotPasswordViewModelTest {
     viewModel.onEmailChange("user@example.com")
 
     for ((exception, error) in expected) {
-      repository.resetResult = Result.failure(exception)
+      repository.resetEmailResult = Result.failure(exception)
 
       viewModel.sendResetLink()
       testDispatcher.scheduler.advanceUntilIdle()
@@ -185,13 +184,13 @@ class ForgotPasswordViewModelTest {
 
   @Test
   fun sendResetLink_afterFailure_clearsPreviousErrorWhenItSucceeds() = runTest {
-    repository.resetResult = Result.failure(AppException(AppError.NETWORK))
+    repository.resetEmailResult = Result.failure(AppException(AppError.NETWORK))
     viewModel.onEmailChange("user@example.com")
     viewModel.sendResetLink()
     testDispatcher.scheduler.advanceUntilIdle()
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
 
-    repository.resetResult = Result.success(Unit)
+    repository.resetEmailResult = Result.success(Unit)
     viewModel.sendResetLink()
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -201,12 +200,12 @@ class ForgotPasswordViewModelTest {
 
   @Test
   fun sendResetLink_clearsPreviousErrorWhileNewRequestIsPending() = runTest {
-    repository.resetResult = Result.failure(AppException(AppError.TOO_MANY_REQUESTS))
+    repository.resetEmailResult = Result.failure(AppException(AppError.TOO_MANY_REQUESTS))
     viewModel.onEmailChange("user@example.com")
     viewModel.sendResetLink()
     testDispatcher.scheduler.advanceUntilIdle()
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.resetEmailGate = gate
 
     viewModel.sendResetLink()
     testDispatcher.scheduler.runCurrent()
@@ -230,7 +229,7 @@ class ForgotPasswordViewModelTest {
 
   @Test
   fun onEmailChange_afterFailure_clearsError() = runTest {
-    repository.resetResult = Result.failure(AppException(AppError.INVALID_EMAIL))
+    repository.resetEmailResult = Result.failure(AppException(AppError.INVALID_EMAIL))
     viewModel.onEmailChange("not-an-email")
     viewModel.sendResetLink()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -243,7 +242,7 @@ class ForgotPasswordViewModelTest {
   @Test
   fun sendResetLink_successForPreviousEmail_isIgnoredAfterEmailChanges() = runTest {
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.resetEmailGate = gate
     viewModel.onEmailChange("a@example.com")
 
     viewModel.sendResetLink()
@@ -258,7 +257,7 @@ class ForgotPasswordViewModelTest {
   @Test
   fun sendResetLink_failureForPreviousEmail_isIgnoredAfterEmailChanges() = runTest {
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.resetEmailGate = gate
     viewModel.onEmailChange("a@example.com")
 
     viewModel.sendResetLink()
@@ -268,35 +267,5 @@ class ForgotPasswordViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(ForgotPasswordUiState(email = "b@example.com"), viewModel.uiState.value)
-  }
-
-  private class FakeAuthRepository : AuthRepository {
-    var resetResult: Result<Unit> = Result.success(Unit)
-    var resetGate: CompletableDeferred<Result<Unit>>? = null
-    val resetEmails = mutableListOf<String>()
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
-      resetEmails += email
-      return resetGate?.await() ?: resetResult
-    }
-
-    override suspend fun signIn(email: String, password: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signOut() = Unit
-
-    override suspend fun getCurrentUser(): User = throw IllegalStateException("Not used")
-
-    override suspend fun sendVerificationEmail(): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun refreshUser(): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
   }
 }

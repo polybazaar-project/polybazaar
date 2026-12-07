@@ -81,8 +81,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.model.AuthRepository
-import com.android.polybazaar.auth.model.NoSessionException
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.ui.CreateAccountScreenTags
 import com.android.polybazaar.auth.ui.ForgotPasswordScreenTags
@@ -144,6 +143,7 @@ import com.android.polybazaar.profile.ui.photoPicker
 import com.android.polybazaar.profile.ui.redPhoto
 import com.android.polybazaar.profile.ui.waitForAvatar
 import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
@@ -193,6 +193,7 @@ class AppNavHostTest {
   private val photoOutbox = FakePhotoOutbox(senderUid = user.uid)
   private val bookingRepository = FakeBookingRepository()
   private val reviewRepository = FakeReviewRepository()
+  private val trustSummaryRepository = FakeTrustSummaryRepository()
   private val locationRepository = FakeLocationRepository()
   private val connectivity = FakeConnectivityRepository()
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
@@ -245,6 +246,7 @@ class AppNavHostTest {
             chatRepository = chatRepository,
             bookingRepository = bookingRepository,
             reviewRepository = reviewRepository,
+            trustSummaryRepository = trustSummaryRepository,
             locationRepository = locationRepository,
             placeNameRepository = FakePlaceNameRepository(),
             listingsMap = mapStandIn,
@@ -302,6 +304,7 @@ class AppNavHostTest {
             chatRepository = chatRepository,
             bookingRepository = bookingRepository,
             reviewRepository = reviewRepository,
+            trustSummaryRepository = trustSummaryRepository,
             locationRepository = locationRepository,
             placeNameRepository = FakePlaceNameRepository(),
             listingsMap = mapStandIn,
@@ -1036,6 +1039,7 @@ class AppNavHostTest {
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
           reviewRepository = reviewRepository,
+          trustSummaryRepository = trustSummaryRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
@@ -2450,6 +2454,7 @@ class AppNavHostTest {
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
           reviewRepository = reviewRepository,
+          trustSummaryRepository = trustSummaryRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
@@ -2537,6 +2542,7 @@ class AppNavHostTest {
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
           reviewRepository = reviewRepository,
+          trustSummaryRepository = trustSummaryRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
@@ -3352,53 +3358,6 @@ class AppNavHostTest {
     override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) {
       savedBio = bio
       profile.value = profile.value?.copy(bio = bio)
-    }
-  }
-
-  private class FakeAuthRepository(
-      private val currentUser: User? = null,
-      private val currentUserGate: CompletableDeferred<User?>? = null,
-      private val signInResult: Result<User> = Result.failure(IllegalStateException("Not set")),
-      var refreshUserResult: Result<User> = Result.failure(IllegalStateException("Not set")),
-      private val signOutError: Exception? = null,
-      var currentUserError: Exception? = null,
-      private val signUpResult: Result<User> = Result.failure(IllegalStateException("Not set")),
-      /** When set, sign-in waits for it instead of returning [signInResult]. */
-      private val signInGate: CompletableDeferred<Result<User>>? = null,
-      /** When set, sign-up waits for it instead of returning [signUpResult]. */
-      private val signUpGate: CompletableDeferred<Result<User>>? = null,
-      /** When set, sign-out waits for it. */
-      private val signOutGate: CompletableDeferred<Unit>? = null,
-  ) : AuthRepository {
-    override suspend fun signIn(email: String, password: String): Result<User> =
-        signInGate?.await() ?: signInResult
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        signUpGate?.await() ?: signUpResult
-
-    override suspend fun signOut() {
-      signOutGate?.await()
-      signOutError?.let { throw it }
-    }
-
-    override suspend fun getCurrentUser(): User {
-      currentUserError?.let { throw it }
-      val result = if (currentUserGate != null) currentUserGate.await() else currentUser
-      return result ?: throw NoSessionException()
-    }
-
-    override suspend fun sendVerificationEmail(): Result<Unit> = Result.success(Unit)
-
-    override suspend fun refreshUser(): Result<User> = refreshUserResult
-
-    val resetEmails = mutableListOf<String>()
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
-      resetEmails += email
-      return Result.success(Unit)
     }
   }
 }
