@@ -33,6 +33,16 @@ service cloud.firestore {
       return value is number && value > 0 && value <= max;
     }
 
+    // A text the user typed: 1 to max characters once trimmed. The app trims before sending, so
+    // surrounding whitespace does not count, but the whole text is capped at twice max. Messages
+    // and reports share it so their limits stay the same.
+    function boundedText(text, max) {
+      return text is string
+          && text.trim().size() >= 1
+          && text.trim().size() <= max
+          && text.size() <= 2 * max;
+    }
+
     // Same bounds as AuthRules.MIN_USERNAME_LENGTH and MAX_USERNAME_LENGTH in the app.
     function validUsernameLength(username) {
       return username is string && username.size() >= 3 && username.size() <= 30;
@@ -390,14 +400,6 @@ service cloud.firestore {
     // once filed a report is final and no client reads it, its reporter included. A user may report
     // the same person more than once, each time with its own reason.
     match /reports/{reportId} {
-      // Same bounds as a message's text: surrounding whitespace does not count, but is capped.
-      function validDetails(details) {
-        return details is string
-            && details.trim().size() >= 1
-            && details.trim().size() <= 1000
-            && details.size() <= 2000;
-      }
-
       // A report may name where it happened, at most once, and only somewhere real: a conversation
       // between the two users, or a listing of the reported user.
       function validContext(data) {
@@ -422,7 +424,7 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/users/$(data.reportedUid))
             // The app's ReportRules (#644) must list the same reasons. OTHER must say what happened.
             && data.reason in ['SPAM', 'HARASSMENT', 'SCAM', 'INAPPROPRIATE', 'OTHER']
-            && (!('details' in data) || validDetails(data.details))
+            && (!('details' in data) || boundedText(data.details, 1000))
             && (data.reason != 'OTHER' || 'details' in data)
             && validContext(data)
             && data.createdAt == request.time
@@ -528,14 +530,6 @@ service cloud.firestore {
       allow delete: if false;
 
       match /messages/{messageId} {
-        // The app trims before sending; surrounding whitespace does not count, but is capped.
-        function validText(text) {
-          return text is string
-              && text.trim().size() >= 1
-              && text.trim().size() <= 1000
-              && text.size() <= 2000;
-        }
-
         // A photo is stored at the path storage.rules opens for this conversation and message.
         function validImagePath(path) {
           return path == 'conversations/' + conversationId + '/' + messageId + '.jpg';
@@ -556,7 +550,7 @@ service cloud.firestore {
               && data.keys().hasAny(['text', 'imagePath'])
               && data.senderUid == request.auth.uid
               && data.sentAt == request.time
-              && (!('text' in data) || validText(data.text))
+              && (!('text' in data) || boundedText(data.text, 1000))
               && ('imagePath' in data) == ('photoPending' in data)
               && (!('imagePath' in data)
                   || (exists(conversationPath())
