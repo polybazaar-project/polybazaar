@@ -56,12 +56,13 @@ class ProfileEditSyncViewModel(
           // Going offline or signing out cancels the session's send; the edit stays.
           .collectLatest { (isOnline, uid) ->
             if (!isOnline || uid == null) return@collectLatest
-            // Each edit is tried once per session; a newer edit enqueued later is a new one.
-            val tried = mutableSetOf<PendingProfileEdit>()
+            // An edit is tried once per session: only a newer one, even with the same content as
+            // an older one, is tried next.
+            var lastTried: PendingProfileEdit? = null
             pendingEdits.edits.collect { edits ->
               val edit = edits.find { it.uid == uid }
-              if (edit == null || edit in tried) return@collect
-              tried += edit
+              if (edit == null || edit == lastTried) return@collect
+              lastTried = edit
               send(edit)
             }
           }

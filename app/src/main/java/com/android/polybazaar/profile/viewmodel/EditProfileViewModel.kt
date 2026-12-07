@@ -99,13 +99,9 @@ class EditProfileViewModel(
 
     _uiState.update { it.copy(isSaving = true, isSaved = false, error = null) }
 
-    // While an edit is kept, the sync may be sending it, and a different save written directly
-    // could land before it, so that save is kept too. The same edit saved again, after it failed
-    // to send, is written directly: in any order the profile ends the same.
-    val kept = pendingEdits.edits.value.find { it.uid == uid }
-    val sameAsKept =
-        kept == PendingProfileEdit(uid, state.bio, state.selectedPhotoUri, state.isPhotoRemoved)
-    if (!connectivityRepository.isOnline.value || (kept != null && !sameAsKept)) {
+    // While an edit is kept, the sync may be sending it, and a save written directly could land
+    // before it, so the save is kept too and sent after it.
+    if (!connectivityRepository.isOnline.value || pendingEdits.edits.value.any { it.uid == uid }) {
       keepOffline(state)
       return
     }
@@ -120,7 +116,6 @@ class EditProfileViewModel(
         if (state.isPhotoRemoved) {
           profileRepository.removeProfilePhoto(uid)
         }
-        kept?.let { pendingEdits.remove(it) }
 
         _uiState.update { it.withSavedProfile(state, photoPath) }
       } catch (exception: Exception) {

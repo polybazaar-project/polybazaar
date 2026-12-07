@@ -326,6 +326,26 @@ class ProfileEditSyncViewModelTest {
   }
 
   @Test
+  fun olderEditSavedAgainAfterANewerOneFailed_isTried() = runTest {
+    profiles.failure = IOException("Network down")
+    queue(PendingProfileEdit(ada, "A"))
+    val viewModel = syncer()
+    advanceUntilIdle()
+    queue(PendingProfileEdit(ada, "B"))
+    advanceUntilIdle()
+
+    profiles.failure = null
+    queue(PendingProfileEdit(ada, "A"))
+    advanceUntilIdle()
+
+    assertEquals(
+        listOf("update $ada null A", "update $ada null B", "update $ada null A"),
+        profiles.calls,
+    )
+    assertEquals(ProfileSyncNotice.SAVED, viewModel.notice.value)
+  }
+
+  @Test
   fun editReplacedWhileItFails_tellsOnlyHowTheNewerOneWent() = runTest {
     queue(PendingProfileEdit(ada, "First bio"))
     profiles.failingBios += "First bio"

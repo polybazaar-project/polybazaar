@@ -637,18 +637,20 @@ class EditProfileViewModelTest {
   }
 
   @Test
-  fun onlineSave_ofTheSameEditAsTheQueuedOne_writesIt_andDropsTheQueuedOne() = runTest {
-    // An edit that failed to send: saving it again while online writes it at once.
-    val queued = PendingProfileEdit(uid, "Queued bio")
-    pendingEdits.edits.value = listOf(queued)
+  fun onlineSave_ofTheSameEditAsTheQueuedOne_keepsItAgainForTheSync() = runTest {
+    // An edit that failed to send, saved again: kept as a new save, which the sync tries.
+    pendingEdits.edits.value = listOf(PendingProfileEdit(uid, "Queued bio"))
     restartViewModel()
     loadProfile()
 
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listOf("update"), repository.operations)
-    assertTrue(pendingEdits.edits.value.isEmpty())
+    assertTrue(repository.operations.isEmpty())
+    assertEquals(
+        listOf(PendingProfileEdit(uid, "Queued bio", resaves = 1)),
+        pendingEdits.edits.value,
+    )
     assertTrue(viewModel.uiState.value.isSaved)
   }
 
