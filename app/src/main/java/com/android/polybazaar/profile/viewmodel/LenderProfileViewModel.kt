@@ -29,11 +29,6 @@ data class LenderProfileUiState(
     val error: AppError? = null,
     /** The user's average rating as a lender and as a renter; null until it first arrives. */
     val trustSummary: TrustSummary? = null,
-    /**
-     * Whether the ratings have answered, with a summary or [trustSummaryError]. The profile and
-     * listings never wait for it: offline, a summary not in the cache may never arrive.
-     */
-    val trustSummaryLoaded: Boolean = false,
     /** Why the ratings could not be read. It hides only the ratings, never the profile. */
     val trustSummaryError: AppError? = null,
 ) {
@@ -41,6 +36,13 @@ data class LenderProfileUiState(
   // arrives.
   val isLoading: Boolean
     get() = !(profileLoaded && listingsLoaded)
+
+  /**
+   * Whether the ratings have answered, with a summary or [trustSummaryError]. The profile and
+   * listings never wait for it: offline, a summary not in the cache may never arrive.
+   */
+  val trustSummaryLoaded: Boolean
+    get() = trustSummary != null || trustSummaryError != null
 }
 
 /**
@@ -89,13 +91,11 @@ class LenderProfileViewModel(
   private suspend fun loadTrustSummary(uid: String) {
     try {
       trustSummaryRepository.observeTrustSummary(uid).collect { summary ->
-        _uiState.update { it.copy(trustSummary = summary, trustSummaryLoaded = true) }
+        _uiState.update { it.copy(trustSummary = summary) }
       }
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
-      _uiState.update {
-        it.copy(trustSummaryError = exception.toAppError(), trustSummaryLoaded = true)
-      }
+      _uiState.update { it.copy(trustSummaryError = exception.toAppError()) }
     }
   }
 
