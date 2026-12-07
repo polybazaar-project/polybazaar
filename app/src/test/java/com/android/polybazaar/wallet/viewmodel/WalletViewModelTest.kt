@@ -224,6 +224,65 @@ class WalletViewModelTest {
         assertEquals(WALLET, viewModel.uiState.value.connectedAddress)
       }
 
+  @Test
+  fun reopeningWithTheSavedWalletConnected_savesNothing_evenWhenTheProfileAnswersLate() =
+      runTest(dispatcher) {
+        // AppKit's session outlives the screen: the wallet is connected before the VM exists,
+        // and Firestore answers after it.
+        profiles.users = mapOf(UID to user(WALLET))
+        profiles.gate = CompletableDeferred()
+        connection.address.value = WALLET
+        wallets.result = Result.failure(WalletLockedException())
+        val viewModel = WalletViewModel(UID, profiles, wallets, connection)
+        runCurrent()
+
+        profiles.gate?.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(wallets.saved.isEmpty())
+        assertFalse(viewModel.uiState.value.isLocked)
+        assertNull(viewModel.uiState.value.error)
+      }
+
+  @Test
+  fun disconnectingAnotherWallet_keepsTheSavedOne() =
+      runTest(dispatcher) {
+        profiles.users = mapOf(UID to user(OLD_WALLET))
+        wallets.result = Result.failure(UnknownHostException("offline"))
+        val viewModel = viewModel()
+        connection.address.value = WALLET
+        advanceUntilIdle()
+
+        viewModel.disconnect()
+        advanceUntilIdle()
+
+        // Only the failed save of the new wallet: the saved one isn't removed.
+        assertEquals(listOf<String?>(WALLET), wallets.saved)
+        assertEquals(1, connection.disconnects)
+        assertEquals(OLD_WALLET, viewModel.uiState.value.savedAddress)
+      }
+
+  @Test
+  fun retryAfterAFailedRemoval_retriesTheRemoval() =
+      runTest(dispatcher) {
+        profiles.users = mapOf(UID to user(WALLET))
+        val viewModel = viewModel()
+        connection.address.value = WALLET
+        advanceUntilIdle()
+        wallets.result = Result.failure(UnknownHostException("offline"))
+        viewModel.disconnect()
+        advanceUntilIdle()
+        assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+
+        wallets.result = Result.success(Unit)
+        viewModel.retry()
+        advanceUntilIdle()
+
+        assertEquals(listOf<String?>(null, null), wallets.saved)
+        assertEquals(1, connection.disconnects)
+        assertNull(viewModel.uiState.value.savedAddress)
+      }
+
   private fun user(wallet: String?) =
       User(uid = UID, email = "", username = "alice", walletAddress = wallet)
 
