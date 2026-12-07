@@ -10,6 +10,7 @@ import com.reown.android.CoreClient
 import com.reown.android.relay.ConnectionType
 import com.reown.appkit.client.AppKit
 import com.reown.appkit.client.Modal
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** The real AppKit, for [AppKitSession]. */
 private object AppKitSdk : AppKitClient {
@@ -60,13 +61,16 @@ object AppKitWalletConnection : WalletConnection by session {
           blockExplorerUrl = "https://explorer.testnet.arc.io",
       )
 
-  // Main thread only (the screen calls it), so a plain flag is enough.
-  private var initialized = false
+  // Set while starting or started, and cleared when a start fails (offline, relay down) so the
+  // next open tries again. Atomic: AppKit's callbacks may come from another thread.
+  private val started = AtomicBoolean(false)
 
-  /** Starts WalletConnect once, then reads the wallet a previous session left connected. */
+  /**
+   * Starts WalletConnect once, then reads the wallet a previous session left connected. After a
+   * failed start, the next call tries again.
+   */
   fun initialize(application: Application) {
-    if (initialized) return
-    initialized = true
+    if (!started.compareAndSet(false, true)) return
     val metadata =
         Core.Model.AppMetaData(
             name = "PolyBazaar",
@@ -80,7 +84,10 @@ object AppKitWalletConnection : WalletConnection by session {
         projectId = BuildConfig.REOWN_PROJECT_ID,
         metaData = metadata,
         connectionType = ConnectionType.AUTOMATIC,
-        onError = { Log.e(TAG, "WalletConnect failed to start", it.throwable) },
+        onError = {
+          Log.e(TAG, "WalletConnect failed to start", it.throwable)
+          started.set(false)
+        },
     )
     // Coinbase's own SDK needs the activity registered; WalletConnect covers its wallet too.
     AppKit.initialize(
@@ -91,7 +98,10 @@ object AppKitWalletConnection : WalletConnection by session {
           AppKit.setDelegate(session)
           session.refresh()
         },
-        onError = { Log.e(TAG, "AppKit failed to start", it.throwable) },
+        onError = {
+          Log.e(TAG, "AppKit failed to start", it.throwable)
+          started.set(false)
+        },
     )
   }
 }
