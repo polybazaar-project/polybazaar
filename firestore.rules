@@ -232,6 +232,9 @@ service cloud.firestore {
         return resource.data.lenderUid == request.auth.uid
             && resource.data.status == 'REQUESTED'
             && request.resource.data.status == 'CONFIRMED'
+            // A request still waiting isn't under way yet: a block stops it being confirmed, so
+            // two users who can no longer message each other don't start a rental (#642).
+            && !blockedBetween(resource.data.renterUid, resource.data.lenderUid)
             && get(listingPath).data.get('availableDates', []).hasAll(resource.data.days)
             && !getAfter(listingPath).data.get('availableDates', []).hasAny(resource.data.days)
             // Moved to the booked days rather than dropped, so they cannot be offered again (#399).

@@ -496,6 +496,24 @@ describe("listings", () => {
       await assertSucceeds(updateDoc(lender, { lenderReturnConfirmed: true }));
     });
 
+    test("a waiting request cannot be accepted once either user blocked the other (#642)", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 5)));
+      await seed("bookings/b1", booking({ days: [day0, day0 + 1] }));
+      await seed("bookings/b2", booking({ renterUid: EVE, days: [day0 + 1, day0 + 2] }));
+      const db = verified(ALICE);
+
+      await block(ALICE, BOB);
+      await refusedBooking("the lender blocked the renter", accept(db, "b1", [day0, day0 + 1]));
+      await env.withSecurityRulesDisabled((context) =>
+        deleteDoc(doc(context.firestore(), `users/${ALICE}/blocked/${BOB}`)),
+      );
+      await block(BOB, ALICE);
+      await refusedBooking("the renter blocked the lender", accept(db, "b1", [day0, day0 + 1]));
+
+      // The lender can still accept someone else's request, declining the blocked user's.
+      await assertSucceeds(accept(db, "b2", [day0 + 1, day0 + 2], ["b1"]));
+    });
+
     test("a block leaves a request to be withdrawn, and a confirmed booking to be cancelled (#642)", async () => {
       await seed("bookings/requested", booking());
       await seed("bookings/confirmed", booking({ status: "CONFIRMED" }));
@@ -2744,16 +2762,19 @@ describe("conversations", () => {
 });
 
 describe("messages", () => {
-  test("no conversation can be started while either user has blocked the other (#642)", async () => {
+  test("a renter cannot start a conversation with a lender who blocked them (#642)", async () => {
     await seed("listings/l1", itemListing());
     await block(ALICE, BOB);
     await assertFails(sendMessage(verified(BOB), BOB));
-    await env.clearFirestore();
+  });
+
+  test("a renter cannot start a conversation with a lender they blocked (#642)", async () => {
     await seed("listings/l1", itemListing());
     await block(BOB, ALICE);
     await assertFails(sendMessage(verified(BOB), BOB));
-    // Someone else's block changes nothing here.
-    await env.clearFirestore();
+  });
+
+  test("someone else's block doesn't stop a conversation (#642)", async () => {
     await seed("listings/l1", itemListing());
     await block(EVE, BOB);
     await assertSucceeds(sendMessage(verified(BOB), BOB));
