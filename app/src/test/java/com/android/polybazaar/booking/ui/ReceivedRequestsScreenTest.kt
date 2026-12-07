@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -47,6 +48,7 @@ import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.profile.model.FakeProfileRepository
+import com.android.polybazaar.review.model.FakeReviewRepository
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -271,6 +273,15 @@ class ReceivedRequestsScreenTest {
 
     node(ReceivedRequestsScreenTags.DECLINE_DIALOG).assertDoesNotExist()
     assertEquals(listOf(ann), declined)
+  }
+
+  @Test
+  fun aRequestWithdrawnMeanwhile_isSaid() {
+    setContent(loaded.copy(requestWithdrawn = true))
+
+    node(ReceivedRequestsScreenTags.WITHDRAWN_NOTICE)
+        .assertTextEquals(context.getString(R.string.received_requests_withdrawn))
+    node(ReceivedRequestsScreenTags.ACCEPT_ERROR).assertDoesNotExist()
   }
 
   @Test
@@ -543,7 +554,11 @@ class ReceivedRequestsScreenTest {
     val afterward = LocalDate.of(2026, 12, 1)
     setContent(
         ReceivedRequestsUiState(hasLoaded = true),
-        bookings = BookingUiState(bookings = listOf(returning, returned, cancelled)),
+        bookings =
+            BookingUiState(
+                bookings = listOf(returning, returned, cancelled),
+                reviewedBookingIds = setOf("cy"),
+            ),
         today = afterward,
     )
 
@@ -733,6 +748,163 @@ class ReceivedRequestsScreenTest {
     node(BookingListScreenTags.RETRY_BUTTON).performClick()
     composeTestRule.waitUntil { bookings.cancellationCount == 2 }
     node(ReceivedRequestsScreenTags.CANCEL_DIALOG).assertDoesNotExist()
+  }
+
+  // "Rate renter" on completed bookings, and the past ones it keeps listed (#548).
+
+  /** Cy's booking, handed over and returned, both confirmed: the lender may rate Cy. */
+  private val returnedCy =
+      cy.copy(
+          handoverNotified = true,
+          renterHandoverConfirmed = true,
+          returnNotified = true,
+          lenderReturnConfirmed = true,
+      )
+
+  /** After Cy's only day, the 28th. */
+  private val afterCy = LocalDate.of(2026, 12, 1)
+
+  private fun rateRenter(id: String) =
+      composeTestRule.onNode(
+          hasTestTag(BookingListScreenTags.RATE_RENTER) and
+              hasAnyAncestor(hasTestTag(ReceivedRequestsScreenTags.accepted(id)))
+      )
+
+  @Test
+  fun aCompletedPastBooking_staysWhileNotReviewed_andLeavesOnceReviewed() {
+    var reviewed by mutableStateOf(emptySet<String>())
+    composeTestRule.setContent {
+      ReceivedRequestsContent(
+          uiState = ReceivedRequestsUiState(hasLoaded = true),
+          bookings = BookingUiState(bookings = listOf(returnedCy), reviewedBookingIds = reviewed),
+          actions = ReceivedRequestsActions(),
+          today = afterCy,
+      )
+    }
+    rateRenter("cy").assertIsDisplayed()
+
+    composeTestRule.runOnIdle { reviewed = setOf("cy") }
+    node(ReceivedRequestsScreenTags.accepted("cy")).assertDoesNotExist()
+    node(ReceivedRequestsScreenTags.EMPTY_MESSAGE).assertIsDisplayed()
+
+    // The server refused the review: the booking comes back, so the lender can rate again.
+    composeTestRule.runOnIdle { reviewed = emptySet() }
+    rateRenter("cy").assertIsDisplayed()
+  }
+
+  @Test
+  fun aCompletedPastBookingNotReviewed_staysThirtyDaysAfterItsLastDay_thenLeaves() {
+    // Cy's only day is 28 Nov: the window ends on 28 Dec, included.
+    var today by mutableStateOf(LocalDate.of(2026, 12, 28))
+    composeTestRule.setContent {
+      ReceivedRequestsContent(
+          uiState = ReceivedRequestsUiState(hasLoaded = true),
+          bookings = BookingUiState(bookings = listOf(returnedCy), reviewedBookingIds = emptySet()),
+          actions = ReceivedRequestsActions(),
+          today = today,
+      )
+    }
+    rateRenter("cy").assertIsDisplayed()
+
+    composeTestRule.runOnIdle { today = LocalDate.of(2026, 12, 29) }
+    node(ReceivedRequestsScreenTags.accepted("cy")).assertDoesNotExist()
+    node(ReceivedRequestsScreenTags.EMPTY_MESSAGE).assertIsDisplayed()
+  }
+
+  @Test
+  fun aCompletedPastBooking_isHiddenWhileTheReviewedBookingsAreUnknown_thenShowsIfNotReviewed() {
+    var reviewed by mutableStateOf<Set<String>?>(null)
+    composeTestRule.setContent {
+      ReceivedRequestsContent(
+          uiState = ReceivedRequestsUiState(hasLoaded = true),
+          bookings = BookingUiState(bookings = listOf(returnedCy), reviewedBookingIds = reviewed),
+          actions = ReceivedRequestsActions(),
+          today = afterCy,
+      )
+    }
+    // Not known yet (or the reviews query failed): hidden, as before reviews existed.
+    node(ReceivedRequestsScreenTags.accepted("cy")).assertDoesNotExist()
+
+    composeTestRule.runOnIdle { reviewed = emptySet() }
+    rateRenter("cy").assertIsDisplayed()
+  }
+
+  @Test
+  fun aCompletedBookingWithADayToCome_staysOnceReviewed_withReviewSent() {
+    // Returned early: the 28th is still to come on the 18th.
+    setContent(
+        ReceivedRequestsUiState(hasLoaded = true),
+        bookings = BookingUiState(bookings = listOf(returnedCy), reviewedBookingIds = setOf("cy")),
+    )
+
+    composeTestRule
+        .onNode(
+            hasTestTag(BookingListScreenTags.REVIEW_SENT) and
+                hasAnyAncestor(hasTestTag(ReceivedRequestsScreenTags.accepted("cy")))
+        )
+        .assertIsDisplayed()
+    node(BookingListScreenTags.RATE_RENTER).assertDoesNotExist()
+  }
+
+  @Test
+  fun aCompletedBookingWithADayToCome_offersRateRenter_withItsId() {
+    val rated = mutableListOf<String>()
+    setContent(
+        ReceivedRequestsUiState(hasLoaded = true),
+        ReceivedRequestsActions(onRateRenter = { rated += it }),
+        bookings = BookingUiState(bookings = listOf(returnedCy), reviewedBookingIds = emptySet()),
+    )
+
+    rateRenter("cy").performClick()
+
+    assertEquals(listOf("cy"), rated)
+  }
+
+  @Test
+  fun withTheViewModels_rateRenterOpensTheReview_andReviewSentFollowsIt() {
+    val bookings =
+        FakeBookingRepository().apply {
+          listingBookings = listOf(returnedCy.copy(days = setOf(LocalDate.now().minusDays(3))))
+        }
+    val reviews = FakeReviewRepository()
+    val listings = FakeListingRepository(listOf(drill(availableDates = emptySet())))
+    val viewModel = ReceivedRequestsViewModel("drill", bookings, listings, FakeProfileRepository())
+    val bookingsViewModel = BookingViewModel(bookings, reviewRepository = reviews)
+    val rated = mutableListOf<String>()
+    composeTestRule.setContent {
+      ReceivedRequestsScreen(
+          "drill",
+          viewModel,
+          bookingsViewModel,
+          onBack = {},
+          onRateRenter = { rated += it },
+      )
+    }
+
+    rateRenter("cy").performClick()
+    assertEquals(listOf("cy"), rated)
+
+    // Sent from the review screen, queued offline or not: the past booking leaves Accepted.
+    composeTestRule.runOnIdle { reviews.reviewedBookingIds.value = setOf("cy") }
+    composeTestRule.waitUntil { bookingsViewModel.uiState.value.reviewedBookingIds == setOf("cy") }
+    node(ReceivedRequestsScreenTags.accepted("cy")).assertDoesNotExist()
+  }
+
+  // Preview
+
+  @Test
+  fun preview_offersRateRenterOnThePastBooking_andReviewSentOnTheReviewedOne() {
+    composeTestRule.setContent { ReceivedRequestsContentPreview() }
+
+    // Dave's booking is past and not reviewed yet; Erin's is reviewed.
+    rateRenter("b4").assertExists()
+    composeTestRule
+        .onNode(
+            hasTestTag(BookingListScreenTags.REVIEW_SENT) and
+                hasAnyAncestor(hasTestTag(ReceivedRequestsScreenTags.accepted("b5")))
+        )
+        .assertExists()
+    composeTestRule.onAllNodesWithTag(BookingListScreenTags.RATE_RENTER).assertCountEquals(1)
   }
 
   // ---- Damage reports (#32) ----

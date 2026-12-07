@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 package com.android.polybazaar.booking.ui
@@ -11,6 +12,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -28,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.booking.model.DateRun
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
@@ -36,6 +38,9 @@ import com.android.polybazaar.booking.model.isSelectable
 import com.android.polybazaar.booking.model.rangeStartAfterHold
 import com.android.polybazaar.booking.model.selectionAfterTap
 import com.android.polybazaar.booking.model.upcomingDays
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCardTitle
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.launch
@@ -81,7 +86,7 @@ internal fun AvailabilityCalendarSheet(
       onDismissRequest = onDismiss,
       modifier = modifier,
       sheetState = sheetState,
-      containerColor = AuthColors.CardBackground,
+      containerColor = MaterialTheme.colorScheme.surface,
   ) {
     AvailabilityCalendarSheetContent(
         title = title,
@@ -145,8 +150,8 @@ internal fun AvailabilityCalendarSheetContent(
   ) {
     Text(
         text = title,
-        color = AuthColors.TextPrimary,
-        fontSize = 18.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
         fontWeight = FontWeight.Bold,
         modifier = text.testTag(AvailabilityCalendarSheetTags.TITLE),
     )
@@ -184,22 +189,24 @@ internal fun AvailabilityCalendarSheetContent(
                 stringResource(R.string.calendar_sheet_no_selection)
               }
             },
-        color = if (start != null) AuthColors.Accent else AuthColors.TextPrimary,
-        fontSize = 14.sp,
+        color =
+            if (start != null) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
         modifier = text.testTag(AvailabilityCalendarSheetTags.SUMMARY),
     )
     if (marks.isNotEmpty()) CalendarLegend(marks = marks.values.toSet(), modifier = text)
     Text(
         text = stringResource(R.string.calendar_sheet_hint),
-        color = AuthColors.TextSecondary,
-        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         lineHeight = 17.sp,
         modifier = text,
     )
     Button(
         onClick = onDone,
-        colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Accent),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
         modifier = text.fillMaxWidth().testTag(AvailabilityCalendarSheetTags.DONE_BUTTON),
     ) {
       Text(stringResource(R.string.calendar_sheet_done))

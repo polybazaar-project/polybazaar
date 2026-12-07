@@ -121,6 +121,8 @@ class FirebaseBookingRepositoryTest {
                             LocalDate.of(2027, 1, 2).toEpochDay(),
                         ),
                     "status" to "REQUESTED",
+                    // Cash by default, written so each booking says how it is paid (#557).
+                    "paymentMethod" to "CASH",
                 )
             )
         )
@@ -157,6 +159,142 @@ class FirebaseBookingRepositoryTest {
     whenever(stored.get("agreedCompensation")).thenReturn(120L)
 
     assertEquals(120.0, repository.getBookingsForListing("listing").single().agreedCompensation)
+  }
+
+  @Test
+  fun requestBooking_inUsdc_storesTheMethodAndTheAgreedPrice() = runTest {
+    whenever(document.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+
+    repository.requestBooking(booking.copy(paymentMethod = PaymentMethod.USDC, agreedPrice = 12.5))
+
+    val stored = argumentCaptor<Map<String, Any>>()
+    verify(document).set(stored.capture())
+    // The rules check the price against the listing; the escrow's mirror is never sent (#557).
+    assertEquals("USDC", stored.firstValue["paymentMethod"])
+    assertEquals(12.5, stored.firstValue["agreedPrice"])
+    assertFalse(stored.firstValue.containsKey("payment"))
+  }
+
+  /** A stored booking read as the lender, with [fields] added to the required ones. */
+  private suspend fun readStoredBooking(fields: Map<String, Any?>): Booking {
+    val stored = mock<DocumentSnapshot>()
+    val lender = mock<FirebaseUser>()
+    whenever(lender.uid).thenReturn("lender")
+    whenever(auth.currentUser).thenReturn(lender)
+    whenever(lenderQuery.get()).thenReturn(Tasks.forResult(snapshot))
+    whenever(snapshot.documents).thenReturn(listOf(stored))
+    whenever(stored.getString("listingId")).thenReturn(booking.listingId)
+    whenever(stored.getString("renterUid")).thenReturn(booking.renterUid)
+    whenever(stored.getString("lenderUid")).thenReturn(booking.lenderUid)
+    whenever(stored.get("days")).thenReturn(booking.days.map { it.toEpochDay() })
+    whenever(stored.getString("status")).thenReturn("CONFIRMED")
+    whenever(stored.id).thenReturn("booking-id")
+    fields.forEach { (key, value) ->
+      whenever(stored.contains(key)).thenReturn(true)
+      whenever(stored.get(key)).thenReturn(value)
+      if (value is String) whenever(stored.getString(key)).thenReturn(value)
+    }
+    return repository.getBookingsForListing("listing").single()
+  }
+
+  @Test
+  fun getBookings_withoutAPaymentMethod_isCash() = runTest {
+    // Every booking made before #557.
+    val read = readStoredBooking(emptyMap())
+
+    assertEquals(PaymentMethod.CASH, read.paymentMethod)
+    assertNull(read.agreedPrice)
+    assertNull(read.payment)
+  }
+
+  @Test
+  fun getBookings_readsTheEscrowMirror() = runTest {
+    val read =
+        readStoredBooking(
+            mapOf(
+                "paymentMethod" to "USDC",
+                // Whole amounts come back as Longs.
+                "agreedPrice" to 15L,
+                "payment" to mapOf("state" to "FUNDED", "amount" to 45L, "txHash" to "0xabc"),
+            )
+        )
+
+    assertEquals(PaymentMethod.USDC, read.paymentMethod)
+    assertEquals(15.0, read.agreedPrice)
+    assertEquals(EscrowPayment(EscrowState.FUNDED, 45.0, "0xabc"), read.payment)
+  }
+
+  @Test
+  fun theEscrowAnswers_areQueuedAsOneFieldEach() = runTest {
+    val renter = mock<FirebaseUser>()
+    whenever(renter.uid).thenReturn("renter")
+    whenever(auth.currentUser).thenReturn(renter)
+    whenever(document.update(any<String>(), any())).thenReturn(Tasks.forResult(null))
+
+    repository.requestRefund("booking-id")
+    repository.confirmSatisfied("booking-id")
+
+    // One field each, as the rules require (#560); neither moves money.
+    verify(document).update("renterRefundRequested", true)
+    verify(document).update("lenderSatisfied", true)
+  }
+
+  @Test
+  fun theEscrowAnswers_rejectASignedOutUser_withoutWriting() = runTest {
+    whenever(auth.currentUser).thenReturn(null)
+
+    for (answer in
+        listOf<suspend () -> Unit>(
+            { repository.requestRefund("booking-id") },
+            { repository.confirmSatisfied("booking-id") },
+        )) {
+      val failure = runCatching { answer() }.exceptionOrNull()
+      assertEquals(
+          FirebaseFirestoreException.Code.UNAUTHENTICATED,
+          (failure as FirebaseFirestoreException).code,
+      )
+    }
+    verify(document, never()).update(any<String>(), any())
+  }
+
+  @Test
+  fun theEscrowAnswers_reportALaterRejectedWrite() = runTest {
+    val renter = mock<FirebaseUser>()
+    whenever(renter.uid).thenReturn("renter")
+    whenever(auth.currentUser).thenReturn(renter)
+    val refundWrite = TaskCompletionSource<Void>()
+    val satisfiedWrite = TaskCompletionSource<Void>()
+    whenever(document.update("renterRefundRequested", true)).thenReturn(refundWrite.task)
+    whenever(document.update("lenderSatisfied", true)).thenReturn(satisfiedWrite.task)
+    val reported = mutableListOf<Exception>()
+
+    repository.requestRefund("booking-id") { reported += it }
+    repository.confirmSatisfied("booking-id") { reported += it }
+    // Queued offline, then refused by the rules once synced (the escrow was settled meanwhile).
+    val refused =
+        FirebaseFirestoreException("refused", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    refundWrite.setException(refused)
+    satisfiedWrite.setException(refused)
+
+    assertEquals(listOf<Exception>(refused, refused), reported)
+  }
+
+  @Test
+  fun getBookings_readsTheEscrowAnswers() = runTest {
+    val read = readStoredBooking(mapOf("renterRefundRequested" to true, "lenderSatisfied" to true))
+
+    assertTrue(read.renterRefundRequested)
+    assertTrue(read.lenderSatisfied)
+  }
+
+  @Test
+  fun getBookings_withAnUnreadableMirror_showsItUnpaidInsteadOfFailing() = runTest {
+    val unknownState = mapOf("state" to "LOST", "amount" to 45.0, "txHash" to "0xabc")
+    val noHash = mapOf("state" to "FUNDED", "amount" to 45.0)
+
+    for (payment in listOf(unknownState, noHash, "FUNDED")) {
+      assertNull(readStoredBooking(mapOf("paymentMethod" to "USDC", "payment" to payment)).payment)
+    }
   }
 
   @Test
@@ -1033,6 +1171,7 @@ class FirebaseBookingRepositoryTest {
     whenever(document.getString("lenderUid")).thenReturn("lender")
     whenever(document.get("days")).thenReturn(days.map { LocalDate.of(2026, 12, it).toEpochDay() })
     whenever(document.getString("status")).thenReturn(status.name)
+    whenever(document.exists()).thenReturn(true)
     return document
   }
 
@@ -1137,6 +1276,86 @@ class FirebaseBookingRepositoryTest {
 
     verify(transaction).update(bookingDocument("accepted"), "status", "CONFIRMED")
     verify(transaction, never()).update(eq(bookingDocument("overlapping")), any<String>(), any())
+  }
+
+  @Test
+  fun acceptBookingOfARequestWithdrawnMeanwhile_failsSayingSo_withoutWriting() = runTest {
+    val withdrawn = storedBooking("accepted", listOf(1), BookingStatus.REQUESTED)
+    val transaction =
+        givenLenderWith(
+            storedBooking("accepted", listOf(1), BookingStatus.REQUESTED),
+            readAgain = mapOf("accepted" to withdrawn),
+        )
+    whenever(withdrawn.exists()).thenReturn(false)
+    whenever(firestore.collection("listings")).thenReturn(mock())
+    val accepted =
+        Booking(
+            "listing",
+            "renter-accepted",
+            "lender",
+            setOf(LocalDate.of(2026, 12, 1)),
+            id = "accepted",
+        )
+
+    val error = runCatching { repository.acceptBooking(accepted) }.exceptionOrNull()
+
+    assertTrue(error is BookingWithdrawnException)
+    verify(transaction, never()).update(any<DocumentReference>(), any<String>(), any())
+  }
+
+  @Test
+  fun acceptBookingSkipsAnOverlappingRequestWithdrawnMeanwhile() = runTest {
+    val gone = storedBooking("overlapping", listOf(1), BookingStatus.REQUESTED)
+    val transaction =
+        givenLenderWith(
+            storedBooking("accepted", listOf(1), BookingStatus.REQUESTED),
+            storedBooking("overlapping", listOf(1), BookingStatus.REQUESTED),
+            readAgain = mapOf("overlapping" to gone),
+        )
+    // A deleted document reads as missing, without fields.
+    whenever(gone.exists()).thenReturn(false)
+    whenever(gone.getString("status")).thenReturn(null)
+    whenever(firestore.collection("listings")).thenReturn(mock())
+    val accepted =
+        Booking(
+            "listing",
+            "renter-accepted",
+            "lender",
+            setOf(LocalDate.of(2026, 12, 1)),
+            id = "accepted",
+        )
+
+    repository.acceptBooking(accepted)
+
+    verify(transaction).update(bookingDocument("accepted"), "status", "CONFIRMED")
+    verify(transaction, never()).update(eq(bookingDocument("overlapping")), any<String>(), any())
+  }
+
+  @Test
+  fun withdrawBookingQueuesTheDelete_andReportsALaterRefusal() = runTest {
+    val pendingDelete = TaskCompletionSource<Void>()
+    whenever(document.delete()).thenReturn(pendingDelete.task)
+    var reported: Exception? = null
+
+    withTimeout(1_000) { repository.withdrawBooking("booking-id") { reported = it } }
+
+    assertTrue(!pendingDelete.task.isComplete)
+    val refused = IllegalStateException("refused")
+    pendingDelete.setException(refused)
+    assertSame(refused, reported)
+  }
+
+  @Test
+  fun withdrawBookingRejectsSignedOutUser() = runTest {
+    whenever(auth.currentUser).thenReturn(null)
+
+    val error = runCatching { repository.withdrawBooking("booking-id") }.exceptionOrNull()
+
+    assertEquals(
+        FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        (error as FirebaseFirestoreException).code,
+    )
+    verify(document, never()).delete()
   }
 
   @Test

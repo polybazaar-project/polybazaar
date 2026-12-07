@@ -14,7 +14,10 @@ import android.os.Bundle
 import android.view.View
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -125,6 +128,8 @@ import com.android.polybazaar.map.ui.StandInMapTags
 import com.android.polybazaar.map.ui.standInMap
 import com.android.polybazaar.map.viewmodel.MapUiState
 import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
+import com.android.polybazaar.notification.model.NotificationTap
+import com.android.polybazaar.notification.model.NotificationTarget
 import com.android.polybazaar.notification.model.OpenConversation
 import com.android.polybazaar.notification.model.PushNotification
 import com.android.polybazaar.notification.model.PushNotifier
@@ -199,6 +204,9 @@ class AppNavHostTest {
   // Already asked, so the notification permission dialog stays off Browse unless a test wants it.
   private val notificationPermissionStore = FakeNotificationPermissionStore(asked = true)
 
+  /** The notification tap waiting to be opened, cleared once handled as `MainActivity` does. */
+  private var notificationTap by mutableStateOf<NotificationTap?>(null)
+
   /** What the Map tab last gave its map, recorded by [mapStandIn]. */
   private var mapState: MapUiState? = null
 
@@ -252,6 +260,8 @@ class AppNavHostTest {
             toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
+            notificationTap = notificationTap,
+            onNotificationTapHandled = { notificationTap = null },
         )
       }
     }
@@ -1533,6 +1543,74 @@ class AppNavHostTest {
   }
 
   @Test
+  fun coldStart_withATapForTheSignedInLender_opensTheRequests_andBackShowsBrowse() {
+    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    bookingRepository.listingBookings =
+        listOf(
+            Booking(
+                listingId = "drill",
+                renterUid = "uid-grace",
+                lenderUid = user.uid,
+                days = setOf(LocalDate.now().plusDays(10)),
+                id = "b1",
+            )
+        )
+    notificationTap = NotificationTap(user.uid, NotificationTarget.ReceivedRequests("drill"))
+
+    setContent(FakeAuthRepository(currentUser = user))
+
+    assertCurrentRoute(Routes.RECEIVED_REQUESTS, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.request("b1")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun aTapWhileOnProfile_opensTheConversation() {
+    listingRepository.allListings = listOf(gracesDrill)
+    giveMessageTo("drill_uid-ada")
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+
+    composeTestRule.runOnIdle {
+      notificationTap =
+          NotificationTap(user.uid, NotificationTarget.Conversation("drill", user.uid))
+    }
+
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    composeTestRule.onNodeWithTag(ConversationScreenTags.myMessage("m1")).assertIsDisplayed()
+  }
+
+  @Test
+  fun aTapForAConversationDeeperDown_keepsTheDraftOfTheConversationAboveIt() {
+    val gracesTent = gracesDrill.copy(listingId = "tent", title = "Tent")
+    listingRepository.allListings = listOf(gracesDrill, gracesTent)
+    setContent(FakeAuthRepository(currentUser = user))
+    // Drill conversation → Grace's profile → her tent → Message: the tent conversation is on top.
+    composeTestRule.runOnIdle {
+      navController.navigate(Routes.conversation("drill", user.uid))
+      navController.navigate(Routes.lenderProfile("uid-grace"))
+      navController.navigate(Routes.listingDetail("tent"))
+      navController.navigate(Routes.conversation("tent", user.uid))
+    }
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .performTextInput("Is the tent free too?")
+
+    composeTestRule.runOnIdle {
+      notificationTap =
+          NotificationTap(user.uid, NotificationTarget.Conversation("drill", user.uid))
+    }
+    assertOnConversation("Bosch drill set", listingId = "drill", renterUid = user.uid)
+    composeTestRule.onNodeWithTag(ConversationScreenTags.BACK_BUTTON).performClick()
+
+    assertOnConversation("Tent", listingId = "tent", renterUid = user.uid)
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+        .assert(hasText("Is the tent free too?"))
+  }
+
+  @Test
   fun conversationBack_returnsToTheListingDetail() {
     listingRepository.allListings = listOf(gracesDrill)
     setContent(FakeAuthRepository(currentUser = user))
@@ -1822,7 +1900,7 @@ class AppNavHostTest {
     profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
     setContent(FakeAuthRepository(currentUser = user))
 
-    // The lender's "Rate renter" button comes with #548, so the route is opened directly.
+    // Opened directly, to check the screen alone.
     composeTestRule.runOnUiThread { navController.navigate(Routes.writeReview("booking-lent")) }
 
     composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
@@ -1840,6 +1918,73 @@ class AppNavHostTest {
     assertEquals(
         listOf(FakeReviewRepository.Submitted(completedLentBooking, 5, "")),
         reviewRepository.submitted,
+    )
+  }
+
+  /**
+   * Opens Profile → Ada's drill → Requests, where [completedLentBooking], past and not reviewed
+   * yet, is in "Accepted". The fake gives every uid Grace's profile, so the renter is named
+   * "grace".
+   */
+  private fun openRequestsWithACompletedLentBooking() {
+    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    bookingRepository.listingBookings = listOf(completedLentBooking)
+    bookingRepository.lenderBookings = listOf(completedLentBooking)
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
+    assertOnListingDetail("Bosch drill set")
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun receivedRequestsRateRenter_opensTheReviewOfThatBooking_asTheRentersReview() {
+    openRequestsWithACompletedLentBooking()
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_RENTER)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.WRITE_REVIEW, Routes.BOOKING_ID, "booking-lent")
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.TITLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_title, "grace"))
+    composeTestRule
+        .onNodeWithTag(WriteReviewScreenTags.ROLE, useUnmergedTree = true)
+        .assertTextEquals(context.getString(R.string.review_rate_renter))
+    assertBottomBarHidden()
+  }
+
+  @Test
+  fun reviewBack_returnsToTheReceivedRequests() {
+    openRequestsWithACompletedLentBooking()
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.RATE_RENTER)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.BACK_BUTTON).performClick()
+
+    assertCurrentRoute(Routes.RECEIVED_REQUESTS, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_RENTER).assertIsDisplayed()
+  }
+
+  @Test
+  fun receivedRequestsRateRenter_tappedTwice_opensOneReview() {
+    openRequestsWithACompletedLentBooking()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_RENTER).performScrollTo()
+
+    doubleTap(BookingListScreenTags.RATE_RENTER)
+
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(
+        Routes.RECEIVED_REQUESTS,
+        navController.previousBackStackEntry?.destination?.route,
     )
   }
 
@@ -2494,6 +2639,26 @@ class AppNavHostTest {
     composeTestRule.waitForIdle()
 
     assertEquals(listOf("drill", "tent"), mapState?.markers?.map { it.id })
+  }
+
+  @Test
+  fun campusPickedOnTheMap_isUsedByBrowse_withoutAskingAgain() {
+    listingRepository.allListings =
+        listOf(
+            gracesDrill.copy(location = ListingLocation(46.5185, 6.5683, "Rolex Learning Center"))
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    openMap()
+    composeTestRule.onNodeWithTag(MapLocationTags.NOT_NOW_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(MapLocationTags.campusButton(Campus.EPFL)).performClick()
+
+    openBrowse()
+    composeTestRule.waitForIdle()
+
+    // One place says where the renter is (#467): Browse measures from the campus picked on the map.
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Under 2 km", substring = true).assertIsDisplayed()
   }
 
   @Test

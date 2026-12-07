@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.chat.ui
 
@@ -23,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.User
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.auth.ui.AuthTitleGroup
 import com.android.polybazaar.chat.model.Conversation
@@ -61,6 +63,15 @@ import com.android.polybazaar.chat.viewmodel.ListingStatus
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appChatTitle
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.appTiny
+import com.android.polybazaar.ui.theme.deletedBadgeBackground
+import com.android.polybazaar.ui.theme.deletedBadgeText
+import com.android.polybazaar.ui.theme.pausedBadgeText
 import java.time.Duration
 import java.time.Instant
 
@@ -159,14 +170,19 @@ fun InboxScreen(
  */
 @Composable
 fun InboxContent(state: InboxUiState, actions: InboxActions, now: Instant = Instant.now()) {
-  Column(modifier = Modifier.fillMaxSize().background(AuthColors.Background).safeDrawingPadding()) {
+  Column(
+      modifier =
+          Modifier.fillMaxSize()
+              .background(MaterialTheme.colorScheme.background)
+              .safeDrawingPadding()
+  ) {
     Header()
     val bodyModifier = Modifier.fillMaxWidth().weight(1f)
     when (inboxBody(state)) {
       InboxBody.LOADING ->
           Box(modifier = bodyModifier, contentAlignment = Alignment.Center) {
             CircularProgressIndicator(
-                color = AuthColors.Accent,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp).testTag(InboxScreenTags.LOADING_INDICATOR),
             )
           }
@@ -217,14 +233,14 @@ private fun ErrorLine(error: AppError, onRetry: () -> Unit) {
   ) {
     Text(
         text = error.message(),
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.weight(1f).testTag(InboxScreenTags.ERROR_MESSAGE),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(InboxScreenTags.RETRY_BUTTON)) {
       Text(
           text = stringResource(R.string.inbox_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
@@ -246,22 +262,22 @@ private fun EmptyInbox(onBrowse: () -> Unit, modifier: Modifier) {
     Box(
         modifier =
             Modifier.size(width = 64.dp, height = 52.dp)
-                .background(AuthColors.AccentContainer, CircleShape),
+                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
       // Decorative: the title below says what the screen is about.
       Icon(
           painter = painterResource(R.drawable.ic_message_circle),
           contentDescription = null,
-          tint = AuthColors.Accent,
+          tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(21.dp),
       )
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text(
           text = stringResource(R.string.inbox_empty_title),
-          color = AuthColors.TextPrimary,
-          fontSize = 21.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appChatTitle),
           lineHeight = 32.sp,
           fontWeight = FontWeight.Bold,
           textAlign = TextAlign.Center,
@@ -269,8 +285,8 @@ private fun EmptyInbox(onBrowse: () -> Unit, modifier: Modifier) {
       )
       Text(
           text = stringResource(R.string.inbox_empty_message),
-          color = AuthColors.TextSecondary,
-          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           lineHeight = 21.sp,
           textAlign = TextAlign.Center,
           modifier = Modifier.fillMaxWidth(),
@@ -303,8 +319,8 @@ private fun Header() {
 private fun MessagesHeading() {
   Text(
       text = stringResource(R.string.inbox_messages_heading),
-      color = AuthColors.TextPrimary,
-      fontSize = 15.sp,
+      color = MaterialTheme.colorScheme.onSurface,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
       fontWeight = FontWeight.SemiBold,
       modifier =
           Modifier.padding(start = PageMargin, end = PageMargin, top = 10.dp, bottom = 12.dp),
@@ -331,8 +347,8 @@ private fun ConversationRow(
           Modifier.padding(start = PageMargin, end = PageMargin, bottom = 10.dp)
               .fillMaxWidth()
               .clip(shape)
-              .background(AuthColors.CardBackground)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .then(
                   if (onClick == null) Modifier.semantics(mergeDescendants = true) {}
                   // Role.Button and the label let TalkBack announce the row as "Open conversation".
@@ -361,8 +377,8 @@ private fun ConversationRow(
       )
       Text(
           text = row.listingTitle,
-          color = AuthColors.TextPrimary,
-          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           lineHeight = 19.sp,
           fontWeight = if (row.isUnread) FontWeight.Bold else FontWeight.SemiBold,
           maxLines = 1,
@@ -386,8 +402,10 @@ private fun ConversationRow(
         val spoken = time.spokenLabel()
         Text(
             text = time.label(),
-            color = if (row.isUnread) AuthColors.Accent else AuthColors.TextSecondary,
-            fontSize = 11.sp,
+            color =
+                if (row.isUnread) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
             fontWeight = if (row.isUnread) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.semantics { contentDescription = spoken },
         )
@@ -408,7 +426,9 @@ private fun LastMessagePreview(
   // A photo sent alone previews as an empty text.
   val isPhoto = text.isEmpty()
   val shown = if (isPhoto) stringResource(R.string.inbox_last_message_photo) else text
-  val color = if (isUnread) AuthColors.TextPrimary else AuthColors.TextSecondary
+  val color =
+      if (isUnread) MaterialTheme.colorScheme.onSurface
+      else MaterialTheme.colorScheme.onSurfaceVariant
   Row(
       horizontalArrangement = Arrangement.spacedBy(4.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -425,7 +445,7 @@ private fun LastMessagePreview(
     Text(
         text = if (isMine) stringResource(R.string.inbox_last_message_mine, shown) else shown,
         color = color,
-        fontSize = 13.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         lineHeight = 18.sp,
         fontWeight = if (isUnread) FontWeight.SemiBold else FontWeight.Normal,
         maxLines = 1,
@@ -446,7 +466,7 @@ private fun UnreadDot(isUnread: Boolean) {
     Box(
         modifier =
             Modifier.size(7.dp)
-                .background(AuthColors.Accent, CircleShape)
+                .background(MaterialTheme.colorScheme.primary, CircleShape)
                 .testTag(InboxScreenTags.UNREAD_DOT)
     )
   } else {
@@ -475,8 +495,8 @@ private fun OtherPerson(user: User?, photo: ImageBitmap?) {
     user?.let {
       Text(
           text = stringResource(R.string.inbox_username, it.username),
-          color = AuthColors.TextSecondary,
-          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
           lineHeight = 15.sp,
           fontWeight = FontWeight.Medium,
           maxLines = 1,
@@ -494,15 +514,15 @@ private fun ListingBadge(status: ListingStatus) {
         ListingStatus.PAUSED ->
             BadgeStyle(
                 stringResource(R.string.inbox_listing_paused),
-                AuthColors.AccentContainer,
-                PausedBadgeText,
+                MaterialTheme.colorScheme.primaryContainer,
+                MaterialTheme.colorScheme.pausedBadgeText,
                 InboxScreenTags.PAUSED_BADGE,
             )
         ListingStatus.DELETED ->
             BadgeStyle(
                 stringResource(R.string.inbox_listing_deleted),
-                DeletedBadgeBackground,
-                DeletedBadgeText,
+                MaterialTheme.colorScheme.deletedBadgeBackground,
+                MaterialTheme.colorScheme.deletedBadgeText,
                 InboxScreenTags.DELETED_BADGE,
             )
         ListingStatus.ACTIVE,
@@ -511,7 +531,7 @@ private fun ListingBadge(status: ListingStatus) {
   Text(
       text = text,
       color = color,
-      fontSize = 10.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appTiny),
       lineHeight = 14.sp,
       fontWeight = FontWeight.SemiBold,
       modifier =
@@ -533,8 +553,8 @@ private data class BadgeStyle(
 private fun Footer() {
   Text(
       text = stringResource(R.string.inbox_footer),
-      color = AuthColors.TextSecondary,
-      fontSize = 11.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       lineHeight = 17.sp,
       textAlign = TextAlign.Center,
       modifier = Modifier.fillMaxWidth().padding(horizontal = PageMargin, vertical = 24.dp),
