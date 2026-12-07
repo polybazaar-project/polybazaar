@@ -49,6 +49,7 @@ flowchart LR
     PhotoStorage([PhotoStorage])
     ProfilePhotoCache([ProfilePhotoCache])
     PendingProfileEditStore([PendingProfileEditStore])
+    SafetyRepository([SafetyRepository])
   end
 
   f_auth --> AuthRepository & PushDeviceRepository
@@ -72,6 +73,7 @@ flowchart LR
   AuthRepository --> auth & firestore
   ProfileRepository & ListingRepository & ChatRepository --> firestore & storage
   BookingRepository --> firestore
+  SafetyRepository --> firestore
   BookingRepository --> ConfirmationJournal([ConfirmationJournal]) --> device
   PushDeviceRepository --> firestore
   NotificationPermissionStore --> device
@@ -93,6 +95,7 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 - **`chat/`**: the inbox and conversations, with photo messages. `ChatRepository` (`FirebaseChatRepository`). A conversation is per listing and renter, with the id `conversationId(listingId, renterUid)`. `ChatRules` validates messages. `PhotoOutbox` (`FilePhotoOutbox`) keeps photos sent offline. ViewModels: `InboxViewModel`, `ConversationViewModel`, `PhotoOutboxSenderViewModel`. `photoUploadScope` runs uploads for as long as the process lives.
 - **`booking/`**: requesting days, the renter's bookings, and the requests an owner received. `BookingRepository` (`FirebaseBookingRepository`). `DateSelection.kt` holds the pure calendar logic. `ConfirmationJournal` (`SharedPreferencesConfirmationJournal`) records handover and return confirmations. ViewModels: `BookingRequestViewModel`, `BookingViewModel`, `ReceivedRequestsViewModel`.
 - **`review/`**: the reviews the two parties of a completed booking leave about each other. `Review` is one rating and comment, tagged with the subject's `ReviewRole` (lender or renter in that booking), and `ReviewRules` holds the rating and comment limits, who may review a booking (`canReview`: a party, once the lender confirmed the return, or the renter 7 days after the last booked day without it, the same rule as `firestore.rules`), and when a review shows (`isVisible`: once the other party reviewed back, or after `VISIBLE_AFTER`). `ReviewRepository` (`FirebaseReviewRepository`) stores them and lists the visible reviews about a user in one role, newest first. `TrustSummary` (two `RoleRating`s) and `TrustSummaryRepository` (`FirebaseTrustSummaryRepository`) observe a user's average ratings as a lender and as a renter, kept by the Cloud Functions. ViewModels: `WriteReviewViewModel` (either party reviews the other) and `ReviewsViewModel` (the reviews about a user, per role, filtered by grade).
+- **`safety/`**: blocking and reporting other users (#37). A block works both ways: while either user has blocked the other, the rules refuse new conversations, messages and booking requests between them, and accepting a request still waiting. `Report` holds a `ReportReason`, optional details and an optional `ReportContext` (the conversation or listing it is about), and `ReportRules` the details limit and that `OTHER` needs details, the same as `firestore.rules`. `SafetyRepository` (`FirebaseSafetyRepository`) observes the signed-in user's blocks, blocks, unblocks and sends reports; no screen uses it yet.
 - **`profile/`**: the Profile tab, editing it, and other users' profiles (`LenderProfileScreen`). `ProfileRepository` (`FirebaseProfileRepository`), `ProfileRules`. `ProfilePhotoCache` (`FileProfilePhotoCache`) keeps the signed-in user's photo on the device, and `PendingProfileEditStore` (`FilePendingProfileEditStore`) the profile edits saved offline. ViewModels: `ProfileViewModel`, `EditProfileViewModel`, `LenderProfileViewModel`.
 - **`toolbox/`**: the owner's own listings on the Profile tab, each with a `ToolboxListingStatus` derived from its bookings. `ToolboxViewModel` also shows what still waits in `PendingListingQueue`: the user's drafts first, an edit, pause or resume on its listing, and a listing deleted offline hidden, marking what is not saved yet as waiting to sync. `ToolboxSyncLog` (`SharedPreferencesToolboxSyncLog`) records when each user's Toolbox last loaded from the server.
 - **`settings/`**: the settings screen, opened from the profile, where the user opens the app's notification settings and signs out.
@@ -118,7 +121,7 @@ Other places:
 - A ViewModel depends on repository interfaces only. It never imports Firebase or an implementation, so every ViewModel runs in tests with fakes.
 - Firebase code lives in the `model` packages and in `photo/`. `MainActivity` is the only other place that touches Firebase, to construct the implementations.
 - A screen gets its ViewModel's state as a `StateFlow` and shows an `AppError`, never an exception message.
-- The validation objects (`AuthRules`, `ListingRules`, `ChatRules`, `ProfileRules`) and the calendar functions in `DateSelection.kt` are plain Kotlin, used by screens, ViewModels and repositories alike.
+- The validation objects (`AuthRules`, `ListingRules`, `ChatRules`, `ProfileRules`, `ReportRules`) and the calendar functions in `DateSelection.kt` are plain Kotlin, used by screens, ViewModels and repositories alike.
 - New screens are composables in the navigation graph, not new activities.
 
 ## Wiring
@@ -136,14 +139,14 @@ SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHo
 | `usernames` | one document per taken username, with its owner's uid | `FirebaseAuthRepository` |
 | `users` | public profiles: username, bio, photo path. The email is not stored there | `FirebaseAuthRepository`, `FirebaseProfileRepository` |
 | `devices` (under `users/{uid}`) | the user's devices by Firebase installation id, for push | `FirebasePushDeviceRepository`; the Cloud Functions delete the ones FCM rejects |
-| `blocked` (under `users/{uid}`) | the users this user blocked, one document per blocked uid, readable only by the blocker. While either of two users has blocked the other, the rules refuse new conversations, messages and booking requests between them, and accepting a request still waiting; what is already under way carries on (#642) | nothing in the app yet: blocking comes with #645 |
+| `blocked` (under `users/{uid}`) | the users this user blocked, one document per blocked uid, readable only by the blocker. While either of two users has blocked the other, the rules refuse new conversations, messages and booking requests between them, and accepting a request still waiting; what is already under way carries on (#642) | `FirebaseSafetyRepository` |
 | `listings` | listings, with their owner, offered days, location and photo paths | `FirebaseListingRepository`; `FirebaseBookingRepository` too, since accepting a booking takes its days off `availableDates` in the same write |
 | `bookings` | booking requests and their confirmations; for USDC, `payment` (state, amount, transaction) mirrors the escrow | `FirebaseBookingRepository`; only the `syncEscrow` Cloud Function writes `payment` |
 | `conversations` | one per listing and renter, with the inbox preview and read times | `FirebaseChatRepository` |
 | `messages` (under `conversations/{id}`) | text and photo messages | `FirebaseChatRepository` |
 | `reviews` | one rating and comment per booking and author, final once written; others see it once both parties reviewed or after 7 days; `subjectRole` ("LENDER" or "RENTER") and `visible` (true once both parties reviewed, or after 7 days through an hourly job); verified users can list the visible reviews about a user, per role (#613) | `FirebaseReviewRepository`; the Cloud Functions add `subjectRole` and `visible` |
 | `trustSummaries` | one per user: the count and unrounded average rating of their visible reviews as a lender and as a renter (average null when there is none) | the Cloud Functions write it; clients can only read it |
-| `reports` | one user's report of another: reporter, reported user, reason ("OTHER" needs details), optional details, and optionally the conversation between them or the reported user's listing it is about. Moderators read them in the Firebase console; once filed, no client reads, changes or deletes one (#643) | nothing in the app yet: reporting comes with #648 |
+| `reports` | one user's report of another: reporter, reported user, reason ("OTHER" needs details), optional details, and optionally the conversation between them or the reported user's listing it is about. Moderators read them in the Firebase console; once filed, no client reads, changes or deletes one (#643) | `FirebaseSafetyRepository` |
 
 | Storage path | Holds | Written by |
 |---|---|---|
