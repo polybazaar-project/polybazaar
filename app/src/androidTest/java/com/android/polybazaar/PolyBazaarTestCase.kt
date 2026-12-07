@@ -20,6 +20,7 @@ import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
 import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.safety.model.FakeSafetyRepository
 import com.android.polybazaar.testing.InMemoryBackend
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.ui.navigation.AppNavHost
@@ -76,6 +77,7 @@ abstract class PolyBazaarTestCase :
           profilePhotoCache = FakeProfilePhotoCache(),
           pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          safetyRepository = FakeSafetyRepository(),
           notificationPermissionStore = FakeNotificationPermissionStore(asked = true),
           navController = rememberNavController(),
       )

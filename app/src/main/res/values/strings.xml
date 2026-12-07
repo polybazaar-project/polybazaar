@@ -249,6 +249,17 @@
     <string name="listing_detail_edit">Edit listing</string>
     <string name="listing_detail_owner_reassurance">Students can find and book this listing.</string>
     <string name="listing_detail_owner_paused_reassurance">Only you can see this listing.</string>
+    <!-- A user's ⋮ menu on their profile and in a conversation (#645). %1$s is their username. -->
+    <string name="user_menu">More options</string>
+    <string name="user_menu_block">Block</string>
+    <string name="user_menu_unblock">Unblock</string>
+    <string name="block_dialog_title">Block %1$s?</string>
+    <string name="block_dialog_text">Neither of you will be able to message or book the other. Open booking requests between you are declined or cancelled. Confirmed bookings go ahead.</string>
+    <string name="block_dialog_booking_title">You have a confirmed booking with %1$s.</string>
+    <string name="block_dialog_booking_text">You won\'t be able to message them about the handover or return. Unblock to message again.</string>
+    <string name="block_dialog_confirm">Block</string>
+    <string name="block_dialog_cancel">Cancel</string>
+    <string name="block_dialog_someone">this user</string>
     <string name="listing_detail_owner_menu">Listing options</string>
     <string name="listing_detail_pause">Pause listing</string>
     <string name="listing_detail_resume">Resume listing</string>

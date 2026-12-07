@@ -3,9 +3,12 @@ package com.android.polybazaar.profile.ui
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -83,6 +86,20 @@ class LenderProfileScreenTest {
   }
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag, useUnmergedTree = true)
+
+  @Test
+  fun menu_showsInTheHeader() {
+    composeTestRule.setContent {
+      LenderProfileContent(
+          uiState = loaded(),
+          onBack = {},
+          onOpenListing = {},
+          menu = { Text("menu", Modifier.testTag("menu")) },
+      )
+    }
+
+    node("menu").assertIsDisplayed()
+  }
 
   @Test
   fun loading_showsOnlyTheIndicator() {

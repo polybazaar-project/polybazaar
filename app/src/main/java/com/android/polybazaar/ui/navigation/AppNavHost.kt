@@ -135,6 +135,9 @@ import com.android.polybazaar.profile.viewmodel.ProfileViewModel
 import com.android.polybazaar.review.model.ReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
+import com.android.polybazaar.safety.model.SafetyRepository
+import com.android.polybazaar.safety.ui.BlockUserMenu
+import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
@@ -185,6 +188,8 @@ object AppNavHostTags {
  * @param pendingProfileEdits keeps the profile edits saved offline, shown on the profile.
  * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
  * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
+ * @param safetyRepository blocks and unblocks other users from their profile and from a
+ *   conversation with them.
  * @param notificationTap the tapped notification whose target to open, if any.
  * @param onNotificationTapHandled clears the tap it is given, once opened or dropped.
  */
@@ -208,6 +213,7 @@ fun AppNavHost(
     pendingProfileEdits: PendingProfileEditStore,
     toolboxSyncLog: ToolboxSyncLog,
     notificationPermissionStore: NotificationPermissionStore,
+    safetyRepository: SafetyRepository,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
     notificationTap: NotificationTap? = null,
@@ -695,6 +701,9 @@ fun AppNavHost(
               lenderUid = lenderUid,
               onBack = { navController.popBackStack() },
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
+              menu = { lender ->
+                OtherUserMenu(lender, uiState.user?.uid, safetyRepository, bookingRepository)
+              },
           )
         }
         composable(
@@ -747,6 +756,7 @@ fun AppNavHost(
               onOpenListing = {
                 navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
               },
+              menu = { other -> OtherUserMenu(other, uid, safetyRepository, bookingRepository) },
           )
         }
         composable(Routes.MAP) {
@@ -1234,6 +1244,31 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
  * Sends [user]'s chat photos kept in [photoOutbox] whenever the device is online. Only a verified
  * user sends: the security rules refuse the others' messages.
  */
+/**
+ * The ⋮ menu to block or unblock [otherUser], once their profile has loaded. Nothing for the viewer
+ * themselves, whom they can't block. One [BlockUserViewModel] per user, kept by the screen's entry.
+ */
+@Composable
+private fun OtherUserMenu(
+    otherUser: User?,
+    viewerUid: String?,
+    safetyRepository: SafetyRepository,
+    bookingRepository: BookingRepository,
+) {
+  if (otherUser == null || otherUser.uid == viewerUid) return
+  val blockViewModel: BlockUserViewModel =
+      viewModel(
+          key = "block_${otherUser.uid}",
+          factory =
+              viewModelFactory {
+                initializer {
+                  BlockUserViewModel(otherUser.uid, safetyRepository, bookingRepository)
+                }
+              },
+      )
+  BlockUserMenu(viewModel = blockViewModel, username = otherUser.username)
+}
+
 @Composable
 private fun SendQueuedPhotosWhenOnline(
     user: User?,

@@ -12,15 +12,18 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -384,6 +387,18 @@ class ConversationScreenTest {
         LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
     override val lifecycle: Lifecycle
       get() = registry
+  }
+
+  @Test
+  fun menuShowsInTheHeader() {
+    composeTestRule.setContent {
+      ConversationContent(
+          uiState = ConversationUiState(myUid = "renter"),
+          menu = { Text("menu", Modifier.testTag("menu")) },
+      )
+    }
+
+    composeTestRule.onNodeWithTag("menu").assertIsDisplayed()
   }
 
   @Test
