@@ -125,7 +125,8 @@ data class BookingRequestUiState(
  * @param today the day the screen is opened on: earlier days cannot be requested.
  * @param isUsdcOffered whether USDC can be chosen; the escrow's configuration by default.
  * @param bookingRepository reads the renter's own requests and bookings on the listing, to mark
- *   their days (#401). Without it, or when they cannot be read, no day is marked.
+ *   their days (#401), when the signed-in user may request it. Without it, no day is marked; when
+ *   they cannot be read, the load fails, so no day can be requested twice.
  */
 class BookingRequestViewModel(
     private val listingId: String,
@@ -183,14 +184,16 @@ class BookingRequestViewModel(
   private suspend fun showListing(listing: Listing) {
     // Read again only while unknown, so a reload after a failed read can still allow the request.
     val viewer = viewerCache.viewer()
-    val own = ownBookings()
+    val renterUid = viewer?.takeIf { user -> ListingRules.canContactLender(user, listing) }?.uid
+    // Only someone who may request needs their own bookings, and only they may read them.
+    val own = if (renterUid != null) ownBookings() else emptyList()
     val requested = upcomingDays(own.filter { it.status == BookingStatus.REQUESTED }.days(), today)
     val booked = upcomingDays(own.filter { it.status == BookingStatus.CONFIRMED }.days(), today)
     val selectableDays = upcomingDays(listing.availableDates, today) - requested
     _uiState.update {
       it.copy(
           listing = listing,
-          renterUid = viewer?.takeIf { user -> ListingRules.canContactLender(user, listing) }?.uid,
+          renterUid = renterUid,
           isViewerUnknown = viewer == null,
           selectableDays = selectableDays,
           requestedDays = requested,
@@ -202,18 +205,13 @@ class BookingRequestViewModel(
   }
 
   /**
-   * The renter's own waiting and confirmed bookings on this listing, or none when they cannot be
-   * read: the days are then simply not marked, and the server still checks the request.
+   * The renter's own waiting and confirmed bookings on this listing. A failed read fails the load,
+   * which shows its error and Retry: taken as "none", it would leave the days they already
+   * requested selectable, and the rules can't refuse a second request for them, since they can't
+   * look at the renter's other bookings.
    */
-  private suspend fun ownBookings(): List<Booking> {
-    val repository = bookingRepository ?: return emptyList()
-    return try {
-      repository.getRenterBookingsForListing(listingId).stillGoing(today)
-    } catch (exception: Exception) {
-      if (exception is CancellationException) throw exception
-      emptyList()
-    }
-  }
+  private suspend fun ownBookings(): List<Booking> =
+      bookingRepository?.getRenterBookingsForListing(listingId)?.stillGoing(today) ?: emptyList()
 }
 
 /** Every day of these bookings. */

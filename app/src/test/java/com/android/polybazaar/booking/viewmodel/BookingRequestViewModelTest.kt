@@ -432,15 +432,63 @@ class BookingRequestViewModelTest {
     assertTrue(state.requestedDays.isEmpty())
   }
 
+  // Taken as "none", a failed read would let the renter request their waiting days again.
   @Test
-  fun ownBookingsThatCannotBeRead_markNothing_andTheListingCanStillBeRequested() {
+  fun ownBookingsThatCannotBeRead_failTheLoad_soNothingCanBeRequested() {
+    val bookings =
+        FakeBookingRepository().apply {
+          renterBookings = listOf(own("waiting", days(14..15), BookingStatus.REQUESTED))
+          loadFailure = UnknownHostException()
+        }
+
+    val viewModel = withOwnBookings(bookings)
+    viewModel.updateSelection(days(14..15))
+
+    val state = viewModel.uiState.value
+    assertEquals(AppError.NETWORK, state.error)
+    assertTrue(state.selectableDays.isEmpty())
+    assertNull(state.booking)
+  }
+
+  @Test
+  fun aRetry_onceOwnBookingsCanBeRead_marksThem() {
+    val bookings =
+        FakeBookingRepository().apply {
+          renterBookings = listOf(own("waiting", days(14..15), BookingStatus.REQUESTED))
+          loadFailure = UnknownHostException()
+        }
+    val viewModel = withOwnBookings(bookings)
+
+    bookings.loadFailure = null
+    viewModel.loadListing()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.error)
+    assertEquals(days(14..15), state.requestedDays)
+    assertEquals(setOf(day(13), day(16), day(20)), state.selectableDays)
+  }
+
+  // Only a user who may request reads their bookings: here the owner, who may not request.
+  @Test
+  fun someoneWhoMayNotRequest_readsNoBookings_andStillSeesTheListing() {
     val bookings = FakeBookingRepository().apply { loadFailure = UnknownHostException() }
 
-    val state = withOwnBookings(bookings).uiState.value
+    val viewModel =
+        BookingRequestViewModel(
+                "drill",
+                FakeListingRepository(allListings = listOf(drill)),
+                signedInAs(renter.copy(uid = "lender")),
+                today,
+                bookingRepository = bookings,
+            )
+            .also { testDispatcher.scheduler.advanceUntilIdle() }
 
-    assertTrue(state.requestedDays.isEmpty())
-    assertEquals(days(13..16) + day(20), state.selectableDays)
-    assertTrue(state.canRequest)
+    val state = viewModel.uiState.value
+    assertEquals(0, bookings.loadCount)
+    assertNull(state.error)
+    assertEquals(drill, state.listing)
+    assertFalse(state.canRequest)
   }
 
   @Test
