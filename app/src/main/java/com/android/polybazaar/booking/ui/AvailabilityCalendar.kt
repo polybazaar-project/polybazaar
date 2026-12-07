@@ -394,8 +394,10 @@ private fun dayTextColor(
       // The start of a range sits on a light circle, where a selected day's white would not show.
       isRangeAnchor -> colorScheme.primary
       state == CalendarDayState.BOOKED -> colorScheme.onSurfaceVariant
-      // The renter's own days, on a light accent circle.
-      state.isMark -> colorScheme.primary
+      // The renter's own days: a waiting request on the plain background, a confirmed booking on a
+      // light accent circle.
+      state == CalendarDayState.REQUESTED_BY_YOU -> colorScheme.primary
+      state == CalendarDayState.BOOKED_BY_YOU -> colorScheme.onPrimaryContainer
       state == CalendarDayState.DISABLED -> colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
       state == CalendarDayState.SELECTABLE -> colorScheme.onSurface
       else -> Color.White
@@ -421,12 +423,15 @@ private val CalendarDayState.legendRes: Int
         else -> R.string.calendar_day_unavailable
       }
 
-/** The circle behind a marked day. */
+/**
+ * The shape behind a marked day. A day booked by someone else sits on a grey circle. The renter's
+ * own days are told apart by shape as well as colour: a waiting request is a ring, still open, and
+ * a confirmed booking a filled circle.
+ */
 private fun Modifier.markShape(state: CalendarDayState, colorScheme: ColorScheme): Modifier =
     when (state) {
-      CalendarDayState.REQUESTED_BY_YOU -> background(colorScheme.primaryContainer, CircleShape)
-      CalendarDayState.BOOKED_BY_YOU ->
-          background(colorScheme.primary.copy(alpha = 0.3f), CircleShape)
+      CalendarDayState.REQUESTED_BY_YOU -> border(1.5.dp, colorScheme.primary, CircleShape)
+      CalendarDayState.BOOKED_BY_YOU -> background(colorScheme.primaryContainer, CircleShape)
       else -> background(colorScheme.outline, CircleShape)
     }
 
