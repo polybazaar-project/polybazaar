@@ -379,9 +379,13 @@ describe("blocked users", () => {
     await assertFails(setDoc(blockDoc(verified(ALICE)), {}));
   });
 
-  test("a block is never updated", async () => {
+  test("blocking again only re-stamps the time", async () => {
     await block(ALICE, BOB);
-    await assertFails(setDoc(blockDoc(verified(ALICE)), stamp()));
+    await assertSucceeds(setDoc(blockDoc(verified(ALICE)), stamp()));
+    await assertFails(setDoc(blockDoc(verified(ALICE)), { ...stamp(), reason: "spam" }));
+    await assertFails(setDoc(blockDoc(verified(ALICE)), { blockedAt: new Date() }));
+    await assertFails(setDoc(blockDoc(unverified(ALICE)), stamp()));
+    await assertFails(setDoc(blockDoc(verified(BOB), ALICE, BOB), stamp()));
   });
 
   test("a user can unblock, verified or not, but not for someone else", async () => {
