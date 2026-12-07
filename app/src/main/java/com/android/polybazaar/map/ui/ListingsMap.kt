@@ -61,11 +61,11 @@ internal fun ListingsMap(
     cameraState.position = CameraPosition.fromLatLngZoom(camera.target.toLatLng(), camera.zoom)
   }
   val accent = MaterialTheme.colorScheme.primary
-  val showMe = showsRenterLocation(centre, hasCoarseLocation(LocalContext.current))
+  val showMe = showsRenterLocation(centre, hasLocationPermission(LocalContext.current))
   GoogleMap(
       modifier = Modifier.fillMaxSize(),
       cameraPositionState = cameraState,
-      // Google's dot with the real accuracy of the coarse location, not a fixed circle (#665).
+      // Google's dot with the real accuracy of the renter's location, not a fixed circle (#665).
       properties = MapProperties(isMyLocationEnabled = showMe),
       // The bottom bar already covers the bottom edge: keep the zoom controls and the toolbar out
       // of its way. The recentre button stays, top right, where nothing is drawn once located.

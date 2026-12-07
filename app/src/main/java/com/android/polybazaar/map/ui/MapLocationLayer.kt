@@ -100,7 +100,7 @@ private val PageMargin = 18.dp
  * Whether any location is allowed: Android grants the approximate one with the precise one, and the
  * renter may allow only the approximate one.
  */
-internal fun hasCoarseLocation(context: Context): Boolean =
+internal fun hasLocationPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
 
@@ -121,7 +121,7 @@ internal val LOCATION_PERMISSIONS =
 @Composable
 fun rememberLocationActions(viewModel: RenterLocationViewModel): MapLocationActions {
   val context = LocalContext.current
-  val alreadyGranted = hasCoarseLocation(context)
+  val alreadyGranted = hasLocationPermission(context)
   val requestPermission =
       rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
           results ->
@@ -154,7 +154,8 @@ fun rememberLocationActions(viewModel: RenterLocationViewModel): MapLocationActi
  */
 @Composable
 fun shownCentre(centre: MapCentre): MapCentre =
-    if (centre == MapCentre.Undecided && hasCoarseLocation(LocalContext.current)) MapCentre.Locating
+    if (centre == MapCentre.Undecided && hasLocationPermission(LocalContext.current))
+        MapCentre.Locating
     else centre
 
 /**
