@@ -266,6 +266,17 @@ describe("users", () => {
     }
   });
 
+  test("a user can look for their accepted USDC bookings before changing wallet", async () => {
+    // FirebaseWalletRepository.awaitsDeposit runs this query, as renter then as lender.
+    const db = verified(ALICE);
+    const accepted = (party, uid) =>
+      query(collection(db, "bookings"), where(party, "==", uid), where("paymentMethod", "==", "USDC"), where("status", "==", "CONFIRMED"));
+    for (const party of ["renterUid", "lenderUid"]) {
+      await assertSucceeds(getDocs(accepted(party, ALICE)));
+      await assertFails(getDocs(accepted(party, BOB)));
+    }
+  });
+
   test("a bio is text", async () => {
     await seedUser(ALICE, "alice");
     const profile = doc(verified(ALICE), `users/${ALICE}`);
