@@ -129,6 +129,8 @@ import com.android.polybazaar.profile.ui.LenderProfileScreen
 import com.android.polybazaar.profile.ui.ProfileContent
 import com.android.polybazaar.profile.viewmodel.EditProfileViewModel
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
+import com.android.polybazaar.profile.viewmodel.ProfileEditSyncViewModel
+import com.android.polybazaar.profile.viewmodel.ProfileSyncNotice
 import com.android.polybazaar.profile.viewmodel.ProfileViewModel
 import com.android.polybazaar.review.model.ReviewRepository
 import com.android.polybazaar.review.ui.WriteReviewScreen
@@ -178,7 +180,8 @@ object AppNavHostTags {
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
  * @param profilePhotoCache keeps the signed-in user's profile photo, shown at once and offline.
- * @param pendingProfileEdits keeps the profile edits saved offline, shown on the profile.
+ * @param pendingProfileEdits keeps the profile edits saved offline, shown on the profile and saved
+ *   from any screen once back online.
  * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
  * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
  */
@@ -227,6 +230,15 @@ fun AppNavHost(
       user = uiState.user,
       pendingListingQueue = pendingListingQueue,
       listingRepository = listingRepository,
+      connectivityRepository = connectivityRepository,
+      showMessage = showMessage,
+  )
+
+  // Outside the NavHost, so the profile edit saved offline is saved whichever screen is open.
+  SyncProfileEditWhenOnline(
+      user = uiState.user,
+      pendingProfileEdits = pendingProfileEdits,
+      profileRepository = profileRepository,
       connectivityRepository = connectivityRepository,
       showMessage = showMessage,
   )
@@ -1167,6 +1179,47 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
         .filter { (_, count) -> count > 0 }
         .map { (plural, count) -> pluralStringResource(plural, count, count) }
         .joinToString(" ")
+
+/**
+ * Saves [user]'s profile edit kept offline whenever the device is online, and tells the outcome
+ * with [showMessage]. Only a verified user saves, as for the listing outbox.
+ */
+@Composable
+private fun SyncProfileEditWhenOnline(
+    user: User?,
+    pendingProfileEdits: PendingProfileEditStore,
+    profileRepository: ProfileRepository,
+    connectivityRepository: ConnectivityRepository,
+    showMessage: (String) -> Unit,
+) {
+  val editSync: ProfileEditSyncViewModel =
+      viewModel(
+          factory =
+              viewModelFactory {
+                initializer {
+                  ProfileEditSyncViewModel(
+                      pendingProfileEdits,
+                      profileRepository,
+                      connectivityRepository,
+                  )
+                }
+              }
+      )
+  val syncUid = user?.takeIf { it.isEmailVerified }?.uid
+  LaunchedEffect(syncUid) { editSync.setSignedInUser(syncUid) }
+  val notice by editSync.notice.collectAsState()
+  // Read while composing, so the text follows a configuration change such as the language.
+  val message =
+      when (notice) {
+        ProfileSyncNotice.SAVED -> stringResource(R.string.profile_edit_synced)
+        ProfileSyncNotice.FAILED -> stringResource(R.string.profile_edit_sync_failed)
+        null -> null
+      }
+  LaunchedEffect(notice) {
+    showMessage(message ?: return@LaunchedEffect)
+    editSync.clearNotice()
+  }
+}
 
 /**
  * Sends [user]'s chat photos kept in [photoOutbox] whenever the device is online. Only a verified
