@@ -104,7 +104,7 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 - **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online. `Fetched` wraps a value read from Firestore with whether it came from the on-device cache.
 - **`error/`**: `AppError`, the failures a user can be told about, and their messages (see Errors below).
 - **`photo/`**: `JpegPhotoCompressor`, which shrinks every photo before upload (the repositories and `FilePhotoOutbox` use it), `rememberPhoto`, which decodes a downloaded photo for display, and the `photo.PhotoStorage` object with the JPEG metadata and the 10 MB cap that the Storage rules share. It is unrelated to `listing.model.PhotoStorage`.
-- **`ui/`**: the app shell. `ui/navigation` holds `AppNavHost`, `Routes`, `AppBottomBar` and the shared outside-tap focus dismissal used by the shell; `ui/theme` holds `PolyBazaarTheme`.
+- **`ui/`**: shared outside-tap focus dismissal and the app shell. `ui/navigation` holds `AppNavHost`, `Routes` and `AppBottomBar`; `ui/theme` holds `PolyBazaarTheme`.
 
 Other places:
 

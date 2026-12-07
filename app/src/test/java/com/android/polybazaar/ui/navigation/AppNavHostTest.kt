@@ -1592,6 +1592,39 @@ class AppNavHostTest {
   }
 
   @Test
+  fun conversation_sendKeepsComposerFocusButMessageTapDismissesIt() {
+    listingRepository.allListings = listOf(gracesDrill)
+    giveMessageTo("drill_uid-ada")
+    setContent(FakeAuthRepository(currentUser = user))
+    messageTheLender("Bosch drill set")
+    val field = composeTestRule.onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+    field.performTextInput("Hello").assertIsFocused()
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.SEND_BUTTON).performTouchInput { click() }
+    assertEquals(listOf("Hello"), chatRepository.sentMessages.map { it.second })
+    field.assertIsFocused()
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.myMessage("m1")).performTouchInput {
+      click()
+    }
+    field.assertIsNotFocused()
+  }
+
+  @Test
+  fun conversation_photoButtonKeepsComposerFocusAndOpensMenu() {
+    listingRepository.allListings = listOf(gracesDrill)
+    giveMessageTo("drill_uid-ada")
+    setContent(FakeAuthRepository(currentUser = user))
+    messageTheLender("Bosch drill set")
+    val field = composeTestRule.onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+    field.performTouchInput { click() }.assertIsFocused()
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.PHOTO_BUTTON).performTouchInput { click() }
+    composeTestRule.onNodeWithTag(ConversationScreenTags.PHOTO_MENU).assertIsDisplayed()
+    field.assertIsFocused()
+  }
+
+  @Test
   fun coldStart_withATapForTheSignedInLender_opensTheRequests_andBackShowsBrowse() {
     listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
     bookingRepository.listingBookings =
