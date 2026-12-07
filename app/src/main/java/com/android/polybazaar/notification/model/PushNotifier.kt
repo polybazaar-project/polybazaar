@@ -149,7 +149,11 @@ class PushNotifier(
             }
       }
 
-  /** What an admin reads: why, then which booking and how much, to run the resolve script. */
+  /**
+   * What an admin reads: why, then which booking and how much, to run the resolve script. Both in
+   * the body, which BigTextStyle shows whole: a sub-text sits in the one-line header and would cut
+   * the 20-character booking id (see the review of #569).
+   */
   private fun escrowDispute(notification: PushNotification.EscrowDispute): Content {
     val text =
         when (notification.reason) {
@@ -157,15 +161,15 @@ class PushNotifier(
           PushNotification.EscrowDispute.Reason.DEADLINE ->
               R.string.notification_escrow_deadline_text
         }
+    val booking =
+        context.getString(
+            R.string.notification_escrow_booking,
+            notification.bookingId,
+            notification.amount.ifBlank { "?" },
+        )
     return Content(
         title = context.getString(R.string.notification_escrow_dispute_title),
-        text = context.getString(text),
-        subText =
-            context.getString(
-                R.string.notification_escrow_booking,
-                notification.bookingId,
-                notification.amount.ifBlank { "?" },
-            ),
+        text = "${context.getString(text)}\n$booking",
     )
   }
 
