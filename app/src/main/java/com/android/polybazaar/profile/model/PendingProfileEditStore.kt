@@ -84,9 +84,12 @@ class FilePendingProfileEditStore(
         val earlier = _edits.value.find { it.uid == edit.uid }
         val kept =
             try {
-              // Under a new name, as the photo may be the one kept with the earlier edit.
+              // Under a new name, as the photo may be the one kept with the earlier edit. A copy
+              // that is gone was sent with an edit removed since, so the photo is saved already.
               val photo =
-                  edit.photo?.let { copy(it, File.createTempFile(PHOTO_PREFIX, ".jpg", folder)) }
+                  edit.photo
+                      ?.takeUnless { isSentCopy(it, folder) }
+                      ?.let { copy(it, File.createTempFile(PHOTO_PREFIX, ".jpg", folder)) }
               edit.copy(photo = photo).also { write(folder, it) }
             } catch (exception: Exception) {
               // The earlier edit stays, with its photo only.
@@ -150,6 +153,12 @@ class FilePendingProfileEditStore(
   private fun folderOf(uid: String): File {
     require(uid.matches(SAFE_ID)) { "Invalid uid" }
     return File(directory, uid)
+  }
+
+  /** Whether [photo] is a copy once kept in [folder] and deleted since, with its sent edit. */
+  private fun isSentCopy(photo: Uri, folder: File): Boolean {
+    val file = photo.path?.let(::File) ?: return false
+    return photo.scheme == "file" && file.parentFile == folder && !file.exists()
   }
 
   /** Copies [photo], from the gallery (content://) or the camera (file://), to [target]. */

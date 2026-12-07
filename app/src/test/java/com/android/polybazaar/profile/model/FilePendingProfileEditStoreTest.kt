@@ -126,6 +126,19 @@ class FilePendingProfileEditStoreTest {
   }
 
   @Test
+  fun photoCopyOfASentEdit_isNotCopiedAgain_butTheBioIsKept() = runTest {
+    val store = newStore()
+    store.enqueue(PendingProfileEdit(uid, "First", Uri.fromFile(cameraFile)))
+    val sent = store.edits.value.single()
+    // Sent and removed, while the edit screen still points to its photo copy.
+    store.remove(sent)
+
+    store.enqueue(PendingProfileEdit(uid, "Second", sent.photo))
+
+    assertEquals(listOf(PendingProfileEdit(uid, "Second")), store.edits.value)
+  }
+
+  @Test
   fun unreadablePhoto_throwsAndKeepsTheEarlierEdit() = runTest {
     val store = newStore()
     store.enqueue(PendingProfileEdit(uid, "First", Uri.fromFile(cameraFile)))
