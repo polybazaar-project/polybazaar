@@ -212,7 +212,7 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
 
   // --------       Google-Services     ----------
-  implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
+  implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.storage)
