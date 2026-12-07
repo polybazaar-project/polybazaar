@@ -92,7 +92,7 @@ class ProfileEditSyncViewModel(
           }
       if (done == null) {
         Log.w(LOG_TAG, "Saving a profile edit timed out")
-        _notice.value = ProfileSyncNotice.FAILED
+        tellFailed(edit)
         return
       }
       pendingEdits.remove(edit)
@@ -100,8 +100,16 @@ class ProfileEditSyncViewModel(
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
       Log.w(LOG_TAG, "Could not save a profile edit", exception)
-      _notice.value = ProfileSyncNotice.FAILED
+      tellFailed(edit)
     }
+  }
+
+  /**
+   * Tells the user [edit] failed, unless a newer edit replaced it: that one is sent next and tells
+   * how it went. Replacing it may even be why it failed, as its photo copy is then deleted.
+   */
+  private fun tellFailed(edit: PendingProfileEdit) {
+    if (edit in pendingEdits.edits.value) _notice.value = ProfileSyncNotice.FAILED
   }
 
   private companion object {

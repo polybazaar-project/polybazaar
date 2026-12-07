@@ -14,7 +14,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -321,6 +323,28 @@ class ProfileEditSyncViewModelTest {
     )
     assertTrue(pendingEdits.edits.value.isEmpty())
     assertEquals(ProfileSyncNotice.SAVED, viewModel.notice.value)
+  }
+
+  @Test
+  fun editReplacedWhileItFails_tellsOnlyHowTheNewerOneWent() = runTest {
+    queue(PendingProfileEdit(ada, "First bio"))
+    profiles.failingBios += "First bio"
+    val gate = CompletableDeferred<Unit>()
+    profiles.gate = gate
+    val viewModel = syncer()
+    val notices = mutableListOf<ProfileSyncNotice?>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      viewModel.notice.collect { notices += it }
+    }
+    runCurrent()
+
+    queue(PendingProfileEdit(ada, "Second bio"))
+    profiles.gate = null
+    gate.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(listOf(null, ProfileSyncNotice.SAVED), notices)
+    assertTrue(pendingEdits.edits.value.isEmpty())
   }
 
   @Test
