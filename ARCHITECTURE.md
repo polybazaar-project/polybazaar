@@ -136,6 +136,7 @@ SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHo
 | `usernames` | one document per taken username, with its owner's uid | `FirebaseAuthRepository` |
 | `users` | public profiles: username, bio, photo path. The email is not stored there | `FirebaseAuthRepository`, `FirebaseProfileRepository` |
 | `devices` (under `users/{uid}`) | the user's devices by Firebase installation id, for push | `FirebasePushDeviceRepository`; the Cloud Functions delete the ones FCM rejects |
+| `blocked` (under `users/{uid}`) | the users this user blocked, one document per blocked uid, readable only by the blocker. While either of two users has blocked the other, the rules refuse new conversations, messages and booking requests between them, and accepting a request still waiting; what is already under way carries on (#642) | nothing in the app yet: blocking comes with #645 |
 | `listings` | listings, with their owner, offered days, location and photo paths | `FirebaseListingRepository`; `FirebaseBookingRepository` too, since accepting a booking takes its days off `availableDates` in the same write |
 | `bookings` | booking requests and their confirmations; for USDC, `payment` (state, amount, transaction) mirrors the escrow | `FirebaseBookingRepository`; only the `syncEscrow` Cloud Function writes `payment` |
 | `conversations` | one per listing and renter, with the inbox preview and read times | `FirebaseChatRepository` |
