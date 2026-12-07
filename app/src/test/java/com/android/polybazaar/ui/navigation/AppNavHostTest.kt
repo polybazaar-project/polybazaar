@@ -13,11 +13,15 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -52,8 +56,10 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -2581,6 +2587,35 @@ class AppNavHostTest {
 
     openProfile()
     composeTestRule.onNodeWithTag(BottomBarTags.BAR).assertIsDisplayed()
+  }
+
+  @Test
+  fun bottomBar_usesThemeColorsAndTypography() {
+    val colors = lightColorScheme(primary = Color.Red, onSurfaceVariant = Color.Blue)
+    val typography = Typography(labelSmall = Typography().labelSmall.copy(fontSize = 19.sp))
+    composeTestRule.setContent {
+      MaterialTheme(colorScheme = colors, typography = typography) {
+        AppBottomBar(currentRoute = Routes.BROWSE, onTabSelected = {})
+      }
+    }
+
+    fun labelStyle(label: Int): androidx.compose.ui.text.TextStyle {
+      val layouts = mutableListOf<TextLayoutResult>()
+      val text = ApplicationProvider.getApplicationContext<Context>().getString(label)
+      composeTestRule.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
+          SemanticsActions.GetTextLayoutResult
+      ) {
+        it(layouts)
+      }
+      return layouts.single().layoutInput.style
+    }
+
+    val selected = labelStyle(R.string.nav_browse)
+    val unselected = labelStyle(R.string.nav_map)
+    assertEquals(colors.primary, selected.color)
+    assertEquals(colors.onSurfaceVariant, unselected.color)
+    assertEquals(19.sp, selected.fontSize)
+    assertEquals(19.sp, unselected.fontSize)
   }
 
   @Test
