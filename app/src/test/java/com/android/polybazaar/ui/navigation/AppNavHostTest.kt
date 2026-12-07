@@ -1614,13 +1614,17 @@ class AppNavHostTest {
   @Test
   fun conversation_photoButtonKeepsComposerFocusAndOpensMenu() {
     listingRepository.allListings = listOf(gracesDrill)
+    chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
     giveMessageTo("drill_uid-ada")
     setContent(FakeAuthRepository(currentUser = user))
     messageTheLender("Bosch drill set")
     val field = composeTestRule.onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
     field.performTouchInput { click() }.assertIsFocused()
 
-    composeTestRule.onNodeWithTag(ConversationScreenTags.PHOTO_BUTTON).performTouchInput { click() }
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.PHOTO_BUTTON)
+        .assertIsEnabled()
+        .performTouchInput { click() }
     composeTestRule.onNodeWithTag(ConversationScreenTags.PHOTO_MENU).assertIsDisplayed()
     field.assertIsFocused()
   }
