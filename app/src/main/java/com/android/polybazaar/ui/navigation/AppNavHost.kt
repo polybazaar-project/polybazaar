@@ -133,6 +133,7 @@ import com.android.polybazaar.profile.viewmodel.EditProfileViewModel
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
 import com.android.polybazaar.profile.viewmodel.ProfileViewModel
 import com.android.polybazaar.review.model.ReviewRepository
+import com.android.polybazaar.review.model.TrustSummaryRepository
 import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
@@ -166,6 +167,8 @@ object AppNavHostTags {
  *   gives a listing's owner the requests on it to accept.
  * @param reviewRepository sends the review of a completed booking, by its renter or its lender, and
  *   tells which bookings the signed-in user reviewed.
+ * @param trustSummaryRepository gives a user's public profile their average rating as a lender and
+ *   as a renter.
  * @param listingsMap draws the Map tab's map: the Google map, or a stand-in in tests, where Google
  *   Maps can't run.
  * @param photoStorage keeps the photos of the listing being created.
@@ -199,6 +202,7 @@ fun AppNavHost(
     chatRepository: ChatRepository,
     bookingRepository: BookingRepository,
     reviewRepository: ReviewRepository,
+    trustSummaryRepository: TrustSummaryRepository,
     locationRepository: LocationRepository,
     placeNameRepository: PlaceNameRepository,
     connectivityRepository: ConnectivityRepository,
@@ -694,7 +698,13 @@ fun AppNavHost(
               viewModel(
                   factory =
                       viewModelFactory {
-                        initializer { LenderProfileViewModel(profileRepository, listingRepository) }
+                        initializer {
+                          LenderProfileViewModel(
+                              profileRepository,
+                              listingRepository,
+                              trustSummaryRepository,
+                          )
+                        }
                       }
               )
           LenderProfileScreen(

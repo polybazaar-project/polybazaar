@@ -29,6 +29,7 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.viewmodel.LenderProfileUiState
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
+import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -243,7 +244,12 @@ class LenderProfileScreenTest {
                     ),
                 )
         )
-    val viewModel = LenderProfileViewModel(FakeProfileRepository(listOf(lender, other)), listings)
+    val viewModel =
+        LenderProfileViewModel(
+            FakeProfileRepository(listOf(lender, other)),
+            listings,
+            FakeTrustSummaryRepository(),
+        )
     var uid by mutableStateOf(lender.uid)
     composeTestRule.setContent {
       LenderProfileScreen(viewModel = viewModel, lenderUid = uid, onBack = {}, onOpenListing = {})
