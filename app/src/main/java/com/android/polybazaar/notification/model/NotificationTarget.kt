@@ -2,6 +2,8 @@
 package com.android.polybazaar.notification.model
 
 import android.content.Intent
+import android.os.Bundle
+import androidx.core.os.BundleCompat
 
 /**
  * The screen a tapped notification opens. The app has no booking screen, so a booking opens the
@@ -30,6 +32,11 @@ sealed interface NotificationTarget {
  */
 data class NotificationTap(val recipientUid: String, val target: NotificationTarget) {
 
+  /** Saves this tap, still to be opened, into [outState], where [atCreate] finds it. */
+  fun saveInto(outState: Bundle) {
+    outState.putParcelable(SAVED_TAP, putInto(Intent()))
+  }
+
   /** Writes this tap into [intent]'s extras, and returns [intent]. */
   fun putInto(intent: Intent): Intent =
       intent.putExtra(EXTRA_RECIPIENT_UID, recipientUid).apply {
@@ -54,6 +61,8 @@ data class NotificationTap(val recipientUid: String, val target: NotificationTar
     internal const val EXTRA_TARGET = "com.android.polybazaar.notification.TARGET"
     internal const val EXTRA_LISTING_ID = "com.android.polybazaar.notification.LISTING_ID"
     internal const val EXTRA_RENTER_UID = "com.android.polybazaar.notification.RENTER_UID"
+
+    private const val SAVED_TAP = "com.android.polybazaar.notification.SAVED_TAP"
 
     private const val CONVERSATION = "conversation"
     private const val RECEIVED_REQUESTS = "received_requests"
@@ -80,5 +89,23 @@ data class NotificationTap(val recipientUid: String, val target: NotificationTar
           }
       return NotificationTap(recipientUid, target)
     }
+
+    /**
+     * The tap that launched the activity with [intent], as [from] reads it. Reopening the app from
+     * Recents delivers the intent of the tap that last launched it, which was already handled.
+     */
+    fun fromLaunch(intent: Intent): NotificationTap? =
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) null else from(intent)
+
+    /**
+     * The tap to open when the activity is created with [intent]: the one it launched with, or once
+     * recreated, only the one [saveInto] saved in [savedInstanceState]. A recreated activity keeps
+     * the intent of the tap that launched it, which was already handled.
+     */
+    fun atCreate(savedInstanceState: Bundle?, intent: Intent): NotificationTap? =
+        if (savedInstanceState == null) fromLaunch(intent)
+        else
+            BundleCompat.getParcelable(savedInstanceState, SAVED_TAP, Intent::class.java)
+                ?.let(::from)
   }
 }

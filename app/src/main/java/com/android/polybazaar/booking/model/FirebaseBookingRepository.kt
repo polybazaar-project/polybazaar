@@ -6,7 +6,10 @@ package com.android.polybazaar.booking.model
 import android.util.Log
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
+import com.google.android.gms.tasks.Task
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -59,6 +62,10 @@ class FirebaseBookingRepository(
               put(STATUS, booking.status.name)
               // Items only; the rules check it is the listing's refund value (#32).
               booking.agreedCompensation?.let { put(AGREED_COMPENSATION, it) }
+              // Always written, cash included, so each booking says how it is paid (#557).
+              put(PAYMENT_METHOD, booking.paymentMethod.name)
+              // USDC only; the rules check it is the listing's price (#557).
+              booking.agreedPrice?.let { put(AGREED_PRICE, it) }
             }
         )
         .addOnFailureListener(Executor { it.run() }) {
@@ -152,7 +159,8 @@ class FirebaseBookingRepository(
                     attempt.error
                         ?.takeIf { attempt.token !in activeTokens }
                         ?.let {
-                          attempt.bookingId to RecoveredConfirmationFailure(attempt.action, it)
+                          attempt.bookingId to
+                              RecoveredConfirmationFailure(attempt.action, it, attempt.note)
                         }
                   }
                   .toMap(),
@@ -207,6 +215,19 @@ class FirebaseBookingRepository(
     awaitClose { listener.remove() }
   }
 
+  override suspend fun getRenterBookingsForListing(listingId: String): List<Booking> {
+    val uid = signedInUid("Sign in to read bookings")
+    // Both equalities: the renter's own bookings, which the rules let them read, on this listing.
+    return firestore
+        .collection(BOOKINGS)
+        .whereEqualTo("renterUid", uid)
+        .whereEqualTo("listingId", listingId)
+        .get()
+        .await()
+        .documents
+        .map { it.toBooking() }
+  }
+
   override suspend fun cancelBooking(booking: Booking, onWriteFailure: (Exception) -> Unit) {
     signedInUid("Sign in to cancel a booking")
     if (booking.status != BookingStatus.CONFIRMED) {
@@ -245,9 +266,29 @@ class FirebaseBookingRepository(
         }
   }
 
+  override suspend fun withdrawBooking(id: String, onWriteFailure: (Exception) -> Unit) {
+    signedInUid("Sign in to withdraw a request")
+    firestore.collection(BOOKINGS).document(id).delete().addOnFailureListener(
+        Executor { it.run() }
+    ) {
+      logWriteFailure(it)
+      onWriteFailure(it)
+    }
+  }
+
   override suspend fun declineBooking(id: String, onWriteFailure: (Exception) -> Unit) {
     signedInUid("Sign in to decline a request")
     queueStatus(id, BookingStatus.DECLINED, onWriteFailure)
+  }
+
+  override suspend fun requestRefund(id: String, onWriteFailure: (Exception) -> Unit) {
+    signedInUid("Sign in to ask for a refund")
+    queueField(id, RENTER_REFUND_REQUESTED, true, onWriteFailure)
+  }
+
+  override suspend fun confirmSatisfied(id: String, onWriteFailure: (Exception) -> Unit) {
+    signedInUid("Sign in to confirm the rental")
+    queueField(id, LENDER_SATISFIED, true, onWriteFailure)
   }
 
   /** Queues [status] on the booking [id], reporting a later rejection to [onWriteFailure]. */
@@ -255,8 +296,16 @@ class FirebaseBookingRepository(
       id: String,
       status: BookingStatus,
       onWriteFailure: (Exception) -> Unit,
+  ) = queueField(id, STATUS, status.name, onWriteFailure)
+
+  /** Queues one [field] of the booking [id], reporting a later rejection to [onWriteFailure]. */
+  private fun queueField(
+      id: String,
+      field: String,
+      value: Any,
+      onWriteFailure: (Exception) -> Unit,
   ) {
-    firestore.collection(BOOKINGS).document(id).update(STATUS, status.name).addOnFailureListener(
+    firestore.collection(BOOKINGS).document(id).update(field, value).addOnFailureListener(
         Executor { it.run() }
     ) {
       logWriteFailure(it)
@@ -296,17 +345,64 @@ class FirebaseBookingRepository(
           onWriteFailure,
       )
 
+  override suspend fun reportDamage(
+      booking: Booking,
+      note: String,
+      onWriteFailure: (Exception) -> Unit,
+  ) {
+    require(booking.canReportDamage()) { "Damage can only be reported when the item comes back" }
+    require(DamageClaimRules.isValidNote(note)) { "A damage report needs a note" }
+    val amount = checkNotNull(booking.agreedCompensation)
+    queueConfirmation(
+        booking.id,
+        ConfirmationAction.REPORT_DAMAGE,
+        mapOf(
+            DAMAGE_CLAIM to
+                mapOf(
+                    CLAIM_AMOUNT to amount,
+                    CLAIM_NOTE to note.trim(),
+                    // The server's time, which the rules check, not the phone's.
+                    CLAIM_REPORTED_AT to FieldValue.serverTimestamp(),
+                ),
+            // Closes the return in the same write: the rules accept the two only together.
+            LENDER_RETURN_CONFIRMED to true,
+        ),
+        onWriteFailure,
+        note = note.trim(),
+    )
+  }
+
   private suspend fun queueConfirmation(
       id: String,
       action: ConfirmationAction,
       field: String,
       onWriteFailure: (Exception) -> Unit,
+  ) = queueConfirmation(id, action, onWriteFailure) { it.update(field, true) }
+
+  private suspend fun queueConfirmation(
+      id: String,
+      action: ConfirmationAction,
+      fields: Map<String, Any>,
+      onWriteFailure: (Exception) -> Unit,
+      note: String? = null,
+  ) = queueConfirmation(id, action, onWriteFailure, note) { it.update(fields) }
+
+  /**
+   * Runs [update] on booking [id] for [action], through the journal: offline the write is queued
+   * and a failure is kept so the user can retry, as for every confirmation.
+   */
+  private suspend fun queueConfirmation(
+      id: String,
+      action: ConfirmationAction,
+      onWriteFailure: (Exception) -> Unit,
+      note: String? = null,
+      update: (DocumentReference) -> Task<Void>,
   ) {
     val uid = signedInUid("Sign in to confirm a booking")
-    val attempt = ConfirmationAttempt(uid, id, action, UUID.randomUUID().toString())
+    val attempt = ConfirmationAttempt(uid, id, action, UUID.randomUUID().toString(), note = note)
     journal.put(attempt)
     try {
-      val write = firestore.collection(BOOKINGS).document(id).update(field, true)
+      val write = update(firestore.collection(BOOKINGS).document(id))
       write.addOnSuccessListener(Executor { it.run() }) { journal.finish(attempt.token) }
       write.addOnFailureListener(Executor { it.run() }) { failure ->
         logWriteFailure(failure)
@@ -360,9 +456,13 @@ class FirebaseBookingRepository(
     val bookings = firestore.collection(BOOKINGS)
     firestore
         .runTransaction { transaction ->
-          // Each one is read again in the transaction, and only declined while still waiting: its
-          // renter may have cancelled it since, and declining a cancelled booking would make the
-          // rules refuse the whole accept. All reads come before the writes.
+          // The request itself first: its renter may have withdrawn it since, deleting it (#400).
+          if (!transaction.get(bookings.document(booking.id)).exists()) {
+            throw BookingWithdrawnException(booking.id)
+          }
+          // Each other one is read again too, and only declined while still waiting: its renter may
+          // have withdrawn it since, and declining a missing booking would make the whole accept
+          // fail. All reads come before the writes.
           val stillWaiting = overlapping.filter {
             transaction.get(bookings.document(it.id)).getString(STATUS) ==
                 BookingStatus.REQUESTED.name
@@ -433,7 +533,31 @@ class FirebaseBookingRepository(
         // Absent on a service and on a booking made before #32. A whole amount comes back as a
         // Long.
         agreedCompensation = (get(AGREED_COMPENSATION) as? Number)?.toDouble(),
+        // Absent on a booking made before #557, which was paid in cash.
+        paymentMethod =
+            getString(PAYMENT_METHOD)?.let(PaymentMethod::valueOf) ?: PaymentMethod.CASH,
+        agreedPrice = (get(AGREED_PRICE) as? Number)?.toDouble(),
+        payment = escrowPayment(get(PAYMENT)),
+        renterRefundRequested = confirmation(RENTER_REFUND_REQUESTED),
+        lenderSatisfied = confirmation(LENDER_SATISFIED),
+        damageClaim = damageClaim(),
     )
+  }
+
+  /**
+   * The lender's damage report, or null when there is none. Its time is null while the write is
+   * only on this device, until the server sets it.
+   */
+  private fun DocumentSnapshot.damageClaim(): DamageClaim? {
+    val claim = get(DAMAGE_CLAIM) as? Map<*, *> ?: return null
+    val amount =
+        (claim[CLAIM_AMOUNT] as? Number)?.toDouble()
+            ?: throw IllegalStateException("Booking $id has an invalid damage claim")
+    val note =
+        claim[CLAIM_NOTE] as? String
+            ?: throw IllegalStateException("Booking $id has an invalid damage claim")
+    val reportedAt = (claim[CLAIM_REPORTED_AT] as? Timestamp)?.toDate()?.toInstant()
+    return DamageClaim(amount, note, reportedAt)
   }
 
   private companion object {
@@ -453,6 +577,23 @@ class FirebaseBookingRepository(
     /** The damage compensation agreed when an item was requested (#32). */
     const val AGREED_COMPENSATION = "agreedCompensation"
 
+    /** Cash or USDC, and the price agreed for a USDC booking (#557). */
+    const val PAYMENT_METHOD = "paymentMethod"
+    const val AGREED_PRICE = "agreedPrice"
+
+    /** The escrow's mirror, written only by Cloud Functions (#559). */
+    const val PAYMENT = "payment"
+
+    /** The answers that move no money (#560); missing means not given. */
+    const val RENTER_REFUND_REQUESTED = "renterRefundRequested"
+    const val LENDER_SATISFIED = "lenderSatisfied"
+
+    /** The lender's damage report (#32), a map of its amount, note and server time. */
+    const val DAMAGE_CLAIM = "damageClaim"
+    const val CLAIM_AMOUNT = "amount"
+    const val CLAIM_NOTE = "note"
+    const val CLAIM_REPORTED_AT = "reportedAt"
+
     /** The listings, and their offered days, as FirebaseListingRepository stores them. */
     const val LISTINGS = "listings"
     const val AVAILABLE_DATES = "availableDates"
@@ -468,4 +609,19 @@ class FirebaseBookingRepository(
     /** The booking whose days the last booking write on a listing moved, for the rules (#399). */
     const val BOOKING_ID = "bookingId"
   }
+}
+
+/**
+ * Reads a booking's `payment` map, the escrow as the Cloud Function of #559 mirrors it from
+ * `RentalEscrow.sol`: `{state, amount, txHash}`. Null when there is none yet, or when the map can't
+ * be read: the booking then shows as unpaid rather than failing to load, and the function writes it
+ * again on the next escrow event.
+ */
+private fun escrowPayment(value: Any?): EscrowPayment? {
+  val map = value as? Map<*, *> ?: return null
+  val state = EscrowState.entries.firstOrNull { it.name == map["state"] } ?: return null
+  // Firestore returns a whole amount such as 45 as a Long.
+  val amount = (map["amount"] as? Number)?.toDouble() ?: return null
+  val txHash = map["txHash"] as? String ?: return null
+  return EscrowPayment(state, amount, txHash)
 }

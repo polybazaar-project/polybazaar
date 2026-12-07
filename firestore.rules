@@ -38,6 +38,14 @@ service cloud.firestore {
       return username is string && username.size() >= 3 && username.size() <= 30;
     }
 
+    // Whether either user has blocked the other (#642). A block works both ways, and only stops
+    // new conversations, messages and booking requests: what is already under way carries on.
+    // Rules read the blocks whatever their own read rule says, so the blocked user can't see them.
+    function blockedBetween(a, b) {
+      return exists(/databases/$(database)/documents/users/$(a)/blocked/$(b))
+          || exists(/databases/$(database)/documents/users/$(b)/blocked/$(a));
+    }
+
     // Username -> { uid }. Written once at sign-up, in the same batch as the profile document,
     // before the email is verified. The profile must name this username, so an account can only
     // ever hold one.
@@ -101,19 +109,38 @@ service cloud.firestore {
         // Removing a device only stops notifications reaching it, so no verified email is needed.
         allow delete: if isOwner(uid);
       }
+
+      // The users this user blocked, one document per blocked uid (#642). Only the blocker reads
+      // them; blockedBetween checks them for everyone else.
+      match /blocked/{blockedUid} {
+        allow read: if isOwner(uid);
+
+        // A repeat block (a double tap, or a second device) is an update: it is allowed and only
+        // re-stamps the time, so it doesn't fail for a user who is blocked anyway.
+        allow create, update: if isVerified() && isOwner(uid)
+            && blockedUid != uid
+            && exists(/databases/$(database)/documents/users/$(blockedUid))
+            && request.resource.data.keys().hasOnly(['blockedAt'])
+            && request.resource.data.blockedAt == request.time;
+
+        // Unblocking only lets the other user reach this one again, so no verified email is needed.
+        allow delete: if isOwner(uid);
+      }
     }
 
     match /bookings/{bookingId} {
       function validBooking(data) {
         let listing = get(/databases/$(database)/documents/listings/$(data.listingId)).data;
         return data.keys().hasAll(['listingId', 'renterUid', 'lenderUid', 'days', 'status'])
-            && data.keys().hasOnly(['listingId', 'renterUid', 'lenderUid', 'days', 'status', 'agreedCompensation'])
+            && data.keys().hasOnly(['listingId', 'renterUid', 'lenderUid', 'days', 'status', 'agreedCompensation',
+                'paymentMethod', 'agreedPrice'])
             && data.listingId is string && data.listingId.size() > 0
             && data.renterUid == request.auth.uid
             && data.lenderUid is string
             && data.lenderUid == listing.ownerUid
             && listing.paused == false
             && data.renterUid != data.lenderUid
+            && !blockedBetween(data.renterUid, data.lenderUid)
             // The days booked, as LocalDate epoch days. They need not follow each other. Every one
             // must be on offer, once: hasAll plus no duplicates bounds the size by the listing's
             // availableDates, which are at most 366.
@@ -133,19 +160,43 @@ service cloud.firestore {
             // now, so a later change to the listing can't change what a damage claim asks. A
             // service has no refund value, so its booking has none either.
             && ((listing.type == 'ITEM' && data.get('agreedCompensation', null) == listing.refundValue)
-                || (listing.type == 'SERVICE' && !('agreedCompensation' in data)));
+                || (listing.type == 'SERVICE' && !('agreedCompensation' in data)))
+            && validPayment(data, listing);
       }
 
-      // Either party cancels a request, or a confirmed booking before handover. Accepting a
-      // request declines the other requests for its days instead, through isDecline().
+      // How the renter pays (#557). Cash is the default: a booking without the field, as made
+      // before, is cash. USDC goes through the RentalEscrow contract (contracts/src/RentalEscrow.sol),
+      // and keeps the listing's price as it is now, so the escrow asks what the renter saw. The
+      // escrow's mirror, `payment`, is never written by a user: only the Cloud Functions of #559,
+      // which bypass the rules, write it after reading the chain.
+      function validPayment(data, listing) {
+        return !('payment' in data)
+            && ((data.get('paymentMethod', 'CASH') == 'CASH' && !('agreedPrice' in data))
+                || (data.get('paymentMethod', 'CASH') == 'USDC' && data.get('agreedPrice', null) == listing.price));
+      }
+
+      // Whether a USDC booking's price was paid: in the escrow (Funded) or already released to the
+      // lender. A refunded one is back with the renter, so it isn't. A cash booking has nothing to
+      // wait for. Booking.awaitsPayment in the app is the same check.
+      function isPaidOrCash(data) {
+        return data.get('paymentMethod', 'CASH') != 'USDC'
+            || data.get(['payment', 'state'], '') in ['FUNDED', 'RELEASED'];
+      }
+
+      // Either party cancels a confirmed booking before handover. A request is withdrawn (deleted)
+      // by its renter or declined by its lender instead, through isDecline().
       function isCancel() {
         let listingPath = /databases/$(database)/documents/listings/$(resource.data.listingId);
         return (resource.data.lenderUid == request.auth.uid || resource.data.renterUid == request.auth.uid)
             && request.resource.data.status == 'CANCELLED'
-            // Cancelling a cancelled booking changes nothing, so it is allowed: both parties may
-            // cancel the same booking at once, and the second must not fail.
+            // Cancelling a cancelled booking changes nothing, so it is allowed: the renter and the
+            // lender may cancel it at the same time. Only a confirmed booking is cancelled (#400): a
+            // request ends by being withdrawn, declined or accepted.
             && (resource.data.status == 'CANCELLED'
-                || (resource.data.status in ['REQUESTED', 'CONFIRMED']
+                || (resource.data.status == 'CONFIRMED'
+                    // Money in the escrow would stay locked: the lender refunds it first
+                    // (RentalEscrow.refund), which the mirror shows as REFUNDED (#554).
+                    && resource.data.get(['payment', 'state'], '') != 'FUNDED'
                     && resource.data.get('lenderHandoverConfirmed', false) == false
                     // A finished booking is history. The app stores the days earliest first, so the
                     // last one decides; it must not be before today by server time.
@@ -182,6 +233,9 @@ service cloud.firestore {
         return resource.data.lenderUid == request.auth.uid
             && resource.data.status == 'REQUESTED'
             && request.resource.data.status == 'CONFIRMED'
+            // A request still waiting isn't under way yet: a block stops it being confirmed, so
+            // two users who can no longer message each other don't start a rental (#642).
+            && !blockedBetween(resource.data.renterUid, resource.data.lenderUid)
             && get(listingPath).data.get('availableDates', []).hasAll(resource.data.days)
             && !getAfter(listingPath).data.get('availableDates', []).hasAny(resource.data.days)
             // Moved to the booked days rather than dropped, so they cannot be offered again (#399).
@@ -199,7 +253,8 @@ service cloud.firestore {
       }
 
       function isHandoverOrReturn() {
-        return isConfirmation('lenderHandoverConfirmed', resource.data.lenderUid, true)
+        // A USDC booking is handed over only once paid into the escrow (#557).
+        return isConfirmation('lenderHandoverConfirmed', resource.data.lenderUid, isPaidOrCash(resource.data))
             || isConfirmation('renterHandoverConfirmed', resource.data.renterUid,
                 resource.data.get('lenderHandoverConfirmed', false) == true)
             || isConfirmation('renterReturnConfirmed', resource.data.renterUid,
@@ -211,14 +266,69 @@ service cloud.firestore {
                 && resource.data.get('renterReturnConfirmed', false) == true);
       }
 
+      // The answers on a funded escrow that move no money (#560): the renter asks for a refund (at
+      // any step), the lender says they are satisfied (once the item is back). Both together are a
+      // dispute the admins settle with RentalEscrow.resolve (#561). Final once given. The other two
+      // answers are onchain calls from the users' wallets: release (renter) and refund (lender).
+      function isEscrowAnswer() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return resource.data.status == 'CONFIRMED'
+            && resource.data.get(['payment', 'state'], '') == 'FUNDED'
+            && ((changed.hasOnly(['renterRefundRequested'])
+                    && request.auth.uid == resource.data.renterUid
+                    && request.resource.data.renterRefundRequested == true)
+                || (changed.hasOnly(['lenderSatisfied'])
+                    && request.auth.uid == resource.data.lenderUid
+                    && resource.data.get('lenderReturnConfirmed', false) == true
+                    && request.resource.data.lenderSatisfied == true));
+      }
+
+      // A missing booking reads as missing rather than refused: accepting a request reads it, and
+      // the overlapping ones, again in a transaction, and one withdrawn meanwhile no longer exists
+      // (#400). It tells only that a random id is unused.
       allow read: if isVerified()
-          && (resource.data.lenderUid == request.auth.uid || resource.data.renterUid == request.auth.uid);
+          && (resource == null
+              || resource.data.lenderUid == request.auth.uid
+              || resource.data.renterUid == request.auth.uid);
       allow create: if isVerified() && validBooking(request.resource.data);
+      // The lender reports damage when the item comes back (#32), instead of only confirming the
+      // return: the claim and the return confirmation in one write, once. It claims the
+      // compensation agreed on the booking, never another amount; a booking made before #32 has
+      // none and can only be confirmed. Same limits as DamageClaimRules in the app.
+      function isDamageReport() {
+        let claim = request.resource.data.damageClaim;
+        return resource.data.status == 'CONFIRMED'
+            && request.auth.uid == resource.data.lenderUid
+            && resource.data.get('lenderHandoverConfirmed', false) == true
+            && resource.data.get('renterHandoverConfirmed', false) == true
+            && resource.data.get('renterReturnConfirmed', false) == true
+            && resource.data.get('lenderReturnConfirmed', false) == false
+            && !('damageClaim' in resource.data)
+            && 'agreedCompensation' in resource.data
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['damageClaim', 'lenderReturnConfirmed'])
+            && request.resource.data.get('lenderReturnConfirmed', false) == true
+            && claim is map
+            && claim.keys().hasAll(['amount', 'note', 'reportedAt'])
+            && claim.keys().hasOnly(['amount', 'note', 'reportedAt'])
+            && claim.amount == resource.data.agreedCompensation
+            && claim.note is string && claim.note.trim().size() > 0 && claim.note.size() <= 500
+            && claim.reportedAt == request.time;
+      }
+
       allow update: if isVerified()
           && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
               && (isCancel() || isAccept() || isDecline()))
-              || isHandoverOrReturn());
-      allow delete: if false;
+              || isHandoverOrReturn()
+              || isDamageReport()
+              || isEscrowAnswer());
+      // The renter withdraws their own request while it waits for an answer, which deletes it
+      // (#400): a withdrawn request tells nobody anything worth keeping. A finished request is
+      // history, as in isCancel() and isDecline(): its last day must not be before today by server
+      // time, so the lender isn't told of a withdrawal for days long gone.
+      allow delete: if isVerified()
+          && resource.data.renterUid == request.auth.uid
+          && resource.data.status == 'REQUESTED'
+          && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000;
     }
 
     // A review is one party's rating of the other after a completed booking: one per booking and
@@ -236,12 +346,35 @@ service cloud.firestore {
             || (data.authorUid == booking.lenderUid && data.subjectUid == booking.renterUid);
       }
 
+      // Same rule as ReviewRules.isReturnOverdue in the app, for the renter only (#549): from 7
+      // days after the last booked day, included, the renter of a confirmed booking may review it
+      // even if the lender never confirmed the return, whatever the handover steps. A cancelled or
+      // declined booking never qualifies, and the lender still needs the return confirmation. The
+      // days are epoch days, stored earliest first, so the last one is the end of the booking; the
+      // server's day is the UTC day, the app's "today" for this rule.
+      // The first day is checked too: creating a booking checks only days[0] against server time,
+      // not the order, so a modified client could put a past day the listing still offers last
+      // (#346) and review before the booking starts. Rules can't loop over the days, so a later day
+      // hidden in the middle is the same accepted limit as #346. Sorted days, as the app stores
+      // them, are not affected; the app's max() is never more lenient than this.
+      function isReturnOverdueForRenter(data, booking) {
+        let today = request.time.toMillis() / 86400000;
+        return data.authorUid == booking.renterUid
+            && booking.status == 'CONFIRMED'
+            && booking.get('lenderReturnConfirmed', false) == false
+            && today >= booking.days[0] + 7
+            && today >= booking.days[booking.days.size() - 1] + 7;
+      }
+
       // Call after validReview has checked bookingId, so this get names a booking that exists.
       function validReviewOfBooking(data) {
         let booking = get(/databases/$(database)/documents/bookings/$(data.bookingId)).data;
-        return isCompleted(booking) && isPartyReviewingOther(data, booking);
+        return (isCompleted(booking) || isReturnOverdueForRenter(data, booking))
+            && isPartyReviewingOther(data, booking);
       }
 
+      // subjectRole and visible are written only by the Cloud Functions (#611, #612): hasOnly keeps
+      // clients from setting them.
       function validReview(data) {
         return data.keys().hasAll(['bookingId', 'authorUid', 'subjectUid', 'rating', 'comment', 'createdAt'])
             && data.keys().hasOnly(['bookingId', 'authorUid', 'subjectUid', 'rating', 'comment', 'createdAt'])
@@ -273,15 +406,79 @@ service cloud.firestore {
       }
 
       // The author can always read, and list, their own reviews (the app's authorUid == me query).
-      // Anyone else gets a review only by id, once both sides reviewed or 7 days passed. Rules are
-      // not filters, so a query of the reviews about a user (subjectUid == x) cannot pass this
-      // rule: a profile listing (#40) will need a field its query can filter on, and a change here.
+      // Anyone verified can read, and list, a review once the server marked it visible (the Cloud
+      // Function onReviewCreated, #611, and the 7-day job, #612): the Reviews screen's query
+      // subjectUid == x && subjectRole == r && visible == true relies on it (#613). Rules are not
+      // filters, so a query about a user without visible == true still fails. A query on
+      // visible == true alone lists every visible review; that is fine, since each one is already
+      // readable by id. The visible check comes before the other two as a precaution, so a list
+      // query never depends on counterpartReviewed's exists, whose path comes from resource.data.
+      // Older reviews without the field stay readable by id once both sides reviewed or 7 days
+      // passed.
       allow read: if isVerified()
-          && (resource.data.authorUid == request.auth.uid || counterpartReviewed() || shownByTime());
+          && (resource.data.authorUid == request.auth.uid
+              || resource.data.get('visible', false) == true
+              || counterpartReviewed()
+              || shownByTime());
       allow create: if isVerified() && validReview(request.resource.data);
       // A review is final; writing the same id again is an update, so a booking gets one review per
       // author.
       allow update, delete: if false;
+    }
+
+    // Each user's count and average of visible reviews as a lender and as a renter, shown on
+    // profiles (#214). Only the Cloud Functions write it, and the Admin SDK ignores these rules.
+    match /trustSummaries/{uid} {
+      allow read: if isVerified();
+      allow write: if false;
+    }
+
+    // A user's report of another user (#643). Moderators read reports in the Firebase console, so
+    // once filed a report is final and no client reads it, its reporter included. A user may report
+    // the same person more than once, each time with its own reason.
+    match /reports/{reportId} {
+      // Same bounds as a message's text: surrounding whitespace does not count, but is capped.
+      function validDetails(details) {
+        return details is string
+            && details.trim().size() >= 1
+            && details.trim().size() <= 1000
+            && details.size() <= 2000;
+      }
+
+      // A report may name where it happened, at most once, and only somewhere real: a conversation
+      // between the two users, or a listing of the reported user.
+      function validContext(data) {
+        return !('conversationId' in data && 'listingId' in data)
+            && (!('conversationId' in data)
+                || (data.conversationId is string
+                    && get(/databases/$(database)/documents/conversations/$(data.conversationId)).data
+                        .participants.hasAll([data.reporterUid, data.reportedUid])))
+            && (!('listingId' in data)
+                || (data.listingId is string
+                    && get(/databases/$(database)/documents/listings/$(data.listingId)).data
+                        .ownerUid == data.reportedUid));
+      }
+
+      function validReport(data) {
+        return data.keys().hasAll(['reporterUid', 'reportedUid', 'reason', 'createdAt', 'status'])
+            && data.keys().hasOnly(['reporterUid', 'reportedUid', 'reason', 'details', 'conversationId', 'listingId',
+                'createdAt', 'status'])
+            && data.reporterUid == request.auth.uid
+            && data.reportedUid is string
+            && data.reportedUid != data.reporterUid
+            && exists(/databases/$(database)/documents/users/$(data.reportedUid))
+            // The app's ReportRules (#644) must list the same reasons. OTHER must say what happened.
+            && data.reason in ['SPAM', 'HARASSMENT', 'SCAM', 'INAPPROPRIATE', 'OTHER']
+            && (!('details' in data) || validDetails(data.details))
+            && (data.reason != 'OTHER' || 'details' in data)
+            && validContext(data)
+            && data.createdAt == request.time
+            && data.status == 'OPEN';
+      }
+
+      allow create: if isVerified() && validReport(request.resource.data);
+
+      allow read, update, delete: if false;
     }
 
     // One conversation per listing and renter. It is created and bumped only in the same batch as a
@@ -412,7 +609,9 @@ service cloud.firestore {
                   || (exists(conversationPath())
                       && validImagePath(data.imagePath)
                       && data.photoPending == true))
-              && listingData(conversation.listingId).ownerUid == conversation.lenderUid;
+              && listingData(conversation.listingId).ownerUid == conversation.lenderUid
+              // A conversation starts with its first message, so this also stops new ones.
+              && !blockedBetween(conversation.renterUid, conversation.lenderUid);
         }
 
         // Once the photo is uploaded, its sender marks it so, once: photoPending goes from true to

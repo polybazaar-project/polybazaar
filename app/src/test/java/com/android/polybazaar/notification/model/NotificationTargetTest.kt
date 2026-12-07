@@ -2,6 +2,7 @@
 package com.android.polybazaar.notification.model
 
 import android.content.Intent
+import android.os.Bundle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -49,6 +50,46 @@ class NotificationTargetTest {
             Intent(intent).putExtra(NotificationTap.EXTRA_TARGET, "listing_detail")
         )
     )
+  }
+
+  @Test
+  fun aLaunch_carriesItsTap() {
+    val tap = NotificationTap("uid-1", NotificationTarget.RenterBookings)
+
+    assertEquals(tap, NotificationTap.fromLaunch(tap.putInto(Intent())))
+  }
+
+  @Test
+  fun aLaunchFromRecents_carriesNoTap() {
+    val intent =
+        NotificationTap("uid-1", NotificationTarget.RenterBookings)
+            .putInto(Intent())
+            .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+
+    assertNull(NotificationTap.fromLaunch(intent))
+  }
+
+  @Test
+  fun atCreate_onALaunch_isTheTapItLaunchedWith() {
+    val tap = NotificationTap("uid-1", NotificationTarget.RenterBookings)
+
+    assertEquals(tap, NotificationTap.atCreate(null, tap.putInto(Intent())))
+  }
+
+  @Test
+  fun atCreate_onRecreation_isTheSavedTap_notTheLaunchOne() {
+    val launch = NotificationTap("uid-1", NotificationTarget.RenterBookings).putInto(Intent())
+    val pending = NotificationTap("uid-1", NotificationTarget.ReceivedRequests("listing-1"))
+    val saved = Bundle().also(pending::saveInto)
+
+    assertEquals(pending, NotificationTap.atCreate(saved, launch))
+  }
+
+  @Test
+  fun atCreate_onRecreation_withNothingSaved_hasNoTap() {
+    val launch = NotificationTap("uid-1", NotificationTarget.RenterBookings).putInto(Intent())
+
+    assertNull(NotificationTap.atCreate(Bundle(), launch))
   }
 
   @Test

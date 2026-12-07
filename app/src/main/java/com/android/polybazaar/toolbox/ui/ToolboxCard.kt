@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -38,9 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
@@ -52,7 +53,16 @@ import com.android.polybazaar.listing.ui.ListingStatusBadge
 import com.android.polybazaar.toolbox.model.ToolboxListingStatus
 import com.android.polybazaar.toolbox.viewmodel.ToolboxUiState
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCardTitle
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.appPrice
+import com.android.polybazaar.ui.theme.availableBackground
+import com.android.polybazaar.ui.theme.availableText
 import java.time.LocalDate
+import java.time.ZoneId
 
 object ToolboxCardTags {
   const val LISTINGS = "toolbox_listings"
@@ -68,11 +78,15 @@ object ToolboxCardTags {
   const val PAUSED_BADGE = "toolbox_paused_badge"
   /** The status of an unpaused listing: available or booked today. */
   const val STATUS_BADGE = "toolbox_status_badge"
+  /** When the listings last loaded from the server, shown while they may be out of date. */
+  const val LAST_UPDATED = "toolbox_last_updated"
+  /** Shown, above any draft, when the listings never loaded from the server on this device. */
+  const val NEVER_SYNCED = "toolbox_never_synced"
+  /** Reloads the Toolbox from the never-synced state, once the user is back online. */
+  const val NEVER_SYNCED_RETRY_BUTTON = "toolbox_never_synced_retry_button"
+  /** Under a listing created or changed offline and not saved yet. */
+  const val WAITING_TO_SYNC = "toolbox_waiting_to_sync"
 }
-
-/** Green for a listing anyone can book, so it reads apart from the busy ones. */
-private val AvailableText = Color(0xFF2E6B3A)
-private val AvailableBackground = Color(0xFFE3F1E1)
 
 /** @param onOpenListing called with a listing's id when the user taps its row. */
 @Composable
@@ -95,7 +109,11 @@ fun ToolboxCard(viewModel: ToolboxViewModel, onOpenListing: (String) -> Unit = {
  * needs a bounded height.
  *
  * Each row shows its listing's status on [today]: paused, booked today or available. A row whose
- * status needs bookings that could not be loaded shows none.
+ * status needs bookings that could not be loaded shows none, and so does a draft created offline,
+ * which cannot be opened until it is published. A row not saved yet says it is waiting to sync.
+ *
+ * Under the title, when the listings may be out of date, it says when they last loaded from the
+ * server, as a time in [zone], with its date unless that is [today].
  *
  * @param onOpenListing called with a listing's id when the user taps its row.
  */
@@ -107,14 +125,15 @@ fun ToolboxContent(
     modifier: Modifier = Modifier,
     onOpenListing: (String) -> Unit = {},
     today: LocalDate = LocalDate.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
 ) {
   val shape = RoundedCornerShape(20.dp)
   Column(
       modifier =
           modifier
               .fillMaxSize()
-              .background(AuthColors.CardBackground, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -122,12 +141,23 @@ fun ToolboxContent(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(
           text = stringResource(R.string.toolbox_title),
-          color = AuthColors.TextPrimary,
-          fontSize = 18.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCardTitle),
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
       )
+      val lastSyncedAt = uiState.lastSyncedAt
+      if (uiState.showsLastUpdated && lastSyncedAt != null) {
+        // From the configuration, so the date follows a change of locale.
+        val locale = LocalConfiguration.current.locales[0]
+        Text(
+            text = lastUpdated(lastSyncedAt, today, zone, locale).label(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+            modifier = Modifier.testTag(ToolboxCardTags.LAST_UPDATED),
+        )
+      }
       // The filters get their own line, so the title keeps its full width on narrow phones.
       if (uiState.listings.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -159,34 +189,41 @@ fun ToolboxContent(
       ) {
         Text(
             text = error.message(),
-            color = AuthColors.Danger,
-            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.error,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
             modifier = Modifier.weight(1f),
         )
         TextButton(onClick = onRetry, modifier = Modifier.testTag(ToolboxCardTags.RETRY_BUTTON)) {
           Text(
               text = stringResource(R.string.browse_retry),
-              color = AuthColors.Accent,
+              color = MaterialTheme.colorScheme.primary,
               fontWeight = FontWeight.Bold,
           )
         }
       }
     }
-    // Once listings are shown, a reload keeps them on screen instead of a spinner.
-    if (uiState.isLoading && uiState.listings.isEmpty()) {
-      Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            color = AuthColors.Accent,
-            modifier = Modifier.size(32.dp).testTag(ToolboxCardTags.LOADING_INDICATOR),
-        )
-      }
-    } else if (uiState.listings.isEmpty() && uiState.error == null) {
-      Text(
-          text = stringResource(R.string.toolbox_empty),
-          color = AuthColors.TextSecondary,
-          fontSize = 15.sp,
-          modifier = Modifier.testTag(ToolboxCardTags.EMPTY),
-      )
+    // Once listings are shown, a reload keeps them on screen instead of a spinner. Drafts created
+    // offline do not count: shown from the device, they say nothing of the listings loaded.
+    val onlyDrafts = uiState.listings.all { it.listingId in uiState.draftIds }
+    when {
+      uiState.isLoading && onlyDrafts ->
+          Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp).testTag(ToolboxCardTags.LOADING_INDICATOR),
+            )
+          }
+      // Above any draft, so the user does not take the drafts for all their listings.
+      uiState.neverSynced ->
+          // With an error shown, its own Retry is already there.
+          NeverSyncedMessage(onRetry = onRetry.takeIf { uiState.error == null })
+      uiState.listings.isEmpty() && uiState.error == null ->
+          Text(
+              text = stringResource(R.string.toolbox_empty),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+              modifier = Modifier.testTag(ToolboxCardTags.EMPTY),
+          )
     }
     val filteredListings = uiState.filteredListings
     if (filteredListings.isNotEmpty()) {
@@ -200,7 +237,8 @@ fun ToolboxContent(
           ToolboxListingRow(
               listing = listing,
               status = uiState.statusOf(listing, today),
-              onClick = id?.let { { onOpenListing(it) } },
+              isWaitingToSync = id in uiState.waitingToSync,
+              onClick = id?.takeIf { it !in uiState.draftIds }?.let { { onOpenListing(it) } },
           )
         }
       }
@@ -214,10 +252,38 @@ fun ToolboxContent(
                     else -> R.string.toolbox_empty_items
                   }
               ),
-          color = AuthColors.TextSecondary,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
           modifier = Modifier.testTag(ToolboxCardTags.FILTER_EMPTY),
       )
+    }
+  }
+}
+
+/**
+ * Says the Toolbox needs one load online before it can show offline. Nothing reloads by itself when
+ * the connection returns, so [onRetry], when not null, adds a Retry button.
+ */
+@Composable
+private fun NeverSyncedMessage(onRetry: (() -> Unit)?) {
+  Column {
+    Text(
+        text = stringResource(R.string.toolbox_never_synced),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+        modifier = Modifier.testTag(ToolboxCardTags.NEVER_SYNCED),
+    )
+    onRetry?.let {
+      TextButton(
+          onClick = it,
+          modifier = Modifier.testTag(ToolboxCardTags.NEVER_SYNCED_RETRY_BUTTON),
+      ) {
+        Text(
+            text = stringResource(R.string.browse_retry),
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+        )
+      }
     }
   }
 }
@@ -236,17 +302,25 @@ private fun TypeFilterButton(
   val shape = RoundedCornerShape(24.dp)
   Text(
       text = text,
-      color = if (isSelected) AuthColors.Accent else AuthColors.TextSecondary,
-      fontSize = 14.sp,
+      color =
+          if (isSelected) MaterialTheme.colorScheme.primary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
       fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
       modifier =
           modifier
               .semantics { selected = isSelected }
               .clip(shape)
               .background(
-                  if (isSelected) AuthColors.SelectedBackground else AuthColors.CardBackground
+                  if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                  else MaterialTheme.colorScheme.surface
               )
-              .border(1.dp, if (isSelected) AuthColors.Accent else AuthColors.Outline, shape)
+              .border(
+                  1.dp,
+                  if (isSelected) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outline,
+                  shape,
+              )
               .clickable(onClick = onClick)
               .padding(horizontal = 16.dp, vertical = 6.dp),
   )
@@ -254,19 +328,22 @@ private fun TypeFilterButton(
 
 /**
  * @param status what the badge after the title says, or null for no badge.
+ * @param isWaitingToSync whether to say the listing is not saved yet.
  * @param onClick called when the user taps the row, or null for a row that cannot be tapped.
  */
 @Composable
 private fun ToolboxListingRow(
     listing: Listing,
     status: ToolboxListingStatus?,
+    isWaitingToSync: Boolean,
     onClick: (() -> Unit)?,
 ) {
   val shape = RoundedCornerShape(18.dp)
   val openLabel = stringResource(R.string.open_listing)
   // Clipped first, so the ripple follows the row's rounded corners.
   val clickModifier =
-      if (onClick == null) Modifier
+      // Merged, so TalkBack reads a row that cannot be tapped as one item, like the others.
+      if (onClick == null) Modifier.semantics(mergeDescendants = true) {}
       else
           Modifier.clip(shape)
               // Role.Button and the label let TalkBack announce the row as "Open listing".
@@ -275,8 +352,8 @@ private fun ToolboxListingRow(
       modifier =
           Modifier.fillMaxWidth()
               .then(clickModifier)
-              .background(AuthColors.Background, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.background, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(horizontal = 14.dp, vertical = 12.dp)
               .testTag(ToolboxCardTags.LISTING_ROW),
       verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -287,8 +364,8 @@ private fun ToolboxListingRow(
     ) {
       Text(
           text = listing.title,
-          color = AuthColors.TextPrimary,
-          fontSize = 17.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appPrice),
           fontWeight = FontWeight.Bold,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -300,20 +377,28 @@ private fun ToolboxListingRow(
     Row {
       Text(
           text = "${stringResource(listing.category.displayNameRes)} · ",
-          color = AuthColors.TextSecondary,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
       )
       Text(
           text = formatChf(listing.price),
-          color = AuthColors.Accent,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.primary,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
           fontWeight = FontWeight.Bold,
       )
       Spacer(modifier = Modifier.width(4.dp))
       Text(
           text = stringResource(R.string.browse_price_per_day),
-          color = AuthColors.TextSecondary,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+      )
+    }
+    if (isWaitingToSync) {
+      Text(
+          text = stringResource(R.string.toolbox_waiting_to_sync),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+          modifier = Modifier.testTag(ToolboxCardTags.WAITING_TO_SYNC),
       )
     }
   }
@@ -332,14 +417,14 @@ private fun StatusBadge(status: ToolboxListingStatus) {
     ToolboxListingStatus.Available ->
         StatusPill(
             text = stringResource(R.string.toolbox_status_available),
-            textColor = AvailableText,
-            background = AvailableBackground,
+            textColor = MaterialTheme.colorScheme.availableText,
+            background = MaterialTheme.colorScheme.availableBackground,
         )
     ToolboxListingStatus.BookedToday ->
         StatusPill(
             text = stringResource(R.string.toolbox_status_booked_today),
-            textColor = AuthColors.CardBackground,
-            background = AuthColors.Accent,
+            textColor = MaterialTheme.colorScheme.surface,
+            background = MaterialTheme.colorScheme.primary,
         )
   }
 }
@@ -350,7 +435,7 @@ private fun StatusPill(text: String, textColor: Color, background: Color) {
   Text(
       text = text.uppercase(),
       color = textColor,
-      fontSize = 11.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       fontWeight = FontWeight.SemiBold,
       maxLines = 1,
       modifier =

@@ -1,7 +1,14 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Copilot (Auto)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.settings.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,22 +37,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthCard
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthTitleGroup
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appIntro
 
 object SettingsScreenTags {
   const val SCREEN = "settings_screen"
   const val BACK_BUTTON = "settings_back_button"
+  const val NOTIFICATIONS_ROW = "settings_notifications_row"
   const val SIGN_OUT_BUTTON = "settings_sign_out_button"
   const val SIGN_OUT_DIALOG = "settings_sign_out_dialog"
   const val SIGN_OUT_CONFIRM = "settings_sign_out_confirm"
@@ -51,8 +66,9 @@ object SettingsScreenTags {
 }
 
 /**
- * Settings of the signed-in user, opened from the profile. For now it only lets them sign out,
- * after confirming.
+ * Settings of the signed-in user, opened from the profile. It lets them open the system's
+ * notification settings for the app, the in-app way back for someone who declined the permission
+ * prompt or turned notifications off, and sign out after confirming.
  *
  * @param onBack called when the user taps the back arrow.
  * @param onSignOut called once the user has confirmed they want to sign out.
@@ -61,12 +77,13 @@ object SettingsScreenTags {
  */
 @Composable
 fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boolean = false) {
+  val context = LocalContext.current
   var confirmingSignOut by rememberSaveable { mutableStateOf(false) }
 
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .verticalScroll(rememberScrollState())
               .testTag(SettingsScreenTags.SCREEN)
@@ -81,12 +98,16 @@ fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boole
     }
     Spacer(modifier = Modifier.height(7.dp))
     AuthCard {
-      Text(
-          text = stringResource(R.string.settings_account),
-          color = AuthColors.TextPrimary,
-          fontSize = 15.sp,
-          fontWeight = FontWeight.SemiBold,
+      SettingsSectionTitle(text = stringResource(R.string.settings_notifications))
+      SettingsRow(
+          text = stringResource(R.string.settings_notifications_open),
+          onClick = { context.openNotificationSettings() },
+          tag = SettingsScreenTags.NOTIFICATIONS_ROW,
       )
+    }
+    Spacer(modifier = Modifier.height(7.dp))
+    AuthCard {
+      SettingsSectionTitle(text = stringResource(R.string.settings_account))
       SettingsRow(
           text =
               stringResource(
@@ -94,6 +115,7 @@ fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boole
               ),
           onClick = { confirmingSignOut = true },
           enabled = !signingOut,
+          color = MaterialTheme.colorScheme.error,
           tag = SettingsScreenTags.SIGN_OUT_BUTTON,
       )
     }
@@ -110,9 +132,46 @@ fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boole
   }
 }
 
-/** A full-width row of the settings list, in the danger color since its only use is signing out. */
+private fun Context.openNotificationSettings() {
+  try {
+    startActivity(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+    )
+  } catch (_: ActivityNotFoundException) {
+    // Some managed or stripped-down Android builds have no per-app notification screen.
+    try {
+      startActivity(
+          Intent(
+              Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+              Uri.fromParts("package", packageName, null),
+          )
+      )
+    } catch (_: ActivityNotFoundException) {
+      Toast.makeText(this, R.string.settings_notifications_unavailable, Toast.LENGTH_SHORT).show()
+    }
+  }
+}
+
 @Composable
-private fun SettingsRow(text: String, onClick: () -> Unit, enabled: Boolean, tag: String) {
+private fun SettingsSectionTitle(text: String) {
+  Text(
+      text = text,
+      modifier = Modifier.semantics { heading() },
+      color = MaterialTheme.colorScheme.onSurface,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+      fontWeight = FontWeight.SemiBold,
+  )
+}
+
+@Composable
+private fun SettingsRow(
+    text: String,
+    onClick: () -> Unit,
+    tag: String,
+    enabled: Boolean = true,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+) {
   Row(
       modifier =
           Modifier.fillMaxWidth()
@@ -124,8 +183,8 @@ private fun SettingsRow(text: String, onClick: () -> Unit, enabled: Boolean, tag
   ) {
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = color,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
     )
   }
@@ -136,17 +195,17 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
   AlertDialog(
       onDismissRequest = onDismiss,
       modifier = Modifier.testTag(SettingsScreenTags.SIGN_OUT_DIALOG),
-      containerColor = AuthColors.CardBackground,
+      containerColor = MaterialTheme.colorScheme.surface,
       title = {
         Text(
             text = stringResource(R.string.settings_sign_out_title),
-            color = AuthColors.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
         )
       },
       text = {
         Text(
             text = stringResource(R.string.settings_sign_out_message),
-            color = AuthColors.TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       },
       confirmButton = {
@@ -154,7 +213,10 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             onClick = onConfirm,
             modifier = Modifier.testTag(SettingsScreenTags.SIGN_OUT_CONFIRM),
         ) {
-          Text(text = stringResource(R.string.settings_sign_out), color = AuthColors.Danger)
+          Text(
+              text = stringResource(R.string.settings_sign_out),
+              color = MaterialTheme.colorScheme.error,
+          )
         }
       },
       dismissButton = {
@@ -164,7 +226,7 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         ) {
           Text(
               text = stringResource(R.string.common_cancel),
-              color = AuthColors.TextSecondary,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       },
@@ -174,5 +236,5 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
 @Composable
 private fun SettingsContentPreview() {
-  SettingsContent(onBack = {}, onSignOut = {})
+  PolyBazaarTheme { SettingsContent(onBack = {}, onSignOut = {}) }
 }

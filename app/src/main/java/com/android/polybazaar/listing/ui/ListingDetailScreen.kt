@@ -29,6 +29,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,19 +50,22 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.ui.AuthBackButton
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.formatRuns
+import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
@@ -70,6 +75,13 @@ import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.viewmodel.ListingDetailUiState
 import com.android.polybazaar.listing.viewmodel.ListingDetailViewModel
 import com.android.polybazaar.profile.ui.ProfileAvatar
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appHeading
+import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.appNoteMultiline
+import com.android.polybazaar.ui.theme.listingPhotoPlaceholder
 
 object ListingDetailScreenTags {
   const val SCREEN = "listing_detail_screen"
@@ -92,6 +104,7 @@ object ListingDetailScreenTags {
   const val DEPOSIT = "listing_detail_deposit"
   const val CHOOSE_DATES_BUTTON = "listing_detail_choose_dates_button"
   const val BOOKING_NOTE = "listing_detail_booking_note"
+  const val OWN_BOOKINGS = "listing_detail_own_bookings"
   const val EDIT_BUTTON = "listing_detail_edit_button"
   const val BOOKING_REQUESTS_BUTTON = "listing_detail_booking_requests_button"
   const val OWNER_MENU_BUTTON = "listing_detail_owner_menu_button"
@@ -128,6 +141,8 @@ class ListingDetailActions(
     val onEdit: (String) -> Unit = {},
     val onOpenRequests: (String) -> Unit = {},
     val onDeleted: () -> Unit = {},
+    /** Opens the renter's "My bookings", from the line listing their requests here (#401). */
+    val onOpenMyBookings: () -> Unit = {},
 )
 
 /** What the screen shows, decided by [listingDetailBody]. */
@@ -155,9 +170,6 @@ private val ListingDetailUiState.ownerActionsEnabled: Boolean
 
 /** Side margin of the page, the x of the content in the Figma frame "Rental listing detail". */
 private val PageMargin = 18.dp
-
-/** Background of the photo area, the Figma "Photo placeholder" colour. */
-private val PhotoPlaceholder = Color(0xFFF6ECE5)
 
 /**
  * Listing detail screen: shows what [viewModel] loaded. [ListingDetailViewModel] loads the listing
@@ -207,7 +219,7 @@ fun ListingDetailContent(
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(ListingDetailScreenTags.SCREEN)
   ) {
@@ -319,7 +331,12 @@ private fun PhotoArea(
     onBack: () -> Unit,
     ownerMenu: @Composable BoxScope.() -> Unit,
 ) {
-  Box(modifier = Modifier.fillMaxWidth().height(190.dp).background(PhotoPlaceholder)) {
+  Box(
+      modifier =
+          Modifier.fillMaxWidth()
+              .height(190.dp)
+              .background(MaterialTheme.colorScheme.listingPhotoPlaceholder)
+  ) {
     // First, so the buttons are drawn over the photos and stay tappable.
     ListingPhotos(imagePaths = listing.imagePaths, photos = photos)
     BackButton(onBack = onBack)
@@ -341,8 +358,8 @@ private fun Overview(listing: Listing, pending: ListingPendingDetails) {
     ) {
       Text(
           text = stringResource(listing.category.displayNameRes).uppercase(),
-          color = AuthColors.Accent,
-          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.primary,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
           fontWeight = FontWeight.SemiBold,
           letterSpacing = 0.6.sp,
           modifier = Modifier.testTag(ListingDetailScreenTags.CATEGORY),
@@ -356,8 +373,8 @@ private fun Overview(listing: Listing, pending: ListingPendingDetails) {
     }
     Text(
         text = listing.title,
-        color = AuthColors.TextPrimary,
-        fontSize = 22.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appHeading),
         lineHeight = 27.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.4).sp,
@@ -368,7 +385,7 @@ private fun Overview(listing: Listing, pending: ListingPendingDetails) {
       // The point is only stored as an area (#23), so the line says so.
       SecondaryText(
           text = stringResource(R.string.listing_detail_location_approximate, it.name),
-          fontSize = 13.sp,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           modifier = Modifier.testTag(ListingDetailScreenTags.LOCATION),
       )
     }
@@ -380,11 +397,11 @@ private fun Overview(listing: Listing, pending: ListingPendingDetails) {
 private fun ConditionBadge(condition: String) {
   Text(
       text = condition.uppercase(),
-      color = AuthColors.Accent,
-      fontSize = 11.sp,
+      color = MaterialTheme.colorScheme.primary,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
       fontWeight = FontWeight.SemiBold,
       modifier =
-          Modifier.background(AuthColors.AccentContainer, CircleShape)
+          Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
               .padding(horizontal = 10.dp, vertical = 7.dp)
               .testTag(ListingDetailScreenTags.CONDITION),
   )
@@ -396,8 +413,8 @@ private fun DescriptionSection(listing: Listing, pending: ListingPendingDetails)
   Section(title = stringResource(R.string.listing_detail_description_title)) {
     Text(
         text = listing.description,
-        color = AuthColors.TextSecondary,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         lineHeight = 18.sp,
         modifier = Modifier.testTag(ListingDetailScreenTags.DESCRIPTION),
     )
@@ -491,7 +508,7 @@ private fun LenderSection(
           Row(verticalAlignment = Alignment.CenterVertically) {
             SecondaryText(
                 text = lenderError.message(),
-                color = AuthColors.Danger,
+                color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.weight(1f).testTag(ListingDetailScreenTags.LENDER_ERROR),
             )
             RetryButton(onRetry = onRetry, tag = ListingDetailScreenTags.LENDER_RETRY_BUTTON)
@@ -538,8 +555,8 @@ private fun LenderSummary(lender: User, isOwner: Boolean, photo: ByteArray?, onC
                   else R.string.listing_detail_lender_name,
                   lender.username,
               ),
-          color = AuthColors.TextPrimary,
-          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           lineHeight = 19.sp,
           fontWeight = FontWeight.SemiBold,
           modifier = Modifier.testTag(ListingDetailScreenTags.LENDER_NAME),
@@ -556,14 +573,14 @@ private fun MessageLenderButton(enabled: Boolean, onClick: () -> Unit) {
       enabled = enabled,
       modifier = Modifier.fillMaxWidth().testTag(ListingDetailScreenTags.MESSAGE_BUTTON),
       shape = RoundedCornerShape(10.dp),
-      border = BorderStroke(1.dp, AuthColors.Outline),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       // Faded when disabled, with the same 50% as AuthPrimaryButton, so both actions match.
       colors =
           ButtonDefaults.outlinedButtonColors(
-              containerColor = AuthColors.CardBackground,
-              contentColor = AuthColors.Accent,
-              disabledContainerColor = AuthColors.CardBackground,
-              disabledContentColor = AuthColors.Accent.copy(alpha = 0.5f),
+              containerColor = MaterialTheme.colorScheme.surface,
+              contentColor = MaterialTheme.colorScheme.primary,
+              disabledContainerColor = MaterialTheme.colorScheme.surface,
+              disabledContentColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
           ),
   ) {
     // Decorative: the text says what the button does. The icon and the text take the button's
@@ -575,7 +592,7 @@ private fun MessageLenderButton(enabled: Boolean, onClick: () -> Unit) {
     )
     Text(
         text = stringResource(R.string.listing_detail_message_lender),
-        fontSize = 13.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 8.dp),
     )
@@ -592,11 +609,11 @@ private fun BookingBar(
     uiState: ListingDetailUiState,
     actions: ListingDetailActions,
 ) {
-  HorizontalDivider(color = AuthColors.Outline)
+  HorizontalDivider(color = MaterialTheme.colorScheme.outline)
   Column(
       modifier =
           Modifier.fillMaxWidth()
-              .background(AuthColors.CardBackground)
+              .background(MaterialTheme.colorScheme.surface)
               .padding(start = PageMargin, end = PageMargin, top = 14.dp, bottom = 9.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
@@ -605,6 +622,9 @@ private fun BookingBar(
     val ownedListingId = listing.listingId
     if (uiState.isOwner && ownedListingId != null) {
       BookingRequestsButton(onClick = { actions.onOpenRequests(ownedListingId) })
+    }
+    if (!uiState.isOwner && uiState.ownBookings.isNotEmpty()) {
+      OwnBookingsLine(bookings = uiState.ownBookings, onClick = actions.onOpenMyBookings)
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -636,18 +656,43 @@ private fun BookingBar(
     uiState.ownerActionError?.let {
       SecondaryText(
           text = it.message(),
-          color = AuthColors.Danger,
+          color = MaterialTheme.colorScheme.error,
           modifier = Modifier.testTag(ListingDetailScreenTags.OWNER_ACTION_ERROR),
       )
     }
     Text(
         text = stringResource(bookingNote(uiState.isOwner, listing.isPaused)),
-        color = AuthColors.TextSecondary,
-        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().testTag(ListingDetailScreenTags.BOOKING_NOTE),
     )
   }
+}
+
+/**
+ * The renter's own requests and bookings on this listing, such as "Your requests: 20–21 Nov
+ * (waiting) · 25 Nov (confirmed)" (#401). Tapping it opens "My bookings".
+ */
+@Composable
+private fun OwnBookingsLine(bookings: List<Booking>, onClick: () -> Unit) {
+  val waiting = stringResource(R.string.listing_detail_own_booking_waiting)
+  val confirmed = stringResource(R.string.listing_detail_own_booking_confirmed)
+  val parts =
+      bookings.joinToString(" · ") {
+        val days = formatRuns(groupIntoRuns(it.days))
+        "$days (${if (it.status == BookingStatus.CONFIRMED) confirmed else waiting})"
+      }
+  Text(
+      text = stringResource(R.string.listing_detail_own_bookings, parts),
+      color = MaterialTheme.colorScheme.primary,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline),
+      fontWeight = FontWeight.SemiBold,
+      modifier =
+          Modifier.fillMaxWidth()
+              .clickable(role = Role.Button, onClick = onClick)
+              .testTag(ListingDetailScreenTags.OWN_BOOKINGS),
+  )
 }
 
 /**
@@ -687,23 +732,33 @@ private fun PriceBlock(listing: Listing, modifier: Modifier = Modifier) {
     Text(
         text =
             buildAnnotatedString {
-              withStyle(SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold)) {
+              withStyle(
+                  SpanStyle(
+                      fontSize = MaterialTheme.typography.appHeading.fontSize,
+                      fontWeight = FontWeight.Bold,
+                  )
+              ) {
                 append(formatChf(listing.price))
               }
-              withStyle(SpanStyle(fontSize = 12.sp, color = AuthColors.TextSecondary)) {
+              withStyle(
+                  SpanStyle(
+                      fontSize = MaterialTheme.typography.appCaption.fontSize,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+              ) {
                 append(" ")
                 append(stringResource(R.string.browse_price_per_day))
               }
             },
-        color = AuthColors.TextPrimary,
+        color = MaterialTheme.colorScheme.onSurface,
         letterSpacing = (-0.6).sp,
         modifier = Modifier.testTag(ListingDetailScreenTags.PRICE),
     )
     if (listing is ItemListing) {
       Text(
           text = stringResource(R.string.listing_detail_deposit, formatChf(listing.refundValue)),
-          color = AuthColors.TextSecondary,
-          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
           modifier = Modifier.testTag(ListingDetailScreenTags.DEPOSIT),
       )
     }
@@ -716,8 +771,8 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(
         text = title,
-        color = AuthColors.TextPrimary,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         lineHeight = 19.sp,
         fontWeight = FontWeight.SemiBold,
     )
@@ -730,14 +785,13 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 private fun SecondaryText(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = AuthColors.TextSecondary,
-    fontSize: TextUnit = 12.sp,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style: TextStyle = MaterialTheme.typography.appCaption,
 ) {
   Text(
       text = text,
       color = color,
-      fontSize = fontSize,
-      lineHeight = 17.sp,
+      style = LocalTextStyle.current.merge(style.copy(lineHeight = 17.sp)),
       modifier = modifier,
   )
 }
@@ -749,7 +803,7 @@ private fun LoadingIndicator() {
       contentAlignment = Alignment.Center,
   ) {
     CircularProgressIndicator(
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(32.dp).testTag(ListingDetailScreenTags.LOADING_INDICATOR),
     )
   }
@@ -764,8 +818,8 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
   ) {
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.weight(1f).testTag(ListingDetailScreenTags.ERROR_MESSAGE),
     )
     RetryButton(onRetry = onRetry, tag = ListingDetailScreenTags.RETRY_BUTTON)
@@ -778,7 +832,7 @@ private fun RetryButton(onRetry: () -> Unit, tag: String) {
   TextButton(onClick = onRetry, modifier = Modifier.testTag(tag)) {
     Text(
         text = stringResource(R.string.listing_detail_retry),
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.Bold,
     )
   }

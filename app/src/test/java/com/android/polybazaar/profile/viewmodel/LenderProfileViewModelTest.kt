@@ -6,10 +6,14 @@ import android.net.Uri
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.review.model.FakeTrustSummaryRepository
+import com.android.polybazaar.review.model.RoleRating
+import com.android.polybazaar.review.model.TrustSummary
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -33,10 +37,17 @@ class LenderProfileViewModelTest {
   private val testDispatcher = StandardTestDispatcher()
   private lateinit var profiles: FakeProfileRepository
   private lateinit var listings: FakeListingRepository
+  private lateinit var trustSummaries: FakeTrustSummaryRepository
   private lateinit var viewModel: LenderProfileViewModel
 
   private val lender = User(uid = "lender-1", email = "", username = "Lender", bio = "Tools")
   private val otherLender = User(uid = "lender-2", email = "", username = "Other")
+
+  private val rated =
+      TrustSummary(
+          asLender = RoleRating(count = 12, average = 4.6),
+          asRenter = RoleRating(count = 3, average = 4.8),
+      )
 
   @Before
   fun setUp() {
@@ -64,7 +75,8 @@ class LenderProfileViewModelTest {
                     ),
                 )
         )
-    viewModel = LenderProfileViewModel(profiles, listings)
+    trustSummaries = FakeTrustSummaryRepository()
+    viewModel = LenderProfileViewModel(profiles, listings, trustSummaries)
   }
 
   @After
@@ -134,7 +146,7 @@ class LenderProfileViewModelTest {
     viewModel.loadLender(lender.uid)
     testDispatcher.scheduler.advanceUntilIdle()
 
-    // Listings are in, but the profile has not arrived: this must not look like a missing lender.
+    // Listings are in, but the profile has not arrived: this must not look like a missing user.
     val waiting = viewModel.uiState.value
     assertTrue(waiting.isLoading)
     assertNull(waiting.profile)
@@ -196,6 +208,136 @@ class LenderProfileViewModelTest {
 
     assertNull(viewModel.uiState.value.profile)
     assertTrue(viewModel.uiState.value.error is AppError)
+  }
+
+  // Offline, a summary missing from the cache may never arrive: the profile must not wait for it.
+  @Test
+  fun loadLender_summaryNotYetArrived_showsProfileWhileRatingsLoad() {
+    trustSummaries.pendingFirstValue = CompletableDeferred()
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.trustSummaryLoaded)
+    assertNull(state.trustSummary)
+    assertNull(state.trustSummaryError)
+    assertEquals(lender, state.profile)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun loadLender_nobodyRatedThem_loadsAnEmptySummary() {
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.trustSummaryLoaded)
+    assertEquals(TrustSummary.NONE, state.trustSummary)
+    assertEquals(0, state.trustSummary?.asLender?.count)
+    assertEquals(0, state.trustSummary?.asRenter?.count)
+    assertNull(state.trustSummaryError)
+  }
+
+  @Test
+  fun loadLender_ratedInBothRoles_showsBothAverages() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.trustSummaryLoaded)
+    assertEquals(rated, state.trustSummary)
+  }
+
+  @Test
+  fun loadLender_summaryChangesWhileOpen_followsIt() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val newReview = rated.copy(asLender = RoleRating(count = 13, average = 4.5))
+    trustSummaries.summaryOf(lender.uid).value = newReview
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(newReview, viewModel.uiState.value.trustSummary)
+  }
+
+  @Test
+  fun loadLender_whenSummaryFails_hidesOnlyTheRatings() {
+    trustSummaries.observeFailure = AppException(AppError.PERMISSION_DENIED)
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(AppError.PERMISSION_DENIED, state.trustSummaryError)
+    assertTrue(state.trustSummaryLoaded)
+    assertNull(state.trustSummary)
+    assertNull(state.error)
+    assertEquals(lender, state.profile)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun loadLender_whenProfileFails_stillLoadsTheSummary() {
+    profiles.failingUids += lender.uid
+    trustSummaries.summaryOf(lender.uid).value = rated
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(AppError.NETWORK, state.error)
+    assertEquals(rated, state.trustSummary)
+    assertTrue(state.trustSummaryLoaded)
+    assertNull(state.trustSummaryError)
+  }
+
+  @Test
+  fun loadLender_forAnotherLender_followsOnlyTheirSummary() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+    val otherRated =
+        TrustSummary(asLender = RoleRating(count = 1, average = 3.0), asRenter = RoleRating.NONE)
+    trustSummaries.summaryOf(otherLender.uid).value = otherRated
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    // A late change for the first lender must not replace the second one's ratings.
+    trustSummaries.summaryOf(lender.uid).value = TrustSummary.NONE
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(otherRated, viewModel.uiState.value.trustSummary)
+    assertEquals(listOf(lender.uid, otherLender.uid), trustSummaries.observedUids)
+  }
+
+  @Test
+  fun loadLender_forAnotherLender_dropsThePreviousRatingsAtOnce() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    trustSummaries.pendingFirstValue = CompletableDeferred()
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The second lender has not answered yet: the first one's ratings must not flash under them.
+    val state = viewModel.uiState.value
+    assertNull(state.trustSummary)
+    assertFalse(state.trustSummaryLoaded)
+  }
+
+  @Test
+  fun loadLender_asksForTheLoadedUsersSummary() {
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(lender.uid), trustSummaries.observedUids)
   }
 
   private class FakeProfileRepository(private val users: Map<String, User>) : ProfileRepository {

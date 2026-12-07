@@ -7,6 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.ViewerCache
 import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingRepository
+import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.EscrowConfig
+import com.android.polybazaar.booking.model.PaymentMethod
+import com.android.polybazaar.booking.model.stillGoing
 import com.android.polybazaar.booking.model.upcomingDays
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
@@ -32,10 +37,18 @@ import kotlinx.coroutines.launch
  * @property isViewerUnknown true when [listing] is loaded but the signed-in user could not be read,
  *   for example without a connection. The request is then disabled without the user being refused:
  *   loading again reads them again.
- * @property selectableDays the days the lender offers that are not in the past.
+ * @property selectableDays the days the lender offers that are not in the past, less those the
+ *   renter already requested: a second request for them would only show twice to the lender.
  * @property selection the days the renter chose, all among [selectableDays]. They need not follow
  *   each other.
+ * @property requestedDays the days to come of the renter's own waiting requests on this listing
+ *   (#401), marked in the calendar.
+ * @property bookedDays the days to come of the renter's own confirmed bookings on this listing
+ *   (#401), marked in the calendar. They are no longer offered, so not selectable either.
  * @property today the day earlier days cannot be requested from, for the calendar to use as well.
+ * @property isUsdcOffered whether the renter may pay in USDC through the escrow (#557): only once
+ *   renters can pay into the escrow from the app ([EscrowConfig.IS_USDC_OFFERED]).
+ * @property paymentMethod how the renter chose to pay; cash unless they pick USDC.
  * @property isLoading true while the listing is being loaded.
  * @property error why the listing could not be loaded, or null.
  */
@@ -45,7 +58,11 @@ data class BookingRequestUiState(
     val isViewerUnknown: Boolean = false,
     val selectableDays: Set<LocalDate> = emptySet(),
     val selection: Set<LocalDate> = emptySet(),
+    val requestedDays: Set<LocalDate> = emptySet(),
+    val bookedDays: Set<LocalDate> = emptySet(),
     val today: LocalDate = LocalDate.now(),
+    val isUsdcOffered: Boolean = false,
+    val paymentMethod: PaymentMethod = PaymentMethod.CASH,
     val isLoading: Boolean = false,
     val error: AppError? = null,
 ) {
@@ -93,6 +110,10 @@ data class BookingRequestUiState(
           days = selection,
           // What the request screen shows the renter they agree to; services have none (#32).
           agreedCompensation = (listing as? ItemListing)?.refundValue,
+          paymentMethod = paymentMethod,
+          // The price the renter sees, kept for the escrow's amount (Booking.escrowTotal). The
+          // rules check it is the listing's price.
+          agreedPrice = listing.price.takeIf { paymentMethod == PaymentMethod.USDC },
       )
     }
 }
@@ -102,15 +123,22 @@ data class BookingRequestUiState(
  * [BookingViewModel], which takes [BookingRequestUiState.booking].
  *
  * @param today the day the screen is opened on: earlier days cannot be requested.
+ * @param isUsdcOffered whether USDC can be chosen; the escrow's configuration by default.
+ * @param bookingRepository reads the renter's own requests and bookings on the listing, to mark
+ *   their days (#401), when the signed-in user may request it. Without it, no day is marked; when
+ *   they cannot be read, the load fails, so no day can be requested twice.
  */
 class BookingRequestViewModel(
     private val listingId: String,
     private val listingRepository: ListingRepository,
     authRepository: AuthRepository,
     private val today: LocalDate = LocalDate.now(),
+    isUsdcOffered: Boolean = EscrowConfig.IS_USDC_OFFERED,
+    private val bookingRepository: BookingRepository? = null,
 ) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(BookingRequestUiState(today = today))
+  private val _uiState =
+      MutableStateFlow(BookingRequestUiState(today = today, isUsdcOffered = isUsdcOffered))
   val uiState: StateFlow<BookingRequestUiState> = _uiState.asStateFlow()
 
   /** The signed-in user once read, kept for the rest of the screen's life (see [showListing]). */
@@ -146,19 +174,45 @@ class BookingRequestViewModel(
     _uiState.update { it.copy(selection = selection intersect it.selectableDays) }
   }
 
+  /** Chooses how to pay. USDC is ignored while it isn't offered, so a request stays payable. */
+  fun selectPaymentMethod(method: PaymentMethod) {
+    _uiState.update {
+      if (method == PaymentMethod.USDC && !it.isUsdcOffered) it else it.copy(paymentMethod = method)
+    }
+  }
+
   private suspend fun showListing(listing: Listing) {
     // Read again only while unknown, so a reload after a failed read can still allow the request.
     val viewer = viewerCache.viewer()
-    val selectableDays = upcomingDays(listing.availableDates, today)
+    val renterUid = viewer?.takeIf { user -> ListingRules.canContactLender(user, listing) }?.uid
+    // Only someone who may request needs their own bookings, and only they may read them.
+    val own = if (renterUid != null) ownBookings() else emptyList()
+    val requested = upcomingDays(own.filter { it.status == BookingStatus.REQUESTED }.days(), today)
+    val booked = upcomingDays(own.filter { it.status == BookingStatus.CONFIRMED }.days(), today)
+    val selectableDays = upcomingDays(listing.availableDates, today) - requested
     _uiState.update {
       it.copy(
           listing = listing,
-          renterUid = viewer?.takeIf { user -> ListingRules.canContactLender(user, listing) }?.uid,
+          renterUid = renterUid,
           isViewerUnknown = viewer == null,
           selectableDays = selectableDays,
+          requestedDays = requested,
+          bookedDays = booked,
           // A reload may find days the lender has taken back since.
           selection = it.selection intersect selectableDays,
       )
     }
   }
+
+  /**
+   * The renter's own waiting and confirmed bookings on this listing. A failed read fails the load,
+   * which shows its error and Retry: taken as "none", it would leave the days they already
+   * requested selectable, and the rules can't refuse a second request for them, since they can't
+   * look at the renter's other bookings.
+   */
+  private suspend fun ownBookings(): List<Booking> =
+      bookingRepository?.getRenterBookingsForListing(listingId)?.stillGoing(today) ?: emptyList()
 }
+
+/** Every day of these bookings. */
+private fun List<Booking>.days(): Set<LocalDate> = flatMapTo(mutableSetOf()) { it.days }

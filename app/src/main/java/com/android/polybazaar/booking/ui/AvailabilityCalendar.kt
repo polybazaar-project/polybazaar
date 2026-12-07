@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 package com.android.polybazaar.booking.ui
@@ -15,8 +16,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,9 +44,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.booking.model.isSelectable
 import com.android.polybazaar.booking.model.lastSelectableDay
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appIntro
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -76,7 +83,11 @@ internal enum class CalendarDayState {
   /** Chosen by the user of this calendar. */
   SELECTED,
   /** Booked by a renter, so it cannot be offered or chosen (#399). A mark, see [isMark]. */
-  BOOKED;
+  BOOKED,
+  /** Already requested by the renter choosing, waiting for an answer (#401). A mark. */
+  REQUESTED_BY_YOU,
+  /** In a confirmed booking of the renter choosing (#401). A mark. */
+  BOOKED_BY_YOU;
 
   /** Whether the day can be tapped, to choose it or to unchoose it. */
   val canBeChosen: Boolean
@@ -87,7 +98,7 @@ internal enum class CalendarDayState {
    * ([CalendarLegend]), rather than only whether it can be chosen.
    */
   val isMark: Boolean
-    get() = this == BOOKED
+    get() = this == BOOKED || this == REQUESTED_BY_YOU || this == BOOKED_BY_YOU
 }
 
 /**
@@ -226,8 +237,8 @@ private fun MonthHeader(
     }
     Text(
         text = "${month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ${month.year}",
-        color = AuthColors.TextPrimary,
-        fontSize = 15.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
         fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center,
         modifier = Modifier.weight(1f).testTag(AvailabilityCalendarTags.MONTH_TITLE),
@@ -254,8 +265,8 @@ private fun WeekdayHeader() {
     DayOfWeek.entries.forEach { weekday ->
       Text(
           text = weekday.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
-          color = AuthColors.TextSecondary,
-          fontSize = 11.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
           textAlign = TextAlign.Center,
           modifier = Modifier.weight(1f),
       )
@@ -275,8 +286,8 @@ private fun OutsideDay(day: LocalDate, modifier: Modifier) {
   ) {
     Text(
         text = "${day.dayOfMonth}",
-        color = AuthColors.TextSecondary.copy(alpha = 0.3f),
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         modifier = Modifier.clearAndSetSemantics {},
     )
   }
@@ -295,6 +306,7 @@ private fun DayCell(
     onLongClick: ((LocalDate) -> Unit)?,
     modifier: Modifier,
 ) {
+  val colorScheme = MaterialTheme.colorScheme
   val canBeChosen = state.canBeChosen
   val description = fullDate.format(day)
   val stateText =
@@ -331,14 +343,17 @@ private fun DayCell(
           },
       contentAlignment = Alignment.Center,
   ) {
-    Box(modifier = Modifier.size(36.dp).dayShape(state, isRangeAnchor), Alignment.Center) {
+    Box(
+        modifier = Modifier.size(36.dp).dayShape(state, isRangeAnchor, colorScheme),
+        Alignment.Center,
+    ) {
       Text(
           text = "${day.dayOfMonth}",
-          color = dayTextColor(state, isRangeAnchor),
-          fontSize = 14.sp,
+          color = dayTextColor(state, isRangeAnchor, colorScheme),
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           fontWeight = if (state == CalendarDayState.SELECTED) FontWeight.Bold else null,
-          // A marked day is told apart without colour too: crossed out.
-          textDecoration = if (state.isMark) TextDecoration.LineThrough else null,
+          // A day booked by someone else is told apart without colour too: crossed out.
+          textDecoration = state.markDecoration,
           // The cell already says the full date.
           modifier = Modifier.clearAndSetSemantics {},
       )
@@ -351,28 +366,40 @@ private fun DayCell(
  * filled circle, and the start of a range a thick ring on a tinted circle. A selected day a range
  * starts from is both: the ring, with a smaller filled circle inside it.
  */
-private fun Modifier.dayShape(state: CalendarDayState, isRangeAnchor: Boolean): Modifier =
+private fun Modifier.dayShape(
+    state: CalendarDayState,
+    isRangeAnchor: Boolean,
+    colorScheme: ColorScheme,
+): Modifier =
     when {
       isRangeAnchor && state == CalendarDayState.SELECTED ->
-          border(2.dp, AuthColors.Accent, CircleShape)
+          border(2.dp, colorScheme.primary, CircleShape)
               .padding(4.dp)
-              .background(AuthColors.Accent, CircleShape)
+              .background(colorScheme.primary, CircleShape)
       isRangeAnchor ->
-          background(AuthColors.AccentContainer, CircleShape)
-              .border(2.dp, AuthColors.Accent, CircleShape)
-      state == CalendarDayState.SELECTED -> background(AuthColors.Accent, CircleShape)
-      state.isMark -> background(state.markColor, CircleShape)
+          background(colorScheme.primaryContainer, CircleShape)
+              .border(2.dp, colorScheme.primary, CircleShape)
+      state == CalendarDayState.SELECTED -> background(colorScheme.primary, CircleShape)
+      state.isMark -> markShape(state, colorScheme)
       else -> this
     }
 
-private fun dayTextColor(state: CalendarDayState, isRangeAnchor: Boolean): Color =
+private fun dayTextColor(
+    state: CalendarDayState,
+    isRangeAnchor: Boolean,
+    colorScheme: ColorScheme,
+): Color =
     when {
       state == CalendarDayState.SELECTED -> Color.White
       // The start of a range sits on a light circle, where a selected day's white would not show.
-      isRangeAnchor -> AuthColors.Accent
-      state.isMark -> AuthColors.TextSecondary
-      state == CalendarDayState.DISABLED -> AuthColors.TextSecondary.copy(alpha = 0.45f)
-      state == CalendarDayState.SELECTABLE -> AuthColors.TextPrimary
+      isRangeAnchor -> colorScheme.primary
+      state == CalendarDayState.BOOKED -> colorScheme.onSurfaceVariant
+      // The renter's own days: a waiting request on the plain background, a confirmed booking on a
+      // light accent circle.
+      state == CalendarDayState.REQUESTED_BY_YOU -> colorScheme.primary
+      state == CalendarDayState.BOOKED_BY_YOU -> colorScheme.onPrimaryContainer
+      state == CalendarDayState.DISABLED -> colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+      state == CalendarDayState.SELECTABLE -> colorScheme.onSurface
       else -> Color.White
     }
 
@@ -381,6 +408,8 @@ private val CalendarDayState.labelRes: Int
   get() =
       when (this) {
         CalendarDayState.BOOKED -> R.string.calendar_day_booked
+        CalendarDayState.REQUESTED_BY_YOU -> R.string.calendar_day_requested_by_you
+        CalendarDayState.BOOKED_BY_YOU -> R.string.calendar_day_booked_by_you
         else -> R.string.calendar_day_unavailable
       }
 
@@ -389,12 +418,26 @@ private val CalendarDayState.legendRes: Int
   get() =
       when (this) {
         CalendarDayState.BOOKED -> R.string.calendar_legend_booked
+        CalendarDayState.REQUESTED_BY_YOU -> R.string.calendar_legend_requested_by_you
+        CalendarDayState.BOOKED_BY_YOU -> R.string.calendar_legend_booked_by_you
         else -> R.string.calendar_day_unavailable
       }
 
-/** The circle behind a marked day. */
-private val CalendarDayState.markColor: Color
-  get() = AuthColors.Outline
+/**
+ * The shape behind a marked day. A day booked by someone else sits on a grey circle. The renter's
+ * own days are told apart by shape as well as colour: a waiting request is a ring, still open, and
+ * a confirmed booking a filled circle.
+ */
+private fun Modifier.markShape(state: CalendarDayState, colorScheme: ColorScheme): Modifier =
+    when (state) {
+      CalendarDayState.REQUESTED_BY_YOU -> border(1.5.dp, colorScheme.primary, CircleShape)
+      CalendarDayState.BOOKED_BY_YOU -> background(colorScheme.primaryContainer, CircleShape)
+      else -> background(colorScheme.outline, CircleShape)
+    }
+
+/** A day booked by someone else is crossed out; the renter's own days are not. */
+private val CalendarDayState.markDecoration: TextDecoration?
+  get() = if (this == CalendarDayState.BOOKED) TextDecoration.LineThrough else null
 
 /**
  * What each of the [marks] shown in the calendar means: a sample day drawn as the calendar draws
@@ -402,6 +445,7 @@ private val CalendarDayState.markColor: Color
  */
 @Composable
 internal fun CalendarLegend(marks: Set<CalendarDayState>, modifier: Modifier = Modifier) {
+  val colorScheme = MaterialTheme.colorScheme
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
     CalendarDayState.entries
         .filter { it.isMark && it in marks }
@@ -413,21 +457,21 @@ internal fun CalendarLegend(marks: Set<CalendarDayState>, modifier: Modifier = M
             Box(
                 modifier =
                     Modifier.size(22.dp)
-                        .dayShape(mark, isRangeAnchor = false)
+                        .dayShape(mark, isRangeAnchor = false, colorScheme = colorScheme)
                         .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center,
             ) {
               Text(
                   text = "1",
-                  color = dayTextColor(mark, isRangeAnchor = false),
-                  fontSize = 11.sp,
-                  textDecoration = TextDecoration.LineThrough,
+                  color = dayTextColor(mark, isRangeAnchor = false, colorScheme = colorScheme),
+                  style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
+                  textDecoration = mark.markDecoration,
               )
             }
             Text(
                 text = stringResource(mark.legendRes),
-                color = AuthColors.TextSecondary,
-                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
                 lineHeight = 17.sp,
                 modifier = Modifier.padding(start = 8.dp),
             )

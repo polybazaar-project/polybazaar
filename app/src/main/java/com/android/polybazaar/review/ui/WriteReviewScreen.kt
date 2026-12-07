@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.review.ui
 
 import androidx.compose.foundation.Image
@@ -27,6 +28,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -43,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
@@ -54,7 +56,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -64,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
@@ -76,6 +76,14 @@ import com.android.polybazaar.photo.rememberPhoto
 import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.viewmodel.WriteReviewUiState
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
+import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appHeading
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appNoteMultiline
+import com.android.polybazaar.ui.theme.appRegular
 import java.time.LocalDate
 
 object WriteReviewScreenTags {
@@ -109,23 +117,19 @@ object WriteReviewScreenTags {
 }
 
 /**
- * The screen where one party of a completed booking rates and reviews the other (#38, #39).
+ * The screen where one party of a completed booking rates and reviews the other (#38, #39). It says
+ * "Rate lender" or "Rate renter" as [WriteReviewUiState.reviewingLender] says.
  *
- * @param reviewingLender whether the party reviewed is the lender (the renter reviews), or the
- *   renter (the lender reviews). Only changes the labels: [viewModel] always reviews the other
- *   party.
  * @param onBack leaves the screen.
  */
 @Composable
 fun WriteReviewScreen(
     viewModel: WriteReviewViewModel,
-    reviewingLender: Boolean,
     onBack: () -> Unit,
 ) {
   val state by viewModel.uiState.collectAsState()
   WriteReviewContent(
       state = state,
-      reviewingLender = reviewingLender,
       onBack = onBack,
       onRetry = viewModel::load,
       onRatingChange = viewModel::setRating,
@@ -145,7 +149,6 @@ private val PageMargin = 18.dp
 @Composable
 fun WriteReviewContent(
     state: WriteReviewUiState,
-    reviewingLender: Boolean,
     onBack: () -> Unit = {},
     onRetry: () -> Unit = {},
     onRatingChange: (Int) -> Unit = {},
@@ -157,11 +160,11 @@ fun WriteReviewContent(
   Box(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(WriteReviewScreenTags.SCREEN)
   ) {
-    Body(state, reviewingLender, onBack, onRetry, onRatingChange, onCommentChange, onSend)
+    Body(state, onBack, onRetry, onRatingChange, onCommentChange, onSend)
     SnackbarHost(
         hostState = snackbarHostState,
         modifier =
@@ -171,8 +174,8 @@ fun WriteReviewContent(
       Snackbar(
           snackbarData = it,
           shape = RoundedCornerShape(14.dp),
-          containerColor = AuthColors.TextPrimary,
-          contentColor = Color.White,
+          containerColor = MaterialTheme.colorScheme.inverseSurface,
+          contentColor = MaterialTheme.colorScheme.inverseOnSurface,
           modifier = Modifier.testTag(WriteReviewScreenTags.SENT_SNACKBAR),
       )
     }
@@ -203,7 +206,6 @@ private fun SentSnackbar(isSent: Boolean, subjectName: String?, hostState: Snack
 @Composable
 private fun Body(
     state: WriteReviewUiState,
-    reviewingLender: Boolean,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onRatingChange: (Int) -> Unit,
@@ -211,7 +213,7 @@ private fun Body(
     onSend: () -> Unit,
 ) {
   Column(modifier = Modifier.fillMaxSize()) {
-    Header(state.subjectName, reviewingLender, onBack)
+    Header(state.subjectName, state.reviewingLender, onBack)
     val error = state.loadError
     when {
       state.booking == null && error != null -> LoadError(text = error.message(), onRetry = onRetry)
@@ -231,7 +233,6 @@ private fun Body(
           ReviewForm(
               state = state,
               booking = state.booking,
-              reviewingLender = reviewingLender,
               onRatingChange = onRatingChange,
               onCommentChange = onCommentChange,
               onSend = onSend,
@@ -247,9 +248,13 @@ private fun roleText(reviewingLender: Boolean): String =
         if (reviewingLender) R.string.review_rate_lender else R.string.review_rate_renter
     )
 
-/** The back arrow and "Rate James", or "Rate lender" while the name is unknown. */
+/**
+ * The back arrow and "Rate James", or "Rate lender" / "Rate renter" while the name is unknown.
+ * While the side is unknown too (loading), only the back arrow: no role word that could turn out
+ * wrong.
+ */
 @Composable
-private fun Header(subjectName: String?, reviewingLender: Boolean, onBack: () -> Unit) {
+private fun Header(subjectName: String?, reviewingLender: Boolean?, onBack: () -> Unit) {
   Row(
       modifier = Modifier.fillMaxWidth().height(70.dp).padding(horizontal = PageMargin),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -259,18 +264,23 @@ private fun Header(subjectName: String?, reviewingLender: Boolean, onBack: () ->
         onClick = onBack,
         modifier = Modifier.testTag(WriteReviewScreenTags.BACK_BUTTON),
     )
-    Text(
-        text =
-            subjectName?.let { stringResource(R.string.review_title, it) }
-                ?: roleText(reviewingLender),
-        color = AuthColors.TextPrimary,
-        fontSize = 22.sp,
-        lineHeight = 31.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f).testTag(WriteReviewScreenTags.TITLE),
-    )
+    val title =
+        subjectName?.let { stringResource(R.string.review_title, it) }
+            ?: reviewingLender?.let { roleText(it) }
+    // No Text at all without a title, so TalkBack reads only the back button. The row's fixed
+    // height keeps the layout still when the title arrives.
+    title?.let {
+      Text(
+          text = it,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appHeading),
+          lineHeight = 31.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f).testTag(WriteReviewScreenTags.TITLE),
+      )
+    }
   }
 }
 
@@ -282,7 +292,6 @@ private fun Header(subjectName: String?, reviewingLender: Boolean, onBack: () ->
 private fun ReviewForm(
     state: WriteReviewUiState,
     booking: Booking,
-    reviewingLender: Boolean,
     onRatingChange: (Int) -> Unit,
     onCommentChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -295,7 +304,7 @@ private fun ReviewForm(
                 .padding(start = PageMargin, end = PageMargin, top = 10.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-      BookingCard(state, booking, reviewingLender)
+      BookingCard(state, booking)
       RatingSection(
           rating = state.rating,
           isSent = state.isSent,
@@ -315,7 +324,7 @@ private fun SentCard() {
   Row(
       modifier =
           Modifier.fillMaxWidth()
-              .background(AuthColors.AccentContainer, RoundedCornerShape(16.dp))
+              .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp))
               .padding(14.dp)
               .testTag(WriteReviewScreenTags.SENT_CARD),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -324,21 +333,21 @@ private fun SentCard() {
     Icon(
         painter = painterResource(R.drawable.ic_check_circle),
         contentDescription = null,
-        tint = AuthColors.Accent,
+        tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(24.dp),
     )
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Text(
           text = stringResource(R.string.review_sent_title),
-          color = AuthColors.TextPrimary,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
           lineHeight = 21.sp,
           fontWeight = FontWeight.SemiBold,
       )
       Text(
           text = stringResource(R.string.review_sent_message),
-          color = AuthColors.TextSecondary,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           lineHeight = 17.sp,
       )
     }
@@ -393,8 +402,10 @@ private fun RatingSection(
     val word = RatingWords.getOrNull(rating - 1)
     Text(
         text = stringResource(word ?: R.string.review_rating_none),
-        color = if (word != null) AuthColors.Accent else AuthColors.TextSecondary,
-        fontSize = 14.sp,
+        color =
+            if (word != null) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         lineHeight = 20.sp,
         fontWeight = if (word != null) FontWeight.SemiBold else FontWeight.Normal,
         textAlign = TextAlign.Center,
@@ -438,7 +449,7 @@ private fun Star(
     Icon(
         painter = painterResource(R.drawable.ic_star),
         contentDescription = null,
-        tint = if (filled) AuthColors.Accent else AuthColors.Outline,
+        tint = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
         modifier = Modifier.size(32.dp),
     )
   }
@@ -452,7 +463,7 @@ private fun Star(
 private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) -> Unit) {
   val label = stringResource(R.string.review_comment_label)
   val shape = RoundedCornerShape(14.dp)
-  val textStyle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+  val textStyle = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline)
   Column(
       modifier = Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -463,8 +474,8 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
         onValueChange = onCommentChange,
         enabled = !state.isSending,
         readOnly = state.isSent,
-        textStyle = textStyle.copy(color = AuthColors.TextPrimary),
-        cursorBrush = SolidColor(AuthColors.Accent),
+        textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         modifier =
             Modifier.fillMaxWidth()
@@ -476,21 +487,23 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
               modifier =
                   Modifier.fillMaxWidth()
                       .heightIn(min = 144.dp)
-                      .background(AuthColors.CardBackground, shape)
-                      .border(1.dp, AuthColors.Outline, shape)
+                      .background(MaterialTheme.colorScheme.surface, shape)
+                      .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                       .padding(14.dp)
           ) {
             if (state.comment.isEmpty()) {
               Text(
                   text = stringResource(R.string.review_comment_placeholder),
-                  style = textStyle.copy(color = AuthColors.TextSecondary),
+                  style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
               )
             }
             innerTextField()
           }
         },
     )
-    val color = if (state.isCommentTooLong) AuthColors.Danger else AuthColors.TextSecondary
+    val color =
+        if (state.isCommentTooLong) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.onSurfaceVariant
     Text(
         text =
             stringResource(
@@ -499,7 +512,7 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
                 ReviewRules.MAX_COMMENT_LENGTH,
             ),
         color = color,
-        fontSize = 11.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
         lineHeight = 15.sp,
         textAlign = TextAlign.End,
         modifier = Modifier.fillMaxWidth().testTag(WriteReviewScreenTags.COMMENT_COUNTER),
@@ -512,8 +525,8 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
                   ReviewRules.MAX_COMMENT_LENGTH,
                   ReviewRules.MAX_COMMENT_LENGTH,
               ),
-          color = AuthColors.Danger,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.error,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           lineHeight = 17.sp,
           modifier = Modifier.testTag(WriteReviewScreenTags.COMMENT_TOO_LONG),
       )
@@ -526,8 +539,8 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
 private fun SectionLabel(text: String) {
   Text(
       text = text,
-      color = AuthColors.TextPrimary,
-      fontSize = 13.sp,
+      color = MaterialTheme.colorScheme.onSurface,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline),
       lineHeight = 18.sp,
       fontWeight = FontWeight.SemiBold,
   )
@@ -559,8 +572,8 @@ private fun Footer(state: WriteReviewUiState, onSend: () -> Unit) {
       // Why it failed, so a refusal that retrying can't fix doesn't read as "try again".
       Text(
           text = stringResource(R.string.review_send_error, sendError.message()),
-          color = AuthColors.Danger,
-          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.error,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline),
           lineHeight = 18.sp,
           modifier = Modifier.testTag(WriteReviewScreenTags.SEND_ERROR),
       )
@@ -600,18 +613,18 @@ private fun SendingButton(modifier: Modifier) {
       shape = RoundedCornerShape(20.dp),
       colors =
           ButtonDefaults.buttonColors(
-              disabledContainerColor = AuthColors.Accent.copy(alpha = 0.5f),
-              disabledContentColor = Color.White,
+              disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+              disabledContentColor = MaterialTheme.colorScheme.onPrimary,
           ),
   ) {
     CircularProgressIndicator(
-        color = Color.White,
+        color = MaterialTheme.colorScheme.onPrimary,
         strokeWidth = 2.dp,
         modifier = Modifier.size(16.dp).testTag(WriteReviewScreenTags.SENDING_INDICATOR),
     )
     Text(
         text = stringResource(R.string.review_sending),
-        fontSize = 14.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 10.dp),
     )
@@ -623,13 +636,13 @@ private fun SendingButton(modifier: Modifier) {
  * keeps its height while the name and title arrive, or if they never do.
  */
 @Composable
-private fun BookingCard(state: WriteReviewUiState, booking: Booking, reviewingLender: Boolean) {
+private fun BookingCard(state: WriteReviewUiState, booking: Booking) {
   val shape = RoundedCornerShape(20.dp)
   Column(
       modifier =
           Modifier.fillMaxWidth()
-              .background(AuthColors.CardBackground, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(14.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
@@ -651,8 +664,8 @@ private fun BookingCard(state: WriteReviewUiState, booking: Booking, reviewingLe
         state.subjectName?.let {
           Text(
               text = it,
-              color = AuthColors.TextPrimary,
-              fontSize = 16.sp,
+              color = MaterialTheme.colorScheme.onSurface,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
               lineHeight = 22.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
@@ -660,11 +673,15 @@ private fun BookingCard(state: WriteReviewUiState, booking: Booking, reviewingLe
               modifier = Modifier.testTag(WriteReviewScreenTags.SUBJECT_NAME),
           )
         }
-        SecondaryLine(
-            text = roleText(reviewingLender),
-            tag = WriteReviewScreenTags.ROLE,
-            fontWeight = FontWeight.Medium,
-        )
+        // The form, and so this card, only shows for a booking the user may review, so one of its
+        // parties: the side is known. Without it the line is left out rather than guessed.
+        state.reviewingLender?.let {
+          SecondaryLine(
+              text = roleText(it),
+              tag = WriteReviewScreenTags.ROLE,
+              fontWeight = FontWeight.Medium,
+          )
+        }
       }
     }
     Row(
@@ -675,13 +692,16 @@ private fun BookingCard(state: WriteReviewUiState, booking: Booking, reviewingLe
       Box(
           modifier =
               Modifier.size(40.dp)
-                  .background(AuthColors.AccentContainer, RoundedCornerShape(10.dp)),
+                  .background(
+                      MaterialTheme.colorScheme.primaryContainer,
+                      RoundedCornerShape(10.dp),
+                  ),
           contentAlignment = Alignment.Center,
       ) {
         Icon(
             painter = painterResource(R.drawable.ic_image),
             contentDescription = null,
-            tint = AuthColors.TextSecondary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
       }
@@ -689,8 +709,8 @@ private fun BookingCard(state: WriteReviewUiState, booking: Booking, reviewingLe
         state.listingTitle?.let {
           Text(
               text = it,
-              color = AuthColors.TextPrimary,
-              fontSize = 14.sp,
+              color = MaterialTheme.colorScheme.onSurface,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               lineHeight = 20.sp,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
@@ -720,8 +740,8 @@ private fun SecondaryLine(
 ) {
   Text(
       text = text,
-      color = AuthColors.TextSecondary,
-      fontSize = 12.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
       lineHeight = 17.sp,
       fontWeight = fontWeight,
       modifier = Modifier.testTag(tag),
@@ -732,7 +752,7 @@ private fun SecondaryLine(
 private fun LoadingIndicator() {
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     CircularProgressIndicator(
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(32.dp).testTag(WriteReviewScreenTags.LOADING_INDICATOR),
     )
   }
@@ -748,15 +768,15 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
   ) {
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag(WriteReviewScreenTags.LOAD_ERROR),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(WriteReviewScreenTags.RETRY_BUTTON)) {
       Text(
           text = stringResource(R.string.review_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
@@ -772,8 +792,8 @@ private fun CenteredMessage(text: String, tag: String) {
   ) {
     Text(
         text = text,
-        color = AuthColors.TextSecondary,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag(tag),
     )
@@ -795,16 +815,18 @@ private val PreviewBooking =
 /** The loaded booking, nothing chosen yet. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewEmptyPreview() {
-  WriteReviewContent(
-      state =
-          WriteReviewUiState(
-              booking = PreviewBooking,
-              subjectName = "James Richard",
-              listingTitle = "Bosch drill set",
-          ),
-      reviewingLender = true,
-  )
+internal fun WriteReviewEmptyPreview() {
+  PolyBazaarTheme {
+    WriteReviewContent(
+        state =
+            WriteReviewUiState(
+                booking = PreviewBooking,
+                reviewingLender = true,
+                subjectName = "James Richard",
+                listingTitle = "Bosch drill set",
+            )
+    )
+  }
 }
 
 /** The comment of the Figma frames, 126 characters long. */
@@ -816,6 +838,7 @@ private const val PreviewComment =
 private val PreviewFilled =
     WriteReviewUiState(
         booking = PreviewBooking,
+        reviewingLender = true,
         subjectName = "James Richard",
         listingTitle = "Bosch drill set",
         rating = 4,
@@ -825,40 +848,52 @@ private val PreviewFilled =
 /** Four stars and a comment: "Send review" is enabled. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewFilledPreview() {
-  WriteReviewContent(state = PreviewFilled, reviewingLender = true)
+internal fun WriteReviewFilledPreview() {
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled) }
 }
 
 /** A comment of 512 characters: the counter and the limit in red, "Send review" disabled. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewTooLongPreview() {
-  WriteReviewContent(
-      state = PreviewFilled.copy(comment = PreviewComment.repeat(5).take(512)),
-      reviewingLender = true,
-  )
+internal fun WriteReviewTooLongPreview() {
+  PolyBazaarTheme {
+    WriteReviewContent(state = PreviewFilled.copy(comment = PreviewComment.repeat(5).take(512)))
+  }
 }
 
 /** While sending: the inputs disabled, the button with a spinner. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewSendingPreview() {
-  WriteReviewContent(state = PreviewFilled.copy(isSending = true), reviewingLender = true)
+internal fun WriteReviewSendingPreview() {
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled.copy(isSending = true)) }
 }
 
 /** After a failed send: the reason in red and "Try again". */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewErrorPreview() {
-  WriteReviewContent(
-      state = PreviewFilled.copy(sendError = AppError.NETWORK),
-      reviewingLender = true,
-  )
+internal fun WriteReviewErrorPreview() {
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled.copy(sendError = AppError.NETWORK)) }
 }
 
 /** Once sent: read-only, the confirmation card, no button. */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
-private fun WriteReviewSentPreview() {
-  WriteReviewContent(state = PreviewFilled.copy(isSent = true), reviewingLender = true)
+internal fun WriteReviewSentPreview() {
+  PolyBazaarTheme { WriteReviewContent(state = PreviewFilled.copy(isSent = true)) }
+}
+
+/** The lender reviewing the renter, whose name is not loaded yet: "Rate renter". */
+@Preview(showBackground = true, widthDp = 412, heightDp = 917)
+@Composable
+internal fun WriteReviewLenderPreview() {
+  PolyBazaarTheme {
+    WriteReviewContent(
+        state =
+            WriteReviewUiState(
+                booking = PreviewBooking,
+                reviewingLender = false,
+                listingTitle = "Bosch drill set",
+            )
+    )
+  }
 }
