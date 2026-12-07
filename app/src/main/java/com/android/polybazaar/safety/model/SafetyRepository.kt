@@ -24,8 +24,7 @@ interface SafetyRepository {
   fun observeBlocked(): Flow<Set<String>>
 
   /**
-   * Blocks [uid]. The rules refuse blocking a user who is already blocked, so check
-   * [observeBlocked] first.
+   * Blocks [uid]. Blocking a user who is already blocked only stores the new time.
    *
    * @throws IllegalArgumentException when [uid] is blank, contains `/` or is the signed-in user.
    */
