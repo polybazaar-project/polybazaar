@@ -19,8 +19,8 @@ import com.android.polybazaar.MainActivity
 import com.android.polybazaar.R
 
 /**
- * Shows [PushNotification]s on this device: one per conversation and one per booking, each replaced
- * by the next one about the same thing.
+ * Shows [PushNotification]s on this device: one per conversation, one per booking, and for the
+ * admins one per USDC escrow, each replaced by the next one about the same thing.
  *
  * @param currentUid the signed-in user's uid, or null when signed out.
  * @param openConversationId the conversation on screen, whose messages need no notification.
