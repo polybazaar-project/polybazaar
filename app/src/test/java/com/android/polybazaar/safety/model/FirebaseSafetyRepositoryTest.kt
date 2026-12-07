@@ -103,7 +103,7 @@ class FirebaseSafetyRepositoryTest {
 
   @Test
   fun unblockRejectsBadIdsWithoutWriting() = runTest {
-    for (uid in listOf("", "bob/1")) {
+    for (uid in listOf("", "  ", "bob/1")) {
       val failure = runCatching { repository.unblock(uid) }.exceptionOrNull()
       assertTrue("'$uid'", failure is IllegalArgumentException)
     }
@@ -256,6 +256,7 @@ class FirebaseSafetyRepositoryTest {
     listener.firstValue.onEvent(null, error)
 
     assertSame(error, failure.await())
+    verify(registration).remove()
   }
 
   @Test
