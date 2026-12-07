@@ -15,6 +15,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -53,39 +54,60 @@ class WalletViewModel(
   private val _uiState = MutableStateFlow(WalletUiState())
   val uiState: StateFlow<WalletUiState> = _uiState.asStateFlow()
 
+  // Whether the profile answered once. AppKit's session outlives the screen, so on a second open
+  // the connected wallet is known before Firestore answers: saving then would rewrite the saved
+  // wallet, and be refused while it is locked (see the review of #574).
+  private val profileLoaded = MutableStateFlow(false)
+
+  // What [retry] repeats: the save or the removal that failed, not always a save.
+  private var failedAction: (() -> Unit)? = null
+
   init {
     viewModelScope.launch {
       try {
         profileRepository.observeProfile(uid).collect { user ->
           _uiState.update { it.copy(savedAddress = user?.walletAddress) }
+          profileLoaded.value = true
         }
       } catch (e: Exception) {
         if (e is CancellationException) throw e
         // The screen still works from the connection; the address just shows as not saved.
         _uiState.update { it.copy(savedAddress = null) }
+        profileLoaded.value = true
       }
     }
     viewModelScope.launch {
       connection.address.collect { address ->
         _uiState.update { it.copy(connectedAddress = address) }
-        if (address != null) saveIfNew(address)
+        if (address != null) {
+          // Compare with the saved wallet only once it is known.
+          profileLoaded.first { it }
+          saveIfNew(address)
+        }
       }
     }
   }
 
-  /** Saves the connected wallet again after a failed save. */
+  /** Repeats the save or the removal that failed. */
   fun retry() {
-    _uiState.value.connectedAddress?.let { save(it) }
+    failedAction?.invoke()
   }
 
   /**
    * Removes the wallet from the profile, then ends the WalletConnect session. If the removal is
-   * refused (a funded booking, offline), the wallet stays connected so the user can try again.
+   * refused (a funded booking, offline), the wallet stays connected so the user can try again. A
+   * connected wallet that isn't the saved one only disconnects: the saved one stays on the profile.
    */
   fun disconnect() {
-    if (_uiState.value.isSaving) return
+    val state = _uiState.value
+    if (state.isSaving) return
+    // Removing is for the wallet the user disconnects. Another one connected (its save failed)
+    // must not take the saved one with it.
+    val removesSaved =
+        state.savedAddress != null &&
+            state.savedAddress.equals(state.connectedAddress, ignoreCase = true)
     viewModelScope.launch {
-      val removed = _uiState.value.savedAddress == null || change(null)
+      val removed = !removesSaved || change(null) { disconnect() }
       if (!removed) return@launch
       connection.disconnect().onFailure { failure ->
         _uiState.update { it.copy(error = failure.toAppError()) }
@@ -105,11 +127,14 @@ class WalletViewModel(
 
   private fun save(address: String) {
     if (_uiState.value.isSaving) return
-    viewModelScope.launch { change(address) }
+    viewModelScope.launch { change(address) { save(address) } }
   }
 
-  /** Saves [address] (null removes it) and returns whether it worked, showing why when not. */
-  private suspend fun change(address: String?): Boolean {
+  /**
+   * Saves [address] (null removes it) and returns whether it worked, showing why when not. [retry]
+   * then runs [again].
+   */
+  private suspend fun change(address: String?, again: () -> Unit): Boolean {
     _uiState.update { it.copy(isSaving = true, error = null, isLocked = false) }
     // A write Firestore queues offline would never answer: give up and say so instead.
     val result = attempt {
@@ -126,6 +151,7 @@ class WalletViewModel(
           isLocked = failure is WalletLockedException,
       )
     }
+    failedAction = if (result.isSuccess) null else again
     return result.isSuccess
   }
 
