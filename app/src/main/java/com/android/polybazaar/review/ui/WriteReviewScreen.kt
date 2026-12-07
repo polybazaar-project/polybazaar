@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.review.ui
 
 import androidx.compose.foundation.Image
@@ -27,6 +28,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -43,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
@@ -54,7 +56,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -64,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
@@ -77,6 +77,13 @@ import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.viewmodel.WriteReviewUiState
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appHeading
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appNoteMultiline
+import com.android.polybazaar.ui.theme.appRegular
 import java.time.LocalDate
 
 object WriteReviewScreenTags {
@@ -153,7 +160,7 @@ fun WriteReviewContent(
   Box(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               .testTag(WriteReviewScreenTags.SCREEN)
   ) {
@@ -167,8 +174,8 @@ fun WriteReviewContent(
       Snackbar(
           snackbarData = it,
           shape = RoundedCornerShape(14.dp),
-          containerColor = AuthColors.TextPrimary,
-          contentColor = Color.White,
+          containerColor = MaterialTheme.colorScheme.inverseSurface,
+          contentColor = MaterialTheme.colorScheme.inverseOnSurface,
           modifier = Modifier.testTag(WriteReviewScreenTags.SENT_SNACKBAR),
       )
     }
@@ -265,8 +272,8 @@ private fun Header(subjectName: String?, reviewingLender: Boolean?, onBack: () -
     title?.let {
       Text(
           text = it,
-          color = AuthColors.TextPrimary,
-          fontSize = 22.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appHeading),
           lineHeight = 31.sp,
           fontWeight = FontWeight.Bold,
           maxLines = 1,
@@ -317,7 +324,7 @@ private fun SentCard() {
   Row(
       modifier =
           Modifier.fillMaxWidth()
-              .background(AuthColors.AccentContainer, RoundedCornerShape(16.dp))
+              .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp))
               .padding(14.dp)
               .testTag(WriteReviewScreenTags.SENT_CARD),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -326,21 +333,21 @@ private fun SentCard() {
     Icon(
         painter = painterResource(R.drawable.ic_check_circle),
         contentDescription = null,
-        tint = AuthColors.Accent,
+        tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(24.dp),
     )
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Text(
           text = stringResource(R.string.review_sent_title),
-          color = AuthColors.TextPrimary,
-          fontSize = 15.sp,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
           lineHeight = 21.sp,
           fontWeight = FontWeight.SemiBold,
       )
       Text(
           text = stringResource(R.string.review_sent_message),
-          color = AuthColors.TextSecondary,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           lineHeight = 17.sp,
       )
     }
@@ -395,8 +402,10 @@ private fun RatingSection(
     val word = RatingWords.getOrNull(rating - 1)
     Text(
         text = stringResource(word ?: R.string.review_rating_none),
-        color = if (word != null) AuthColors.Accent else AuthColors.TextSecondary,
-        fontSize = 14.sp,
+        color =
+            if (word != null) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         lineHeight = 20.sp,
         fontWeight = if (word != null) FontWeight.SemiBold else FontWeight.Normal,
         textAlign = TextAlign.Center,
@@ -440,7 +449,7 @@ private fun Star(
     Icon(
         painter = painterResource(R.drawable.ic_star),
         contentDescription = null,
-        tint = if (filled) AuthColors.Accent else AuthColors.Outline,
+        tint = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
         modifier = Modifier.size(32.dp),
     )
   }
@@ -454,7 +463,7 @@ private fun Star(
 private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) -> Unit) {
   val label = stringResource(R.string.review_comment_label)
   val shape = RoundedCornerShape(14.dp)
-  val textStyle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+  val textStyle = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline)
   Column(
       modifier = Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -465,8 +474,8 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
         onValueChange = onCommentChange,
         enabled = !state.isSending,
         readOnly = state.isSent,
-        textStyle = textStyle.copy(color = AuthColors.TextPrimary),
-        cursorBrush = SolidColor(AuthColors.Accent),
+        textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         modifier =
             Modifier.fillMaxWidth()
@@ -478,21 +487,23 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
               modifier =
                   Modifier.fillMaxWidth()
                       .heightIn(min = 144.dp)
-                      .background(AuthColors.CardBackground, shape)
-                      .border(1.dp, AuthColors.Outline, shape)
+                      .background(MaterialTheme.colorScheme.surface, shape)
+                      .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                       .padding(14.dp)
           ) {
             if (state.comment.isEmpty()) {
               Text(
                   text = stringResource(R.string.review_comment_placeholder),
-                  style = textStyle.copy(color = AuthColors.TextSecondary),
+                  style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
               )
             }
             innerTextField()
           }
         },
     )
-    val color = if (state.isCommentTooLong) AuthColors.Danger else AuthColors.TextSecondary
+    val color =
+        if (state.isCommentTooLong) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.onSurfaceVariant
     Text(
         text =
             stringResource(
@@ -501,7 +512,7 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
                 ReviewRules.MAX_COMMENT_LENGTH,
             ),
         color = color,
-        fontSize = 11.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
         lineHeight = 15.sp,
         textAlign = TextAlign.End,
         modifier = Modifier.fillMaxWidth().testTag(WriteReviewScreenTags.COMMENT_COUNTER),
@@ -514,8 +525,8 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
                   ReviewRules.MAX_COMMENT_LENGTH,
                   ReviewRules.MAX_COMMENT_LENGTH,
               ),
-          color = AuthColors.Danger,
-          fontSize = 12.sp,
+          color = MaterialTheme.colorScheme.error,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
           lineHeight = 17.sp,
           modifier = Modifier.testTag(WriteReviewScreenTags.COMMENT_TOO_LONG),
       )
@@ -528,8 +539,8 @@ private fun CommentSection(state: WriteReviewUiState, onCommentChange: (String) 
 private fun SectionLabel(text: String) {
   Text(
       text = text,
-      color = AuthColors.TextPrimary,
-      fontSize = 13.sp,
+      color = MaterialTheme.colorScheme.onSurface,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline),
       lineHeight = 18.sp,
       fontWeight = FontWeight.SemiBold,
   )
@@ -561,8 +572,8 @@ private fun Footer(state: WriteReviewUiState, onSend: () -> Unit) {
       // Why it failed, so a refusal that retrying can't fix doesn't read as "try again".
       Text(
           text = stringResource(R.string.review_send_error, sendError.message()),
-          color = AuthColors.Danger,
-          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.error,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline),
           lineHeight = 18.sp,
           modifier = Modifier.testTag(WriteReviewScreenTags.SEND_ERROR),
       )
@@ -602,18 +613,18 @@ private fun SendingButton(modifier: Modifier) {
       shape = RoundedCornerShape(20.dp),
       colors =
           ButtonDefaults.buttonColors(
-              disabledContainerColor = AuthColors.Accent.copy(alpha = 0.5f),
-              disabledContentColor = Color.White,
+              disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+              disabledContentColor = MaterialTheme.colorScheme.onPrimary,
           ),
   ) {
     CircularProgressIndicator(
-        color = Color.White,
+        color = MaterialTheme.colorScheme.onPrimary,
         strokeWidth = 2.dp,
         modifier = Modifier.size(16.dp).testTag(WriteReviewScreenTags.SENDING_INDICATOR),
     )
     Text(
         text = stringResource(R.string.review_sending),
-        fontSize = 14.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 10.dp),
     )
@@ -630,8 +641,8 @@ private fun BookingCard(state: WriteReviewUiState, booking: Booking) {
   Column(
       modifier =
           Modifier.fillMaxWidth()
-              .background(AuthColors.CardBackground, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(14.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
@@ -653,8 +664,8 @@ private fun BookingCard(state: WriteReviewUiState, booking: Booking) {
         state.subjectName?.let {
           Text(
               text = it,
-              color = AuthColors.TextPrimary,
-              fontSize = 16.sp,
+              color = MaterialTheme.colorScheme.onSurface,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appRegular),
               lineHeight = 22.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
@@ -681,13 +692,16 @@ private fun BookingCard(state: WriteReviewUiState, booking: Booking) {
       Box(
           modifier =
               Modifier.size(40.dp)
-                  .background(AuthColors.AccentContainer, RoundedCornerShape(10.dp)),
+                  .background(
+                      MaterialTheme.colorScheme.primaryContainer,
+                      RoundedCornerShape(10.dp),
+                  ),
           contentAlignment = Alignment.Center,
       ) {
         Icon(
             painter = painterResource(R.drawable.ic_image),
             contentDescription = null,
-            tint = AuthColors.TextSecondary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
       }
@@ -695,8 +709,8 @@ private fun BookingCard(state: WriteReviewUiState, booking: Booking) {
         state.listingTitle?.let {
           Text(
               text = it,
-              color = AuthColors.TextPrimary,
-              fontSize = 14.sp,
+              color = MaterialTheme.colorScheme.onSurface,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
               lineHeight = 20.sp,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
@@ -726,8 +740,8 @@ private fun SecondaryLine(
 ) {
   Text(
       text = text,
-      color = AuthColors.TextSecondary,
-      fontSize = 12.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
       lineHeight = 17.sp,
       fontWeight = fontWeight,
       modifier = Modifier.testTag(tag),
@@ -738,7 +752,7 @@ private fun SecondaryLine(
 private fun LoadingIndicator() {
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     CircularProgressIndicator(
-        color = AuthColors.Accent,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(32.dp).testTag(WriteReviewScreenTags.LOADING_INDICATOR),
     )
   }
@@ -754,15 +768,15 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
   ) {
     Text(
         text = text,
-        color = AuthColors.Danger,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag(WriteReviewScreenTags.LOAD_ERROR),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(WriteReviewScreenTags.RETRY_BUTTON)) {
       Text(
           text = stringResource(R.string.review_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
@@ -778,8 +792,8 @@ private fun CenteredMessage(text: String, tag: String) {
   ) {
     Text(
         text = text,
-        color = AuthColors.TextSecondary,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag(tag),
     )
