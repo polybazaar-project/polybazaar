@@ -9,6 +9,8 @@ import com.android.polybazaar.profile.model.PendingProfileEdit
 import com.android.polybazaar.profile.model.PendingProfileEditStore
 import com.android.polybazaar.profile.model.ProfileRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,7 +101,9 @@ class ProfileEditSyncViewModel(
       pendingEdits.remove(edit)
       _notice.value = ProfileSyncNotice.SAVED
     } catch (exception: Exception) {
-      if (exception is CancellationException) throw exception
+      // Only the sync's own cancellation ends the session. A Firebase task cancelled while the sync
+      // runs is a failed send: rethrowing it would stop every later edit until the app restarts.
+      if (exception is CancellationException) currentCoroutineContext().ensureActive()
       Log.w(LOG_TAG, "Could not save a profile edit", exception)
       tellFailed(edit)
     }

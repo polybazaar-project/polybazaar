@@ -8,6 +8,7 @@ import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.PendingProfileEdit
 import com.android.polybazaar.profile.model.ProfileRepository
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -229,6 +230,28 @@ class ProfileEditSyncViewModelTest {
     advanceUntilIdle()
 
     assertEquals(2, profiles.calls.size)
+    assertTrue(pendingEdits.edits.value.isEmpty())
+    assertEquals(ProfileSyncNotice.SAVED, viewModel.notice.value)
+  }
+
+  @Test
+  fun firebaseTaskCancelled_isAFailure_andLaterEditsAreStillSent() = runTest {
+    // A Firebase task cancelled on its own, while the sync still runs, must not end the sync.
+    queue(PendingProfileEdit(ada, "First bio"))
+    profiles.failure = CancellationException("Task was cancelled")
+    val viewModel = syncer()
+    advanceUntilIdle()
+
+    assertEquals(ProfileSyncNotice.FAILED, viewModel.notice.value)
+
+    profiles.failure = null
+    queue(PendingProfileEdit(ada, "Second bio"))
+    advanceUntilIdle()
+
+    assertEquals(
+        listOf("update $ada null First bio", "update $ada null Second bio"),
+        profiles.calls,
+    )
     assertTrue(pendingEdits.edits.value.isEmpty())
     assertEquals(ProfileSyncNotice.SAVED, viewModel.notice.value)
   }
