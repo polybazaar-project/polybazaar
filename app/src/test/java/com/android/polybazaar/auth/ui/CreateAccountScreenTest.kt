@@ -13,8 +13,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.AuthRules
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
@@ -267,33 +267,5 @@ class CreateAccountScreenTest {
 
     assertEquals(Triple("ada@epfl.ch", "secret12", "ada_lovelace"), repository.signUpDetails)
     assertTrue(signedIn)
-  }
-
-  private class FakeAuthRepository(private val signUpResult: Result<User>) : AuthRepository {
-    var signUpDetails: Triple<String, String, String>? = null
-
-    override suspend fun signIn(email: String, password: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> {
-      signUpDetails = Triple(email, password, username)
-      return signUpResult
-    }
-
-    override suspend fun signOut() {}
-
-    override suspend fun getCurrentUser(): User = throw IllegalStateException("Not used")
-
-    override suspend fun sendVerificationEmail(): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun refreshUser(): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
   }
 }
