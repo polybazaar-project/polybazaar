@@ -142,6 +142,7 @@ SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHo
 | `messages` (under `conversations/{id}`) | text and photo messages | `FirebaseChatRepository` |
 | `reviews` | one rating and comment per booking and author, final once written; others see it once both parties reviewed or after 7 days; `subjectRole` ("LENDER" or "RENTER") and `visible` (true once both parties reviewed, or after 7 days through an hourly job); verified users can list the visible reviews about a user, per role (#613) | `FirebaseReviewRepository`; the Cloud Functions add `subjectRole` and `visible` |
 | `trustSummaries` | one per user: the count and unrounded average rating of their visible reviews as a lender and as a renter (average null when there is none) | the Cloud Functions write it; clients can only read it |
+| `reports` | one user's report of another: reporter, reported user, reason ("OTHER" needs details), optional details, and optionally the conversation between them or the reported user's listing it is about. Moderators read them in the Firebase console; once filed, no client reads, changes or deletes one (#643) | nothing in the app yet: reporting comes with #648 |
 
 | Storage path | Holds | Written by |
 |---|---|---|
