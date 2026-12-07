@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import com.android.polybazaar.R
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.viewmodel.MapCentre
@@ -17,14 +18,12 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapEffect
+import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.MapsComposeExperimentalApi
 import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
-
-/** Radius of the "approximate location" circle (Figma "Map — Centred on you"), in metres. */
-private const val APPROXIMATE_RADIUS_METRES = 150.0
 
 /**
  * Around the selected listing (#23): its point is snapped to the nearest corner of a 0.02° grid, so
@@ -37,9 +36,10 @@ private fun Coordinates.toLatLng() = LatLng(latitude, longitude)
 
 /**
  * The Google map itself: camera from [cameraFor], one marker per listing with its item or skill
- * icon, and the renter's approximate circle or their campus marker. [onMapReady] is called once the
- * map is created (tests wait for it). Kept to drawing only, since Google Maps can't run in unit
- * tests: every decision is in the tested functions of MapScreen.kt.
+ * icon, and Google's location layer for the renter (#665) or their campus marker. [onMapReady] is
+ * called once the map is created (tests wait for it). Kept to drawing only, since Google Maps can't
+ * run in unit tests: every decision is in the tested functions of MapScreen.kt and
+ * MapLocationLayer.kt.
  */
 @OptIn(MapsComposeExperimentalApi::class)
 @Composable
@@ -61,12 +61,20 @@ internal fun ListingsMap(
     cameraState.position = CameraPosition.fromLatLngZoom(camera.target.toLatLng(), camera.zoom)
   }
   val accent = MaterialTheme.colorScheme.primary
+  val showMe = showsRenterLocation(centre, hasCoarseLocation(LocalContext.current))
   GoogleMap(
       modifier = Modifier.fillMaxSize(),
       cameraPositionState = cameraState,
-      // The location layer and the bottom bar already cover the edges: keep the map's own
-      // controls out of their way.
-      uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false),
+      // Google's dot with the real accuracy of the coarse location, not a fixed circle (#665).
+      properties = MapProperties(isMyLocationEnabled = showMe),
+      // The bottom bar already covers the bottom edge: keep the zoom controls and the toolbar out
+      // of its way. The recentre button stays, top right, where nothing is drawn once located.
+      uiSettings =
+          MapUiSettings(
+              zoomControlsEnabled = false,
+              mapToolbarEnabled = false,
+              myLocationButtonEnabled = showMe,
+          ),
       // A tap outside the markers closes the preview.
       onMapClick = { actions.onMapClick() },
   ) {
@@ -103,26 +111,16 @@ internal fun ListingsMap(
           strokeWidth = 2f,
       )
     }
-    when (centre) {
-      is MapCentre.Located ->
-          Circle(
-              center = centre.coordinates.toLatLng(),
-              radius = APPROXIMATE_RADIUS_METRES,
-              fillColor = accent.copy(alpha = 0.15f),
-              strokeColor = accent.copy(alpha = 0.4f),
-              strokeWidth = 2f,
-          )
-      is MapCentre.OnCampus ->
-          key(centre.campus) {
-            MarkerComposable(
-                keys = arrayOf<Any>(centre.campus),
-                state = rememberUpdatedMarkerState(position = centre.campus.centre.toLatLng()),
-                title = centre.campus.name,
-            ) {
-              MarkerPin(icon = R.drawable.ic_campus)
-            }
-          }
-      else -> Unit
+    if (centre is MapCentre.OnCampus) {
+      key(centre.campus) {
+        MarkerComposable(
+            keys = arrayOf<Any>(centre.campus),
+            state = rememberUpdatedMarkerState(position = centre.campus.centre.toLatLng()),
+            title = centre.campus.name,
+        ) {
+          MarkerPin(icon = R.drawable.ic_campus)
+        }
+      }
     }
   }
 }
