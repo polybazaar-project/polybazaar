@@ -44,6 +44,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -838,6 +839,39 @@ class AppNavHostTest {
       click()
     }
     composeTestRule.onNodeWithTag(ForgotPasswordScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun signIn_dragAndLongPressOutsideKeepFocus() {
+    setContent(FakeAuthRepository())
+    val email = composeTestRule.onNodeWithTag(SignInScreenTags.EMAIL_FIELD)
+    val screen = composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN)
+    email.performTouchInput { click() }.assertIsFocused()
+
+    screen.performTouchInput {
+      down(Offset(4f, 4f))
+      moveTo(Offset(100f, 4f))
+      up()
+    }
+    email.assertIsFocused()
+
+    screen.performTouchInput { longClick(Offset(4f, 4f)) }
+    email.assertIsFocused()
+  }
+
+  @Test
+  fun signIn_multiTouchOutsideKeepsFocus() {
+    setContent(FakeAuthRepository())
+    val email = composeTestRule.onNodeWithTag(SignInScreenTags.EMAIL_FIELD)
+    email.performTouchInput { click() }.assertIsFocused()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).performTouchInput {
+      down(0, Offset(4f, 4f))
+      down(1, Offset(24f, 4f))
+      up(1)
+      up(0)
+    }
+    email.assertIsFocused()
   }
 
   @Test
