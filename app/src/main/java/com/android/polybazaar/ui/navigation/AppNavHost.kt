@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -50,7 +51,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -69,7 +69,6 @@ import androidx.navigation.navArgument
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.User
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.CreateAccountScreen
 import com.android.polybazaar.auth.ui.ForgotPasswordScreen
 import com.android.polybazaar.auth.ui.SignInScreen
@@ -140,6 +139,7 @@ import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
+import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.offlineBanner
 import kotlinx.coroutines.launch
 
@@ -304,7 +304,7 @@ fun AppNavHost(
   }
 
   Scaffold(
-      containerColor = AuthColors.Background,
+      containerColor = MaterialTheme.colorScheme.background,
       // The cutout too, for the screens that do not pad for it themselves: Browse and Map.
       contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
       topBar = { if (!isOnline) OfflineBanner() },
@@ -1279,15 +1279,15 @@ private fun SessionError(error: AppError, onRetry: () -> Unit) {
   ) {
     Text(
         text = error.message(),
-        color = AuthColors.TextSecondary,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag(AppNavHostTags.SESSION_ERROR),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(AppNavHostTags.SESSION_RETRY)) {
       Text(
           text = stringResource(R.string.session_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
