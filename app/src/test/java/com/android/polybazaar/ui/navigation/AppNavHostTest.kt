@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -28,11 +29,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
@@ -811,6 +815,44 @@ class AppNavHostTest {
         tagline.getUnclippedBoundsInRoot().bottom.value,
         1f,
     )
+  }
+
+  @Test
+  fun signIn_tappingOutsideDismissesFocusWithoutBlockingControls() {
+    setContent(FakeAuthRepository())
+    val email = composeTestRule.onNodeWithTag(SignInScreenTags.EMAIL_FIELD)
+    val password = composeTestRule.onNodeWithTag(SignInScreenTags.PASSWORD_FIELD)
+
+    email.performTouchInput { click() }.assertIsFocused()
+    email.performTouchInput { click() }.assertIsFocused()
+    password.performTouchInput { click() }.assertIsFocused()
+    email.assertIsNotFocused()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).performTouchInput {
+      click(Offset(4f, 4f))
+    }
+    password.assertIsNotFocused()
+
+    email.performTouchInput { click() }.assertIsFocused()
+    composeTestRule.onNodeWithTag(SignInScreenTags.FORGOT_PASSWORD_LINK).performTouchInput {
+      click()
+    }
+    composeTestRule.onNodeWithTag(ForgotPasswordScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun browse_tappingOutsideDismissesFocusAndFilterStillOpens() {
+    setContent(FakeAuthRepository(currentUser = user))
+    val search = composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD)
+
+    search.performTouchInput { click() }.assertIsFocused()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.HEADER).performTouchInput { click() }
+    search.assertIsNotFocused()
+
+    search.performTouchInput { click() }.assertIsFocused()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_BUTTON).performTouchInput { click() }
+    search.assertIsNotFocused()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_SHEET).assertIsDisplayed()
   }
 
   @Test

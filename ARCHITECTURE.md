@@ -1,5 +1,6 @@
 <!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
 <!-- Co-authored-by: Copilot (GPT-6 Luna) -->
+<!-- Co-authored-by: Copilot (Auto) -->
 # Architecture
 
 How PolyBazaar is put together, for teammates and agents starting a task. It names types and paths to search for rather than linking files, and keeps to what changes rarely. Update it in the same PR as a change that makes it wrong; `ArchitectureDocTest` fails when a package or a Firestore collection is missing, or when a class or constant named alone in backticks is no longer in the code. Other names, such as `ListingRepository.newListingId`, and the diagram are checked only in review.
@@ -103,7 +104,7 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 - **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online. `Fetched` wraps a value read from Firestore with whether it came from the on-device cache.
 - **`error/`**: `AppError`, the failures a user can be told about, and their messages (see Errors below).
 - **`photo/`**: `JpegPhotoCompressor`, which shrinks every photo before upload (the repositories and `FilePhotoOutbox` use it), `rememberPhoto`, which decodes a downloaded photo for display, and the `photo.PhotoStorage` object with the JPEG metadata and the 10 MB cap that the Storage rules share. It is unrelated to `listing.model.PhotoStorage`.
-- **`ui/`**: the app shell. `ui/navigation` holds `AppNavHost`, `Routes` and `AppBottomBar`, and `ui/theme` holds `PolyBazaarTheme`.
+- **`ui/`**: the app shell. `ui/navigation` holds `AppNavHost`, `Routes`, `AppBottomBar` and the shared outside-tap focus dismissal used by the shell; `ui/theme` holds `PolyBazaarTheme`.
 
 Other places:
 

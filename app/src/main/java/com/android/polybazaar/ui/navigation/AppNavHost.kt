@@ -304,6 +304,7 @@ fun AppNavHost(
   }
 
   Scaffold(
+      modifier = Modifier.dismissFocusOnOutsideTap(),
       containerColor = MaterialTheme.colorScheme.background,
       // The cutout too, for the screens that do not pad for it themselves: Browse and Map.
       contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
