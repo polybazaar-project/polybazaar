@@ -12,6 +12,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -48,7 +49,16 @@ class FirebaseProfileRepository(
   override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri): String {
     val photoReference = profilePhoto(uid)
     // Uploading the compressed JPEG rather than the original, which can weigh megabytes.
-    photoReference.putBytes(photoCompressor.compress(photoUri), PhotoStorage.JPEG_METADATA).await()
+    val upload =
+        photoReference.putBytes(photoCompressor.compress(photoUri), PhotoStorage.JPEG_METADATA)
+    try {
+      upload.await()
+    } catch (exception: CancellationException) {
+      // Waiting stops, but the upload would go on: an older photo could then land on the same
+      // path after a newer one.
+      upload.cancel()
+      throw exception
+    }
     // The path, not a download URL: a download URL works for anyone who has it, signed in or not.
     return profilePhotoPath(uid)
   }

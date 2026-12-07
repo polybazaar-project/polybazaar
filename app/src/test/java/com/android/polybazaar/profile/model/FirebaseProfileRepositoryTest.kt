@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -238,6 +239,18 @@ class FirebaseProfileRepositoryTest {
     assertTrue(result === failure)
     verify(storageRoot).child("users/$uid/profile.jpg")
     verify(photoReference).putBytes(eq(compressedBytes), any())
+  }
+
+  @Test
+  fun uploadProfilePhoto_noLongerAwaited_isCancelled() = runTest {
+    // Confirms an upload given up on, as after a timeout, does not land later over a newer photo.
+    val uploadTask = mock<UploadTask>()
+    whenever(photoReference.putBytes(any(), any())).thenReturn(uploadTask)
+
+    val result = withTimeoutOrNull(1_000) { repository.uploadProfilePhoto(uid, mock()) }
+
+    assertNull(result)
+    verify(uploadTask).cancel()
   }
 
   @Test
