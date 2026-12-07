@@ -136,12 +136,14 @@ SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHo
 | `usernames` | one document per taken username, with its owner's uid | `FirebaseAuthRepository` |
 | `users` | public profiles: username, bio, photo path. The email is not stored there | `FirebaseAuthRepository`, `FirebaseProfileRepository` |
 | `devices` (under `users/{uid}`) | the user's devices by Firebase installation id, for push | `FirebasePushDeviceRepository`; the Cloud Functions delete the ones FCM rejects |
+| `blocked` (under `users/{uid}`) | the users this user blocked, one document per blocked uid, readable only by the blocker. While either of two users has blocked the other, the rules refuse new conversations, messages and booking requests between them, and accepting a request still waiting; what is already under way carries on (#642) | nothing in the app yet: blocking comes with #645 |
 | `listings` | listings, with their owner, offered days, location and photo paths | `FirebaseListingRepository`; `FirebaseBookingRepository` too, since accepting a booking takes its days off `availableDates` in the same write |
 | `bookings` | booking requests and their confirmations; for USDC, `payment` (state, amount, transaction) mirrors the escrow | `FirebaseBookingRepository`; only the `syncEscrow` Cloud Function writes `payment` |
 | `conversations` | one per listing and renter, with the inbox preview and read times | `FirebaseChatRepository` |
 | `messages` (under `conversations/{id}`) | text and photo messages | `FirebaseChatRepository` |
 | `reviews` | one rating and comment per booking and author, final once written; others see it once both parties reviewed or after 7 days; `subjectRole` ("LENDER" or "RENTER") and `visible` (true once both parties reviewed, or after 7 days through an hourly job); verified users can list the visible reviews about a user, per role (#613) | `FirebaseReviewRepository`; the Cloud Functions add `subjectRole` and `visible` |
 | `trustSummaries` | one per user: the count and unrounded average rating of their visible reviews as a lender and as a renter (average null when there is none) | the Cloud Functions write it; clients can only read it |
+| `reports` | one user's report of another: reporter, reported user, reason ("OTHER" needs details), optional details, and optionally the conversation between them or the reported user's listing it is about. Moderators read them in the Firebase console; once filed, no client reads, changes or deletes one (#643) | nothing in the app yet: reporting comes with #648 |
 
 | Storage path | Holds | Written by |
 |---|---|---|

@@ -38,6 +38,14 @@ service cloud.firestore {
       return username is string && username.size() >= 3 && username.size() <= 30;
     }
 
+    // Whether either user has blocked the other (#642). A block works both ways, and only stops
+    // new conversations, messages and booking requests: what is already under way carries on.
+    // Rules read the blocks whatever their own read rule says, so the blocked user can't see them.
+    function blockedBetween(a, b) {
+      return exists(/databases/$(database)/documents/users/$(a)/blocked/$(b))
+          || exists(/databases/$(database)/documents/users/$(b)/blocked/$(a));
+    }
+
     // Username -> { uid }. Written once at sign-up, in the same batch as the profile document,
     // before the email is verified. The profile must name this username, so an account can only
     // ever hold one.
@@ -101,6 +109,22 @@ service cloud.firestore {
         // Removing a device only stops notifications reaching it, so no verified email is needed.
         allow delete: if isOwner(uid);
       }
+
+      // The users this user blocked, one document per blocked uid (#642). Only the blocker reads
+      // them; blockedBetween checks them for everyone else. Blocking again changes nothing, so a
+      // block is never updated.
+      match /blocked/{blockedUid} {
+        allow read: if isOwner(uid);
+
+        allow create: if isVerified() && isOwner(uid)
+            && blockedUid != uid
+            && exists(/databases/$(database)/documents/users/$(blockedUid))
+            && request.resource.data.keys().hasOnly(['blockedAt'])
+            && request.resource.data.blockedAt == request.time;
+
+        // Unblocking only lets the other user reach this one again, so no verified email is needed.
+        allow delete: if isOwner(uid);
+      }
     }
 
     match /bookings/{bookingId} {
@@ -115,6 +139,7 @@ service cloud.firestore {
             && data.lenderUid == listing.ownerUid
             && listing.paused == false
             && data.renterUid != data.lenderUid
+            && !blockedBetween(data.renterUid, data.lenderUid)
             // The days booked, as LocalDate epoch days. They need not follow each other. Every one
             // must be on offer, once: hasAll plus no duplicates bounds the size by the listing's
             // availableDates, which are at most 366.
@@ -207,6 +232,9 @@ service cloud.firestore {
         return resource.data.lenderUid == request.auth.uid
             && resource.data.status == 'REQUESTED'
             && request.resource.data.status == 'CONFIRMED'
+            // A request still waiting isn't under way yet: a block stops it being confirmed, so
+            // two users who can no longer message each other don't start a rental (#642).
+            && !blockedBetween(resource.data.renterUid, resource.data.lenderUid)
             && get(listingPath).data.get('availableDates', []).hasAll(resource.data.days)
             && !getAfter(listingPath).data.get('availableDates', []).hasAny(resource.data.days)
             // Moved to the booked days rather than dropped, so they cannot be offered again (#399).
@@ -404,6 +432,54 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // A user's report of another user (#643). Moderators read reports in the Firebase console, so
+    // once filed a report is final and no client reads it, its reporter included. A user may report
+    // the same person more than once, each time with its own reason.
+    match /reports/{reportId} {
+      // Same bounds as a message's text: surrounding whitespace does not count, but is capped.
+      function validDetails(details) {
+        return details is string
+            && details.trim().size() >= 1
+            && details.trim().size() <= 1000
+            && details.size() <= 2000;
+      }
+
+      // A report may name where it happened, at most once, and only somewhere real: a conversation
+      // between the two users, or a listing of the reported user.
+      function validContext(data) {
+        return !('conversationId' in data && 'listingId' in data)
+            && (!('conversationId' in data)
+                || (data.conversationId is string
+                    && get(/databases/$(database)/documents/conversations/$(data.conversationId)).data
+                        .participants.hasAll([data.reporterUid, data.reportedUid])))
+            && (!('listingId' in data)
+                || (data.listingId is string
+                    && get(/databases/$(database)/documents/listings/$(data.listingId)).data
+                        .ownerUid == data.reportedUid));
+      }
+
+      function validReport(data) {
+        return data.keys().hasAll(['reporterUid', 'reportedUid', 'reason', 'createdAt', 'status'])
+            && data.keys().hasOnly(['reporterUid', 'reportedUid', 'reason', 'details', 'conversationId', 'listingId',
+                'createdAt', 'status'])
+            && data.reporterUid == request.auth.uid
+            && data.reportedUid is string
+            && data.reportedUid != data.reporterUid
+            && exists(/databases/$(database)/documents/users/$(data.reportedUid))
+            // The app's ReportRules (#644) must list the same reasons. OTHER must say what happened.
+            && data.reason in ['SPAM', 'HARASSMENT', 'SCAM', 'INAPPROPRIATE', 'OTHER']
+            && (!('details' in data) || validDetails(data.details))
+            && (data.reason != 'OTHER' || 'details' in data)
+            && validContext(data)
+            && data.createdAt == request.time
+            && data.status == 'OPEN';
+      }
+
+      allow create: if isVerified() && validReport(request.resource.data);
+
+      allow read, update, delete: if false;
+    }
+
     // One conversation per listing and renter. It is created and bumped only in the same batch as a
     // message: lastMessageId names that message, and the message checks it is the one named.
     match /conversations/{conversationId} {
@@ -532,7 +608,9 @@ service cloud.firestore {
                   || (exists(conversationPath())
                       && validImagePath(data.imagePath)
                       && data.photoPending == true))
-              && listingData(conversation.listingId).ownerUid == conversation.lenderUid;
+              && listingData(conversation.listingId).ownerUid == conversation.lenderUid
+              // A conversation starts with its first message, so this also stops new ones.
+              && !blockedBetween(conversation.renterUid, conversation.lenderUid);
         }
 
         // Once the photo is uploaded, its sender marks it so, once: photoPending goes from true to
