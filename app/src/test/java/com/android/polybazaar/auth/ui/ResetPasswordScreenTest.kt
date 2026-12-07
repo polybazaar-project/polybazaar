@@ -28,10 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.AuthRules
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.FirebaseAuthRepository
-import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.viewmodel.ResetPasswordError
 import com.android.polybazaar.auth.viewmodel.ResetPasswordUiState
 import com.android.polybazaar.auth.viewmodel.ResetPasswordViewModel
@@ -236,7 +235,7 @@ class ResetPasswordScreenTest {
 
   @Test
   fun withTheViewModel_successCallsOnPasswordResetOnce() {
-    val repository = FakeAuthRepository(Result.success(Unit))
+    val repository = FakeAuthRepository(confirmResetResult = Result.success(Unit))
     val viewModel = ResetPasswordViewModel(repository, oobCode = "code-1")
     var resets = 0
     composeTestRule.setContent {
@@ -253,12 +252,12 @@ class ResetPasswordScreenTest {
     composeTestRule.waitForIdle()
 
     assertEquals(1, resets)
-    assertEquals(listOf("code-1" to "secret12"), repository.resets)
+    assertEquals(listOf("code-1" to "secret12"), repository.confirmResetCalls)
   }
 
   @Test
   fun withTheViewModel_mismatchShowsTheErrorWithoutCallingTheRepository() {
-    val repository = FakeAuthRepository(Result.success(Unit))
+    val repository = FakeAuthRepository(confirmResetResult = Result.success(Unit))
     val viewModel = ResetPasswordViewModel(repository, oobCode = "code-1")
     composeTestRule.setContent {
       ResetPasswordScreen(
@@ -274,12 +273,16 @@ class ResetPasswordScreenTest {
 
     node(ResetPasswordScreenTags.ERROR_MESSAGE)
         .assertTextEquals(string(R.string.reset_password_error_mismatch))
-    assertEquals(emptyList<Pair<String, String>>(), repository.resets)
+    assertEquals(emptyList<Pair<String, String>>(), repository.confirmResetCalls)
   }
 
   @Test
   fun withTheViewModel_hugePasteIsCappedLikeSignUp() {
-    val viewModel = ResetPasswordViewModel(FakeAuthRepository(Result.success(Unit)), "code-1")
+    val viewModel =
+        ResetPasswordViewModel(
+            FakeAuthRepository(confirmResetResult = Result.success(Unit)),
+            "code-1",
+        )
     composeTestRule.setContent {
       ResetPasswordScreen(
           resetPasswordViewModel = viewModel,
@@ -301,7 +304,8 @@ class ResetPasswordScreenTest {
 
   @Test
   fun withTheViewModel_expiredLinkShowsTheInvalidLinkMessage() {
-    val repository = FakeAuthRepository(Result.failure(AppException(AppError.INVALID_LINK)))
+    val repository =
+        FakeAuthRepository(confirmResetResult = Result.failure(AppException(AppError.INVALID_LINK)))
     val viewModel = ResetPasswordViewModel(repository, oobCode = "expired")
     var resets = 0
     composeTestRule.setContent {
@@ -321,7 +325,8 @@ class ResetPasswordScreenTest {
 
   @Test
   fun withTheViewModel_typingClearsTheRequestError() {
-    val repository = FakeAuthRepository(Result.failure(AppException(AppError.NETWORK)))
+    val repository =
+        FakeAuthRepository(confirmResetResult = Result.failure(AppException(AppError.NETWORK)))
     val viewModel = ResetPasswordViewModel(repository, oobCode = "code-1")
     composeTestRule.setContent {
       ResetPasswordScreen(
@@ -344,7 +349,8 @@ class ResetPasswordScreenTest {
   @Test
   fun withTheViewModel_unmappedFailureShowsUnknownAndIsLogged() {
     ShadowLog.reset()
-    val repository = FakeAuthRepository(Result.failure(IllegalStateException(RAW_TEXT)))
+    val repository =
+        FakeAuthRepository(confirmResetResult = Result.failure(IllegalStateException(RAW_TEXT)))
     val viewModel = ResetPasswordViewModel(repository, oobCode = "code-1")
     composeTestRule.setContent {
       ResetPasswordScreen(
@@ -462,34 +468,6 @@ class ResetPasswordScreenTest {
   private fun enterValidPasswords() {
     node(ResetPasswordScreenTags.NEW_PASSWORD_FIELD).performTextInput("secret12")
     node(ResetPasswordScreenTags.CONFIRM_PASSWORD_FIELD).performTextInput("secret12")
-  }
-
-  private class FakeAuthRepository(private val confirmResult: Result<Unit>) : AuthRepository {
-    val resets = mutableListOf<Pair<String, String>>()
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> {
-      resets += code to newPassword
-      return confirmResult
-    }
-
-    override suspend fun signIn(email: String, password: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signOut() = Unit
-
-    override suspend fun getCurrentUser(): User = throw IllegalStateException("Not used")
-
-    override suspend fun sendVerificationEmail(): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun refreshUser(): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
   }
 
   private companion object {
