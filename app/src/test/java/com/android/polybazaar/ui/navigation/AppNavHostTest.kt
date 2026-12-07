@@ -2415,8 +2415,18 @@ class AppNavHostTest {
     setContent(FakeAuthRepository(currentUser = user))
 
     val destinations = navController.graph.map { it.route }.toSet()
+    val declared = signedOutRoutes + signedInRoutes
 
-    assertEquals(destinations, signedOutRoutes + signedInRoutes)
+    assertEquals(
+        "Add these screens to signedInRoutes or signedOutRoutes",
+        emptySet<String?>(),
+        destinations - declared,
+    )
+    assertEquals(
+        "These routes are not in the nav graph",
+        emptySet<String>(),
+        declared - destinations,
+    )
     assertEquals(emptySet<String>(), signedOutRoutes intersect signedInRoutes)
   }
 
