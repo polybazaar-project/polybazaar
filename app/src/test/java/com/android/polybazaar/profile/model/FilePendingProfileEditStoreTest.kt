@@ -139,6 +139,18 @@ class FilePendingProfileEditStoreTest {
   }
 
   @Test
+  fun sameEditKeptAgain_isToldApart_andADifferentOneStartsOver() = runTest {
+    val store = newStore()
+    store.enqueue(PendingProfileEdit(uid, "Bio"))
+
+    store.enqueue(PendingProfileEdit(uid, "Bio"))
+    assertEquals(listOf(PendingProfileEdit(uid, "Bio", resaves = 1)), store.edits.value)
+
+    store.enqueue(PendingProfileEdit(uid, "Other"))
+    assertEquals(listOf(PendingProfileEdit(uid, "Other")), store.edits.value)
+  }
+
+  @Test
   fun unreadablePhoto_throwsAndKeepsTheEarlierEdit() = runTest {
     val store = newStore()
     store.enqueue(PendingProfileEdit(uid, "First", Uri.fromFile(cameraFile)))

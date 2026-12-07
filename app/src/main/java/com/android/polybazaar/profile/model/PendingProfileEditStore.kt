@@ -27,12 +27,15 @@ import org.json.JSONObject
  * @property bio the new bio.
  * @property photo the new photo, a copy kept with the edit, or null to keep the photo as it is.
  * @property removePhoto whether the photo is to be removed.
+ * @property resaves how many times the same edit was kept again in a row, as after it failed to
+ *   send: it tells the saves apart, so the sync sees a new one to try.
  */
 data class PendingProfileEdit(
     val uid: String,
     val bio: String,
     val photo: Uri? = null,
     val removePhoto: Boolean = false,
+    val resaves: Int = 0,
 )
 
 /** The profile edits saved offline, at most one per user, kept so they survive the app closing. */
@@ -49,7 +52,9 @@ interface PendingProfileEditStore {
    */
   suspend fun enqueue(edit: PendingProfileEdit)
 
-  /** Forgets [edit] and its photo. Does nothing if a later edit replaced it meanwhile. */
+  /**
+   * Forgets [edit], once sent, and its photo. Does nothing if a later edit replaced it meanwhile.
+   */
   suspend fun remove(edit: PendingProfileEdit)
 
   /** The bytes of the photo kept with [edit], or null if it has none or it cannot be read. */
@@ -76,6 +81,9 @@ class FilePendingProfileEditStore(
   /** Makes replacing an edit, and removing it, one step each. */
   private val lock = Mutex()
 
+  /** The photo copies of the edits removed once sent, which a save may still point to. */
+  private val sentPhotos = mutableSetOf<Uri>()
+
   override suspend fun enqueue(edit: PendingProfileEdit) {
     val folder = folderOf(edit.uid)
     lock.withLock {
@@ -84,13 +92,14 @@ class FilePendingProfileEditStore(
         val earlier = _edits.value.find { it.uid == edit.uid }
         val kept =
             try {
-              // Under a new name, as the photo may be the one kept with the earlier edit. A copy
-              // that is gone was sent with an edit removed since, so the photo is saved already.
+              // Under a new name, as the photo may be the one kept with the earlier edit. The copy
+              // of a sent edit is gone, but its photo is saved already.
               val photo =
                   edit.photo
-                      ?.takeUnless { isSentCopy(it, folder) }
+                      ?.takeUnless { it in sentPhotos }
                       ?.let { copy(it, File.createTempFile(PHOTO_PREFIX, ".jpg", folder)) }
-              edit.copy(photo = photo).also { write(folder, it) }
+              val resaves = if (edit == earlier?.copy(resaves = 0)) earlier.resaves + 1 else 0
+              edit.copy(photo = photo, resaves = resaves).also { write(folder, it) }
             } catch (exception: Exception) {
               // The earlier edit stays, with its photo only.
               deleteUnusedFiles(folder, earlier)
@@ -113,6 +122,7 @@ class FilePendingProfileEditStore(
         if (!folder.deleteRecursively()) Log.w(LOG_TAG, "Could not delete every file of the edit")
       }
       _edits.update { edits -> edits - edit }
+      edit.photo?.let(sentPhotos::add)
     }
   }
 
@@ -153,12 +163,6 @@ class FilePendingProfileEditStore(
   private fun folderOf(uid: String): File {
     require(uid.matches(SAFE_ID)) { "Invalid uid" }
     return File(directory, uid)
-  }
-
-  /** Whether [photo] is a copy once kept in [folder] and deleted since, with its sent edit. */
-  private fun isSentCopy(photo: Uri, folder: File): Boolean {
-    val file = photo.path?.let(::File) ?: return false
-    return photo.scheme == "file" && file.parentFile == folder && !file.exists()
   }
 
   /** Copies [photo], from the gallery (content://) or the camera (file://), to [target]. */
