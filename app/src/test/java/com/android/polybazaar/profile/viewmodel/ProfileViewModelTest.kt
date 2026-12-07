@@ -5,7 +5,9 @@ import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
+import com.android.polybazaar.profile.model.PendingProfileEdit
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.net.UnknownHostException
@@ -39,6 +41,7 @@ class ProfileViewModelTest {
   private lateinit var repository: FakeProfileRepository
   private lateinit var viewModel: ProfileViewModel
   private lateinit var photoCache: FakeProfilePhotoCache
+  private lateinit var pendingEdits: FakePendingProfileEditStore
 
   private val profile =
       User(
@@ -55,7 +58,8 @@ class ProfileViewModelTest {
     Dispatchers.setMain(testDispatcher)
     repository = FakeProfileRepository()
     photoCache = FakeProfilePhotoCache()
-    viewModel = ProfileViewModel(repository, photoCache)
+    pendingEdits = FakePendingProfileEditStore()
+    viewModel = ProfileViewModel(repository, photoCache, pendingEdits)
   }
 
   @After
@@ -452,6 +456,65 @@ class ProfileViewModelTest {
     testDispatcher.scheduler.runCurrent()
 
     assertSame(otherCached, viewModel.uiState.value.photo)
+  }
+
+  @Test
+  fun queuedEdit_isShownOverTheSavedProfileUntilRemoved() = runTest {
+    val queuedPhoto = Uri.parse("file:///pending/photo_1.jpg")
+    val queuedBytes = byteArrayOf(4, 4)
+    pendingEdits.photos[queuedPhoto] = queuedBytes
+    val queued = PendingProfileEdit(profile.uid, "Queued bio", queuedPhoto)
+    pendingEdits.edits.value = listOf(queued)
+    photoCache.photos[profile.uid] = byteArrayOf(7, 7)
+    repository.photoFailure = UnknownHostException("offline")
+
+    observe()
+
+    assertEquals(profile.copy(bio = "Queued bio"), viewModel.uiState.value.profile)
+    assertSame(queuedBytes, viewModel.uiState.value.photo)
+    assertTrue(viewModel.uiState.value.isWaitingToSync)
+
+    // A later edit removing the photo replaces it.
+    pendingEdits.edits.value =
+        listOf(PendingProfileEdit(profile.uid, "No photo", removePhoto = true))
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals("No photo", viewModel.uiState.value.profile?.bio)
+    assertNull(viewModel.uiState.value.photo)
+    assertTrue(viewModel.uiState.value.isWaitingToSync)
+
+    // Once sent, the saved profile and photo show again.
+    pendingEdits.edits.value = emptyList()
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(profile, viewModel.uiState.value.profile)
+    assertSame(photoCache.photos[profile.uid], viewModel.uiState.value.photo)
+    assertFalse(viewModel.uiState.value.isWaitingToSync)
+  }
+
+  @Test
+  fun queuedEditWithAnUnreadablePhoto_keepsTheSavedPhoto() = runTest {
+    // No bytes for the queued photo in the store.
+    pendingEdits.edits.value =
+        listOf(PendingProfileEdit(profile.uid, "Queued bio", Uri.parse("file:///gone.jpg")))
+
+    observe()
+
+    assertEquals("Queued bio", viewModel.uiState.value.profile?.bio)
+    assertSame(repository.photo, viewModel.uiState.value.photo)
+    assertTrue(viewModel.uiState.value.isWaitingToSync)
+  }
+
+  @Test
+  fun anotherUsersQueuedEdit_isIgnored() = runTest {
+    pendingEdits.edits.value =
+        listOf(PendingProfileEdit("other-user", "Not mine", removePhoto = true))
+
+    observe()
+
+    assertEquals(profile, viewModel.uiState.value.profile)
+    assertSame(repository.photo, viewModel.uiState.value.photo)
+    assertFalse(viewModel.uiState.value.isWaitingToSync)
   }
 
   private fun neverEmits(): Flow<User?> = flow {
