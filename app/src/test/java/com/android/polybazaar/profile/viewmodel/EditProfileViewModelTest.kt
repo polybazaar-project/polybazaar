@@ -4,9 +4,13 @@ package com.android.polybazaar.profile.viewmodel
 
 import android.net.Uri
 import com.android.polybazaar.auth.model.User
+import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.profile.model.FakePendingProfileEditStore
+import com.android.polybazaar.profile.model.PendingProfileEdit
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.io.IOException
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +38,8 @@ class EditProfileViewModelTest {
   private val testDispatcher = StandardTestDispatcher()
   private lateinit var repository: FakeProfileRepository
   private lateinit var viewModel: EditProfileViewModel
+  private lateinit var connectivity: FakeConnectivityRepository
+  private lateinit var pendingEdits: FakePendingProfileEditStore
 
   private val uid = "user-123"
   private val profile =
@@ -49,7 +55,9 @@ class EditProfileViewModelTest {
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
     repository = FakeProfileRepository()
-    viewModel = EditProfileViewModel(repository, uid)
+    connectivity = FakeConnectivityRepository()
+    pendingEdits = FakePendingProfileEditStore()
+    viewModel = EditProfileViewModel(repository, uid, connectivity, pendingEdits)
   }
 
   @After
@@ -526,6 +534,173 @@ class EditProfileViewModelTest {
     assertEquals("Local draft", viewModel.uiState.value.bio)
   }
 
+  @Test
+  fun offlineSave_keepsTheEditOnTheDeviceAndALaterOneReplacesIt() = runTest {
+    loadProfile()
+    connectivity.isOnline.value = false
+    val photo = mock<Uri>()
+    viewModel.selectProfilePhoto(photo)
+    viewModel.updateBio("Offline bio")
+
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(PendingProfileEdit(uid, "Offline bio", photo)), pendingEdits.edits.value)
+    assertTrue(repository.operations.isEmpty())
+    assertTrue(viewModel.uiState.value.isSaved)
+    assertFalse(viewModel.uiState.value.isSaving)
+    assertFalse(viewModel.uiState.value.isNewPhotoSaved)
+    assertNull(viewModel.uiState.value.selectedPhotoUri)
+    assertEquals("Offline bio", viewModel.uiState.value.profile?.bio)
+    assertNull(viewModel.uiState.value.error)
+
+    viewModel.removeProfilePhoto()
+    viewModel.updateBio("Second offline bio")
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(
+        listOf(PendingProfileEdit(uid, "Second offline bio", removePhoto = true)),
+        pendingEdits.edits.value,
+    )
+    assertNull(viewModel.uiState.value.profile?.photoPath)
+    assertTrue(repository.operations.isEmpty())
+  }
+
+  @Test
+  fun offlineSaveWithoutChanges_keepsNothing() = runTest {
+    loadProfile()
+    connectivity.isOnline.value = false
+
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.isSaved)
+    assertFalse(viewModel.uiState.value.isSaving)
+    assertEquals(profile, viewModel.uiState.value.profile)
+    assertTrue(pendingEdits.edits.value.isEmpty())
+    assertTrue(repository.operations.isEmpty())
+  }
+
+  @Test
+  fun offlineSaveBackToTheSavedProfile_replacesTheQueuedEdit() = runTest {
+    pendingEdits.edits.value = listOf(PendingProfileEdit(uid, "Queued bio"))
+    restartViewModel()
+    loadProfile()
+    connectivity.isOnline.value = false
+    viewModel.updateBio(profile.bio)
+
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(PendingProfileEdit(uid, profile.bio)), pendingEdits.edits.value)
+  }
+
+  @Test
+  fun offlineSaveFailure_showsTheErrorAndIsNotSaved() = runTest {
+    loadProfile()
+    connectivity.isOnline.value = false
+    pendingEdits.failure = IOException("Disk full")
+    viewModel.updateBio("Lost bio")
+
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.UNKNOWN, viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isSaved)
+    assertFalse(viewModel.uiState.value.isSaving)
+    assertEquals("Lost bio", viewModel.uiState.value.bio)
+    assertTrue(pendingEdits.edits.value.isEmpty())
+    assertTrue(repository.operations.isEmpty())
+  }
+
+  @Test
+  fun onlineSave_dropsTheQueuedEditOnceTheProfileIsUpdated() = runTest {
+    val queued = PendingProfileEdit(uid, "Queued bio")
+    val otherUsers = PendingProfileEdit("other-user", "Not mine")
+    pendingEdits.edits.value = listOf(queued, otherUsers)
+    restartViewModel()
+    loadProfile()
+
+    // A failed save keeps it.
+    repository.updateException = UnknownHostException("offline")
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf(queued, otherUsers), pendingEdits.edits.value)
+
+    // A save whose photo removal failed drops it: the bio is saved, and the screen retries the
+    // removal itself.
+    repository.updateException = null
+    repository.removeException = IllegalStateException("Removal failed")
+    viewModel.updateBio("New bio")
+    viewModel.removeProfilePhoto()
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.isPartiallySaved)
+    assertEquals(UpdateCall(uid, photoPath = null, bio = "New bio"), repository.updateCall)
+    assertEquals(listOf(otherUsers), pendingEdits.edits.value)
+  }
+
+  @Test
+  fun onlineSave_uploadsTheQueuedPhoto() = runTest {
+    val photo = mock<Uri>()
+    pendingEdits.edits.value = listOf(PendingProfileEdit(uid, "Queued", photo))
+    restartViewModel()
+    loadProfile()
+
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(uid to photo, repository.uploadCall)
+    assertTrue(viewModel.uiState.value.isSaved)
+    assertTrue(pendingEdits.edits.value.isEmpty())
+  }
+
+  @Test
+  fun queuedEdit_isWhereTheScreenStarts() = runTest {
+    val photo = mock<Uri>()
+    pendingEdits.edits.value =
+        listOf(
+            PendingProfileEdit("other-user", "Not mine"),
+            PendingProfileEdit(uid, "Queued", photo),
+        )
+    restartViewModel()
+
+    assertEquals("Queued", viewModel.uiState.value.bio)
+    assertSame(photo, viewModel.uiState.value.selectedPhotoUri)
+    assertFalse(viewModel.uiState.value.isPhotoRemoved)
+
+    // The first profile does not overwrite the queued bio, but a later refresh is a draft change.
+    loadProfile()
+    assertEquals("Queued", viewModel.uiState.value.bio)
+    assertSame(photo, viewModel.uiState.value.selectedPhotoUri)
+    repository.profiles.emit(profile.copy(bio = "Server bio"))
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals("Queued", viewModel.uiState.value.bio)
+
+    pendingEdits.edits.value = listOf(PendingProfileEdit(uid, "Removal", removePhoto = true))
+    restartViewModel()
+    assertTrue(viewModel.uiState.value.isPhotoRemoved)
+    assertNull(viewModel.uiState.value.selectedPhotoUri)
+  }
+
+  @Test
+  fun withoutAQueuedEdit_theFirstProfileSetsTheBio() = runTest {
+    pendingEdits.edits.value = listOf(PendingProfileEdit("other-user", "Not mine"))
+    restartViewModel()
+
+    loadProfile()
+
+    assertEquals(profile.bio, viewModel.uiState.value.bio)
+    assertNull(viewModel.uiState.value.selectedPhotoUri)
+  }
+
+  private fun restartViewModel() {
+    repository = FakeProfileRepository()
+    viewModel = EditProfileViewModel(repository, uid, connectivity, pendingEdits)
+  }
+
   private suspend fun loadProfile() {
     repository.profiles.emit(profile)
     testDispatcher.scheduler.advanceUntilIdle()
@@ -552,7 +727,13 @@ class EditProfileViewModelTest {
 
   private fun observeFailure(exception: Exception) {
     repository = FakeProfileRepository().apply { observedProfiles = flow { throw exception } }
-    viewModel = EditProfileViewModel(repository, uid)
+    viewModel =
+        EditProfileViewModel(
+            repository,
+            uid,
+            FakeConnectivityRepository(),
+            FakePendingProfileEditStore(),
+        )
   }
 
   private data class UpdateCall(val uid: String, val photoPath: String?, val bio: String)
