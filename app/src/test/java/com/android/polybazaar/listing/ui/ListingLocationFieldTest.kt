@@ -261,6 +261,7 @@ class ListingLocationFieldTest {
 
     node(ListingLocationFieldTags.APPROXIMATE_HINT)
         .assertTextEquals(string(R.string.listing_location_approximate_hint))
+        .assertTextEquals("Renters only see an area of about 500 m, never this exact spot.")
   }
 
   @Test
