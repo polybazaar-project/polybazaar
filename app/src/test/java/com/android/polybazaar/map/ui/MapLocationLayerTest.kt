@@ -36,6 +36,8 @@ import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -135,7 +137,17 @@ class MapLocationLayerTest {
   private val location = FakeLocationRepository(Coordinates(46.518, 6.568))
 
   /** Stands in for Android's permission dialog: every request is answered [granted]. */
-  private fun permissionDialog(granted: Boolean, onAsk: (String) -> Unit = {}) =
+  /**
+   * Android's dialog for the permissions asked: [results] answers each one, all [granted] by
+   * default, like a renter who allows the precise location.
+   */
+  private fun permissionDialog(
+      granted: Boolean,
+      onAsk: (List<String>) -> Unit = {},
+      results: (List<String>) -> Map<String, Boolean> = { asked ->
+        asked.associateWith { granted }
+      },
+  ) =
       object : ActivityResultRegistryOwner {
         override val activityResultRegistry =
             object : ActivityResultRegistry() {
@@ -145,8 +157,9 @@ class MapLocationLayerTest {
                   input: I,
                   options: ActivityOptionsCompat?,
               ) {
-                onAsk(input as String)
-                dispatchResult(requestCode, granted)
+                val asked = (input as Array<*>).map { it as String }
+                onAsk(asked)
+                dispatchResult(requestCode, results(asked))
               }
             }
       }
@@ -164,6 +177,16 @@ class MapLocationLayerTest {
         }
       }
     }
+  }
+
+  @Test
+  fun hasCoarseLocation_followsThePermission() {
+    val app = shadowOf(context as Application)
+    app.denyPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+    assertFalse(hasCoarseLocation(context))
+
+    app.grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+    assertTrue(hasCoarseLocation(context))
   }
 
   @Test
@@ -196,15 +219,41 @@ class MapLocationLayerTest {
   }
 
   @Test
-  fun continue_asksForApproximateLocationOnly_andAGrantCentresOnTheRenter() {
+  fun continue_asksForThePreciseLocation_andAGrantCentresOnTheRenter() {
     val asked = mutableListOf<String>()
     val viewModel = RenterLocationViewModel(location, SavedStateHandle())
-    showLayer(viewModel, permissionDialog(granted = true) { asked += it })
+    showLayer(viewModel, permissionDialog(granted = true, onAsk = { asked += it }))
 
     node(MapLocationTags.CONTINUE_BUTTON).performClick()
     composeTestRule.waitForIdle()
 
-    assertEquals(listOf(Manifest.permission.ACCESS_COARSE_LOCATION), asked)
+    // Both in one request, as Android requires for the precise location (#665).
+    assertEquals(
+        listOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ),
+        asked,
+    )
+    assertEquals(MapCentre.Located(Coordinates(46.518, 6.568)), viewModel.centre.value)
+  }
+
+  @Test
+  fun approximateOnly_stillCentresOnTheRenter() {
+    val viewModel = RenterLocationViewModel(location, SavedStateHandle())
+    // The renter picks "Approximate" in Android's dialog.
+    val approximateOnly =
+        permissionDialog(
+            granted = true,
+            results = { asked ->
+              asked.associateWith { it == Manifest.permission.ACCESS_COARSE_LOCATION }
+            },
+        )
+    showLayer(viewModel, approximateOnly)
+
+    node(MapLocationTags.CONTINUE_BUTTON).performClick()
+    composeTestRule.waitForIdle()
+
     assertEquals(MapCentre.Located(Coordinates(46.518, 6.568)), viewModel.centre.value)
   }
 
@@ -225,7 +274,7 @@ class MapLocationLayerTest {
   fun notNow_showsTheChooser_withoutAskingAndroid() {
     val asked = mutableListOf<String>()
     val viewModel = RenterLocationViewModel(location, SavedStateHandle())
-    showLayer(viewModel, permissionDialog(granted = true) { asked += it })
+    showLayer(viewModel, permissionDialog(granted = true, onAsk = { asked += it }))
 
     node(MapLocationTags.NOT_NOW_BUTTON).performClick()
 

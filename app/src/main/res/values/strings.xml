@@ -315,7 +315,7 @@
 
     <!-- Map: renter location and campus fallback (#340) -->
     <string name="map_location_reason_title">See what\'s near you</string>
-    <string name="map_location_reason_text">PolyBazaar uses your approximate location only to show how far listings are and to centre the map on you. It\'s never saved or shared with other students.</string>
+    <string name="map_location_reason_text">PolyBazaar uses your location only to show how far listings are and to centre the map on you. It\'s never saved or shared with other students.</string>
     <string name="map_location_continue">Continue</string>
     <string name="map_location_not_now">Not now</string>
     <string name="map_campus_title">Where are you studying?</string>
