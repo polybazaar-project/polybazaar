@@ -83,7 +83,11 @@ internal enum class CalendarDayState {
   /** Chosen by the user of this calendar. */
   SELECTED,
   /** Booked by a renter, so it cannot be offered or chosen (#399). A mark, see [isMark]. */
-  BOOKED;
+  BOOKED,
+  /** Already requested by the renter choosing, waiting for an answer (#401). A mark. */
+  REQUESTED_BY_YOU,
+  /** In a confirmed booking of the renter choosing (#401). A mark. */
+  BOOKED_BY_YOU;
 
   /** Whether the day can be tapped, to choose it or to unchoose it. */
   val canBeChosen: Boolean
@@ -94,7 +98,7 @@ internal enum class CalendarDayState {
    * ([CalendarLegend]), rather than only whether it can be chosen.
    */
   val isMark: Boolean
-    get() = this == BOOKED
+    get() = this == BOOKED || this == REQUESTED_BY_YOU || this == BOOKED_BY_YOU
 }
 
 /**
@@ -348,8 +352,8 @@ private fun DayCell(
           color = dayTextColor(state, isRangeAnchor, colorScheme),
           style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
           fontWeight = if (state == CalendarDayState.SELECTED) FontWeight.Bold else null,
-          // A marked day is told apart without colour too: crossed out.
-          textDecoration = if (state.isMark) TextDecoration.LineThrough else null,
+          // A day booked by someone else is told apart without colour too: crossed out.
+          textDecoration = state.markDecoration,
           // The cell already says the full date.
           modifier = Modifier.clearAndSetSemantics {},
       )
@@ -376,7 +380,7 @@ private fun Modifier.dayShape(
           background(colorScheme.primaryContainer, CircleShape)
               .border(2.dp, colorScheme.primary, CircleShape)
       state == CalendarDayState.SELECTED -> background(colorScheme.primary, CircleShape)
-      state.isMark -> background(colorScheme.outline, CircleShape)
+      state.isMark -> markShape(state, colorScheme)
       else -> this
     }
 
@@ -389,7 +393,11 @@ private fun dayTextColor(
       state == CalendarDayState.SELECTED -> Color.White
       // The start of a range sits on a light circle, where a selected day's white would not show.
       isRangeAnchor -> colorScheme.primary
-      state.isMark -> colorScheme.onSurfaceVariant
+      state == CalendarDayState.BOOKED -> colorScheme.onSurfaceVariant
+      // The renter's own days: a waiting request on the plain background, a confirmed booking on a
+      // light accent circle.
+      state == CalendarDayState.REQUESTED_BY_YOU -> colorScheme.primary
+      state == CalendarDayState.BOOKED_BY_YOU -> colorScheme.onPrimaryContainer
       state == CalendarDayState.DISABLED -> colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
       state == CalendarDayState.SELECTABLE -> colorScheme.onSurface
       else -> Color.White
@@ -400,6 +408,8 @@ private val CalendarDayState.labelRes: Int
   get() =
       when (this) {
         CalendarDayState.BOOKED -> R.string.calendar_day_booked
+        CalendarDayState.REQUESTED_BY_YOU -> R.string.calendar_day_requested_by_you
+        CalendarDayState.BOOKED_BY_YOU -> R.string.calendar_day_booked_by_you
         else -> R.string.calendar_day_unavailable
       }
 
@@ -408,8 +418,26 @@ private val CalendarDayState.legendRes: Int
   get() =
       when (this) {
         CalendarDayState.BOOKED -> R.string.calendar_legend_booked
+        CalendarDayState.REQUESTED_BY_YOU -> R.string.calendar_legend_requested_by_you
+        CalendarDayState.BOOKED_BY_YOU -> R.string.calendar_legend_booked_by_you
         else -> R.string.calendar_day_unavailable
       }
+
+/**
+ * The shape behind a marked day. A day booked by someone else sits on a grey circle. The renter's
+ * own days are told apart by shape as well as colour: a waiting request is a ring, still open, and
+ * a confirmed booking a filled circle.
+ */
+private fun Modifier.markShape(state: CalendarDayState, colorScheme: ColorScheme): Modifier =
+    when (state) {
+      CalendarDayState.REQUESTED_BY_YOU -> border(1.5.dp, colorScheme.primary, CircleShape)
+      CalendarDayState.BOOKED_BY_YOU -> background(colorScheme.primaryContainer, CircleShape)
+      else -> background(colorScheme.outline, CircleShape)
+    }
+
+/** A day booked by someone else is crossed out; the renter's own days are not. */
+private val CalendarDayState.markDecoration: TextDecoration?
+  get() = if (this == CalendarDayState.BOOKED) TextDecoration.LineThrough else null
 
 /**
  * What each of the [marks] shown in the calendar means: a sample day drawn as the calendar draws
@@ -437,7 +465,7 @@ internal fun CalendarLegend(marks: Set<CalendarDayState>, modifier: Modifier = M
                   text = "1",
                   color = dayTextColor(mark, isRangeAnchor = false, colorScheme = colorScheme),
                   style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
-                  textDecoration = TextDecoration.LineThrough,
+                  textDecoration = mark.markDecoration,
               )
             }
             Text(

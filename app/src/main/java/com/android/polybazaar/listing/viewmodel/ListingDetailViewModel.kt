@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.model.ViewerCache
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingRepository
+import com.android.polybazaar.booking.model.stillGoing
 import com.android.polybazaar.connectivity.model.ConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
@@ -17,6 +20,7 @@ import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.PendingListingQueue
 import com.android.polybazaar.listing.model.withPaused
 import com.android.polybazaar.profile.model.ProfileRepository
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +67,8 @@ import kotlinx.coroutines.launch
  *   behind an earlier change still queued. It is saved by the sync.
  * @property pendingChange the owner's change made offline to this listing and not saved yet, or
  *   null. A pending delete disables the owner's actions.
+ * @property ownBookings the viewer's own waiting and confirmed bookings on this listing with a day
+ *   to come, earliest first (#401). Empty for the owner, and when they cannot be read.
  */
 data class ListingDetailUiState(
     val listing: Listing? = null,
@@ -80,6 +86,7 @@ data class ListingDetailUiState(
     val isDeleted: Boolean = false,
     val isDeletionQueued: Boolean = false,
     val pendingChange: PendingListingChange? = null,
+    val ownBookings: List<Booking> = emptyList(),
 )
 
 /**
@@ -100,6 +107,10 @@ internal fun ownedBy(viewer: User?, listing: Listing): Boolean =
  * Loads one listing, the viewer and the lender's profile for the listing detail screen. Offline,
  * the owner's pause, resume and delete are kept in [pendingListingQueue], to be saved once back
  * online.
+ *
+ * @param bookingRepository reads the viewer's own requests and bookings on the listing (#401).
+ *   Without it, none are shown.
+ * @param today the day the screen is opened on: bookings whose days are all before it are over.
  */
 class ListingDetailViewModel(
     private val listingId: String,
@@ -108,6 +119,8 @@ class ListingDetailViewModel(
     authRepository: AuthRepository,
     private val pendingListingQueue: PendingListingQueue,
     private val connectivityRepository: ConnectivityRepository,
+    private val bookingRepository: BookingRepository? = null,
+    private val today: LocalDate = LocalDate.now(),
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(ListingDetailUiState())
@@ -296,6 +309,25 @@ class ListingDetailViewModel(
     _uiState.update { it.withPendingChange() }
     listing.imagePaths.forEach { downloadPhoto(it) }
     listing.ownerUid?.let { observeLender(it) }
+    // Only a renter has requests on it; an unknown viewer is read again on the next load.
+    if (viewer != null && !ownedBy(viewer, listing)) loadOwnBookings()
+  }
+
+  /**
+   * Reads the viewer's own requests and bookings on the listing into
+   * [ListingDetailUiState.ownBookings], in its own coroutine so the listing never waits for it. On
+   * failure the ones already shown stay: they are only a reminder, and the next load tries again.
+   */
+  private fun loadOwnBookings() {
+    val repository = bookingRepository ?: return
+    viewModelScope.launch {
+      try {
+        val own = repository.getRenterBookingsForListing(listingId).stillGoing(today)
+        _uiState.update { it.copy(ownBookings = own) }
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+      }
+    }
   }
 
   /**

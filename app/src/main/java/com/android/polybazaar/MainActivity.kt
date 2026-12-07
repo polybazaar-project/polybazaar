@@ -46,6 +46,7 @@ import com.android.polybazaar.profile.model.FileProfilePhotoCache
 import com.android.polybazaar.profile.model.FirebaseProfileRepository
 import com.android.polybazaar.profile.model.PendingProfileEditStore
 import com.android.polybazaar.review.model.FirebaseReviewRepository
+import com.android.polybazaar.review.model.FirebaseTrustSummaryRepository
 import com.android.polybazaar.safety.model.FirebaseSafetyRepository
 import com.android.polybazaar.ui.navigation.AppNavHost
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
@@ -119,6 +120,7 @@ class MainActivity : ComponentActivity() {
                     )
                   },
               reviewRepository = remember { FirebaseReviewRepository() },
+              trustSummaryRepository = remember { FirebaseTrustSummaryRepository() },
               locationRepository =
                   remember {
                     FusedLocationRepository(

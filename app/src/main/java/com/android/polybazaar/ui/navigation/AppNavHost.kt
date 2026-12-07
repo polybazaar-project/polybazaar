@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -50,7 +51,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -69,7 +69,6 @@ import androidx.navigation.navArgument
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.User
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.CreateAccountScreen
 import com.android.polybazaar.auth.ui.ForgotPasswordScreen
 import com.android.polybazaar.auth.ui.SignInScreen
@@ -133,6 +132,7 @@ import com.android.polybazaar.profile.viewmodel.EditProfileViewModel
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
 import com.android.polybazaar.profile.viewmodel.ProfileViewModel
 import com.android.polybazaar.review.model.ReviewRepository
+import com.android.polybazaar.review.model.TrustSummaryRepository
 import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.safety.model.SafetyRepository
@@ -142,6 +142,7 @@ import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
+import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.offlineBanner
 import kotlinx.coroutines.launch
 
@@ -169,6 +170,8 @@ object AppNavHostTags {
  *   gives a listing's owner the requests on it to accept.
  * @param reviewRepository sends the review of a completed booking, by its renter or its lender, and
  *   tells which bookings the signed-in user reviewed.
+ * @param trustSummaryRepository gives a user's public profile their average rating as a lender and
+ *   as a renter.
  * @param listingsMap draws the Map tab's map: the Google map, or a stand-in in tests, where Google
  *   Maps can't run.
  * @param photoStorage keeps the photos of the listing being created.
@@ -204,6 +207,7 @@ fun AppNavHost(
     chatRepository: ChatRepository,
     bookingRepository: BookingRepository,
     reviewRepository: ReviewRepository,
+    trustSummaryRepository: TrustSummaryRepository,
     locationRepository: LocationRepository,
     placeNameRepository: PlaceNameRepository,
     connectivityRepository: ConnectivityRepository,
@@ -306,7 +310,7 @@ fun AppNavHost(
   }
 
   Scaffold(
-      containerColor = AuthColors.Background,
+      containerColor = MaterialTheme.colorScheme.background,
       // The cutout too, for the screens that do not pad for it themselves: Browse and Map.
       contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
       topBar = { if (!isOnline) OfflineBanner() },
@@ -513,6 +517,8 @@ fun AppNavHost(
                               authRepository = authRepository,
                               pendingListingQueue = pendingListingQueue,
                               connectivityRepository = connectivityRepository,
+                              // Lists the renter's own requests and bookings on it (#401).
+                              bookingRepository = bookingRepository,
                           )
                         }
                       }
@@ -537,6 +543,9 @@ fun AppNavHost(
                         navController.navigate(Routes.receivedRequests(it)) {
                           launchSingleTop = true
                         }
+                      },
+                      onOpenMyBookings = {
+                        navController.navigate(Routes.RENTER_BOOKINGS) { launchSingleTop = true }
                       },
                       onDeleted = {
                         // Deleted offline: the delete is saved once back online.
@@ -573,6 +582,8 @@ fun AppNavHost(
                               listingId = listingId,
                               listingRepository = listingRepository,
                               authRepository = authRepository,
+                              // Marks the renter's own requests and bookings (#401).
+                              bookingRepository = bookingRepository,
                           )
                         }
                       }
@@ -693,7 +704,13 @@ fun AppNavHost(
               viewModel(
                   factory =
                       viewModelFactory {
-                        initializer { LenderProfileViewModel(profileRepository, listingRepository) }
+                        initializer {
+                          LenderProfileViewModel(
+                              profileRepository,
+                              listingRepository,
+                              trustSummaryRepository,
+                          )
+                        }
                       }
               )
           LenderProfileScreen(
@@ -1297,15 +1314,15 @@ private fun SessionError(error: AppError, onRetry: () -> Unit) {
   ) {
     Text(
         text = error.message(),
-        color = AuthColors.TextSecondary,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag(AppNavHostTags.SESSION_ERROR),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(AppNavHostTags.SESSION_RETRY)) {
       Text(
           text = stringResource(R.string.session_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }
