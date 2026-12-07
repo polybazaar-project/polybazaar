@@ -1,3 +1,4 @@
+// Co-authored-by: Copilot (Auto)
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.booking.ui
 
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,15 +28,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.booking.model.DamageClaim
 import com.android.polybazaar.booking.model.DamageClaimRules
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.ui.FormTextField
+import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appFine
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appNote
 
 /** Test tags of the damage report (#32). */
 object DamageClaimTags {
@@ -71,15 +76,15 @@ internal fun ReportDamageButton(
   error?.let {
     Text(
         text = it.message(),
-        color = AuthColors.Danger,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         modifier = Modifier.padding(top = 8.dp).testTag(BookingListScreenTags.CONFIRMATION_ERROR),
     )
   }
   if (!open) {
     OutlinedButton(
         onClick = { open = true },
-        border = BorderStroke(1.dp, AuthColors.Danger),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
         modifier =
             Modifier.fillMaxWidth().padding(top = 8.dp).testTag(DamageClaimTags.REPORT_BUTTON),
     ) {
@@ -89,7 +94,7 @@ internal fun ReportDamageButton(
                   if (retry) R.string.booking_damage_report_again
                   else R.string.booking_report_damage
               ),
-          color = AuthColors.Danger,
+          color = MaterialTheme.colorScheme.error,
           fontWeight = FontWeight.Bold,
       )
     }
@@ -101,8 +106,8 @@ internal fun ReportDamageButton(
   ) {
     Text(
         text = stringResource(R.string.booking_damage_form_text, formatChf(amount)),
-        color = AuthColors.TextPrimary,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
     )
     FormTextField(
         value = note,
@@ -121,8 +126,8 @@ internal fun ReportDamageButton(
                 note.length,
                 DamageClaimRules.MAX_NOTE_LENGTH,
             ),
-        color = AuthColors.TextSecondary,
-        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
     )
     PaymentOutsideTheApp()
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -133,14 +138,17 @@ internal fun ReportDamageButton(
           },
           // Send only a note the repository and the rules accept.
           enabled = DamageClaimRules.isValidNote(note),
-          colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Danger),
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
           modifier = Modifier.weight(1f).testTag(DamageClaimTags.SEND),
       ) {
         Text(stringResource(R.string.booking_damage_send))
       }
       TextButton(onClick = { open = false }, modifier = Modifier.testTag(DamageClaimTags.CANCEL)) {
         // The app's colours, not Material's default purple.
-        Text(stringResource(R.string.booking_damage_cancel), color = AuthColors.TextSecondary)
+        Text(
+            stringResource(R.string.booking_damage_cancel),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
     }
   }
@@ -154,25 +162,29 @@ internal fun DamageClaimSummary(claim: DamageClaim) {
       modifier =
           Modifier.fillMaxWidth()
               .padding(top = 12.dp)
-              .background(AuthColors.Background, shape)
-              .border(1.dp, AuthColors.Outline, shape)
+              .background(MaterialTheme.colorScheme.background, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(12.dp)
               .testTag(DamageClaimTags.SUMMARY),
       verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
     Text(
         text = stringResource(R.string.booking_damage_reported_title),
-        color = AuthColors.Danger,
+        color = MaterialTheme.colorScheme.error,
         fontWeight = FontWeight.Bold,
-        fontSize = 13.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
     )
     Text(
         text = stringResource(R.string.booking_damage_reported_amount, formatChf(claim.amount)),
-        color = AuthColors.TextPrimary,
+        color = MaterialTheme.colorScheme.onSurface,
         fontWeight = FontWeight.Bold,
-        fontSize = 15.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
     )
-    Text(text = claim.note, color = AuthColors.TextPrimary, fontSize = 13.sp)
+    Text(
+        text = claim.note,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+    )
     PaymentOutsideTheApp()
   }
 }
@@ -182,7 +194,7 @@ internal fun DamageClaimSummary(claim: DamageClaim) {
 private fun PaymentOutsideTheApp() {
   Text(
       text = stringResource(R.string.booking_damage_payment),
-      color = AuthColors.TextSecondary,
-      fontSize = 12.sp,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
   )
 }

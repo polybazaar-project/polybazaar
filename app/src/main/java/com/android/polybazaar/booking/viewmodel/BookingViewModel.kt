@@ -10,6 +10,7 @@ import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.ConfirmationAction
 import com.android.polybazaar.booking.model.DamageClaimRules
 import com.android.polybazaar.booking.model.ObservedBookings
+import com.android.polybazaar.booking.model.awaitsPayment
 import com.android.polybazaar.booking.model.canReportDamage
 import com.android.polybazaar.booking.model.isEnded
 import com.android.polybazaar.booking.model.isRecorded
@@ -61,10 +62,15 @@ val Booking.confirmationStage: ConfirmationStage
         else -> ConfirmationStage.COMPLETED
       }
 
-/** The action available to this party at the current stage, if any. */
+/**
+ * The action available to this party at the current stage, if any. None at the handover while a
+ * USDC booking waits for the renter's payment: the rules refuse it until the money is paid (#557).
+ * Only the handover waits for it: once the item has left, a later refund must not hide the return.
+ */
 fun Booking.confirmationAction(party: BookingParty): ConfirmationAction? {
   if (status != BookingStatus.CONFIRMED) return null
   val stage = confirmationStage
+  if (stage == ConfirmationStage.HANDOVER && awaitsPayment) return null
   return stage.action.takeIf { stage.party == party }
 }
 
@@ -104,7 +110,8 @@ data class BookingUiState(
  * Submits a booking request through [bookingRepository] and lists bookings. [listingRepository] and
  * [profileRepository] only name the bookings (listing titles for a renter, renter usernames for a
  * lender); when a name cannot be read, the booking is listed without it. [reviewRepository] tells
- * which of the renter's bookings they have reviewed; without it, that is never known.
+ * which of the listed bookings the signed-in user, renter or lender, has reviewed; without it, that
+ * is never known.
  */
 class BookingViewModel(
     private val bookingRepository: BookingRepository,
@@ -160,12 +167,17 @@ class BookingViewModel(
     )
   }
 
+  /**
+   * Loads the bookings of the lender's listing [listingId], with the usernames of their renters and
+   * the ids of the bookings the lender reviewed.
+   */
   fun observeListingBookings(listingId: String) {
     party = BookingParty.LENDER
     observeBookings(
         observe = { bookingRepository.observeBookingsForListing(listingId) },
         nameId = { it.renterUid },
         name = { nameRenters(it) },
+        observeReviewedIds = reviewRepository?.let { it::observeReviewedBookingIds },
     )
   }
 
@@ -190,10 +202,7 @@ class BookingViewModel(
           val reviewedJob = observeReviewedIds?.let { launch { collectReviewedIds(it) } }
           try {
             observe().collect { observed ->
-              val bookings =
-                  observed.bookings.sortedWith(
-                      compareBy({ it.days.minOrNull() ?: LocalDate.MAX }, { it.id })
-                  )
+              val bookings = observed.bookings.sortedWith(BOOKING_ORDER)
               _uiState.update { it.withObservedBookings(observed, bookings) }
               ids.value = bookings.mapTo(mutableSetOf(), nameId)
             }
@@ -219,9 +228,9 @@ class BookingViewModel(
   /**
    * Keeps [BookingUiState.reviewedBookingIds] up to date. A failure, signed out for one, is no
    * error to show and must not stop the bookings: the last known set stays, or null when none was
-   * ever read, so the list offers no "Rate lender" it cannot check. A set out of date can at worst
-   * offer it for a booking already reviewed, and the review's fixed id and the rules refuse a
-   * second review.
+   * ever read, so the list offers no "Rate lender" or "Rate renter" it cannot check. A set out of
+   * date can at worst offer it for a booking already reviewed, and the review's fixed id and the
+   * rules refuse a second review.
    */
   private suspend fun collectReviewedIds(observe: () -> Flow<Set<String>>) {
     try {
@@ -425,8 +434,11 @@ class BookingViewModel(
   fun cancelBooking(id: String) {
     val booking = _uiState.value.bookings.firstOrNull { it.id == id } ?: return
     val previousStatus = booking.status
-    // A cancelled or declined booking is over: there is nothing left to cancel.
-    if (id in _uiState.value.cancellingBookingIds || previousStatus.isEnded) return
+    // Only a confirmed booking is cancelled: a request is withdrawn instead (#400), and a cancelled
+    // or declined booking is over.
+    if (id in _uiState.value.cancellingBookingIds || previousStatus != BookingStatus.CONFIRMED) {
+      return
+    }
     _uiState.update {
       it.copy(
           cancellingBookingIds = it.cancellingBookingIds + id,
@@ -440,20 +452,12 @@ class BookingViewModel(
         bookingRepository.cancelBooking(booking) { exception ->
           rejected = true
           _uiState.update {
-            // The rules refuse to cancel a declined request. Once a live update has shown it
-            // declined, the refusal is no error to retry, and the request must not come back.
-            if (
-                it.bookings.any { kept -> kept.id == id && kept.status == BookingStatus.DECLINED }
-            ) {
-              it.copy(cancellingBookingIds = it.cancellingBookingIds - id)
-            } else {
-              it.copy(
-                  bookings = it.bookings.withStatus(id, previousStatus),
-                  cancellingBookingIds = it.cancellingBookingIds - id,
-                  failedCancelId = id,
-                  error = exception.toAppError(),
-              )
-            }
+            it.copy(
+                bookings = it.bookings.withStatus(id, previousStatus),
+                cancellingBookingIds = it.cancellingBookingIds - id,
+                failedCancelId = id,
+                error = exception.toAppError(),
+            )
           }
         }
         if (!rejected) {
@@ -472,6 +476,54 @@ class BookingViewModel(
     }
   }
 
+  /**
+   * Withdraws the renter's request [id], which deletes it (#400). Its row disappears at once, also
+   * offline. If the server later refuses the delete, the row comes back with the error, unless the
+   * lender answered the request meanwhile: the live list then shows their answer, with no error to
+   * retry. Ignored for a booking not listed or no longer waiting: a confirmed booking is cancelled
+   * instead.
+   */
+  fun withdrawBooking(id: String) {
+    val request = _uiState.value.bookings.firstOrNull { it.id == id } ?: return
+    if (request.status != BookingStatus.REQUESTED || id in _uiState.value.cancellingBookingIds) {
+      return
+    }
+    _uiState.update {
+      it.copy(bookings = it.bookings - request, failedCancelId = null, error = null)
+    }
+    viewModelScope.launch {
+      try {
+        bookingRepository.withdrawBooking(id) { exception -> putBack(request, exception) }
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        putBack(request, exception)
+      }
+    }
+  }
+
+  /**
+   * Lists [request] again, in its place, after its withdrawal failed with [exception]. When the
+   * live list already shows it answered by the lender, the refusal is no error: their answer stays.
+   */
+  private fun putBack(request: Booking, exception: Exception) {
+    _uiState.update {
+      val listed = it.bookings.firstOrNull { kept -> kept.id == request.id }
+      when {
+        listed != null && listed.status != BookingStatus.REQUESTED -> it
+        listed != null -> it.copy(error = exception.toAppError())
+        else ->
+            it.copy(
+                bookings = (it.bookings + request).sortedWith(BOOKING_ORDER),
+                error = exception.toAppError(),
+            )
+      }
+    }
+  }
+
   private fun List<Booking>.withStatus(id: String, status: BookingStatus?): List<Booking> =
       if (status == null) this else map { if (it.id == id) it.copy(status = status) else it }
 }
+
+/** Earliest first; the ID only keeps the order stable between bookings of the same day. */
+private val BOOKING_ORDER: Comparator<Booking> =
+    compareBy({ it.days.minOrNull() ?: LocalDate.MAX }, { it.id })
