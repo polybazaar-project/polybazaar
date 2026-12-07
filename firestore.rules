@@ -404,6 +404,54 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // A user's report of another user (#643). Moderators read reports in the Firebase console, so
+    // once filed a report is final and no client reads it, its reporter included. A user may report
+    // the same person more than once, each time with its own reason.
+    match /reports/{reportId} {
+      // Same bounds as a message's text: surrounding whitespace does not count, but is capped.
+      function validDetails(details) {
+        return details is string
+            && details.trim().size() >= 1
+            && details.trim().size() <= 1000
+            && details.size() <= 2000;
+      }
+
+      // A report may name where it happened, at most once, and only somewhere real: a conversation
+      // between the two users, or a listing of the reported user.
+      function validContext(data) {
+        return !('conversationId' in data && 'listingId' in data)
+            && (!('conversationId' in data)
+                || (data.conversationId is string
+                    && get(/databases/$(database)/documents/conversations/$(data.conversationId)).data
+                        .participants.hasAll([data.reporterUid, data.reportedUid])))
+            && (!('listingId' in data)
+                || (data.listingId is string
+                    && get(/databases/$(database)/documents/listings/$(data.listingId)).data
+                        .ownerUid == data.reportedUid));
+      }
+
+      function validReport(data) {
+        return data.keys().hasAll(['reporterUid', 'reportedUid', 'reason', 'createdAt', 'status'])
+            && data.keys().hasOnly(['reporterUid', 'reportedUid', 'reason', 'details', 'conversationId', 'listingId',
+                'createdAt', 'status'])
+            && data.reporterUid == request.auth.uid
+            && data.reportedUid is string
+            && data.reportedUid != data.reporterUid
+            && exists(/databases/$(database)/documents/users/$(data.reportedUid))
+            // The app's ReportRules (#644) must list the same reasons. OTHER must say what happened.
+            && data.reason in ['SPAM', 'HARASSMENT', 'SCAM', 'INAPPROPRIATE', 'OTHER']
+            && (!('details' in data) || validDetails(data.details))
+            && (data.reason != 'OTHER' || 'details' in data)
+            && validContext(data)
+            && data.createdAt == request.time
+            && data.status == 'OPEN';
+      }
+
+      allow create: if isVerified() && validReport(request.resource.data);
+
+      allow read, update, delete: if false;
+    }
+
     // One conversation per listing and renter. It is created and bumped only in the same batch as a
     // message: lastMessageId names that message, and the message checks it is the one named.
     match /conversations/{conversationId} {
