@@ -1,4 +1,5 @@
 <!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
+<!-- Co-authored-by: Copilot (Auto) -->
 # AGENTS.md
 
 Durable rules for any AI agent (and any teammate) working in this repository. Read before acting.
@@ -19,7 +20,7 @@ PolyBazaar is a Kotlin / Jetpack Compose Android app: a peer-to-peer marketplace
 - **MVVM, split by feature.** Each feature package, such as `listing/`, holds `model/` (data classes, repository interfaces and their implementations), `viewmodel/` and `ui/` (composables).
 - **ViewModels never import Firebase** or a repository implementation; they depend on repository interfaces. Firebase code lives only in the `model/` packages, `photo/` and `MainActivity`, which constructs the implementations.
 - Composables take user-visible text from string resources in `res/values/`, never hard-coded strings.
-- Composables add no new `Color(0x…)` literals: they take colours from the shared palette (`AuthColors` until it moves into the Material theme in `ui/theme/`), and text styles from `MaterialTheme.typography` where it defines one.
+- Composables add no new `Color(0x…)` literals: they take colours from the Material theme in `ui/theme/`, and text styles from `MaterialTheme.typography` where it defines one.
 - Prefer composables and navigation over new Activities.
 - Keep each change focused on its task; do not build for hypothetical future needs.
 
