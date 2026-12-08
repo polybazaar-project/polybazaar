@@ -725,7 +725,7 @@ class EndToEndFlowTest {
         .onNodeWithTag(ConversationScreenTags.SEND_BUTTON)
         .assertIsNotEnabled()
         .performClick()
-    assertTrue(chatRepository.sentMessages.isEmpty())
+    assertEquals(emptyList<Pair<Conversation, String>>(), chatRepository.sentMessages)
     composeTestRule.onNodeWithTag(ConversationScreenTags.EMPTY_STATE).assertExists()
 
     setDrillPaused(false)
