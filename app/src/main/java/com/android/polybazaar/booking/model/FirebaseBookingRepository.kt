@@ -622,6 +622,7 @@ internal fun escrowPayment(value: Any?): EscrowPayment? {
   val state = EscrowState.entries.firstOrNull { it.name == map["state"] } ?: return null
   // Firestore returns a whole amount such as 45 as a Long.
   val amount = (map["amount"] as? Number)?.toDouble() ?: return null
-  val txHash = map["txHash"] as? String ?: return null
-  return EscrowPayment(state, amount, txHash)
+  // syncEscrow stores txHash null when a refresh found the escrow funded without the app sending a
+  // hash (escrowSync.js); the payment still counts, only the explorer link is missing.
+  return EscrowPayment(state, amount, map["txHash"] as? String)
 }

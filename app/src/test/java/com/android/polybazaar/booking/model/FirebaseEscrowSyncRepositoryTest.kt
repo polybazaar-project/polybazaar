@@ -58,6 +58,16 @@ class FirebaseEscrowSyncRepositoryTest {
   }
 
   @Test
+  fun aRefreshThatNeverSawTheTransaction_stillReturnsTheFundedEscrow() = runTest {
+    // escrowSync.js answers txHash null when no hash was ever stored: the escrow is still funded.
+    answer(mapOf("state" to "FUNDED", "amount" to 25, "txHash" to null))
+
+    val payment = repository.sync("booking-1", txHash = null).getOrThrow()
+
+    assertEquals(EscrowPayment(EscrowState.FUNDED, 25.0, null), payment)
+  }
+
+  @Test
   fun beforeAnyDeposit_thereIsNoPayment() = runTest {
     answer(mapOf("state" to "NONE"))
 
