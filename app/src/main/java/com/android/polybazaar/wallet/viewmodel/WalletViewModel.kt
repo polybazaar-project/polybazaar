@@ -109,9 +109,16 @@ class WalletViewModel(
     viewModelScope.launch {
       val removed = !removesSaved || change(null) { disconnect() }
       if (!removed) return@launch
-      connection.disconnect().onFailure { failure ->
-        _uiState.update { it.copy(error = failure.toAppError()) }
-      }
+      connection
+          .disconnect()
+          // Retry ends the session again. The wallet is already off the profile, so the second
+          // disconnect() skips the removal (removesSaved is false) and doesn't repeat an older
+          // save.
+          .onSuccess { failedAction = null }
+          .onFailure { failure ->
+            failedAction = { disconnect() }
+            _uiState.update { it.copy(error = failure.toAppError()) }
+          }
     }
   }
 
