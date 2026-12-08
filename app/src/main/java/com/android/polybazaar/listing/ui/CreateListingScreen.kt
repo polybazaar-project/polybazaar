@@ -102,8 +102,10 @@ object CreateListingScreenTags {
   fun removeStoredPhoto(index: Int) = "create_listing_remove_stored_photo_$index"
 
   const val TITLE_FIELD = "create_listing_title_field"
+  const val TITLE_ERROR = "create_listing_title_error"
   const val TITLE_COUNTER = "create_listing_title_counter"
   const val DESCRIPTION_FIELD = "create_listing_description_field"
+  const val DESCRIPTION_ERROR = "create_listing_description_error"
   const val DESCRIPTION_COUNTER = "create_listing_description_counter"
   const val PRICE_LABEL = "create_listing_price_label"
   const val PRICE_FIELD = "create_listing_price_field"
@@ -117,6 +119,7 @@ object CreateListingScreenTags {
   const val MAX_RENTAL_DAYS_FIELD = "create_listing_max_rental_days_field"
   const val MAX_RENTAL_DAYS_ERROR = "create_listing_max_rental_days_error"
   const val CATEGORY_FIELD = "create_listing_category_field"
+  const val CATEGORY_ERROR = "create_listing_category_error"
   const val AVAILABILITY_FIELD = "create_listing_availability_field"
   const val BOOKED_DAYS = "create_listing_booked_days"
   const val ERROR_MESSAGE = "create_listing_error_message"
@@ -383,6 +386,12 @@ internal fun ListingDetailsFields(
         tag = CreateListingScreenTags.TITLE_FIELD,
     )
   }
+  if (uiState.showTitleError) {
+    FieldError(
+        text = stringResource(R.string.listing_title_required),
+        tag = CreateListingScreenTags.TITLE_ERROR,
+    )
+  }
   FormField(
       label = stringResource(R.string.listing_description_label),
       counter =
@@ -402,6 +411,12 @@ internal fun ListingDetailsFields(
         minHeight = 72.dp,
     )
   }
+  if (uiState.showDescriptionError) {
+    FieldError(
+        text = stringResource(R.string.listing_description_required),
+        tag = CreateListingScreenTags.DESCRIPTION_ERROR,
+    )
+  }
   PriceAndCategoryRow(uiState = uiState, actions = actions, priceLabel = texts.priceLabel)
   if (uiState.showPriceError) {
     FieldError(
@@ -418,6 +433,12 @@ internal fun ListingDetailsFields(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier = Modifier.testTag(CreateListingScreenTags.PRICE_HINT),
+    )
+  }
+  if (uiState.showCategoryError) {
+    FieldError(
+        text = stringResource(R.string.listing_category_required),
+        tag = CreateListingScreenTags.CATEGORY_ERROR,
     )
   }
   if (uiState.type == ListingType.ITEM) {

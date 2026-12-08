@@ -310,6 +310,39 @@ class CreateListingScreenTest {
   }
 
   @Test
+  fun submittingMissingRequiredFields_showsErrorsUntilCorrected() {
+    val repository = RecordingListingRepository()
+    setContent(repository)
+    node(CreateListingScreenTags.PRICE_FIELD).performTextInput("5")
+    node(CreateListingScreenTags.TITLE_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.DESCRIPTION_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.CATEGORY_ERROR).assertDoesNotExist()
+
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.TITLE_ERROR)
+        .performScrollTo()
+        .assertTextEquals(context.getString(R.string.listing_title_required))
+    node(CreateListingScreenTags.DESCRIPTION_ERROR)
+        .performScrollTo()
+        .assertTextEquals(context.getString(R.string.listing_description_required))
+    node(CreateListingScreenTags.CATEGORY_ERROR)
+        .performScrollTo()
+        .assertTextEquals(context.getString(R.string.listing_category_required))
+    assertNull(repository.received)
+
+    node(CreateListingScreenTags.TITLE_FIELD).performScrollTo().performTextInput("Drill")
+    node(CreateListingScreenTags.TITLE_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.DESCRIPTION_FIELD).performScrollTo().performTextInput("Works well")
+    node(CreateListingScreenTags.DESCRIPTION_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.CATEGORY_FIELD).performScrollTo()
+    selectCategory("Tools")
+    node(CreateListingScreenTags.CATEGORY_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
+    assertTrue(repository.received is ItemListing)
+  }
+
+  @Test
   fun priceField_showsErrorForZeroPrice() {
     setContent()
     node(CreateListingScreenTags.PRICE_ERROR).assertDoesNotExist()

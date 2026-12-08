@@ -208,6 +208,19 @@ class EditListingScreenTest {
   }
 
   @Test
+  fun missingDescription_showsErrorOnSaveWithoutUpdatingTheListing() {
+    val repository = FakeListingRepository(myListings = listOf(drill))
+    setContent(repository = repository)
+    node(CreateListingScreenTags.DESCRIPTION_FIELD).performTextClearance()
+    node(CreateListingScreenTags.DESCRIPTION_ERROR).assertDoesNotExist()
+
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.DESCRIPTION_ERROR).performScrollTo().assertIsDisplayed()
+    assertTrue(repository.updatedListings.isEmpty())
+  }
+
+  @Test
   fun loadedItem_offersTheRefundValueHelp() {
     setContent()
 

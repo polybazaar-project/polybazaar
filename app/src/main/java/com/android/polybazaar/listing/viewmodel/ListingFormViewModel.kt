@@ -182,6 +182,15 @@ data class ListingFormUiState(
   val categories: List<ListingCategory>
     get() = categoriesFor(type)
 
+  val showTitleError: Boolean
+    get() = saveAttempted && title.isBlank()
+
+  val showDescriptionError: Boolean
+    get() = saveAttempted && description.isBlank()
+
+  val showCategoryError: Boolean
+    get() = saveAttempted && category?.type != type
+
   val showPriceError: Boolean
     get() =
         showAmountError(priceTouched || saveAttempted, price) || (saveAttempted && price.isEmpty())

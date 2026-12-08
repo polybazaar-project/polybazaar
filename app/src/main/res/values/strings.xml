@@ -81,6 +81,8 @@
     <string name="listing_offer_item_help">Lend something</string>
     <string name="listing_title_label">Title</string>
     <string name="listing_description_label">Description</string>
+    <string name="listing_title_required">Enter a title.</string>
+    <string name="listing_description_required">Enter a description.</string>
     <string name="listing_item_title_placeholder">e.g. Bosch drill set</string>
     <string name="listing_service_title_placeholder">e.g. Gardening help</string>
     <string name="listing_item_description_placeholder">Tell fellow students about your item, its condition and what\'s included.</string>
@@ -91,6 +93,7 @@
     <string name="listing_currency">CHF</string>
     <string name="listing_category_label">Category</string>
     <string name="listing_category_choose">Choose category</string>
+    <string name="listing_category_required">Choose a category.</string>
     <string name="category_tools">Tools</string>
     <string name="category_electronics">Electronics</string>
     <string name="category_books">Books</string>

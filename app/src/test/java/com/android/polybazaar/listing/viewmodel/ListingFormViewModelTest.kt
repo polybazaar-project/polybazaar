@@ -249,6 +249,37 @@ class ListingFormViewModelTest {
   }
 
   @Test
+  fun invalidSave_showsMissingRequiredFieldsUntilCorrected() = runTest {
+    viewModel.updatePrice("5")
+    val before = viewModel.uiState.value
+    assertFalse(before.showTitleError)
+    assertFalse(before.showDescriptionError)
+    assertFalse(before.showCategoryError)
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val restored = newForm(null, afterAppKilled(savedStateHandle)) { today }
+    assertTrue(restored.uiState.value.showTitleError)
+    assertTrue(restored.uiState.value.showDescriptionError)
+    assertTrue(restored.uiState.value.showCategoryError)
+    assertNull(repository.createdListing)
+
+    restored.updateTitle("Drill")
+    restored.updateDescription("Works well")
+    restored.selectCategory(ListingCategory.SERVICE_TUTORING)
+    assertFalse(restored.uiState.value.showTitleError)
+    assertFalse(restored.uiState.value.showDescriptionError)
+    assertTrue(restored.uiState.value.showCategoryError)
+
+    restored.selectCategory(ListingCategory.ITEM_TOOLS)
+    assertFalse(restored.uiState.value.showCategoryError)
+    restored.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(repository.createdListing is ItemListing)
+  }
+
+  @Test
   fun amountErrors_areNotShownForEmptyOrValidAmounts() {
     viewModel.leavePriceField()
     assertFalse(viewModel.uiState.value.showPriceError)
