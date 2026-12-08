@@ -124,7 +124,7 @@ fun WalletContent(
         WalletError(
             message =
                 if (state.isLocked) stringResource(R.string.wallet_locked) else error.message(),
-            canRetry = canRetry(state),
+            canRetry = state.canRetry,
             actions = actions,
         )
       }
@@ -245,15 +245,6 @@ internal fun statusRes(state: WalletUiState): Int {
         R.string.wallet_status_connected
     else -> R.string.wallet_status_saved_only
   }
-}
-
-/**
- * Retry saves the connected wallet again, so it only helps when that wallet isn't the saved one
- * yet. A refusal because of a funded booking won't change by retrying.
- */
-internal fun canRetry(state: WalletUiState): Boolean {
-  val connected = state.connectedAddress ?: return false
-  return !state.isLocked && !connected.equals(state.savedAddress, ignoreCase = true)
 }
 
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
