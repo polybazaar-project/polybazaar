@@ -7,8 +7,8 @@ import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
+import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.profile.model.PendingProfileEdit
-import com.android.polybazaar.profile.model.ProfileRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
@@ -39,6 +39,7 @@ class ProfileViewModelTest {
 
   private val testDispatcher = StandardTestDispatcher()
   private lateinit var repository: FakeProfileRepository
+  private val cancelledObservationUids = mutableListOf<String>()
   private lateinit var viewModel: ProfileViewModel
   private lateinit var photoCache: FakeProfilePhotoCache
   private lateinit var pendingEdits: FakePendingProfileEditStore
@@ -56,7 +57,7 @@ class ProfileViewModelTest {
   fun setUp() {
     ShadowLog.reset()
     Dispatchers.setMain(testDispatcher)
-    repository = FakeProfileRepository()
+    repository = FakeProfileRepository().apply { photo = byteArrayOf(1, 2, 3) }
     photoCache = FakeProfilePhotoCache()
     pendingEdits = FakePendingProfileEditStore()
     viewModel = ProfileViewModel(repository, photoCache, pendingEdits)
@@ -76,12 +77,12 @@ class ProfileViewModelTest {
   @Test
   fun observeProfile_emitsRepositoryProfile() = runTest {
     // Confirms a profile from the repository is exposed as ready UI state.
-    repository.profiles.value = profile
+    repository.defaultUser = profile
 
     viewModel.observeProfile(profile.uid)
     testDispatcher.scheduler.runCurrent()
 
-    assertEquals(profile.uid, repository.observedUid)
+    assertEquals(setOf(profile.uid), repository.lookups.keys)
     assertEquals(profile, viewModel.uiState.value.profile)
     assertFalse(viewModel.uiState.value.isLoading)
     assertNull(viewModel.uiState.value.error)
@@ -90,8 +91,10 @@ class ProfileViewModelTest {
   @Test
   fun observeProfile_showsLoadingWhileWaitingForEmission() = runTest {
     // Confirms loading remains active while the profile flow has not emitted a value.
-    repository.observationFlow = flow {
-      suspendCancellableCoroutine<Unit> { continuation -> continuation.invokeOnCancellation {} }
+    repository.observations = {
+      flow {
+        suspendCancellableCoroutine<Unit> { continuation -> continuation.invokeOnCancellation {} }
+      }
     }
 
     viewModel.observeProfile(profile.uid)
@@ -105,12 +108,12 @@ class ProfileViewModelTest {
   @Test
   fun observeProfile_nullEmissionClearsDisplayedProfile() = runTest {
     // Confirms a null repository emission clears a previously displayed profile.
-    repository.profiles.value = profile
+    repository.defaultUser = profile
     viewModel.observeProfile(profile.uid)
     testDispatcher.scheduler.runCurrent()
     assertEquals(profile, viewModel.uiState.value.profile)
 
-    repository.profiles.value = null
+    repository.defaultUser = null
     testDispatcher.scheduler.runCurrent()
 
     assertNull(viewModel.uiState.value.profile)
@@ -122,7 +125,7 @@ class ProfileViewModelTest {
   fun observeProfile_clearsPreviousProfileWhenUidChanges() = runTest {
     // Confirms switching to a different user clears the stale profile while the new observation
     // loads.
-    repository.observationFlowForUid = { uid ->
+    repository.observations = { uid ->
       if (uid == profile.uid) {
         MutableStateFlow(profile)
       } else {
@@ -149,7 +152,7 @@ class ProfileViewModelTest {
   fun observeProfile_unrecognisedFailure_isUnknown() = runTest {
     // A repository IllegalStateException, such as a profile missing its username, carries
     // internal text, so it is shown as UNKNOWN rather than as its message.
-    repository.observationFlow = flow { throw IllegalStateException("Profile unavailable") }
+    repository.observations = { flow { throw IllegalStateException("Profile unavailable") } }
 
     viewModel.observeProfile(profile.uid)
     testDispatcher.scheduler.runCurrent()
@@ -160,8 +163,10 @@ class ProfileViewModelTest {
 
   @Test
   fun observeProfile_offlineFirestoreFailure_isNetwork() = runTest {
-    repository.observationFlow = flow {
-      throw FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE)
+    repository.observations = {
+      flow {
+        throw FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE)
+      }
     }
 
     observeWithoutEmitting()
@@ -172,7 +177,7 @@ class ProfileViewModelTest {
 
   @Test
   fun observeProfile_unknownHostFailure_isNetwork() = runTest {
-    repository.observationFlow = flow { throw UnknownHostException("firestore.googleapis.com") }
+    repository.observations = { flow { throw UnknownHostException("firestore.googleapis.com") } }
 
     observeWithoutEmitting()
 
@@ -181,11 +186,13 @@ class ProfileViewModelTest {
 
   @Test
   fun observeProfile_again_clearsThePreviousErrorWhileLoading() = runTest {
-    repository.observationFlow = flow { throw UnknownHostException("offline") }
+    repository.observations = { flow { throw UnknownHostException("offline") } }
     observeWithoutEmitting()
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
-    repository.observationFlow = flow {
-      suspendCancellableCoroutine<Unit> { continuation -> continuation.invokeOnCancellation {} }
+    repository.observations = {
+      flow {
+        suspendCancellableCoroutine<Unit> { continuation -> continuation.invokeOnCancellation {} }
+      }
     }
 
     observeWithoutEmitting()
@@ -198,11 +205,11 @@ class ProfileViewModelTest {
   fun observeProfile_cancelsPreviousObservation() = runTest {
     // Confirms starting a new observation cancels the previous user's profile flow.
     val firstUid = "first-user"
-    repository.observationFlowForUid = { uid ->
+    repository.observations = { uid ->
       if (uid == firstUid) {
         flow {
           suspendCancellableCoroutine<Unit> { continuation ->
-            continuation.invokeOnCancellation { repository.cancelledObservationUids += uid }
+            continuation.invokeOnCancellation { cancelledObservationUids += uid }
           }
         }
       } else {
@@ -215,7 +222,7 @@ class ProfileViewModelTest {
     viewModel.observeProfile(profile.uid)
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listOf(firstUid), repository.cancelledObservationUids)
+    assertEquals(listOf(firstUid), cancelledObservationUids)
     assertEquals(profile, viewModel.uiState.value.profile)
   }
 
@@ -225,7 +232,7 @@ class ProfileViewModelTest {
     observe(profile.copy(photoPath = null))
     assertTrue(repository.loadedPhotoPaths.isEmpty())
 
-    repository.profiles.value = profile
+    repository.defaultUser = profile
     testDispatcher.scheduler.runCurrent()
 
     assertEquals(listOf(profile.photoPath), repository.loadedPhotoPaths)
@@ -237,7 +244,7 @@ class ProfileViewModelTest {
     // Neither by a bio change, nor by coming back from another screen, which observes again.
     observe()
 
-    repository.profiles.value = profile.copy(bio = "New bio")
+    repository.defaultUser = profile.copy(bio = "New bio")
     testDispatcher.scheduler.runCurrent()
     observe()
 
@@ -271,9 +278,9 @@ class ProfileViewModelTest {
 
   @Test
   fun observeProfile_again_afterTheObservationFailed_observesAgain() = runTest {
-    repository.observationFlow = flow { throw IllegalStateException("Profile unavailable") }
+    repository.observations = { flow { throw IllegalStateException("Profile unavailable") } }
     observe()
-    repository.observationFlow = repository.profiles
+    repository.observations = null
 
     observe()
 
@@ -284,16 +291,18 @@ class ProfileViewModelTest {
   @Test
   fun observeProfile_again_afterTheObservationFailed_keepsTheShownPhotoOverTheKeptOne() = runTest {
     val failure = CompletableDeferred<Unit>()
-    repository.observationFlow = flow {
-      emit(profile)
-      failure.await()
-      throw IllegalStateException("Profile unavailable")
+    repository.observations = {
+      flow {
+        emit(profile)
+        failure.await()
+        throw IllegalStateException("Profile unavailable")
+      }
     }
     observeWithoutEmitting()
     failure.complete(Unit)
     testDispatcher.scheduler.runCurrent()
     photoCache.photos[profile.uid] = byteArrayOf(7, 7)
-    repository.observationFlow = neverEmits()
+    repository.observations = { neverEmits() }
 
     observeWithoutEmitting()
 
@@ -321,7 +330,7 @@ class ProfileViewModelTest {
     viewModel.reloadPhoto()
     testDispatcher.scheduler.runCurrent()
 
-    repository.profiles.value = profile.copy(photoPath = null)
+    repository.defaultUser = profile.copy(photoPath = null)
     testDispatcher.scheduler.runCurrent()
     slowDownload.complete(Unit)
     testDispatcher.scheduler.runCurrent()
@@ -362,7 +371,7 @@ class ProfileViewModelTest {
     // After a restart, the kept photo shows at once, before Firestore answers.
     val cached = byteArrayOf(7, 7)
     photoCache.photos[profile.uid] = cached
-    repository.observationFlow = neverEmits()
+    repository.observations = { neverEmits() }
 
     observeWithoutEmitting()
 
@@ -431,7 +440,7 @@ class ProfileViewModelTest {
   @Test
   fun switchingUser_dropsThePreviousUsersPhoto() = runTest {
     photoCache.photos[profile.uid] = byteArrayOf(7, 7)
-    repository.observationFlowForUid = { uid ->
+    repository.observations = { uid ->
       if (uid == profile.uid) MutableStateFlow(profile) else neverEmits()
     }
     observeWithoutEmitting()
@@ -447,7 +456,7 @@ class ProfileViewModelTest {
   fun switchingUser_showsTheNewUsersCachedPhoto() = runTest {
     val otherCached = byteArrayOf(8, 8)
     photoCache.photos["other-user"] = otherCached
-    repository.observationFlowForUid = { uid ->
+    repository.observations = { uid ->
       if (uid == profile.uid) MutableStateFlow(profile) else neverEmits()
     }
     observeWithoutEmitting()
@@ -527,39 +536,8 @@ class ProfileViewModelTest {
   }
 
   private fun observe(initial: User = profile) {
-    repository.profiles.value = initial
+    repository.defaultUser = initial
     viewModel.observeProfile(profile.uid)
     testDispatcher.scheduler.runCurrent()
-  }
-
-  private class FakeProfileRepository : ProfileRepository {
-    var photo = byteArrayOf(1, 2, 3)
-    var photoFailure: Exception? = null
-    /** While set, downloads wait for it. */
-    var photoGate: CompletableDeferred<Unit>? = null
-    val loadedPhotoPaths = mutableListOf<String>()
-    val profiles = MutableStateFlow<User?>(null)
-    var observationFlow: Flow<User?> = profiles
-    var observationFlowForUid: (String) -> Flow<User?> = { observationFlow }
-    val cancelledObservationUids = mutableListOf<String>()
-    var observedUid: String? = null
-
-    override fun observeProfile(uid: String): Flow<User?> {
-      observedUid = uid
-      return observationFlowForUid(uid)
-    }
-
-    override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri) = ""
-
-    override suspend fun loadProfilePhoto(photoPath: String): ByteArray {
-      loadedPhotoPaths += photoPath
-      photoFailure?.let { throw it }
-      photoGate?.await()
-      return photo
-    }
-
-    override suspend fun removeProfilePhoto(uid: String) = Unit
-
-    override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) = Unit
   }
 }

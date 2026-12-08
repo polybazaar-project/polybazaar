@@ -7,17 +7,16 @@ import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.profile.model.FakePendingProfileEditStore
+import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.profile.model.PendingProfileEdit
-import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.profile.model.ProfileUpdate
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.IOException
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -37,6 +36,7 @@ class EditProfileViewModelTest {
 
   private val testDispatcher = StandardTestDispatcher()
   private lateinit var repository: FakeProfileRepository
+  private lateinit var profiles: MutableSharedFlow<User?>
   private lateinit var viewModel: EditProfileViewModel
   private lateinit var connectivity: FakeConnectivityRepository
   private lateinit var pendingEdits: FakePendingProfileEditStore
@@ -54,7 +54,7 @@ class EditProfileViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
-    repository = FakeProfileRepository()
+    repository = newRepository()
     connectivity = FakeConnectivityRepository()
     pendingEdits = FakePendingProfileEditStore()
     viewModel = EditProfileViewModel(repository, uid, connectivity, pendingEdits)
@@ -69,7 +69,7 @@ class EditProfileViewModelTest {
   fun initialState_isLoadingAndObservesRequestedUid() = runTest {
     assertEquals(EditProfileUiState(), viewModel.uiState.value)
     testDispatcher.scheduler.runCurrent()
-    assertEquals(uid, repository.observedUid)
+    assertEquals(setOf(uid), repository.lookups.keys)
     assertTrue(viewModel.uiState.value.isLoading)
   }
 
@@ -86,7 +86,7 @@ class EditProfileViewModelTest {
 
   @Test
   fun observedProfile_populatesProfileAndInitialBio() = runTest {
-    repository.profiles.emit(profile)
+    profiles.emit(profile)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(profile, viewModel.uiState.value.profile)
@@ -98,14 +98,14 @@ class EditProfileViewModelTest {
 
   @Test
   fun missingProfile_isNotFoundAndLaterProfileClearsIt() = runTest {
-    repository.profiles.emit(null)
+    profiles.emit(null)
     testDispatcher.scheduler.runCurrent()
 
     assertFalse(viewModel.uiState.value.isLoading)
     assertEquals(AppError.NOT_FOUND, viewModel.uiState.value.error)
     assertNull(viewModel.uiState.value.profile)
 
-    repository.profiles.emit(profile)
+    profiles.emit(profile)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(profile, viewModel.uiState.value.profile)
@@ -117,7 +117,7 @@ class EditProfileViewModelTest {
     loadProfile()
     viewModel.updateBio("Unsaved draft")
 
-    repository.profiles.emit(null)
+    profiles.emit(null)
     testDispatcher.scheduler.runCurrent()
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -160,7 +160,7 @@ class EditProfileViewModelTest {
   @Test
   fun updateBio_clearsSavedAndErrorStatus() = runTest {
     loadProfile()
-    repository.updateException = IllegalStateException("Write failed")
+    repository.updateFailure = IllegalStateException("Write failed")
     viewModel.updateBio("Updated bio")
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -211,14 +211,14 @@ class EditProfileViewModelTest {
 
   @Test
   fun save_withoutLoadedProfile_setsErrorAndDoesNotCallRepository() = runTest {
-    repository.profiles.emit(null)
+    profiles.emit(null)
     testDispatcher.scheduler.runCurrent()
 
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(AppError.NOT_FOUND, viewModel.uiState.value.error)
-    assertNull(repository.updateCall)
+    assertTrue(repository.profileUpdates.isEmpty())
     assertTrue(repository.operations.isEmpty())
   }
 
@@ -231,7 +231,10 @@ class EditProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertFalse(viewModel.uiState.value.isNewPhotoSaved)
-    assertEquals(UpdateCall(uid, photoPath = null, bio = "New bio"), repository.updateCall)
+    assertEquals(
+        ProfileUpdate(uid, photoPath = null, bio = "New bio"),
+        repository.profileUpdates.lastOrNull(),
+    )
     assertEquals(profile.copy(bio = "New bio"), viewModel.uiState.value.profile)
     assertEquals("New bio", viewModel.uiState.value.bio)
     assertEquals(profile.photoPath, viewModel.uiState.value.photoPath)
@@ -254,15 +257,15 @@ class EditProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertTrue(viewModel.uiState.value.isNewPhotoSaved)
-    assertSame(photo, repository.uploadCall?.second)
-    assertEquals(uid, repository.uploadCall?.first)
+    assertSame(photo, repository.uploads.lastOrNull()?.second)
+    assertEquals(uid, repository.uploads.lastOrNull()?.first)
     assertEquals(
         listOf("upload", "update"),
         repository.operations,
     )
     assertEquals(
-        UpdateCall(uid, photoPath = "users/user-123/new.jpg", bio = "Photo and bio"),
-        repository.updateCall,
+        ProfileUpdate(uid, photoPath = "users/user-123/new.jpg", bio = "Photo and bio"),
+        repository.profileUpdates.lastOrNull(),
     )
     assertEquals("users/user-123/new.jpg", viewModel.uiState.value.photoPath)
     assertNull(viewModel.uiState.value.selectedPhotoUri)
@@ -279,8 +282,11 @@ class EditProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(listOf("update", "remove"), repository.operations)
-    assertEquals(uid, repository.removedPhotoUid)
-    assertEquals(UpdateCall(uid, photoPath = null, bio = "No photo"), repository.updateCall)
+    assertEquals(uid, repository.photoRemovals.lastOrNull())
+    assertEquals(
+        ProfileUpdate(uid, photoPath = null, bio = "No photo"),
+        repository.profileUpdates.lastOrNull(),
+    )
     assertNull(viewModel.uiState.value.profile?.photoPath)
     assertNull(viewModel.uiState.value.photoPath)
     assertFalse(viewModel.uiState.value.isPhotoRemoved)
@@ -305,7 +311,7 @@ class EditProfileViewModelTest {
     testDispatcher.scheduler.runCurrent()
 
     assertEquals("Saving bio", viewModel.uiState.value.bio)
-    assertEquals(1, repository.updateCallCount)
+    assertEquals(1, repository.profileUpdates.size)
     assertTrue(viewModel.uiState.value.isSaving)
 
     updateGate.complete(Unit)
@@ -318,7 +324,7 @@ class EditProfileViewModelTest {
   fun saveFailure_offline_isNetworkAndAllowsRetry() = runTest {
     loadProfile()
     viewModel.updateBio("Retry bio")
-    repository.updateException =
+    repository.updateFailure =
         FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE)
 
     viewModel.saveProfile()
@@ -329,7 +335,7 @@ class EditProfileViewModelTest {
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
     assertEquals("Retry bio", viewModel.uiState.value.bio)
 
-    repository.updateException = null
+    repository.updateFailure = null
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -340,7 +346,7 @@ class EditProfileViewModelTest {
   @Test
   fun saveFailure_unrecognised_isUnknown() = runTest {
     loadProfile()
-    repository.updateException = IllegalArgumentException("Bio for $uid is invalid")
+    repository.updateFailure = IllegalArgumentException("Bio for $uid is invalid")
 
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -352,14 +358,14 @@ class EditProfileViewModelTest {
   @Test
   fun uploadFailure_doesNotRemovePhotoOrUpdateProfile() = runTest {
     loadProfile()
-    repository.uploadException = UnknownHostException("firebasestorage.googleapis.com")
+    repository.uploadFailure = UnknownHostException("firebasestorage.googleapis.com")
     viewModel.selectProfilePhoto(mock())
 
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(listOf("upload"), repository.operations)
-    assertNull(repository.updateCall)
+    assertTrue(repository.profileUpdates.isEmpty())
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
     assertFalse(viewModel.uiState.value.isSaving)
     assertFalse(viewModel.uiState.value.isSaved)
@@ -368,7 +374,7 @@ class EditProfileViewModelTest {
   @Test
   fun removePhotoFailure_isPartiallySavedWithoutAnError() = runTest {
     loadProfile()
-    repository.removeException = IllegalStateException("Removal failed")
+    repository.removeFailure = IllegalStateException("Removal failed")
     viewModel.removeProfilePhoto()
     viewModel.updateBio("Bio saved before removal failed")
 
@@ -377,8 +383,8 @@ class EditProfileViewModelTest {
 
     assertEquals(listOf("update", "remove"), repository.operations)
     assertEquals(
-        UpdateCall(uid, photoPath = null, bio = "Bio saved before removal failed"),
-        repository.updateCall,
+        ProfileUpdate(uid, photoPath = null, bio = "Bio saved before removal failed"),
+        repository.profileUpdates.lastOrNull(),
     )
     assertEquals("Bio saved before removal failed", viewModel.uiState.value.bio)
     assertEquals(
@@ -397,14 +403,17 @@ class EditProfileViewModelTest {
   @Test
   fun saveAfterPartialSave_retriesThePhotoRemoval() = runTest {
     partiallySave()
-    repository.removeException = null
+    repository.removeFailure = null
     repository.operations.clear()
 
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(listOf("update", "remove"), repository.operations)
-    assertEquals(UpdateCall(uid, photoPath = null, bio = "Kept bio"), repository.updateCall)
+    assertEquals(
+        ProfileUpdate(uid, photoPath = null, bio = "Kept bio"),
+        repository.profileUpdates.lastOrNull(),
+    )
     assertTrue(viewModel.uiState.value.isSaved)
     assertFalse(viewModel.uiState.value.isPartiallySaved)
     assertFalse(viewModel.uiState.value.isPhotoRemoved)
@@ -415,7 +424,7 @@ class EditProfileViewModelTest {
   @Test
   fun retryAfterPartialSave_thatFailsBeforeTheRemoval_hasTheError() = runTest {
     partiallySave()
-    repository.updateException = UnknownHostException("offline")
+    repository.updateFailure = UnknownHostException("offline")
     repository.operations.clear()
 
     viewModel.saveProfile()
@@ -493,7 +502,7 @@ class EditProfileViewModelTest {
     failSave()
     assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
 
-    repository.profiles.emit(profile.copy(username = "renamed"))
+    profiles.emit(profile.copy(username = "renamed"))
     testDispatcher.scheduler.runCurrent()
 
     assertNull(viewModel.uiState.value.error)
@@ -502,7 +511,7 @@ class EditProfileViewModelTest {
   @Test
   fun profileUpdateFailure_doesNotRemovePhoto() = runTest {
     loadProfile()
-    repository.updateException =
+    repository.updateFailure =
         FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
     viewModel.removeProfilePhoto()
     viewModel.updateBio("No photo")
@@ -521,13 +530,13 @@ class EditProfileViewModelTest {
   @Test
   fun profileRefresh_updatesCleanStateButPreservesUnsavedDraft() = runTest {
     loadProfile()
-    repository.profiles.emit(profile.copy(bio = "Server bio"))
+    profiles.emit(profile.copy(bio = "Server bio"))
     testDispatcher.scheduler.runCurrent()
     assertEquals("Server bio", viewModel.uiState.value.bio)
 
     viewModel.updateBio("Local draft")
     val refreshedProfile = profile.copy(username = "updated-name", bio = "New server bio")
-    repository.profiles.emit(refreshedProfile)
+    profiles.emit(refreshedProfile)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(refreshedProfile, viewModel.uiState.value.profile)
@@ -623,22 +632,25 @@ class EditProfileViewModelTest {
     loadProfile()
 
     // A failed save keeps it.
-    repository.updateException = UnknownHostException("offline")
+    repository.updateFailure = UnknownHostException("offline")
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
     assertEquals(listOf(queued, otherUsers), pendingEdits.edits.value)
 
     // A save whose photo removal failed drops it: the bio is saved, and the screen retries the
     // removal itself.
-    repository.updateException = null
-    repository.removeException = IllegalStateException("Removal failed")
+    repository.updateFailure = null
+    repository.removeFailure = IllegalStateException("Removal failed")
     viewModel.updateBio("New bio")
     viewModel.removeProfilePhoto()
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertTrue(viewModel.uiState.value.isPartiallySaved)
-    assertEquals(UpdateCall(uid, photoPath = null, bio = "New bio"), repository.updateCall)
+    assertEquals(
+        ProfileUpdate(uid, photoPath = null, bio = "New bio"),
+        repository.profileUpdates.lastOrNull(),
+    )
     assertEquals(listOf(otherUsers), pendingEdits.edits.value)
   }
 
@@ -652,7 +664,7 @@ class EditProfileViewModelTest {
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(uid to photo, repository.uploadCall)
+    assertEquals(uid to photo, repository.uploads.lastOrNull())
     assertTrue(viewModel.uiState.value.isSaved)
     assertTrue(pendingEdits.edits.value.isEmpty())
   }
@@ -675,7 +687,7 @@ class EditProfileViewModelTest {
     loadProfile()
     assertEquals("Queued", viewModel.uiState.value.bio)
     assertSame(photo, viewModel.uiState.value.selectedPhotoUri)
-    repository.profiles.emit(profile.copy(bio = "Server bio"))
+    profiles.emit(profile.copy(bio = "Server bio"))
     testDispatcher.scheduler.advanceUntilIdle()
     assertEquals("Queued", viewModel.uiState.value.bio)
 
@@ -696,20 +708,33 @@ class EditProfileViewModelTest {
     assertNull(viewModel.uiState.value.selectedPhotoUri)
   }
 
+  /**
+   * A repository that emits only what the test sends to [profiles], which it replaces, so the form
+   * loads until then.
+   */
+  private fun newRepository(): FakeProfileRepository {
+    val sent = MutableSharedFlow<User?>(replay = 1)
+    profiles = sent
+    return FakeProfileRepository().apply {
+      observations = { sent }
+      uploadedPhotoPath = "users/user-123/uploaded.jpg"
+    }
+  }
+
   private fun restartViewModel() {
-    repository = FakeProfileRepository()
+    repository = newRepository()
     viewModel = EditProfileViewModel(repository, uid, connectivity, pendingEdits)
   }
 
   private suspend fun loadProfile() {
-    repository.profiles.emit(profile)
+    profiles.emit(profile)
     testDispatcher.scheduler.advanceUntilIdle()
   }
 
   /** Loads the profile, then saves a bio whose photo removal fails. */
   private suspend fun partiallySave() {
     loadProfile()
-    repository.removeException = UnknownHostException("offline")
+    repository.removeFailure = UnknownHostException("offline")
     viewModel.removeProfilePhoto()
     viewModel.updateBio("Kept bio")
     viewModel.saveProfile()
@@ -719,14 +744,14 @@ class EditProfileViewModelTest {
   /** Loads the profile, then runs a save that fails offline before anything is written. */
   private suspend fun failSave() {
     loadProfile()
-    repository.updateException = UnknownHostException("offline")
+    repository.updateFailure = UnknownHostException("offline")
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
-    repository.updateException = null
+    repository.updateFailure = null
   }
 
   private fun observeFailure(exception: Exception) {
-    repository = FakeProfileRepository().apply { observedProfiles = flow { throw exception } }
+    repository = FakeProfileRepository().apply { observationFailure = exception }
     viewModel =
         EditProfileViewModel(
             repository,
@@ -734,51 +759,5 @@ class EditProfileViewModelTest {
             FakeConnectivityRepository(),
             FakePendingProfileEditStore(),
         )
-  }
-
-  private data class UpdateCall(val uid: String, val photoPath: String?, val bio: String)
-
-  private class FakeProfileRepository : ProfileRepository {
-    val profiles = MutableSharedFlow<User?>(replay = 1)
-    var observedProfiles: Flow<User?> = profiles
-    var observedUid: String? = null
-    var uploadCall: Pair<String, Uri>? = null
-    var removedPhotoUid: String? = null
-    var updateCall: UpdateCall? = null
-    var updateCallCount = 0
-    var operations = mutableListOf<String>()
-    var uploadedPhotoPath = "users/user-123/uploaded.jpg"
-    var uploadException: Exception? = null
-    var removeException: Exception? = null
-    var updateException: Exception? = null
-    var updateGate: CompletableDeferred<Unit>? = null
-
-    override fun observeProfile(uid: String): Flow<User?> {
-      observedUid = uid
-      return observedProfiles
-    }
-
-    override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri): String {
-      operations += "upload"
-      uploadCall = uid to photoUri
-      uploadException?.let { throw it }
-      return uploadedPhotoPath
-    }
-
-    override suspend fun loadProfilePhoto(photoPath: String) = ByteArray(0)
-
-    override suspend fun removeProfilePhoto(uid: String) {
-      operations += "remove"
-      removedPhotoUid = uid
-      removeException?.let { throw it }
-    }
-
-    override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) {
-      operations += "update"
-      updateCall = UpdateCall(uid, photoPath, bio)
-      updateCallCount++
-      updateGate?.await()
-      updateException?.let { throw it }
-    }
   }
 }

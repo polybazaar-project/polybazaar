@@ -2,7 +2,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.profile.viewmodel
 
-import android.net.Uri
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.error.model.AppError
@@ -10,7 +9,7 @@ import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
-import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import com.android.polybazaar.review.model.RoleRating
 import com.android.polybazaar.review.model.TrustSummary
@@ -18,8 +17,6 @@ import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -338,28 +335,5 @@ class LenderProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(listOf(lender.uid), trustSummaries.observedUids)
-  }
-
-  private class FakeProfileRepository(private val users: Map<String, User>) : ProfileRepository {
-    val failingUids = mutableSetOf<String>()
-    var gate: CompletableDeferred<Unit>? = null
-
-    override fun observeProfile(uid: String): Flow<User?> =
-        if (uid in failingUids) {
-          flow { throw UnknownHostException("offline") }
-        } else {
-          flow {
-            gate?.await()
-            emit(users[uid])
-          }
-        }
-
-    override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri) = ""
-
-    override suspend fun loadProfilePhoto(photoPath: String) = ByteArray(0)
-
-    override suspend fun removeProfilePhoto(uid: String) = Unit
-
-    override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) = Unit
   }
 }
