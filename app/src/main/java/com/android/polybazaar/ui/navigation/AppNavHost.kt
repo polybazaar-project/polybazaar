@@ -1313,10 +1313,6 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
         .joinToString(" ")
 
 /**
- * Sends [user]'s chat photos kept in [photoOutbox] whenever the device is online. Only a verified
- * user sends: the security rules refuse the others' messages.
- */
-/**
  * The ⋮ menu to block or unblock [otherUser], once their profile has loaded. Nothing for the viewer
  * themselves, whom they can't block. One [BlockUserViewModel] per user, kept by the screen's entry.
  */
@@ -1341,6 +1337,10 @@ private fun OtherUserMenu(
   BlockUserMenu(viewModel = blockViewModel, username = otherUser.username)
 }
 
+/**
+ * Sends [user]'s chat photos kept in [photoOutbox] whenever the device is online. Only a verified
+ * user sends: the security rules refuse the others' messages.
+ */
 @Composable
 private fun SendQueuedPhotosWhenOnline(
     user: User?,

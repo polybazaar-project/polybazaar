@@ -31,7 +31,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthRoundIconButton
 import com.android.polybazaar.error.model.AppError
@@ -42,6 +41,7 @@ import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCardTitle
 import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.appNoteMultiline
 
 object UserMenuTags {
   const val BUTTON = "user_menu_button"
@@ -58,7 +58,7 @@ object UserMenuTags {
 /**
  * Another user's ⋮ button and its menu, with the dialogs it opens: Block, which asks to confirm
  * first, or Unblock, as [state] says. Until whether they are blocked is known, the menu has neither
- * item, and the button is disabled.
+ * item, and the button is disabled; if finding out failed, the button calls [onRetry] instead.
  *
  * @param username the other user's name for the dialog, or null while their profile loads.
  */
@@ -72,6 +72,7 @@ fun UserMenu(
     onUnblock: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetry: () -> Unit = {},
 ) {
   // Whether the menu is open is the screen's own state: the ViewModel only hears the choice.
   var expanded by remember { mutableStateOf(false) }
@@ -80,8 +81,8 @@ fun UserMenu(
     AuthRoundIconButton(
         iconRes = R.drawable.ic_more_vertical,
         contentDescription = stringResource(R.string.user_menu),
-        onClick = { expanded = true },
-        enabled = isBlocked != null && !state.isWorking,
+        onClick = { if (state.loadFailed) onRetry() else expanded = true },
+        enabled = (isBlocked != null || state.loadFailed) && !state.isWorking,
         modifier = Modifier.testTag(UserMenuTags.BUTTON),
     )
     DropdownMenu(
@@ -212,8 +213,7 @@ private fun BookingWarning(username: String) {
     Text(
         text = stringResource(R.string.block_dialog_booking_text),
         color = MaterialTheme.colorScheme.onErrorContainer,
-        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
-        lineHeight = 18.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline),
     )
   }
 }
@@ -250,8 +250,7 @@ private fun DialogText(text: String) {
   Text(
       text = text,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
-      style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
-      lineHeight = 18.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline),
   )
 }
 
@@ -278,5 +277,6 @@ fun BlockUserMenu(viewModel: BlockUserViewModel, username: String?, modifier: Mo
       onUnblock = viewModel::unblock,
       onDismissError = viewModel::dismissError,
       modifier = modifier,
+      onRetry = viewModel::retryLoad,
   )
 }
