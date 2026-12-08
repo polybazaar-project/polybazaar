@@ -1,5 +1,6 @@
 <!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
 <!-- Co-authored-by: Copilot (GPT-6 Luna) -->
+<!-- Co-authored-by: Copilot (Auto) -->
 # Architecture
 
 How PolyBazaar is put together, for teammates and agents starting a task. It names types and paths to search for rather than linking files, and keeps to what changes rarely. Update it in the same PR as a change that makes it wrong; `ArchitectureDocTest` fails when a package or a Firestore collection is missing, or when a class or constant named alone in backticks is no longer in the code. Other names, such as `ListingRepository.newListingId`, and the diagram are checked only in review.
@@ -104,7 +105,7 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 - **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online. `Fetched` wraps a value read from Firestore with whether it came from the on-device cache.
 - **`error/`**: `AppError`, the failures a user can be told about, and their messages (see Errors below).
 - **`photo/`**: `JpegPhotoCompressor`, which shrinks every photo before upload (the repositories and `FilePhotoOutbox` use it), `rememberPhoto`, which decodes a downloaded photo for display, and the `photo.PhotoStorage` object with the JPEG metadata and the 10 MB cap that the Storage rules share. It is unrelated to `listing.model.PhotoStorage`.
-- **`ui/`**: the app shell. `ui/navigation` holds `AppNavHost`, `Routes` and `AppBottomBar`, and `ui/theme` holds `PolyBazaarTheme`.
+- **`ui/`**: shared outside-tap focus dismissal and the app shell. `ui/navigation` holds `AppNavHost`, `Routes` and `AppBottomBar`; `ui/theme` holds `PolyBazaarTheme`.
 
 Other places:
 
@@ -148,6 +149,7 @@ SonarCloud caps each function's cognitive complexity, and the graph in `AppNavHo
 | `reviews` | one rating and comment per booking and author, final once written; others see it once both parties reviewed or after 7 days; `subjectRole` ("LENDER" or "RENTER") and `visible` (true once both parties reviewed, or after 7 days through an hourly job); verified users can list the visible reviews about a user, per role (#613) | `FirebaseReviewRepository`; the Cloud Functions add `subjectRole` and `visible` |
 | `trustSummaries` | one per user: the count and unrounded average rating of their visible reviews as a lender and as a renter (average null when there is none) | the Cloud Functions write it; clients can only read it |
 | `reports` | one user's report of another: reporter, reported user, reason ("OTHER" needs details), optional details, and optionally the conversation between them or the reported user's listing it is about. Moderators read them in the Firebase console; once filed, no client reads, changes or deletes one (#643) | `FirebaseSafetyRepository` |
+| `admins` | one empty document per admin uid, notified of USDC escrow disputes (#561); no user can read or write it | `functions/scripts/add-admin.js` (admin SDK) |
 
 | Storage path | Holds | Written by |
 |---|---|---|
