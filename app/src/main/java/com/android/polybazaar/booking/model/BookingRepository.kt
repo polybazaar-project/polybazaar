@@ -51,6 +51,12 @@ interface BookingRepository {
   fun observeBookingsForRenter(): Flow<ObservedBookings>
 
   /**
+   * Returns the bookings the signed-in renter made on the listing [listingId], in any status
+   * (#401). Other renters' bookings are not read: the rules only let a renter read their own.
+   */
+  suspend fun getRenterBookingsForListing(listingId: String): List<Booking>
+
+  /**
    * Queues the cancellation of [booking] without waiting for server confirmation; offline, the
    * write stays queued until the connection returns. Cancelling a confirmed booking gives its days
    * back to the listing in the same write (#399), whoever cancels it; on a listing deleted since,
@@ -98,6 +104,19 @@ interface BookingRepository {
 
   /** Queues the lender's return confirmation. */
   suspend fun confirmReturn(id: String, onWriteFailure: (Exception) -> Unit = {})
+
+  /**
+   * Queues the renter's "Refund" on a funded USDC booking (#560), without waiting for the server.
+   * It moves no money: with the lender's "Satisfied" it makes a dispute for the admins (#561). The
+   * rules refuse it unless the escrow holds the money; the failure reaches [onWriteFailure].
+   */
+  suspend fun requestRefund(id: String, onWriteFailure: (Exception) -> Unit = {})
+
+  /**
+   * Queues the lender's "Satisfied" after the return of a funded USDC booking (#560). It moves no
+   * money: the renter's "Satisfied" releases it (`RentalEscrow.release`).
+   */
+  suspend fun confirmSatisfied(id: String, onWriteFailure: (Exception) -> Unit = {})
 
   /**
    * Queues the lender's damage report on [booking] (#32), which also confirms the return: one

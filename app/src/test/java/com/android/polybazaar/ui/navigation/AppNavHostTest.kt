@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -31,11 +32,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
@@ -43,6 +47,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -84,8 +89,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.model.AuthRepository
-import com.android.polybazaar.auth.model.NoSessionException
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.ui.CreateAccountScreenTags
 import com.android.polybazaar.auth.ui.ForgotPasswordScreenTags
@@ -137,7 +141,9 @@ import com.android.polybazaar.notification.model.OpenConversation
 import com.android.polybazaar.notification.model.PushNotification
 import com.android.polybazaar.notification.model.PushNotifier
 import com.android.polybazaar.notification.ui.NotificationPermissionTags
+import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
+import com.android.polybazaar.profile.model.PendingProfileEdit
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.LenderProfileScreenTags
@@ -146,6 +152,12 @@ import com.android.polybazaar.profile.ui.photoPicker
 import com.android.polybazaar.profile.ui.redPhoto
 import com.android.polybazaar.profile.ui.waitForAvatar
 import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.review.model.FakeTrustSummaryRepository
+import com.android.polybazaar.review.model.Review
+import com.android.polybazaar.review.model.ReviewRole
+import com.android.polybazaar.review.model.RoleRating
+import com.android.polybazaar.review.model.TrustSummary
+import com.android.polybazaar.review.ui.ReviewsScreenTags
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
@@ -154,6 +166,7 @@ import com.android.polybazaar.wallet.model.FakeWalletConnection
 import com.android.polybazaar.wallet.model.FakeWalletRepository
 import com.android.polybazaar.wallet.ui.WalletScreenTags
 import com.android.polybazaar.wallet.ui.WalletServices
+import java.io.IOException
 import java.net.UnknownHostException
 import java.time.Instant
 import java.time.LocalDate
@@ -199,6 +212,7 @@ class AppNavHostTest {
   private val photoOutbox = FakePhotoOutbox(senderUid = user.uid)
   private val bookingRepository = FakeBookingRepository()
   private val reviewRepository = FakeReviewRepository()
+  private val trustSummaryRepository = FakeTrustSummaryRepository()
   private val locationRepository = FakeLocationRepository()
   private val connectivity = FakeConnectivityRepository()
   private val walletRepository = FakeWalletRepository()
@@ -215,6 +229,8 @@ class AppNavHostTest {
       )
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
   private val pendingQueue = FakePendingListingQueue(ownerUid = user.uid)
+  // Profile edits kept on the device, sent from any screen once back online.
+  private val pendingProfileEdits = FakePendingProfileEditStore()
   // Already asked, so the notification permission dialog stays off Browse unless a test wants it.
   private val notificationPermissionStore = FakeNotificationPermissionStore(asked = true)
 
@@ -263,6 +279,7 @@ class AppNavHostTest {
             chatRepository = chatRepository,
             bookingRepository = bookingRepository,
             reviewRepository = reviewRepository,
+            trustSummaryRepository = trustSummaryRepository,
             locationRepository = locationRepository,
             placeNameRepository = FakePlaceNameRepository(),
             listingsMap = mapStandIn,
@@ -270,6 +287,7 @@ class AppNavHostTest {
             photoOutbox = photoOutbox,
             pendingListingQueue = pendingQueue,
             profilePhotoCache = FakeProfilePhotoCache(),
+            pendingProfileEdits = pendingProfileEdits,
             toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
@@ -320,6 +338,7 @@ class AppNavHostTest {
             chatRepository = chatRepository,
             bookingRepository = bookingRepository,
             reviewRepository = reviewRepository,
+            trustSummaryRepository = trustSummaryRepository,
             locationRepository = locationRepository,
             placeNameRepository = FakePlaceNameRepository(),
             listingsMap = mapStandIn,
@@ -327,6 +346,7 @@ class AppNavHostTest {
             photoOutbox = FakePhotoOutbox(),
             pendingListingQueue = FakePendingListingQueue(),
             profilePhotoCache = FakeProfilePhotoCache(),
+            pendingProfileEdits = FakePendingProfileEditStore(),
             toolboxSyncLog = FakeToolboxSyncLog(),
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
@@ -773,6 +793,33 @@ class AppNavHostTest {
   }
 
   @Test
+  fun profileEditKeptOffline_isSavedWhenTheAppStartsOnline_withAMessage() {
+    pendingProfileEdits.edits.value = listOf(PendingProfileEdit(user.uid, "Queued bio"))
+    setContent(FakeAuthRepository(currentUser = user))
+
+    val message = context.getString(R.string.profile_edit_synced)
+    composeTestRule.waitUntil {
+      composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertEquals("Queued bio", profileRepository.savedBio)
+    assertTrue(pendingProfileEdits.edits.value.isEmpty())
+  }
+
+  @Test
+  fun profileEditThatCannotBeSaved_staysOnTheDevice_withAMessage() {
+    val edit = PendingProfileEdit(user.uid, "Queued bio", removePhoto = true)
+    pendingProfileEdits.edits.value = listOf(edit)
+    profileRepository.removeFailure = IOException("Network down")
+    setContent(FakeAuthRepository(currentUser = user))
+
+    val message = context.getString(R.string.profile_edit_sync_failed)
+    composeTestRule.waitUntil {
+      composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertEquals(listOf(edit), pendingProfileEdits.edits.value)
+  }
+
+  @Test
   fun noPersistedUser_startsOnSignIn() {
     setContent(FakeAuthRepository(currentUser = null))
 
@@ -825,6 +872,77 @@ class AppNavHostTest {
         tagline.getUnclippedBoundsInRoot().bottom.value,
         1f,
     )
+  }
+
+  @Test
+  fun signIn_tappingOutsideDismissesFocusWithoutBlockingControls() {
+    setContent(FakeAuthRepository())
+    val email = composeTestRule.onNodeWithTag(SignInScreenTags.EMAIL_FIELD)
+    val password = composeTestRule.onNodeWithTag(SignInScreenTags.PASSWORD_FIELD)
+
+    email.performTouchInput { click() }.assertIsFocused()
+    email.performTouchInput { click() }.assertIsFocused()
+    password.performTouchInput { click() }.assertIsFocused()
+    email.assertIsNotFocused()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).performTouchInput {
+      click(Offset(4f, 4f))
+    }
+    password.assertIsNotFocused()
+
+    email.performTouchInput { click() }.assertIsFocused()
+    composeTestRule.onNodeWithTag(SignInScreenTags.FORGOT_PASSWORD_LINK).performTouchInput {
+      click()
+    }
+    composeTestRule.onNodeWithTag(ForgotPasswordScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun signIn_dragAndLongPressOutsideKeepFocus() {
+    setContent(FakeAuthRepository())
+    val email = composeTestRule.onNodeWithTag(SignInScreenTags.EMAIL_FIELD)
+    val screen = composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN)
+    email.performTouchInput { click() }.assertIsFocused()
+
+    screen.performTouchInput {
+      down(Offset(4f, 4f))
+      moveTo(Offset(100f, 4f))
+      up()
+    }
+    email.assertIsFocused()
+
+    screen.performTouchInput { longClick(Offset(4f, 4f)) }
+    email.assertIsFocused()
+  }
+
+  @Test
+  fun signIn_multiTouchOutsideKeepsFocus() {
+    setContent(FakeAuthRepository())
+    val email = composeTestRule.onNodeWithTag(SignInScreenTags.EMAIL_FIELD)
+    email.performTouchInput { click() }.assertIsFocused()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).performTouchInput {
+      down(0, Offset(4f, 4f))
+      down(1, Offset(24f, 4f))
+      up(1)
+      up(0)
+    }
+    email.assertIsFocused()
+  }
+
+  @Test
+  fun browse_tappingOutsideDismissesFocusAndFilterStillOpens() {
+    setContent(FakeAuthRepository(currentUser = user))
+    val search = composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD)
+
+    search.performTouchInput { click() }.assertIsFocused()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.HEADER).performTouchInput { click() }
+    search.assertIsNotFocused()
+
+    search.performTouchInput { click() }.assertIsFocused()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_BUTTON).performTouchInput { click() }
+    search.assertIsNotFocused()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_SHEET).assertIsDisplayed()
   }
 
   @Test
@@ -1053,12 +1171,14 @@ class AppNavHostTest {
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
           reviewRepository = reviewRepository,
+          trustSummaryRepository = trustSummaryRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
@@ -1401,6 +1521,107 @@ class AppNavHostTest {
     assertNull(navController.previousBackStackEntry)
   }
 
+  // The reviews about a user, opened from their profile's averages (#620).
+
+  /** Grace rated as a lender and as a renter, with one review about her in each role. */
+  private fun givenGraceIsReviewed() {
+    // The fake gives every uid the same profile: here Grace's.
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    trustSummaryRepository.summaryOf("uid-grace").value =
+        TrustSummary(asLender = RoleRating(1, 4.0), asRenter = RoleRating(1, 5.0))
+    reviewRepository.visibleReviews.value =
+        listOf(
+            Review(
+                bookingId = "lent",
+                authorUid = "uid-ada",
+                subjectUid = "uid-grace",
+                rating = 4,
+                createdAt = Instant.ofEpochSecond(1_000),
+                subjectRole = ReviewRole.LENDER,
+            ),
+            Review(
+                bookingId = "rented",
+                authorUid = "uid-ada",
+                subjectUid = "uid-grace",
+                rating = 5,
+                createdAt = Instant.ofEpochSecond(2_000),
+                subjectRole = ReviewRole.RENTER,
+            ),
+        )
+  }
+
+  @Test
+  fun lenderProfile_renterRating_opensTheRenterReviews_andBackReturnsToTheProfile() {
+    givenGraceIsReviewed()
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.runOnUiThread { navController.navigate(Routes.lenderProfile("uid-grace")) }
+
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performScrollTo()
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performClick()
+
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.REVIEWS, Routes.REVIEW_UID, "uid-grace")
+    assertEquals(
+        ReviewRole.RENTER.name,
+        navController.currentBackStackEntry?.arguments?.getString(Routes.REVIEW_ROLE),
+    )
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.ROLE_RENTER).assertIsSelected()
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.row("rented", "uid-ada")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.row("lent", "uid-ada")).assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.LENDER_PROFILE, Routes.LENDER_UID, "uid-grace")
+  }
+
+  @Test
+  fun lenderProfile_renterRating_tappedTwice_opensOneReviewsScreen() {
+    givenGraceIsReviewed()
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.runOnUiThread { navController.navigate(Routes.lenderProfile("uid-grace")) }
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performScrollTo()
+
+    // Both taps before a frame: with doubleTap's 100 ms gap, the second one never lands here.
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performClick()
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performClick()
+    composeTestRule.mainClock.autoAdvance = true
+
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(
+        1,
+        navController.currentBackStack.value.count { it.destination.route == Routes.REVIEWS },
+    )
+  }
+
+  @Test
+  fun reviewsRoute_withAnUnknownRole_opensTheLenderReviews() {
+    givenGraceIsReviewed()
+    setContent(FakeAuthRepository(currentUser = user))
+
+    composeTestRule.runOnUiThread { navController.navigate("reviews/uid-grace/ADMIN") }
+
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.ROLE_LENDER).assertIsSelected()
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.row("lent", "uid-ada")).assertIsDisplayed()
+  }
+
+  @Test
+  fun signOut_fromTheReviews_returnsToSignIn() {
+    givenGraceIsReviewed()
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.runOnUiThread {
+      navController.navigate(Routes.reviews("uid-grace", ReviewRole.LENDER))
+    }
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.SCREEN).assertIsDisplayed()
+
+    viewModel.signOut()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    assertNull(navController.previousBackStackEntry)
+  }
+
   @Test
   fun listingDetailRoute_keepsAnIdWithReservedCharacters() {
     listingRepository.allListings = listOf(gracesDrill.copy(listingId = "a/b?c"))
@@ -1525,6 +1746,44 @@ class AppNavHostTest {
     // Shown only if the screen observes the conversation with the viewer as the renter.
     composeTestRule.onNodeWithTag(ConversationScreenTags.myMessage("m1")).assertIsDisplayed()
     assertBottomBarHidden()
+  }
+
+  @Test
+  fun conversation_sendKeepsComposerFocusButMessageTapDismissesIt() {
+    listingRepository.allListings = listOf(gracesDrill)
+    giveMessageTo("drill_uid-ada")
+    setContent(FakeAuthRepository(currentUser = user))
+    messageTheLender("Bosch drill set")
+    val field = composeTestRule.onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+    field.performTextInput("Hello")
+    field.assertIsFocused()
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.SEND_BUTTON).performTouchInput { click() }
+    assertEquals(listOf("Hello"), chatRepository.sentMessages.map { it.second })
+    field.assertIsFocused()
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.myMessage("m1")).performTouchInput {
+      click()
+    }
+    field.assertIsNotFocused()
+  }
+
+  @Test
+  fun conversation_photoButtonKeepsComposerFocusAndOpensMenu() {
+    listingRepository.allListings = listOf(gracesDrill)
+    chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
+    giveMessageTo("drill_uid-ada")
+    setContent(FakeAuthRepository(currentUser = user))
+    messageTheLender("Bosch drill set")
+    val field = composeTestRule.onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+    field.performTouchInput { click() }.assertIsFocused()
+
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.PHOTO_BUTTON)
+        .assertIsEnabled()
+        .performTouchInput { click() }
+    composeTestRule.onNodeWithTag(ConversationScreenTags.PHOTO_MENU).assertIsDisplayed()
+    field.assertIsFocused()
   }
 
   @Test
@@ -1864,6 +2123,23 @@ class AppNavHostTest {
   }
 
   @Test
+  fun signOut_fromMyBookings_returnsToSignIn() {
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+
+    viewModel.signOut()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    assertNull(navController.previousBackStackEntry)
+  }
+
+  @Test
   fun myBookingsRateLender_tappedTwice_opensOneReview() {
     openMyBookingsWithACompletedBooking()
     composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_LENDER).performScrollTo()
@@ -1904,6 +2180,20 @@ class AppNavHostTest {
         listOf(FakeReviewRepository.Submitted(completedLentBooking, 5, "")),
         reviewRepository.submitted,
     )
+  }
+
+  @Test
+  fun signOut_fromTheReview_returnsToSignIn() {
+    bookingRepository.lenderBookings = listOf(completedLentBooking)
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.runOnUiThread { navController.navigate(Routes.writeReview("booking-lent")) }
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+
+    viewModel.signOut()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    assertNull(navController.previousBackStackEntry)
   }
 
   /**
@@ -2420,6 +2710,28 @@ class AppNavHostTest {
   }
 
   @Test
+  fun everyDestination_isEitherSignedInOrSignedOut() {
+    val signedOutRoutes =
+        setOf(Routes.LOADING, Routes.SIGN_IN, Routes.CREATE_ACCOUNT, Routes.FORGOT_PASSWORD)
+    setContent(FakeAuthRepository(currentUser = user))
+
+    val destinations = navController.graph.map { it.route }.toSet()
+    val declared = signedOutRoutes + signedInRoutes
+
+    assertEquals(
+        "Add these screens to signedInRoutes or signedOutRoutes",
+        emptySet<String?>(),
+        destinations - declared,
+    )
+    assertEquals(
+        "These routes are not in the nav graph",
+        emptySet<String>(),
+        declared - destinations,
+    )
+    assertEquals(emptySet<String>(), signedOutRoutes intersect signedInRoutes)
+  }
+
+  @Test
   fun signOut_returnsToSignInAndClearsBackStack() {
     val repository = FakeAuthRepository(currentUser = user)
     val viewModel = AuthViewModel(repository)
@@ -2435,12 +2747,14 @@ class AppNavHostTest {
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
           reviewRepository = reviewRepository,
+          trustSummaryRepository = trustSummaryRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
@@ -2521,12 +2835,14 @@ class AppNavHostTest {
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
           reviewRepository = reviewRepository,
+          trustSummaryRepository = trustSummaryRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
@@ -3335,53 +3651,6 @@ class AppNavHostTest {
     override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) {
       savedBio = bio
       profile.value = profile.value?.copy(bio = bio)
-    }
-  }
-
-  private class FakeAuthRepository(
-      private val currentUser: User? = null,
-      private val currentUserGate: CompletableDeferred<User?>? = null,
-      private val signInResult: Result<User> = Result.failure(IllegalStateException("Not set")),
-      var refreshUserResult: Result<User> = Result.failure(IllegalStateException("Not set")),
-      private val signOutError: Exception? = null,
-      var currentUserError: Exception? = null,
-      private val signUpResult: Result<User> = Result.failure(IllegalStateException("Not set")),
-      /** When set, sign-in waits for it instead of returning [signInResult]. */
-      private val signInGate: CompletableDeferred<Result<User>>? = null,
-      /** When set, sign-up waits for it instead of returning [signUpResult]. */
-      private val signUpGate: CompletableDeferred<Result<User>>? = null,
-      /** When set, sign-out waits for it. */
-      private val signOutGate: CompletableDeferred<Unit>? = null,
-  ) : AuthRepository {
-    override suspend fun signIn(email: String, password: String): Result<User> =
-        signInGate?.await() ?: signInResult
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        signUpGate?.await() ?: signUpResult
-
-    override suspend fun signOut() {
-      signOutGate?.await()
-      signOutError?.let { throw it }
-    }
-
-    override suspend fun getCurrentUser(): User {
-      currentUserError?.let { throw it }
-      val result = if (currentUserGate != null) currentUserGate.await() else currentUser
-      return result ?: throw NoSessionException()
-    }
-
-    override suspend fun sendVerificationEmail(): Result<Unit> = Result.success(Unit)
-
-    override suspend fun refreshUser(): Result<User> = refreshUserResult
-
-    val resetEmails = mutableListOf<String>()
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
-      resetEmails += email
-      return Result.success(Unit)
     }
   }
 }

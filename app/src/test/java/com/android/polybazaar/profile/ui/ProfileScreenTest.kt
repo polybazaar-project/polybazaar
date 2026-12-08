@@ -52,6 +52,7 @@ class ProfileScreenTest {
       photo: ByteArray? = null,
       isLoading: Boolean = false,
       error: AppError? = null,
+      isWaitingToSync: Boolean = false,
       onEditProfile: () -> Unit = {},
       onOpenSettings: () -> Unit = {},
   ) {
@@ -61,6 +62,7 @@ class ProfileScreenTest {
           photo = photo,
           isLoading = isLoading,
           error = error,
+          isWaitingToSync = isWaitingToSync,
           onEditProfile = onEditProfile,
           onOpenSettings = onOpenSettings,
       )
@@ -80,6 +82,17 @@ class ProfileScreenTest {
     node(ProfileScreenTags.EDIT_PROFILE_BUTTON).performScrollTo().assertIsEnabled()
     node(ProfileScreenTags.LOADING_INDICATOR).assertDoesNotExist()
     node(ProfileScreenTags.ERROR_MESSAGE).assertDoesNotExist()
+    node(ProfileScreenTags.WAITING_TO_SYNC).assertDoesNotExist()
+  }
+
+  @Test
+  fun editSavedOffline_isMarkedWaitingToSync() {
+    setContent(isWaitingToSync = true)
+
+    node(ProfileScreenTags.BIO).assertTextEquals("Weekend maker")
+    node(ProfileScreenTags.WAITING_TO_SYNC)
+        .assertIsDisplayed()
+        .assertTextEquals(context.getString(R.string.profile_waiting_to_sync))
   }
 
   @Test

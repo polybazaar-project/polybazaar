@@ -2,16 +2,21 @@
 package com.android.polybazaar.wallet.model
 
 import com.google.firebase.Firebase
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.tasks.await
 
 /** A [WalletRepository] on the user's Firestore profile. */
-class FirebaseWalletRepository(private val firestore: FirebaseFirestore = Firebase.firestore) :
-    WalletRepository {
+class FirebaseWalletRepository(
+    private val firestore: FirebaseFirestore = Firebase.firestore,
+    private val today: () -> LocalDate = { LocalDate.now(ZoneOffset.UTC) },
+) : WalletRepository {
 
   override suspend fun saveWalletAddress(uid: String, address: String?): Result<Unit> =
       try {
@@ -46,11 +51,12 @@ class FirebaseWalletRepository(private val firestore: FirebaseFirestore = Fireba
       }
 
   /**
-   * Whether a booking of [uid] is accepted, paid in USDC and has no payment recorded yet. The
-   * renter may already have deposited: the escrow is keyed by the renter's wallet, and `syncEscrow`
-   * only marks the booking FUNDED once it runs. If the app is killed in between, a wallet changed
-   * meanwhile would make the deposit unfindable (see the review of #572). Equality filters only, so
-   * no composite index; the few accepted bookings are filtered here.
+   * Whether a booking of [uid] is accepted, paid in USDC, has a day still to come (UTC [today]) and
+   * has no payment recorded yet. The renter may already have deposited: the escrow is keyed by the
+   * renter's wallet, and `syncEscrow` only marks the booking FUNDED once it runs. If the app is
+   * killed in between, a wallet changed meanwhile would make the deposit unfindable (see the review
+   * of #572). Equality filters only, so no composite index; the few accepted bookings are filtered
+   * here.
    */
   private suspend fun awaitsDeposit(uid: String): Boolean =
       listOf(RENTER_UID, LENDER_UID).any { party ->
@@ -62,11 +68,22 @@ class FirebaseWalletRepository(private val firestore: FirebaseFirestore = Fireba
             .get(Source.SERVER)
             .await()
             .documents
-            .any { !it.contains(PAYMENT) }
+            // A booking whose days are all past was never paid and never will be: it no longer
+            // locks, or a renter who didn't show up would freeze both wallets (review of #572).
+            .any { !it.contains(PAYMENT) && !isPast(it) }
       }
+
+  /** Whether every day of [booking] (epoch days in `days`) is before [today]. */
+  private fun isPast(booking: DocumentSnapshot): Boolean {
+    val days = (booking.get(DAYS) as? List<*>)?.filterIsInstance<Number>().orEmpty()
+    val todayEpoch = today().toEpochDay()
+    // A booking without readable days is kept locked rather than guessed finished.
+    return days.isNotEmpty() && days.all { it.toLong() < todayEpoch }
+  }
 
   private companion object {
     const val USERS = "users"
+    const val DAYS = "days"
     const val BOOKINGS = "bookings"
     const val WALLET_ADDRESS = "walletAddress"
     const val RENTER_UID = "renterUid"

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.notification.ui
 
 import android.Manifest
@@ -9,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,7 +24,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.notification.model.NotificationPermissionStore
 
 object NotificationPermissionTags {
@@ -59,17 +60,17 @@ fun NotificationPermissionPrompt(store: NotificationPermissionStore) {
   AlertDialog(
       onDismissRequest = { answer(false) },
       modifier = Modifier.testTag(NotificationPermissionTags.DIALOG),
-      containerColor = AuthColors.CardBackground,
+      containerColor = MaterialTheme.colorScheme.surface,
       title = {
         Text(
             text = stringResource(R.string.notification_permission_title),
-            color = AuthColors.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
         )
       },
       text = {
         Text(
             text = stringResource(R.string.notification_permission_message),
-            color = AuthColors.TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       },
       confirmButton = {
@@ -79,7 +80,7 @@ fun NotificationPermissionPrompt(store: NotificationPermissionStore) {
         ) {
           Text(
               text = stringResource(R.string.notification_permission_turn_on),
-              color = AuthColors.Accent,
+              color = MaterialTheme.colorScheme.primary,
           )
         }
       },
@@ -90,7 +91,7 @@ fun NotificationPermissionPrompt(store: NotificationPermissionStore) {
         ) {
           Text(
               text = stringResource(R.string.notification_permission_no_thanks),
-              color = AuthColors.TextSecondary,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       },

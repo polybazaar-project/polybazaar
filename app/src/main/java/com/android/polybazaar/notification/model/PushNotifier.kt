@@ -19,8 +19,8 @@ import com.android.polybazaar.MainActivity
 import com.android.polybazaar.R
 
 /**
- * Shows [PushNotification]s on this device: one per conversation and one per booking, each replaced
- * by the next one about the same thing.
+ * Shows [PushNotification]s on this device: one per conversation, one per booking, and for the
+ * admins one per USDC escrow, each replaced by the next one about the same thing.
  *
  * @param currentUid the signed-in user's uid, or null when signed out.
  * @param openConversationId the conversation on screen, whose messages need no notification.
@@ -122,6 +122,7 @@ class PushNotifier(
                     ),
             )
         is PushNotification.BookingDeclined -> declined(notification)
+        is PushNotification.EscrowDispute -> escrowDispute(notification)
         is PushNotification.BookingCancelled ->
             when {
               // The lender's refusal of a request, as an older app version wrote it.
@@ -147,6 +148,30 @@ class PushNotifier(
                   )
             }
       }
+
+  /**
+   * What an admin reads: why, then which booking and how much, to run the resolve script. Both in
+   * the body, which BigTextStyle shows whole: a sub-text sits in the one-line header and would cut
+   * the 20-character booking id (see the review of #569).
+   */
+  private fun escrowDispute(notification: PushNotification.EscrowDispute): Content {
+    val text =
+        when (notification.reason) {
+          PushNotification.EscrowDispute.Reason.DISPUTE -> R.string.notification_escrow_dispute_text
+          PushNotification.EscrowDispute.Reason.DEADLINE ->
+              R.string.notification_escrow_deadline_text
+        }
+    val booking =
+        context.getString(
+            R.string.notification_escrow_booking,
+            notification.bookingId,
+            notification.amount.ifBlank { "?" },
+        )
+    return Content(
+        title = context.getString(R.string.notification_escrow_dispute_title),
+        text = "${context.getString(text)}\n$booking",
+    )
+  }
 
   private fun declined(notification: PushNotification.Booking) =
       Content(
