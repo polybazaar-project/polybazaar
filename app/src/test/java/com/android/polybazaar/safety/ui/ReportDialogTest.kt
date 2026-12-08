@@ -24,6 +24,7 @@ import com.android.polybazaar.R
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.safety.model.FakeSafetyRepository
 import com.android.polybazaar.safety.model.ReportReason
+import com.android.polybazaar.safety.model.ReportRules
 import com.android.polybazaar.safety.model.SafetyRepository
 import com.android.polybazaar.safety.viewmodel.ReportUiState
 import com.android.polybazaar.safety.viewmodel.ReportViewModel
@@ -91,6 +92,41 @@ class ReportDialogTest {
     node(ReportDialogTags.DETAILS_ERROR).assertDoesNotExist()
     node(ReportDialogTags.DETAILS_COUNTER).assertTextEquals("14/1000")
     node(ReportDialogTags.SEND).assertIsEnabled()
+  }
+
+  @Test
+  fun detailsOverTheLimit_turnSendOff_withoutTheMissingDetailsHint() {
+    setContent(
+        ReportUiState(
+            isOpen = true,
+            reason = ReportReason.SPAM,
+            details = "a".repeat(ReportRules.MAX_DETAILS_LENGTH + 1),
+        )
+    )
+
+    node(ReportDialogTags.DETAILS_COUNTER).assertTextEquals("1001/1000")
+    node(ReportDialogTags.DETAILS_ERROR).assertDoesNotExist()
+    node(ReportDialogTags.SEND).assertIsNotEnabled()
+  }
+
+  @Test
+  fun cancelIsTapped() {
+    var dismissals = 0
+    composeTestRule.setContent {
+      ReportDialogContent(
+          state = ReportUiState(isOpen = true),
+          username = "james",
+          onReasonChange = {},
+          onDetailsChange = {},
+          onAlsoBlockChange = {},
+          onSend = {},
+          onDismiss = { dismissals++ },
+      )
+    }
+
+    node(ReportDialogTags.CANCEL).performClick()
+
+    assertEquals(1, dismissals)
   }
 
   @Test
@@ -173,5 +209,23 @@ class ReportDialogTest {
         listOf(string(R.string.report_sent_block_failed, string(R.string.report_someone))),
         messages,
     )
+  }
+
+  @Test
+  fun withItsViewModel_aReportSentWithoutBlockingThanksTheUser() {
+    val safety = FakeSafetyRepository()
+    val viewModel = ReportViewModel("bob", null, safety)
+    val messages = mutableListOf<String>()
+    composeTestRule.setContent {
+      ReportUserDialog(viewModel = viewModel, username = "bob", onOutcome = { messages += it })
+    }
+
+    viewModel.selectReason(ReportReason.SPAM)
+    viewModel.setAlsoBlock(false)
+    viewModel.send()
+    composeTestRule.waitForIdle()
+
+    assertEquals(listOf(string(R.string.report_sent)), messages)
+    assertEquals(emptySet<String>(), safety.blocked.value)
   }
 }
