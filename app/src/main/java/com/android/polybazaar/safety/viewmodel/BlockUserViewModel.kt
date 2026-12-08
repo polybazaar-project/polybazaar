@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.safety.viewmodel
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.booking.model.Booking
@@ -162,13 +161,13 @@ class BlockUserViewModel(
    */
   private fun closeWaitingRequests() {
     viewModelScope.launch {
+      // A failure is dropped (see above): the block went through, and this runs again next time.
       attempt {
         bookingsWithOther().filter(::canStillBeAnswered).forEach { booking ->
           if (booking.renterUid == otherUid) bookingRepository.declineBooking(booking.id)
           else bookingRepository.withdrawBooking(booking.id)
         }
       }
-          .onFailure { Log.w(TAG, "Couldn't close the requests waiting with a blocked user", it) }
     }
   }
 
@@ -185,10 +184,6 @@ class BlockUserViewModel(
   private fun canStillBeAnswered(booking: Booking): Boolean {
     val lastDay = booking.days.maxOrNull() ?: return false
     return booking.status == BookingStatus.REQUESTED && !lastDay.isBefore(today())
-  }
-
-  private companion object {
-    const val TAG = "BlockUserViewModel"
   }
 
   // A Firestore background thread may call this: update is thread-safe.
