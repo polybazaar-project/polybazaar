@@ -12,6 +12,7 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.graphics.Insets
@@ -313,6 +315,16 @@ class ConversationScreenTest {
           ownerUid = james.uid,
       )
 
+  private val tutoring =
+      ServiceListing(
+          ListingCategory.SERVICE_TUTORING,
+          25.0,
+          "Calculus tutoring",
+          "Analysis I and II.",
+          listingId = "tutoring",
+          ownerUid = james.uid,
+      )
+
   /**
    * Shows [ConversationScreen] with a real ViewModel: the renter's conversation about James's
    * drill, active unless [listings] says otherwise. It has not started unless [chat] holds it.
@@ -452,6 +464,7 @@ class ConversationScreenTest {
 
   @Test
   fun emptyActiveListing_invitesAFirstMessageToTheOtherUser() {
+    // Only the title is known, not the listing, so not whether it's an item: "meet" fits both.
     setContent(loaded.copy(messages = emptyList(), conversation = null))
 
     text(string(R.string.conversation_empty_title, "james")).assertIsDisplayed()
@@ -461,6 +474,35 @@ class ConversationScreenTest {
         .onNodeWithTag(ConversationScreenTags.EMPTY_TAGLINE, useUnmergedTree = true)
         .assertTextEquals("Good tools. Great neighbours.")
     node(ConversationScreenTags.MESSAGE_FIELD).assertIsEnabled()
+  }
+
+  @Test
+  fun emptyItemListing_suggestsATimeToCollectIt() {
+    setContent(loaded.copy(messages = emptyList(), conversation = null, listing = drill))
+
+    text(
+            "No messages yet. Ask about “Bosch drill set”, its availability or a good time to " +
+                "collect it."
+        )
+        .assertIsDisplayed()
+  }
+
+  @Test
+  fun emptyServiceListing_suggestsATimeToMeet() {
+    setContent(
+        loaded.copy(
+            messages = emptyList(),
+            conversation = null,
+            listingTitle = "Calculus tutoring",
+            listing = tutoring,
+        )
+    )
+
+    text(
+            "No messages yet. Ask about “Calculus tutoring”, its availability or a good time to " +
+                "meet."
+        )
+        .assertIsDisplayed()
   }
 
   @Test
@@ -1480,16 +1522,6 @@ class ConversationScreenTest {
 
   @Test
   fun summary_forAService_showsThePriceAlone_asAService() {
-    val tutoring =
-        ServiceListing(
-            ListingCategory.SERVICE_TUTORING,
-            25.0,
-            "Calculus tutoring",
-            "Analysis I and II.",
-            listingId = "tutoring",
-            ownerUid = james.uid,
-        )
-
     setContent(loaded.copy(listingTitle = "Calculus tutoring", listing = tutoring))
 
     text("CHF 25").assertIsDisplayed()
@@ -1589,6 +1621,37 @@ class ConversationScreenTest {
     setContent(ConversationUiState(myUid = "renter", loadError = AppError.NETWORK))
 
     node(ConversationScreenTags.LOAD_ERROR_ICON).assertIsDisplayed()
+  }
+
+  @Test
+  fun loadError_retryShowsAnIconBeforeItsLabel() {
+    setContent(ConversationUiState(myUid = "renter", loadError = AppError.NETWORK))
+
+    val button = node(ConversationScreenTags.RETRY_BUTTON).getBoundsInRoot()
+    val label = text(string(R.string.conversation_retry)).getBoundsInRoot()
+    // A label alone sits centred; the 16dp icon and its 8dp gap push it right by their width.
+    assertEquals(24f, ((label.left - button.left) - (button.right - label.right)).value, 1f)
+  }
+
+  @Test
+  fun loadError_explainsInTheSecondaryTextColour() {
+    var secondary = Color.Unspecified
+    composeTestRule.setContent {
+      secondary = MaterialTheme.colorScheme.onSurfaceVariant
+      ConversationContent(
+          uiState = ConversationUiState(myUid = "renter", loadError = AppError.PERMISSION_DENIED),
+          zone = ZoneOffset.UTC,
+          now = now,
+      )
+    }
+
+    val layouts = mutableListOf<TextLayoutResult>()
+    node(ConversationScreenTags.ERROR_MESSAGE)
+        .fetchSemanticsNode()
+        .config[SemanticsActions.GetTextLayoutResult]
+        .action
+        ?.invoke(layouts)
+    assertEquals(secondary, layouts.single().layoutInput.style.color)
   }
 
   @Test
