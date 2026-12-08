@@ -444,6 +444,7 @@ fun ConversationContent(
                 otherUser = uiState.otherUser,
                 listingTitle = uiState.listingTitle,
                 listingStatus = uiState.listingStatus,
+                isItem = uiState.listing is ItemListing,
             )
         ConversationBody.MESSAGES ->
             MessageList(
@@ -816,7 +817,7 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
     )
     Text(
         text = text,
-        color = MaterialTheme.colorScheme.error,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag(ConversationScreenTags.ERROR_MESSAGE),
@@ -825,6 +826,7 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
         text = stringResource(R.string.conversation_retry),
         onClick = onRetry,
         enabled = true,
+        leadingIcon = R.drawable.ic_rotate_cw,
         modifier = Modifier.padding(top = 8.dp).testTag(ConversationScreenTags.RETRY_BUTTON),
     )
   }
@@ -833,13 +835,15 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
 /**
  * A conversation without messages. Only an active listing invites a first message, with the listing
  * to ask about when its title is known: the rules refuse a first message about a paused or deleted
- * listing.
+ * listing. A listing whose type isn't known yet gets a service's wording, since meeting fits an
+ * item too while collecting does not fit a service.
  */
 @Composable
 private fun EmptyState(
     otherUser: User?,
     listingTitle: String?,
     listingStatus: ConversationListingStatus?,
+    isItem: Boolean,
 ) {
   val invites = listingStatus == null || listingStatus == ConversationListingStatus.ACTIVE
   Column(
@@ -867,8 +871,13 @@ private fun EmptyState(
         text =
             listingTitle
                 ?.takeIf { invites }
-                ?.let { stringResource(R.string.conversation_empty_body, it) }
-                ?: stringResource(R.string.conversation_empty_body_no_title),
+                ?.let {
+                  stringResource(
+                      if (isItem) R.string.conversation_empty_body_item
+                      else R.string.conversation_empty_body,
+                      it,
+                  )
+                } ?: stringResource(R.string.conversation_empty_body_no_title),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         lineHeight = 18.sp,
