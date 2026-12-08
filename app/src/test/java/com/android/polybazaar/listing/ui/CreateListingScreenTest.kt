@@ -68,6 +68,8 @@ import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingRules.MAX_PHOTOS
 import com.android.polybazaar.listing.model.ListingRules.MAX_PRICE
 import com.android.polybazaar.listing.model.ListingRules.MAX_REFUND_VALUE
+import com.android.polybazaar.listing.model.ListingRules.MAX_RENTAL_DAYS
+import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.ObservedListing
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.formatAmountLimit
@@ -1444,5 +1446,96 @@ class CreateListingScreenTest {
 
     node(AvailabilityCalendarSheetTags.TITLE)
         .assertTextEquals(context.getString(R.string.listing_form_availability_service_title))
+  }
+
+  // Max rental days (#260)
+
+  private fun rentalDaysField() = node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD)
+
+  private fun setForm(
+      uiState: ListingFormUiState = ListingFormUiState(today = TODAY),
+      actions: ListingFormActions = ListingFormActions(),
+  ) = composeTestRule.setContent { CreateListingContent(uiState = uiState, actions = actions) }
+
+  @Test
+  fun itemForm_showsTheMaxRentalDaysField_withItsLabelAndPlaceholder() {
+    setForm()
+
+    rentalDaysField().performScrollTo().assertIsDisplayed()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_max_rental_days_label).uppercase())
+        .assertExists()
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_max_rental_days_placeholder))
+        .assertExists()
+  }
+
+  @Test
+  fun serviceForm_hasNoMaxRentalDaysField() {
+    setForm(ListingFormUiState(today = TODAY, type = ListingType.SERVICE))
+
+    rentalDaysField().assertDoesNotExist()
+  }
+
+  @Test
+  fun maxRentalDaysField_showsTheValueFromTheState() {
+    setForm(ListingFormUiState(today = TODAY, maxRentalDays = "7"))
+
+    rentalDaysField()
+        .assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("7"))
+        )
+  }
+
+  @Test
+  fun typingInMaxRentalDays_reportsTheText() {
+    var typed: String? = null
+    setForm(actions = ListingFormActions(onMaxRentalDaysChange = { typed = it }))
+
+    rentalDaysField().performScrollTo().performTextInput("14")
+
+    assertEquals("14", typed)
+  }
+
+  @Test
+  fun leavingMaxRentalDays_reportsIt() {
+    var left = 0
+    setForm(actions = ListingFormActions(onMaxRentalDaysFieldLeft = { left++ }))
+
+    rentalDaysField().performScrollTo().performClick()
+    assertEquals(0, left)
+    node(CreateListingScreenTags.TITLE_FIELD).performScrollTo().performClick()
+
+    assertEquals(1, left)
+  }
+
+  @Test
+  fun maxRentalDaysError_followsTheState_andNamesTheLimit() {
+    val invalid = ListingFormUiState(today = TODAY, maxRentalDays = "0")
+    var uiState by mutableStateOf(invalid.copy(maxRentalDaysTouched = true))
+    composeTestRule.setContent {
+      CreateListingContent(uiState = uiState, actions = ListingFormActions())
+    }
+
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR)
+        .performScrollTo()
+        .assertTextEquals(
+            context.getString(R.string.listing_max_rental_days_error, MAX_RENTAL_DAYS)
+        )
+
+    uiState = invalid
+
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).assertDoesNotExist()
+  }
+
+  @Test
+  fun screen_sendsTheMaxRentalDaysToTheViewModel() {
+    val viewModel = setContent()
+
+    rentalDaysField().performScrollTo().performTextInput("7")
+    node(CreateListingScreenTags.TITLE_FIELD).performScrollTo().performClick()
+
+    assertEquals("7", viewModel.uiState.value.maxRentalDays)
+    assertTrue(viewModel.uiState.value.maxRentalDaysTouched)
   }
 }

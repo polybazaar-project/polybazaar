@@ -209,7 +209,7 @@ private fun LazyListScope.profileItems(
   // Only called for LenderProfileBody.PROFILE, where the profile is never null.
   val profile = uiState.profile ?: return
   item {
-    IdentityCard(profile) {
+    IdentityCard(profile, uiState.photo) {
       RoleAverages(uiState = uiState, onOpenReviews = { role -> onOpenReviews(profile.uid, role) })
     }
   }
@@ -235,7 +235,11 @@ private fun LazyListScope.profileItems(
         }
     else ->
         items(uiState.listings, key = { it.id }) { listing ->
-          LenderListingCard(listing = listing, onClick = { onOpenListing(listing.id) })
+          LenderListingCard(
+              listing = listing,
+              photo = listing.photoPath?.let { uiState.photos[it] },
+              onClick = { onOpenListing(listing.id) },
+          )
         }
   }
 }
@@ -264,18 +268,17 @@ private fun Header(onBack: () -> Unit, menu: @Composable () -> Unit) {
 }
 
 /**
- * Avatar, name with the "Verified" mark, bio, then [ratings], laid out like the profile identity
- * card.
+ * Avatar showing [photo] (the default photo while it is null), name with the "Verified" mark, bio,
+ * then [ratings], laid out like the profile identity card.
  */
 @Composable
-private fun IdentityCard(profile: User, ratings: @Composable () -> Unit) {
+private fun IdentityCard(profile: User, photo: ByteArray?, ratings: @Composable () -> Unit) {
   AuthCard {
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Default photo for now: loading another user's photo needs the ViewModel to fetch it.
-      ProfileAvatar()
+      ProfileAvatar(savedPhoto = photo)
       Text(
           text = profile.username,
           color = MaterialTheme.colorScheme.onSurface,
@@ -436,15 +439,18 @@ private fun ListingsTitle() {
   )
 }
 
-/** Browse's listing card, which opens the listing when tapped. */
+/**
+ * Browse's listing card showing [photo] (the placeholder while it is null), which opens the listing
+ * when tapped.
+ */
 @Composable
-private fun LenderListingCard(listing: BrowseListing, onClick: () -> Unit) {
+private fun LenderListingCard(listing: BrowseListing, photo: ByteArray?, onClick: () -> Unit) {
   Box(
       modifier =
           Modifier.padding(start = PageMargin, end = PageMargin, bottom = ListingSpacing)
               .testTag(LenderProfileScreenTags.listing(listing.id))
   ) {
-    ListingCard(listing = listing, onClick = onClick)
+    ListingCard(listing = listing, photo = photo, onClick = onClick)
   }
 }
 

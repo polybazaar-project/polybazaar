@@ -24,13 +24,16 @@ import kotlinx.coroutines.launch
  *
  * @property isBlocked whether the signed-in user blocked them, or null until known; the menu offers
  *   neither Block nor Unblock until then.
+ * @property loadFailed whether finding out failed: the ⋮ button then tries again instead of opening
+ *   the menu.
  * @property confirmingBlock the open confirmation dialog, or null when none is open.
  * @property isWorking true from the confirmation until the block and its booking changes are
  *   queued, so a second tap does nothing.
- * @property error why the last block or unblock failed, to show once.
+ * @property error why the user's last block or unblock failed, to show once.
  */
 data class BlockUserUiState(
     val isBlocked: Boolean? = null,
+    val loadFailed: Boolean = false,
     val confirmingBlock: BlockConfirmation? = null,
     val isWorking: Boolean = false,
     val error: AppError? = null,
@@ -48,9 +51,11 @@ data class BlockConfirmation(val hasConfirmedBooking: Boolean)
  * Blocks and unblocks [otherUid] for the signed-in user, from the ⋮ menu of their profile or of a
  * conversation with them.
  *
- * A block works both ways and stops new requests, so blocking also declines their requests still
- * waiting on my listings and withdraws mine still waiting on theirs. Confirmed bookings carry on.
- * Like the block itself, those changes are queued without waiting for the server.
+ * A block works both ways and stops new requests, so once they are blocked, their requests still
+ * waiting on my listings are declined and mine still waiting on theirs withdrawn. Confirmed
+ * bookings carry on. This runs whenever the screen finds them blocked, not only right after
+ * blocking, so requests left open because the bookings couldn't be read are closed the next time it
+ * opens. Like the block itself, those changes are queued without waiting for the server.
  *
  * @param today the UTC day, the one the security rules get from `request.time`: a request whose
  *   days are all past can't be declined or withdrawn, so it is left alone.
@@ -65,16 +70,37 @@ class BlockUserViewModel(
   private val _uiState = MutableStateFlow(BlockUserUiState())
   val uiState: StateFlow<BlockUserUiState> = _uiState.asStateFlow()
 
+  // Whether the waiting requests were closed since this screen found them blocked.
+  private var requestsClosed = false
+
   init {
+    observeBlocked()
+  }
+
+  /** Tries again to find out whether they are blocked, after [BlockUserUiState.loadFailed]. */
+  fun retryLoad() {
+    if (!_uiState.value.loadFailed) return
+    _uiState.update { it.copy(loadFailed = false) }
+    observeBlocked()
+  }
+
+  private fun observeBlocked() {
     viewModelScope.launch {
       try {
         safetyRepository.observeBlocked().collect { blocked ->
-          _uiState.update { it.copy(isBlocked = otherUid in blocked) }
+          val isBlocked = otherUid in blocked
+          _uiState.update { it.copy(isBlocked = isBlocked) }
+          if (!isBlocked) requestsClosed = false
+          else if (!requestsClosed) {
+            requestsClosed = true
+            closeWaitingRequests()
+          }
         }
       } catch (exception: Exception) {
         if (exception is CancellationException) throw exception
-        // Unknown, so the menu offers neither item rather than the wrong one.
-        _uiState.update { it.copy(isBlocked = null, error = exception.toAppError()) }
+        // Unknown, so the menu offers neither item rather than the wrong one. Not an error dialog:
+        // the user didn't do anything yet.
+        _uiState.update { it.copy(isBlocked = null, loadFailed = true) }
       }
     }
   }
@@ -100,18 +126,15 @@ class BlockUserViewModel(
   }
 
   /**
-   * Blocks [otherUid], then declines and withdraws the requests still waiting between us. A block
-   * the server refuses later shows as [BlockUserUiState.error]; the booking changes are each
-   * reported by their own screen, which shows the request as still waiting.
+   * Blocks [otherUid]. A block refused now or by the server later shows as
+   * [BlockUserUiState.error]. The waiting requests are closed once the block shows in
+   * [SafetyRepository.observeBlocked].
    */
   fun confirmBlock() {
     if (_uiState.value.confirmingBlock == null || _uiState.value.isWorking) return
     _uiState.update { it.copy(confirmingBlock = null, isWorking = true) }
     viewModelScope.launch {
-      attempt {
-        safetyRepository.block(otherUid, onWriteFailure = ::onWriteFailure)
-        closeWaitingRequests()
-      }
+      attempt { safetyRepository.block(otherUid, onWriteFailure = ::onWriteFailure) }
           .onFailure { failure -> _uiState.update { it.copy(error = failure.toAppError()) } }
       _uiState.update { it.copy(isWorking = false) }
     }
@@ -131,11 +154,20 @@ class BlockUserViewModel(
     _uiState.update { it.copy(error = null) }
   }
 
-  private suspend fun closeWaitingRequests() {
-    val waiting = bookingsWithOther().filter(::canStillBeAnswered)
-    waiting.forEach { booking ->
-      if (booking.renterUid == otherUid) bookingRepository.declineBooking(booking.id)
-      else bookingRepository.withdrawBooking(booking.id)
+  /**
+   * Declines their waiting requests on my listings and withdraws mine on theirs. A failure isn't
+   * shown: the block itself went through, and the next time this screen finds them blocked it tries
+   * again.
+   */
+  private fun closeWaitingRequests() {
+    viewModelScope.launch {
+      // A failure is dropped (see above): the block went through, and this runs again next time.
+      attempt {
+        bookingsWithOther().filter(::canStillBeAnswered).forEach { booking ->
+          if (booking.renterUid == otherUid) bookingRepository.declineBooking(booking.id)
+          else bookingRepository.withdrawBooking(booking.id)
+        }
+      }
     }
   }
 

@@ -68,13 +68,29 @@ class BlockUserViewModelTest {
   }
 
   @Test
-  fun aFailedLoadLeavesIsBlockedUnknownAndShowsTheError() = runTest {
+  fun aFailedLoadLeavesIsBlockedUnknownWithoutAnErrorDialog() = runTest {
     safety.observeFailure = permissionDenied()
     val viewModel = viewModel()
     advanceUntilIdle()
 
     assertNull(viewModel.uiState.value.isBlocked)
-    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
+    assertTrue(viewModel.uiState.value.loadFailed)
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun retryLoadFindsOutAfterAFailedLoad() = runTest {
+    safety.observeFailure = permissionDenied()
+    val viewModel = viewModel()
+    advanceUntilIdle()
+
+    safety.observeFailure = null
+    safety.blocked.value = setOf(BOB)
+    viewModel.retryLoad()
+    advanceUntilIdle()
+
+    assertEquals(true, viewModel.uiState.value.isBlocked)
+    assertFalse(viewModel.uiState.value.loadFailed)
   }
 
   // The confirmation
@@ -182,6 +198,38 @@ class BlockUserViewModelTest {
     confirmed()
 
     assertEquals(listOf("ends-today"), bookings.declinedIds)
+  }
+
+  @Test
+  fun requestsThatCantBeReadAfterBlockingShowNoError() = runTest {
+    bookings.lenderLoadFailure = permissionDenied()
+
+    val viewModel = confirmed()
+
+    assertEquals(setOf(BOB), safety.blocked.value)
+    assertEquals(true, viewModel.uiState.value.isBlocked)
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun requestsLeftOpenAreClosedTheNextTimeTheScreenOpens() = runTest {
+    safety.blocked.value = setOf(BOB)
+    bookings.lenderBookings = listOf(booking("theirs-waiting", renter = BOB))
+    bookings.renterBookings = listOf(booking("mine-waiting", renter = ME, lender = BOB))
+
+    loaded()
+
+    assertEquals(listOf("theirs-waiting"), bookings.declinedIds)
+    assertEquals(listOf("mine-waiting"), bookings.withdrawnIds)
+  }
+
+  @Test
+  fun nothingIsClosedForAUserWhoIsNotBlocked() = runTest {
+    bookings.lenderBookings = listOf(booking("theirs-waiting", renter = BOB))
+
+    loaded()
+
+    assertTrue(bookings.declinedIds.isEmpty())
   }
 
   @Test

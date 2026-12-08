@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.MainActivity
+import com.android.polybazaar.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -83,6 +84,26 @@ class PushNotifierTest {
               cancelled(recipient = RENTER, wasRequest = false),
               "Booking cancelled",
               "The lender cancelled your booking of Drill.",
+          ),
+          Triple(
+              PushNotification.EscrowDispute(
+                  LENDER,
+                  BOOKING,
+                  PushNotification.EscrowDispute.Reason.DISPUTE,
+                  "37.5",
+              ),
+              "A USDC payment needs your decision",
+              "The renter asked for a refund and the lender is satisfied.\nBooking $BOOKING · 37.5 USDC",
+          ),
+          Triple(
+              PushNotification.EscrowDispute(
+                  LENDER,
+                  BOOKING,
+                  PushNotification.EscrowDispute.Reason.DEADLINE,
+                  "",
+              ),
+              "A USDC payment needs your decision",
+              "The payment is still in the escrow 3 days after the rental.\nBooking $BOOKING · ? USDC",
           ),
           // The lender's refusal of a request, as an older app version wrote it.
           Triple(
@@ -279,6 +300,31 @@ class PushNotifierTest {
     notifier.show(message)
 
     assertEquals(1, manager.activeNotifications.size)
+  }
+
+  @Test
+  fun anEscrowDispute_namesTheBookingAndTheAmount_forTheResolveScript() {
+    signedIn = LENDER
+    val dispute =
+        PushNotification.EscrowDispute(
+            LENDER,
+            BOOKING,
+            PushNotification.EscrowDispute.Reason.DISPUTE,
+            "37.5",
+        )
+
+    notifier.show(dispute)
+    // In the body, under the reason: the header would cut the id.
+    assertEquals(
+        context.getString(R.string.notification_escrow_dispute_text) +
+            "\nBooking $BOOKING · 37.5 USDC",
+        posted("escrow:$BOOKING").text,
+    )
+
+    notifier.show(dispute.copy(amount = ""))
+
+    // The second replaces the first: one notification per escrow, "?" for an unknown amount.
+    assertTrue(posted("escrow:$BOOKING").text.orEmpty().endsWith("Booking $BOOKING · ? USDC"))
   }
 
   private fun posted(tag: String): Notification =

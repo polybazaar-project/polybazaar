@@ -19,14 +19,19 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -340,9 +345,307 @@ class LenderProfileViewModelTest {
     assertEquals(listOf(lender.uid), trustSummaries.observedUids)
   }
 
-  private class FakeProfileRepository(private val users: Map<String, User>) : ProfileRepository {
+  // --- Photos (#239) ---
+
+  private val lenderPhotoPath = "profile_photos/${lender.uid}"
+  private val lenderPhoto = byteArrayOf(1, 2, 3)
+
+  /** Gives [lender] a profile photo at [lenderPhotoPath] holding [lenderPhoto]. */
+  private fun giveTheLenderAPhoto() {
+    profiles.users.value += lender.uid to lender.copy(photoPath = lenderPhotoPath)
+    profiles.photos[lenderPhotoPath] = lenderPhoto
+  }
+
+  /** A tool listing of [owner] per item, titled and identified by its id, with its photo paths. */
+  private fun listingsWithPhotos(owner: String, vararg items: Pair<String, List<String>>) =
+      items.map { (id, paths) ->
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            id,
+            "",
+            listingId = id,
+            ownerUid = owner,
+            imagePaths = paths,
+        )
+      }
+
+  @Test
+  fun loadLender_withAProfilePhoto_showsIt() {
+    giveTheLenderAPhoto()
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertSame(lenderPhoto, viewModel.uiState.value.photo)
+    assertEquals(listOf(lenderPhotoPath), profiles.loadedPhotoPaths)
+  }
+
+  @Test
+  fun loadLender_withoutAProfilePhoto_downloadsNothingAndKeepsTheDefault() {
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.photo)
+    assertTrue(profiles.loadedPhotoPaths.isEmpty())
+  }
+
+  @Test
+  fun loadLender_whenTheProfilePhotoFails_keepsTheDefaultWithNoError() {
+    giveTheLenderAPhoto()
+    profiles.photoFailure = UnknownHostException("offline")
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.photo)
+    assertNull(state.error)
+    assertEquals(lender.uid, state.profile?.uid)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun profilePhotoChangedWhileOpen_downloadsTheNewOne() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val newPath = "profile_photos/${lender.uid}-2"
+    val newPhoto = byteArrayOf(4, 5)
+    profiles.photos[newPath] = newPhoto
+    profiles.users.value += lender.uid to lender.copy(photoPath = newPath)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertSame(newPhoto, viewModel.uiState.value.photo)
+    assertEquals(listOf(lenderPhotoPath, newPath), profiles.loadedPhotoPaths)
+  }
+
+  @Test
+  fun profileChangedWhileOpen_withTheSamePhoto_doesNotDownloadItAgain() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    profiles.users.value += lender.uid to lender.copy(photoPath = lenderPhotoPath, bio = "New bio")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals("New bio", state.profile?.bio)
+    assertSame(lenderPhoto, state.photo)
+    assertEquals(listOf(lenderPhotoPath), profiles.loadedPhotoPaths)
+  }
+
+  @Test
+  fun profilePhotoRemovedWhileOpen_showsTheDefaultAgain() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertNotNull(viewModel.uiState.value.photo)
+
+    profiles.users.value += lender.uid to lender.copy(photoPath = null)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.photo)
+    assertEquals(listOf(lenderPhotoPath), profiles.loadedPhotoPaths)
+  }
+
+  @Test
+  fun profilePhotoChangedDuringItsDownload_showsOnlyTheNewOne() {
+    giveTheLenderAPhoto()
+    val firstDownload = CompletableDeferred<Unit>()
+    profiles.photoGates[lenderPhotoPath] = firstDownload
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val newPath = "profile_photos/${lender.uid}-2"
+    val newPhoto = byteArrayOf(4, 5)
+    profiles.photos[newPath] = newPhoto
+    profiles.users.value += lender.uid to lender.copy(photoPath = newPath)
+    testDispatcher.scheduler.advanceUntilIdle()
+    // The old download, cancelled while it waited, must not overwrite the new photo.
+    firstDownload.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertSame(newPhoto, viewModel.uiState.value.photo)
+  }
+
+  @Test
+  fun profilePhotoChangedWhileOpen_dropsTheOldOneWhileTheNewOneDownloads() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val newPath = "profile_photos/${lender.uid}-2"
+    val newPhoto = byteArrayOf(4, 5)
+    profiles.photos[newPath] = newPhoto
+    val download = CompletableDeferred<Unit>()
+    profiles.photoGates[newPath] = download
+    profiles.users.value += lender.uid to lender.copy(photoPath = newPath)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.photo)
+    download.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertSame(newPhoto, viewModel.uiState.value.photo)
+  }
+
+  @Test
+  fun profilePhotoChangedWhileOpen_whenTheNewOneFails_showsTheDefaultNotTheOldOne() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertSame(lenderPhoto, viewModel.uiState.value.photo)
+
+    profiles.photoFailure = UnknownHostException("offline")
+    profiles.users.value += lender.uid to lender.copy(photoPath = "profile_photos/${lender.uid}-2")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.photo)
+    assertNull(state.error)
+  }
+
+  @Test
+  fun loadLender_forAnotherLender_dropsThePreviousProfilePhoto() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertSame(lenderPhoto, viewModel.uiState.value.photo)
+
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(otherLender, viewModel.uiState.value.profile)
+    assertNull(viewModel.uiState.value.photo)
+  }
+
+  @Test
+  fun loadLender_forAnotherLender_whileThePreviousPhotoDownloads_neverShowsIt() {
+    giveTheLenderAPhoto()
+    val download = CompletableDeferred<Unit>()
+    profiles.photoGates[lenderPhotoPath] = download
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    download.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(otherLender, state.profile)
+    assertNull(state.photo)
+    assertNull(state.error)
+  }
+
+  @Test
+  fun loadLender_downloadsTheFirstPhotoOfEachShownListing() {
+    val drillPhoto = byteArrayOf(7)
+    val sawPhoto = byteArrayOf(8)
+    listings.allListings =
+        listingsWithPhotos(
+            lender.uid,
+            "drill" to listOf("listings/drill/0", "listings/drill/1"),
+            "saw" to listOf("listings/saw/0"),
+            "tape" to emptyList(),
+        )
+    listings.images["listings/drill/0"] = drillPhoto
+    listings.images["listings/saw/0"] = sawPhoto
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("drill", "saw", "tape"), state.listings.map { it.id })
+    assertEquals(setOf("listings/drill/0", "listings/saw/0"), state.photos.keys)
+    assertSame(drillPhoto, state.photos["listings/drill/0"])
+    assertSame(sawPhoto, state.photos["listings/saw/0"])
+    assertEquals(
+        listOf("listings/drill/0", "listings/saw/0"),
+        listings.loadedImagePaths.sorted(),
+    )
+  }
+
+  @Test
+  fun loadLender_doesNotDownloadThePhotoOfAPausedListing_norOneSharedPathTwice() {
+    listings.allListings =
+        listingsWithPhotos(
+            lender.uid,
+            "drill" to listOf("listings/shared/0"),
+            "saw" to listOf("listings/shared/0"),
+        ) +
+            ItemListing(
+                ListingCategory.ITEM_SPORTS,
+                5.0,
+                "Tent",
+                "",
+                listingId = "tent",
+                ownerUid = lender.uid,
+                isPaused = true,
+                imagePaths = listOf("listings/tent/0"),
+            )
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("listings/shared/0"), listings.loadedImagePaths)
+    assertEquals(setOf("listings/shared/0"), viewModel.uiState.value.photos.keys)
+  }
+
+  @Test
+  fun loadLender_whenListingPhotosFail_keepsThePlaceholdersWithNoError() {
+    listings.allListings = listingsWithPhotos(lender.uid, "drill" to listOf("listings/drill/0"))
+    listings.imageFailure = UnknownHostException("offline")
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.photos.isEmpty())
+    assertNull(state.error)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertEquals(lender, state.profile)
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun loadLender_forAnotherLender_whileListingPhotosDownload_neverShowsThem() {
+    listings.allListings =
+        listingsWithPhotos(lender.uid, "drill" to listOf("listings/drill/0")) +
+            listingsWithPhotos(otherLender.uid, "projector" to listOf("listings/projector/0"))
+    listings.images["listings/drill/0"] = byteArrayOf(7)
+    listings.images["listings/projector/0"] = byteArrayOf(9)
+    val downloads = CompletableDeferred<Unit>()
+    listings.imageGate = downloads
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    downloads.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("projector"), state.listings.map { it.id })
+    assertEquals(setOf("listings/projector/0"), state.photos.keys)
+  }
+
+  /**
+   * Answers [observeProfile] from [users], which tests can change while it is followed, and
+   * [loadProfilePhoto] from [photos]. A photo download fails with [photoFailure] when it is set and
+   * waits for the gate in [photoGates] for its path, if any; each path is recorded in
+   * [loadedPhotoPaths].
+   */
+  private class FakeProfileRepository(users: Map<String, User>) : ProfileRepository {
+    val users = MutableStateFlow(users)
     val failingUids = mutableSetOf<String>()
     var gate: CompletableDeferred<Unit>? = null
+    val photos = mutableMapOf<String, ByteArray>()
+    var photoFailure: Exception? = null
+    val photoGates = mutableMapOf<String, CompletableDeferred<Unit>>()
+    val loadedPhotoPaths = mutableListOf<String>()
 
     override fun observeProfile(uid: String): Flow<User?> =
         if (uid in failingUids) {
@@ -350,13 +653,18 @@ class LenderProfileViewModelTest {
         } else {
           flow {
             gate?.await()
-            emit(users[uid])
+            emitAll(users.map { it[uid] })
           }
         }
 
     override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri) = ""
 
-    override suspend fun loadProfilePhoto(photoPath: String) = ByteArray(0)
+    override suspend fun loadProfilePhoto(photoPath: String): ByteArray {
+      loadedPhotoPaths += photoPath
+      photoGates[photoPath]?.await()
+      photoFailure?.let { throw it }
+      return photos.getValue(photoPath)
+    }
 
     override suspend fun removeProfilePhoto(uid: String) = Unit
 

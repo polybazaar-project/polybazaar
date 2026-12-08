@@ -65,6 +65,7 @@ import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingRules.MAX_DESCRIPTION_LENGTH
 import com.android.polybazaar.listing.model.ListingRules.MAX_PRICE
 import com.android.polybazaar.listing.model.ListingRules.MAX_REFUND_VALUE
+import com.android.polybazaar.listing.model.ListingRules.MAX_RENTAL_DAYS
 import com.android.polybazaar.listing.model.ListingRules.MAX_TITLE_LENGTH
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.formatAmountLimit
@@ -113,6 +114,8 @@ object CreateListingScreenTags {
   const val REFUND_HELP_ICON = "create_listing_refund_help_icon"
   const val REFUND_HELP_DIALOG = "create_listing_refund_help_dialog"
   const val REFUND_HELP_DISMISS = "create_listing_refund_help_dismiss"
+  const val MAX_RENTAL_DAYS_FIELD = "create_listing_max_rental_days_field"
+  const val MAX_RENTAL_DAYS_ERROR = "create_listing_max_rental_days_error"
   const val CATEGORY_FIELD = "create_listing_category_field"
   const val AVAILABILITY_FIELD = "create_listing_availability_field"
   const val BOOKED_DAYS = "create_listing_booked_days"
@@ -157,6 +160,9 @@ class ListingFormActions(
     val onPriceFieldLeft: () -> Unit = {},
     val onRefundValueChange: (String) -> Unit = {},
     val onRefundFieldLeft: () -> Unit = {},
+    val onMaxRentalDaysChange: (String) -> Unit = {},
+    /** The max rental days field lost focus: a value out of range is flagged from then on. */
+    val onMaxRentalDaysFieldLeft: () -> Unit = {},
     val onCategorySelected: (ListingCategory) -> Unit = {},
     /** Replaces the days the listing is offered on. */
     val onAvailableDatesChange: (Set<LocalDate>) -> Unit = {},
@@ -190,6 +196,8 @@ internal fun listingFormActions(viewModel: ListingFormViewModel) =
         onPriceFieldLeft = viewModel::leavePriceField,
         onRefundValueChange = viewModel::updateRefundValue,
         onRefundFieldLeft = viewModel::leaveRefundField,
+        onMaxRentalDaysChange = viewModel::updateMaxRentalDays,
+        onMaxRentalDaysFieldLeft = viewModel::leaveMaxRentalDaysField,
         onCategorySelected = viewModel::selectCategory,
         onAvailableDatesChange = viewModel::updateAvailableDates,
         onPhotosPicked = viewModel::addPhotos,
@@ -345,8 +353,8 @@ internal fun ListingTypeSelector(
 }
 
 /**
- * Title, description, price, category, for items the refund value, the available days and the
- * location.
+ * Title, description, price, category, for items the refund value and the max rental days, the
+ * available days and the location.
  *
  * @param priceHint shown under the price, such as when a price change only applies to new bookings.
  */
@@ -418,6 +426,12 @@ internal fun ListingDetailsFields(
         onValueChange = actions.onRefundValueChange,
         showError = uiState.showRefundError,
         onFocusLost = actions.onRefundFieldLeft,
+    )
+    MaxRentalDaysField(
+        value = uiState.maxRentalDays,
+        onValueChange = actions.onMaxRentalDaysChange,
+        showError = uiState.showRentalDaysError,
+        onFocusLost = actions.onMaxRentalDaysFieldLeft,
     )
   }
   AvailabilityField(
@@ -637,6 +651,35 @@ private fun RefundValueField(
     )
   }
   if (showHelp) RefundValueHelpDialog(onDismiss = { showHelp = false })
+}
+
+/**
+ * The item-only "Max rental days" field, followed by its error when [showError] is set. Left empty,
+ * the item has no limit.
+ */
+@Composable
+private fun MaxRentalDaysField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    showError: Boolean,
+    onFocusLost: () -> Unit,
+) {
+  FormField(label = stringResource(R.string.listing_max_rental_days_label)) {
+    FormTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = stringResource(R.string.listing_max_rental_days_placeholder),
+        tag = CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD,
+        keyboardType = KeyboardType.Number,
+        onFocusLost = onFocusLost,
+    )
+  }
+  if (showError) {
+    FieldError(
+        text = stringResource(R.string.listing_max_rental_days_error, MAX_RENTAL_DAYS),
+        tag = CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR,
+    )
+  }
 }
 
 /** Explains what the refund value is; closed with "Got it" or by tapping outside. */

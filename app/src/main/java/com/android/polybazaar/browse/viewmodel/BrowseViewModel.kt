@@ -80,8 +80,8 @@ data class BrowseFilters(
 /**
  * @property photos the cards' photos downloaded so far, by Storage path. A photo still downloading,
  *   or whose download failed (offline, for example), is missing, and its card shows a placeholder.
- * @property origin where distances are measured from: the renter's approximate location or their
- *   campus (#467), or null while neither is known.
+ * @property origin where distances are measured from: the renter's location or their campus (#467),
+ *   or null while neither is known.
  */
 data class BrowseUiState(
     val listings: List<BrowseListing> = emptyList(),
@@ -238,8 +238,8 @@ class BrowseViewModel(
   }
 
   /**
-   * Measures the distances from [origin], the renter's approximate location or campus, or leaves
-   * them out for null.
+   * Measures the distances from [origin], the renter's location or campus, or leaves them out for
+   * null.
    */
   private fun setOrigin(origin: Coordinates?) {
     _uiState.update {

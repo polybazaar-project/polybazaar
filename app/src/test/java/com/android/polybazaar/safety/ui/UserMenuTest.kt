@@ -36,6 +36,7 @@ class UserMenuTest {
           onDismissBlock = { calls += "dismiss" },
           onUnblock = { calls += "unblock" },
           onDismissError = { calls += "dismissError" },
+          onRetry = { calls += "retry" },
       )
     }
   }
@@ -45,6 +46,17 @@ class UserMenuTest {
     setContent(BlockUserUiState(isBlocked = null))
 
     composeTestRule.onNodeWithTag(UserMenuTags.BUTTON).assertIsNotEnabled()
+  }
+
+  @Test
+  fun afterAFailedLoadTheButtonRetriesInsteadOfOpeningTheMenu() {
+    setContent(BlockUserUiState(isBlocked = null, loadFailed = true))
+
+    composeTestRule.onNodeWithTag(UserMenuTags.BUTTON).assertIsEnabled().performClick()
+
+    assertEquals(listOf("retry"), calls)
+    composeTestRule.onNodeWithTag(UserMenuTags.BLOCK).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(UserMenuTags.ERROR_DIALOG).assertDoesNotExist()
   }
 
   @Test
