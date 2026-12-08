@@ -100,9 +100,13 @@ class AppKitSession(private val client: AppKitClient) : WalletConnection, AppKit
   @Deprecated("Replaced by onSessionEvent(Modal.Model.Event)")
   override fun onSessionEvent(sessionEvent: Modal.Model.SessionEvent) = Unit
 
-  // Ended from the wallet app's side.
+  // Ended from the wallet app's side. A request still waiting will never be answered: fail it now
+  // as "no wallet", so the user sees at once that the wallet disconnected instead of waiting for
+  // the caller's timeout (review of #639).
   override fun onSessionDelete(deletedSession: Modal.Model.DeletedSession) {
     _address.value = null
+    val waiting = pending.keys.mapNotNull { pending.remove(it) }
+    waiting.forEach { it.resume(Result.failure(NoWalletException())) }
   }
 
   // The wallet's answer to a sendTransaction: the hash, or why it didn't send. An answer to a
