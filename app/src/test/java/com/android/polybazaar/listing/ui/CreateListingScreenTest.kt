@@ -30,6 +30,7 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -96,6 +97,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 
@@ -340,6 +342,42 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.CATEGORY_ERROR).assertDoesNotExist()
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
     assertTrue(repository.received is ItemListing)
+  }
+
+  @Test
+  @Config(qualifiers = "w360dp-h600dp")
+  fun invalidSave_scrollsToFirstErrorOnEveryAttempt() {
+    val repository = RecordingListingRepository()
+    val viewModel = setContent(repository)
+    composeTestRule.runOnIdle {
+      viewModel.updatePrice("0")
+      viewModel.updateRefundValue("0")
+      viewModel.updateMaxRentalDays("0")
+      viewModel.setLocationPoint(Coordinates(46.1, 6.1))
+    }
+
+    fun submitAndSee(tag: String) {
+      node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
+      node(tag).assertIsDisplayed()
+    }
+
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo()
+    node(CreateListingScreenTags.TITLE_FIELD).assertIsNotDisplayed()
+    submitAndSee(CreateListingScreenTags.TITLE_FIELD)
+    submitAndSee(CreateListingScreenTags.TITLE_FIELD)
+    composeTestRule.runOnIdle { viewModel.updateTitle("Drill") }
+    submitAndSee(CreateListingScreenTags.DESCRIPTION_FIELD)
+    composeTestRule.runOnIdle { viewModel.updateDescription("Works well") }
+    submitAndSee(CreateListingScreenTags.PRICE_FIELD)
+    composeTestRule.runOnIdle { viewModel.updatePrice("5") }
+    submitAndSee(CreateListingScreenTags.CATEGORY_FIELD)
+    composeTestRule.runOnIdle { viewModel.selectCategory(ListingCategory.ITEM_TOOLS) }
+    submitAndSee(CreateListingScreenTags.REFUND_FIELD)
+    composeTestRule.runOnIdle { viewModel.updateRefundValue("10") }
+    submitAndSee(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD)
+    composeTestRule.runOnIdle { viewModel.updateMaxRentalDays("7") }
+    submitAndSee(ListingLocationFieldTags.NAME_FIELD)
+    assertNull(repository.received)
   }
 
   @Test

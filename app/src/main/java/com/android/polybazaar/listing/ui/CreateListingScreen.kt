@@ -264,6 +264,7 @@ fun CreateListingContent(
     actions: ListingFormActions,
     locationMap: ListingLocationMap = DefaultListingLocationMap,
 ) {
+  val errorScroll = rememberListingErrorScroll(uiState, actions.onSave)
   Column(
       modifier =
           Modifier.fillMaxSize()
@@ -281,9 +282,14 @@ fun CreateListingContent(
           // The repository is still reading these photos, so none may be removed or replaced.
           enabled = !uiState.isSaving,
       )
-      ListingDetailsFields(uiState = uiState, actions = actions, locationMap = locationMap)
+      ListingDetailsFields(
+          uiState = uiState,
+          actions = actions,
+          errorScroll = errorScroll,
+          locationMap = locationMap,
+      )
     }
-    CreateListingFooter(uiState = uiState, onCreate = actions.onSave)
+    CreateListingFooter(uiState = uiState, onCreate = errorScroll::save)
   }
 }
 
@@ -365,12 +371,14 @@ internal fun ListingTypeSelector(
 internal fun ListingDetailsFields(
     uiState: ListingFormUiState,
     actions: ListingFormActions,
+    errorScroll: ListingErrorScroll,
     priceHint: String? = null,
     locationMap: ListingLocationMap = DefaultListingLocationMap,
 ) {
   val texts = formTextsFor(uiState.type)
   FormField(
       label = stringResource(R.string.listing_title_label),
+      modifier = errorScroll.modifierFor(InvalidListingField.TITLE),
       counter =
           stringResource(
               R.string.common_count_format,
@@ -394,6 +402,7 @@ internal fun ListingDetailsFields(
   }
   FormField(
       label = stringResource(R.string.listing_description_label),
+      modifier = errorScroll.modifierFor(InvalidListingField.DESCRIPTION),
       counter =
           stringResource(
               R.string.common_count_format,
@@ -417,7 +426,12 @@ internal fun ListingDetailsFields(
         tag = CreateListingScreenTags.DESCRIPTION_ERROR,
     )
   }
-  PriceAndCategoryRow(uiState = uiState, actions = actions, priceLabel = texts.priceLabel)
+  PriceAndCategoryRow(
+      uiState = uiState,
+      actions = actions,
+      priceLabel = texts.priceLabel,
+      errorScroll = errorScroll,
+  )
   if (uiState.showPriceError) {
     FieldError(
         text =
@@ -447,12 +461,14 @@ internal fun ListingDetailsFields(
         onValueChange = actions.onRefundValueChange,
         showError = uiState.showRefundError,
         onFocusLost = actions.onRefundFieldLeft,
+        modifier = errorScroll.modifierFor(InvalidListingField.REFUND),
     )
     MaxRentalDaysField(
         value = uiState.maxRentalDays,
         onValueChange = actions.onMaxRentalDaysChange,
         showError = uiState.showRentalDaysError,
         onFocusLost = actions.onMaxRentalDaysFieldLeft,
+        modifier = errorScroll.modifierFor(InvalidListingField.RENTAL_DAYS),
     )
   }
   AvailabilityField(
@@ -464,7 +480,12 @@ internal fun ListingDetailsFields(
       // Not while saving: an edit form then shows the listing as saved, and would lose the change.
       enabled = uiState.canEdit && !uiState.isSaving,
   )
-  ListingLocationField(uiState = uiState, actions = actions, map = locationMap)
+  ListingLocationField(
+      uiState = uiState,
+      actions = actions,
+      map = locationMap,
+      modifier = errorScroll.modifierFor(InvalidListingField.LOCATION),
+  )
 }
 
 /**
@@ -560,12 +581,13 @@ private fun PriceAndCategoryRow(
     uiState: ListingFormUiState,
     actions: ListingFormActions,
     priceLabel: String,
+    errorScroll: ListingErrorScroll,
 ) {
   Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     FormField(
         label = priceLabel,
         labelTag = CreateListingScreenTags.PRICE_LABEL,
-        modifier = Modifier.weight(1f),
+        modifier = errorScroll.modifierFor(InvalidListingField.PRICE).weight(1f),
     ) {
       FormTextField(
           value = uiState.price,
@@ -579,7 +601,7 @@ private fun PriceAndCategoryRow(
     }
     FormField(
         label = stringResource(R.string.listing_category_label),
-        modifier = Modifier.weight(1f),
+        modifier = errorScroll.modifierFor(InvalidListingField.CATEGORY).weight(1f),
     ) {
       CategoryDropdown(
           selected = uiState.category,
@@ -630,11 +652,13 @@ private fun RefundValueField(
     onValueChange: (String) -> Unit,
     showError: Boolean,
     onFocusLost: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
   // Saved, so the explanation stays open when the screen rotates.
   var showHelp by rememberSaveable { mutableStateOf(false) }
   FormField(
       label = stringResource(R.string.listing_refund_label),
+      modifier = modifier,
       labelAction = {
         // As small as the label, so the field sits as close to it as the others do. Compose still
         // widens a small clickable's touch area to the minimum 48dp.
@@ -684,8 +708,9 @@ private fun MaxRentalDaysField(
     onValueChange: (String) -> Unit,
     showError: Boolean,
     onFocusLost: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-  FormField(label = stringResource(R.string.listing_max_rental_days_label)) {
+  FormField(label = stringResource(R.string.listing_max_rental_days_label), modifier = modifier) {
     FormTextField(
         value = value,
         onValueChange = onValueChange,

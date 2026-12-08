@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,7 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -45,9 +49,65 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.polybazaar.R
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appFine
 import com.android.polybazaar.ui.theme.appNote
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+internal enum class InvalidListingField {
+  TITLE,
+  DESCRIPTION,
+  PRICE,
+  CATEGORY,
+  REFUND,
+  RENTAL_DAYS,
+  LOCATION,
+}
+
+internal class ListingErrorScroll(
+    private val firstError: InvalidListingField?,
+    private val canAttemptSave: Boolean,
+    private val requester: BringIntoViewRequester,
+    private val scope: CoroutineScope,
+    private val onSave: () -> Unit,
+) {
+  fun modifierFor(field: InvalidListingField): Modifier =
+      if (field == firstError) Modifier.bringIntoViewRequester(requester) else Modifier
+
+  fun save() {
+    onSave()
+    if (canAttemptSave && firstError != null) {
+      scope.launch {
+        withFrameNanos {}
+        requester.bringIntoView()
+      }
+    }
+  }
+}
+
+@Composable
+internal fun rememberListingErrorScroll(
+    uiState: ListingFormUiState,
+    onSave: () -> Unit,
+): ListingErrorScroll {
+  val requester = remember { BringIntoViewRequester() }
+  val scope = rememberCoroutineScope()
+  val state = uiState.copy(saveAttempted = true)
+  val firstError =
+      when {
+        state.showTitleError -> InvalidListingField.TITLE
+        state.showDescriptionError -> InvalidListingField.DESCRIPTION
+        state.showPriceError -> InvalidListingField.PRICE
+        state.showCategoryError -> InvalidListingField.CATEGORY
+        state.showRefundError -> InvalidListingField.REFUND
+        state.showRentalDaysError -> InvalidListingField.RENTAL_DAYS
+        state.showLocationNameError -> InvalidListingField.LOCATION
+        else -> null
+      }
+  return ListingErrorScroll(firstError, uiState.canAttemptSave, requester, scope, onSave)
+}
 
 @Composable
 internal fun FieldError(text: String, tag: String) {

@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -53,6 +54,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
@@ -194,6 +196,7 @@ class EditListingScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w360dp-h600dp")
   fun invalidRentalDays_showsErrorOnSaveWithoutUpdatingTheListing() {
     val repository = FakeListingRepository(myListings = listOf(drill))
     setContent(repository = repository)
@@ -201,9 +204,12 @@ class EditListingScreenTest {
     node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD).performTextInput("0")
     node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).assertDoesNotExist()
 
-    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo()
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD).assertIsNotDisplayed()
+    node(EditListingScreenTags.SAVE_BUTTON).performClick()
 
-    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).performScrollTo().assertIsDisplayed()
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD).assertIsDisplayed()
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).assertIsDisplayed()
     assertTrue(repository.updatedListings.isEmpty())
   }
 
