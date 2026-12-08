@@ -28,6 +28,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ object BlockedUsersScreenTags {
   const val BACK_BUTTON = "blocked_users_back_button"
   const val LOADING = "blocked_users_loading"
   const val LOAD_ERROR = "blocked_users_load_error"
+  const val RETRY_BUTTON = "blocked_users_retry_button"
   const val EMPTY_STATE = "blocked_users_empty_state"
   const val LIST = "blocked_users_list"
 
@@ -73,12 +75,14 @@ object BlockedUsersScreenTags {
  * the Figma "Blocked users" frames (#649). While nobody is blocked it says so instead.
  *
  * @param onUnblock called with the uid of the user whose Unblock button was tapped.
+ * @param onRetry called when Retry is tapped after the blocks failed to load.
  */
 @Composable
 fun BlockedUsersContent(
     uiState: BlockedUsersUiState,
     onBack: () -> Unit,
     onUnblock: (uid: String) -> Unit,
+    onRetry: () -> Unit,
 ) {
   Column(
       modifier =
@@ -112,13 +116,25 @@ fun BlockedUsersContent(
           }
       loadError != null ->
           Centered {
-            Text(
-                text = loadError.message(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.testTag(BlockedUsersScreenTags.LOAD_ERROR),
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(
+                  text = loadError.message(),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.testTag(BlockedUsersScreenTags.LOAD_ERROR),
+              )
+              TextButton(
+                  onClick = onRetry,
+                  modifier = Modifier.testTag(BlockedUsersScreenTags.RETRY_BUTTON),
+              ) {
+                Text(
+                    text = stringResource(R.string.blocked_users_retry),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+              }
+            }
           }
       uiState.users.isEmpty() -> Centered { EmptyState() }
       else -> BlockedUsersList(uiState = uiState, onUnblock = onUnblock)
@@ -218,7 +234,13 @@ private fun BlockedUserRow(
     unblocking: Boolean,
     onUnblock: () -> Unit,
 ) {
-  val name = user.profile?.username ?: stringResource(R.string.blocked_users_unknown)
+  // A profile still loading gets a neutral placeholder, not "Unknown user".
+  val name =
+      user.profile?.username
+          ?: stringResource(
+              if (user.profileMissing) R.string.blocked_users_unknown
+              else R.string.blocked_users_loading_name
+          )
   val unblockDescription = stringResource(R.string.blocked_users_unblock_description, name)
   Row(
       modifier =
@@ -274,11 +296,12 @@ private fun BlockedUsersPreview() {
                     listOf(
                         BlockedUser("lea", User("lea", "", "leamoreau")),
                         BlockedUser("tom", User("tom", "", "tbecker")),
-                        BlockedUser("gone"),
+                        BlockedUser("gone", profileMissing = true),
                     ),
             ),
         onBack = {},
         onUnblock = {},
+        onRetry = {},
     )
   }
 }
@@ -291,6 +314,7 @@ private fun BlockedUsersEmptyPreview() {
         uiState = BlockedUsersUiState(isLoading = false),
         onBack = {},
         onUnblock = {},
+        onRetry = {},
     )
   }
 }

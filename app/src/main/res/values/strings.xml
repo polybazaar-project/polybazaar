@@ -269,6 +269,8 @@
     <string name="blocked_users_eyebrow">SETTINGS</string>
     <string name="blocked_users_intro">People you block can\'t message or book you, and you can\'t message or book them.</string>
     <string name="blocked_users_unknown">Unknown user</string>
+    <string name="blocked_users_loading_name">Loading…</string>
+    <string name="blocked_users_retry">Retry</string>
     <string name="blocked_users_unblock_description">Unblock %1$s</string>
     <string name="blocked_users_empty_title">You haven\'t blocked anyone</string>
     <string name="blocked_users_empty_text">People you block will show up here.</string>

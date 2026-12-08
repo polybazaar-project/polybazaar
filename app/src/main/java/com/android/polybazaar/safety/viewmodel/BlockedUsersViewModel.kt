@@ -10,20 +10,26 @@ import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.safety.model.SafetyRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
  * One user the signed-in user blocked.
  *
- * @property profile their public profile, or null until it loads, or if it can't be read (such as a
- *   deleted account). They can be unblocked either way.
+ * @property profile their public profile, or null until it loads, or if it can't be read.
+ * @property profileMissing true once their profile was found missing or unreadable (such as a
+ *   deleted account, or one not cached yet while offline), rather than still loading. It changes
+ *   back if the profile shows up later. They can be unblocked either way.
  */
-data class BlockedUser(val uid: String, val profile: User? = null)
+data class BlockedUser(
+    val uid: String,
+    val profile: User? = null,
+    val profileMissing: Boolean = false,
+)
 
 /**
  * State of the Blocked users screen.
@@ -50,8 +56,9 @@ data class BlockedUsersUiState(
  * opened from Settings, where each can be unblocked.
  *
  * The list follows [SafetyRepository.observeBlocked], so a block or unblock made elsewhere, or
- * offline, shows at once. Profiles and photos are each loaded once, in the background: a row shows
- * before its name does.
+ * offline, shows at once. Each profile is followed while its user is blocked, so one missing from
+ * the cache offline shows once the device is back online. Each photo is loaded once, in the
+ * background: a row shows before its name does.
  */
 class BlockedUsersViewModel(
     private val safetyRepository: SafetyRepository,
@@ -61,12 +68,26 @@ class BlockedUsersViewModel(
   private val _uiState = MutableStateFlow(BlockedUsersUiState())
   val uiState: StateFlow<BlockedUsersUiState> = _uiState.asStateFlow()
 
-  // Started or failed loads, so each profile and photo is asked for once.
-  private val requestedProfiles = mutableSetOf<String>()
+  // The profile followed for each blocked user, stopped once they are unblocked.
+  private val profileJobs = mutableMapOf<String, Job>()
+  // Started or failed photo loads, so each photo is asked for once.
   private val requestedPhotos = mutableSetOf<String>()
+  private var blockedJob: Job? = null
 
   init {
-    viewModelScope.launch {
+    observeBlocked()
+  }
+
+  /** Loads the blocks again after they failed to load. */
+  fun retry() {
+    if (_uiState.value.loadError == null) return
+    _uiState.update { it.copy(isLoading = true, loadError = null) }
+    observeBlocked()
+  }
+
+  private fun observeBlocked() {
+    blockedJob?.cancel()
+    blockedJob = viewModelScope.launch {
       try {
         safetyRepository.observeBlocked().collect(::showBlocked)
       } catch (exception: Exception) {
@@ -103,26 +124,33 @@ class BlockedUsersViewModel(
           unblocking = state.unblocking intersect blocked,
       )
     }
-    // Someone unblocked and blocked again has their profile loaded again.
-    requestedProfiles.retainAll(blocked)
-    blocked.filter(requestedProfiles::add).forEach(::loadProfile)
+    // Someone unblocked and blocked again has their profile followed again.
+    val unblocked = profileJobs.keys - blocked
+    unblocked.forEach { uid -> profileJobs.remove(uid)?.cancel() }
+    blocked.filterNot(profileJobs::containsKey).forEach { uid ->
+      profileJobs[uid] = followProfile(uid)
+    }
   }
 
-  private fun loadProfile(uid: String) {
-    viewModelScope.launch {
-      // A profile that can't be read leaves the row without a name, still unblockable.
-      val profile = attempt { profileRepository.observeProfile(uid).first() }.getOrNull()
-      if (profile == null) return@launch
-      _uiState.update { state ->
-        state.copy(
-            users =
-                sorted(
-                    state.users.map { if (it.uid == uid) it.copy(profile = profile) else it },
-                )
-        )
-      }
-      profile.photoPath?.let(::loadPhoto)
+  private fun followProfile(uid: String): Job = viewModelScope.launch {
+    // A profile that can't be read leaves the row without a name, still unblockable.
+    attempt { profileRepository.observeProfile(uid).collect { showProfile(uid, it) } }
+        .onFailure { showProfile(uid, null) }
+  }
+
+  private fun showProfile(uid: String, profile: User?) {
+    _uiState.update { state ->
+      state.copy(
+          users =
+              sorted(
+                  state.users.map {
+                    if (it.uid == uid) it.copy(profile = profile, profileMissing = profile == null)
+                    else it
+                  }
+              )
+      )
     }
+    profile?.photoPath?.let(::loadPhoto)
   }
 
   private fun loadPhoto(path: String) {

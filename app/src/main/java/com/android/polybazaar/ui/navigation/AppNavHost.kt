@@ -145,6 +145,7 @@ import com.android.polybazaar.safety.model.SafetyRepository
 import com.android.polybazaar.safety.ui.BlockUserMenu
 import com.android.polybazaar.safety.ui.BlockedUsersContent
 import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
+import com.android.polybazaar.safety.viewmodel.BlockedCountViewModel
 import com.android.polybazaar.safety.viewmodel.BlockedUsersViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
@@ -155,8 +156,6 @@ import com.android.polybazaar.ui.LocalFocusDismissalState
 import com.android.polybazaar.ui.dismissFocusOnOutsideTap
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.offlineBanner
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 object AppNavHostTags {
@@ -1014,12 +1013,12 @@ fun AppNavHost(
               authViewModel.clearError()
             }
           }
-          // Only a count: a failure leaves it out, and the Blocked users screen shows the error.
-          val blockedCount by
-              remember(safetyRepository) {
-                    safetyRepository.observeBlocked().map<Set<String>, Int?> { it.size }.catch {}
-                  }
-                  .collectAsState(initial = null)
+          val blockedCountViewModel: BlockedCountViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory { initializer { BlockedCountViewModel(safetyRepository) } }
+              )
+          val blockedCount by blockedCountViewModel.count.collectAsState()
           SettingsContent(
               onBack = { navController.popBackStack() },
               onSignOut = authViewModel::signOut,
@@ -1051,6 +1050,7 @@ fun AppNavHost(
               uiState = blockedState,
               onBack = { navController.popBackStack() },
               onUnblock = blockedViewModel::unblock,
+              onRetry = blockedViewModel::retry,
           )
         }
       }

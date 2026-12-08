@@ -32,13 +32,20 @@ class BlockedUsersScreenTest {
   private val context: Context = ApplicationProvider.getApplicationContext()
   private val unblocked = mutableListOf<String>()
   private var backs = 0
+  private var retries = 0
 
   private val bob = BlockedUser("bob", User("bob", "", "bob"))
-  private val gone = BlockedUser("gone")
+  private val gone = BlockedUser("gone", profileMissing = true)
+  private val loading = BlockedUser("loading")
 
   private fun setContent(state: BlockedUsersUiState) {
     composeTestRule.setContent {
-      BlockedUsersContent(uiState = state, onBack = { backs++ }, onUnblock = { unblocked += it })
+      BlockedUsersContent(
+          uiState = state,
+          onBack = { backs++ },
+          onUnblock = { unblocked += it },
+          onRetry = { retries++ },
+      )
     }
   }
 
@@ -70,6 +77,26 @@ class BlockedUsersScreenTest {
 
     node(BlockedUsersScreenTags.LOAD_ERROR).assertIsDisplayed()
     node(BlockedUsersScreenTags.EMPTY_STATE).assertDoesNotExist()
+  }
+
+  @Test
+  fun retryAfterAFailedLoadCallsOnRetry() {
+    setContent(BlockedUsersUiState(isLoading = false, loadError = AppError.NETWORK))
+
+    node(BlockedUsersScreenTags.RETRY_BUTTON).performClick()
+
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun aProfileStillLoadingShowsAPlaceholderNotUnknownUser() {
+    setContent(BlockedUsersUiState(isLoading = false, users = listOf(loading)))
+
+    node(BlockedUsersScreenTags.row("loading"))
+        .assert(hasAnyDescendant(hasText(context.getString(R.string.blocked_users_loading_name))))
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.blocked_users_unknown))
+        .assertDoesNotExist()
   }
 
   @Test

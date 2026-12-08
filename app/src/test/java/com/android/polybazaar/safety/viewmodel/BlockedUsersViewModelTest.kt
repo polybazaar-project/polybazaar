@@ -104,8 +104,42 @@ class BlockedUsersViewModelTest {
     val viewModel = loaded()
 
     assertEquals(listOf(EVE, "aaron", "gone"), viewModel.uids)
-    assertNull(viewModel.uiState.value.users[1].profile)
-    assertNull(viewModel.uiState.value.users[2].profile)
+    assertEquals(
+        listOf(
+            BlockedUser("aaron", profileMissing = true),
+            BlockedUser("gone", profileMissing = true),
+        ),
+        viewModel.uiState.value.users.drop(1),
+    )
+  }
+
+  @Test
+  fun aProfileMissingOfflineShowsOnceItLoads() = runTest {
+    profiles.users = mapOf(EVE to eve)
+    safety.blocked.value = setOf(BOB)
+    val viewModel = loaded()
+    assertEquals(listOf(BlockedUser(BOB, profileMissing = true)), viewModel.uiState.value.users)
+
+    // Back online, the server sends the profile the cache didn't have.
+    profiles.users = mapOf(BOB to bob, EVE to eve)
+    advanceUntilIdle()
+
+    assertEquals(listOf(BlockedUser(BOB, bob)), viewModel.uiState.value.users)
+    assertEquals(setOf("photos/bob"), viewModel.uiState.value.photos.keys)
+    assertEquals(mapOf(BOB to 1), profiles.lookups)
+  }
+
+  @Test
+  fun anUnblockedUsersProfileIsNoLongerFollowed() = runTest {
+    safety.blocked.value = setOf(BOB, EVE)
+    val viewModel = loaded()
+
+    safety.blocked.value = setOf(EVE)
+    advanceUntilIdle()
+    profiles.users = mapOf(BOB to bob.copy(username = "bobby"), EVE to eve)
+    advanceUntilIdle()
+
+    assertEquals(listOf(BlockedUser(EVE, eve)), viewModel.uiState.value.users)
   }
 
   @Test
@@ -153,6 +187,32 @@ class BlockedUsersViewModelTest {
 
     assertFalse(viewModel.uiState.value.isLoading)
     assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.loadError)
+  }
+
+  @Test
+  fun retryLoadsTheBlocksAgain() = runTest {
+    safety.observeFailure = permissionDenied()
+    safety.blocked.value = setOf(BOB)
+    val viewModel = loaded()
+
+    safety.observeFailure = null
+    viewModel.retry()
+    assertTrue(viewModel.uiState.value.isLoading)
+    assertNull(viewModel.uiState.value.loadError)
+    advanceUntilIdle()
+
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertEquals(listOf(BlockedUser(BOB, bob)), viewModel.uiState.value.users)
+  }
+
+  @Test
+  fun retryWithoutALoadErrorDoesNothing() = runTest {
+    safety.blocked.value = setOf(BOB)
+    val viewModel = loaded()
+
+    viewModel.retry()
+
+    assertFalse(viewModel.uiState.value.isLoading)
   }
 
   // Unblocking
