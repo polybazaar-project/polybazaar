@@ -14,7 +14,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.model.AuthRepository
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
@@ -159,7 +159,7 @@ class SignInScreenTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.SIGN_IN_BUTTON).performClick()
     composeTestRule.waitForIdle()
 
-    assertEquals("ada@epfl.ch" to "secret", repository.signInDetails)
+    assertEquals("ada@epfl.ch" to "secret", repository.signInCredentials)
     assertTrue(signedIn)
   }
 
@@ -189,33 +189,5 @@ class SignInScreenTest {
     composeTestRule.onNodeWithText("Invalid credentials").assertDoesNotExist()
     assertFalse(signedIn)
     assertNull(viewModel.uiState.value.user)
-  }
-
-  private class FakeAuthRepository(private val signInResult: Result<User>) : AuthRepository {
-    var signInDetails: Pair<String, String>? = null
-
-    override suspend fun signIn(email: String, password: String): Result<User> {
-      signInDetails = email to password
-      return signInResult
-    }
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signOut() {}
-
-    override suspend fun getCurrentUser(): User = throw IllegalStateException("Not used")
-
-    override suspend fun sendVerificationEmail(): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun refreshUser(): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
   }
 }

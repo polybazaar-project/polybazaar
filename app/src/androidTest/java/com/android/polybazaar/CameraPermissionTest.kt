@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Code (Claude Sonnet 5.5, Claude Opus 5.5)
 // Co-authored-by: GitHub Copilot coding agent
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar
 
 import android.Manifest
@@ -32,6 +33,7 @@ class CameraPermissionTest : PolyBazaarTestCase() {
     const val CAMERA_TIMEOUT_MS = 15_000L
     const val MAX_BACK_PRESSES = 3
     const val HIERARCHY_DUMP_LIMIT = 3_000
+    const val ANR_DIALOG_TIMEOUT_MS = 5_000L
   }
 
   private val appPackage: String
@@ -54,10 +56,14 @@ class CameraPermissionTest : PolyBazaarTestCase() {
   private fun tapTakePhotoUntilPermissionDialog(buttonId: String) {
     val button = By.res("com.android.permissioncontroller", buttonId)
     repeat(TAP_ATTEMPTS) { attempt ->
+      waitThroughSystemUiNotResponding()
       if (attempt == 0 || tapWasLost()) {
         onComposeScreen<CreateListingPage>(composeTestRule) { takePhoto.performClick() }
       }
       if (device.uiDevice.wait(Until.hasObject(button), DIALOG_TIMEOUT_MS / TAP_ATTEMPTS)) return
+      if (attempt == TAP_ATTEMPTS - 1 && waitThroughSystemUiNotResponding()) {
+        if (device.uiDevice.wait(Until.hasObject(button), DIALOG_TIMEOUT_MS / TAP_ATTEMPTS)) return
+      }
     }
     fail(
         "No permission dialog after $TAP_ATTEMPTS attempts on Take photo. ${foregroundDiagnostics()}"
@@ -76,6 +82,19 @@ class CameraPermissionTest : PolyBazaarTestCase() {
               .onAllNodesWithTag(CreateListingScreenTags.CAMERA_PERMISSION_DIALOG)
               .fetchSemanticsNodes()
               .isEmpty()
+
+  /** Lets the emulator's System UI recover without dismissing an app ANR. */
+  private fun waitThroughSystemUiNotResponding(): Boolean {
+    val title = By.res("android", "alertTitle").textContains("System UI")
+    if (!device.uiDevice.hasObject(title)) return false
+    val waitButton = By.res("android", "aerr_wait")
+    val wait = device.uiDevice.findObject(waitButton) ?: return false
+    wait.click()
+    check(device.uiDevice.wait(Until.gone(waitButton), ANR_DIALOG_TIMEOUT_MS)) {
+      "System UI ANR dialog did not close. ${foregroundDiagnostics()}"
+    }
+    return true
+  }
 
   private fun foregroundDiagnostics(): String {
     val hierarchy = ByteArrayOutputStream()

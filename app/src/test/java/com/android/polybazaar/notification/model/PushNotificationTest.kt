@@ -170,4 +170,44 @@ class PushNotificationTest {
         PushNotification.parse(cancelled + ("recipientUid" to "renter-1"))?.target,
     )
   }
+
+  private val escrowDispute =
+      mapOf(
+          "type" to "escrow_dispute",
+          "recipientUid" to "admin-1",
+          "bookingId" to "booking-1",
+          "listingId" to "listing-1",
+          "reason" to "dispute",
+          "amount" to "37.5",
+      )
+
+  @Test
+  fun anEscrowDispute_isParsedForTheAdmin_withItsOwnTag() {
+    val parsed = PushNotification.parse(escrowDispute) as PushNotification.EscrowDispute
+
+    assertEquals(
+        PushNotification.EscrowDispute(
+            "admin-1",
+            "booking-1",
+            PushNotification.EscrowDispute.Reason.DISPUTE,
+            "37.5",
+        ),
+        parsed,
+    )
+    // Apart from the admin's own booking notifications, and a tap just opens the app.
+    assertEquals("escrow:booking-1", parsed.tag)
+    assertEquals(NotificationTarget.Home, parsed.target)
+    val late = PushNotification.parse(escrowDispute + ("reason" to "deadline"))
+    assertEquals(
+        PushNotification.EscrowDispute.Reason.DEADLINE,
+        (late as PushNotification.EscrowDispute).reason,
+    )
+  }
+
+  @Test
+  fun anEscrowDispute_withAnUnknownReasonOrNoBooking_isDropped() {
+    assertNull(PushNotification.parse(escrowDispute + ("reason" to "boredom")))
+    assertNull(PushNotification.parse(escrowDispute - "reason"))
+    assertNull(PushNotification.parse(escrowDispute - "bookingId"))
+  }
 }

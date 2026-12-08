@@ -118,6 +118,7 @@ import com.android.polybazaar.listing.ui.loadPhotoPreview
 import com.android.polybazaar.listing.ui.rememberPhotoCamera
 import com.android.polybazaar.photo.decodePhotoPreview
 import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.ui.preserveFocusOnTap
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appFine
@@ -1610,7 +1611,10 @@ private fun Composer(
           text = stringResource(R.string.conversation_send),
           onClick = onSend,
           enabled = open && canSend,
-          modifier = Modifier.height(48.dp).testTag(ConversationScreenTags.SEND_BUTTON),
+          modifier =
+              Modifier.preserveFocusOnTap()
+                  .height(48.dp)
+                  .testTag(ConversationScreenTags.SEND_BUTTON),
       )
     }
     if (sendError != null || tooLong) {
@@ -1668,7 +1672,8 @@ private fun PhotoButton(enabled: Boolean, onTake: () -> Unit, onChoose: () -> Un
         onClick = { menuOpen = true },
         enabled = enabled,
         modifier =
-            Modifier.size(48.dp)
+            Modifier.preserveFocusOnTap()
+                .size(48.dp)
                 .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 .testTag(ConversationScreenTags.PHOTO_BUTTON),
     ) {

@@ -11,6 +11,8 @@ import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.review.model.TrustSummary
+import com.android.polybazaar.review.model.TrustSummaryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,17 +27,32 @@ data class LenderProfileUiState(
     val profileLoaded: Boolean = false,
     val listingsLoaded: Boolean = false,
     val error: AppError? = null,
+    /** The user's average rating as a lender and as a renter; null until it first arrives. */
+    val trustSummary: TrustSummary? = null,
+    /** Why the ratings could not be read. It hides only the ratings, never the profile. */
+    val trustSummaryError: AppError? = null,
 ) {
   // Loading ends only when both parts have answered, so a missing profile is not shown before it
   // arrives.
   val isLoading: Boolean
     get() = !(profileLoaded && listingsLoaded)
+
+  /**
+   * Whether the ratings have answered, with a summary or [trustSummaryError]. The profile and
+   * listings never wait for it: offline, a summary not in the cache may never arrive.
+   */
+  val trustSummaryLoaded: Boolean
+    get() = trustSummary != null || trustSummaryError != null
 }
 
-/** Shows another user's profile and their listings, opened from a listing or a conversation. */
+/**
+ * Shows another user's profile, their average ratings and their listings, opened from a listing or
+ * a conversation.
+ */
 class LenderProfileViewModel(
     private val profileRepository: ProfileRepository,
     private val listingRepository: ListingRepository,
+    private val trustSummaryRepository: TrustSummaryRepository,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(LenderProfileUiState())
@@ -43,17 +60,20 @@ class LenderProfileViewModel(
 
   private var profileJob: Job? = null
   private var listingsJob: Job? = null
+  private var trustSummaryJob: Job? = null
 
   /**
-   * Loads the profile and listings of [uid], dropping whatever was shown for a previous user. The
-   * profile keeps updating while the screen is open.
+   * Loads the profile, ratings and listings of [uid], dropping whatever was shown for a previous
+   * user. The profile and ratings keep updating while the screen is open.
    */
   fun loadLender(uid: String) {
     profileJob?.cancel()
     listingsJob?.cancel()
+    trustSummaryJob?.cancel()
     _uiState.value = LenderProfileUiState()
     profileJob = viewModelScope.launch { loadProfile(uid) }
     listingsJob = viewModelScope.launch { loadListings(uid) }
+    trustSummaryJob = viewModelScope.launch { loadTrustSummary(uid) }
   }
 
   private suspend fun loadProfile(uid: String) {
@@ -64,6 +84,18 @@ class LenderProfileViewModel(
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
       _uiState.update { it.copy(error = exception.toAppError(), profileLoaded = true) }
+    }
+  }
+
+  // Kept apart from [LenderProfileUiState.error]: a failure here hides only the ratings.
+  private suspend fun loadTrustSummary(uid: String) {
+    try {
+      trustSummaryRepository.observeTrustSummary(uid).collect { summary ->
+        _uiState.update { it.copy(trustSummary = summary) }
+      }
+    } catch (exception: Exception) {
+      if (exception is CancellationException) throw exception
+      _uiState.update { it.copy(trustSummaryError = exception.toAppError()) }
     }
   }
 
