@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,7 +31,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthCard
@@ -38,6 +38,9 @@ import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.auth.ui.AuthSecondaryButton
 import com.android.polybazaar.auth.ui.AuthTitleGroup
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appNote
 import com.android.polybazaar.wallet.viewmodel.WalletUiState
 
 object WalletScreenTags {
@@ -117,7 +120,7 @@ fun WalletContent(
       Text(
           text = stringResource(R.string.wallet_intro),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          fontSize = 14.sp,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
       )
       WalletAddress(state)
       state.error?.let { error ->
@@ -147,7 +150,7 @@ private fun WalletAddress(state: WalletUiState) {
   Text(
       text = address ?: stringResource(R.string.wallet_none),
       color = MaterialTheme.colorScheme.onSurface,
-      fontSize = 15.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
       fontWeight = FontWeight.SemiBold,
       modifier = Modifier.testTag(WalletScreenTags.ADDRESS),
   )
@@ -155,7 +158,7 @@ private fun WalletAddress(state: WalletUiState) {
     Text(
         text = stringResource(statusRes(state)),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 13.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         modifier = Modifier.testTag(WalletScreenTags.STATUS),
     )
   }
@@ -164,7 +167,11 @@ private fun WalletAddress(state: WalletUiState) {
 @Composable
 private fun WalletError(message: String, canRetry: Boolean, actions: WalletActions) {
   Column(modifier = Modifier.testTag(WalletScreenTags.ERROR)) {
-    Text(text = message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+    Text(
+        text = message,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+    )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       if (canRetry) {
         TextButton(
@@ -206,7 +213,7 @@ private fun WalletButtons(
       Text(
           text = stringResource(R.string.wallet_offline),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          fontSize = 13.sp,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           modifier = Modifier.testTag(WalletScreenTags.OFFLINE),
       )
     }
