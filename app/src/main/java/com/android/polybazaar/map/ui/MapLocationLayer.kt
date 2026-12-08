@@ -96,22 +96,36 @@ class MapLocationActions(
 /** Side margin of the cards and pills, the page margin of the other screens. */
 private val PageMargin = 18.dp
 
-private fun hasCoarseLocation(context: Context): Boolean =
+/**
+ * Whether any location is allowed: Android grants the approximate one with the precise one, and the
+ * renter may allow only the approximate one.
+ */
+internal fun hasLocationPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
 
 /**
- * The actions of the location cards, wired to [viewModel]: Continue asks Android for the
- * approximate location, whose answer goes to [viewModel]. Already granted, the location is read
- * straight away, without the explanation. Shared by the map and Browse (#467).
+ * What Continue asks Android for (#665): the precise location, which only the renter sees, with the
+ * approximate one, as Android requires both in one request; the renter can still choose
+ * "Approximate" in the dialog.
+ */
+internal val LOCATION_PERMISSIONS =
+    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
+/**
+ * The actions of the location cards, wired to [viewModel]: Continue asks Android for the location,
+ * whose answer goes to [viewModel]: granted if either the precise or the approximate one is
+ * allowed. Already granted, the location is read straight away, without the explanation. Shared by
+ * the map and Browse (#467).
  */
 @Composable
 fun rememberLocationActions(viewModel: RenterLocationViewModel): MapLocationActions {
   val context = LocalContext.current
-  val alreadyGranted = hasCoarseLocation(context)
+  val alreadyGranted = hasLocationPermission(context)
   val requestPermission =
-      rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        viewModel.onPermissionResult(granted)
+      rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+          results ->
+        viewModel.onPermissionResult(results.values.any { it })
       }
   // Keyed on the permission, not run once: if the renter grants it in Android's settings while the
   // explanation is open, the next redraw shows "Finding your location…", so the location must be
@@ -125,7 +139,7 @@ fun rememberLocationActions(viewModel: RenterLocationViewModel): MapLocationActi
   // make Compose redraw the whole content each time the screen around it redraws.
   return remember(viewModel, requestPermission) {
     MapLocationActions(
-        onContinue = { requestPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+        onContinue = { requestPermission.launch(LOCATION_PERMISSIONS) },
         onNotNow = { viewModel.onPermissionResult(false) },
         onChooseCampus = viewModel::chooseCampus,
         onChangeCampus = viewModel::changeCampus,
@@ -140,13 +154,14 @@ fun rememberLocationActions(viewModel: RenterLocationViewModel): MapLocationActi
  */
 @Composable
 fun shownCentre(centre: MapCentre): MapCentre =
-    if (centre == MapCentre.Undecided && hasCoarseLocation(LocalContext.current)) MapCentre.Locating
+    if (centre == MapCentre.Undecided && hasLocationPermission(LocalContext.current))
+        MapCentre.Locating
     else centre
 
 /**
- * The location layer drawn over the map (#340): asks for the approximate location once the renter
- * read why, and reports Android's answer to [viewModel], which decides the centre. Already granted,
- * it skips the explanation and reads the location straight away.
+ * The location layer drawn over the map (#340): asks for the location once the renter read why, and
+ * reports Android's answer to [viewModel], which decides the centre. Already granted, it skips the
+ * explanation and reads the location straight away.
  */
 @Composable
 fun MapLocationLayer(viewModel: RenterLocationViewModel, modifier: Modifier = Modifier) {

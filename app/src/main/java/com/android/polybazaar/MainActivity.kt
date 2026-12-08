@@ -47,6 +47,7 @@ import com.android.polybazaar.profile.model.FirebaseProfileRepository
 import com.android.polybazaar.profile.model.PendingProfileEditStore
 import com.android.polybazaar.review.model.FirebaseReviewRepository
 import com.android.polybazaar.review.model.FirebaseTrustSummaryRepository
+import com.android.polybazaar.safety.model.FirebaseSafetyRepository
 import com.android.polybazaar.ui.navigation.AppNavHost
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.google.android.gms.location.LocationServices
@@ -137,6 +138,7 @@ class MainActivity : ComponentActivity() {
                   },
               pendingProfileEdits = pendingProfileEditStore(),
               toolboxSyncLog = (application as PolyBazaarApplication).toolboxSyncLog,
+              safetyRepository = remember { FirebaseSafetyRepository() },
               notificationPermissionStore =
                   remember { SharedPreferencesNotificationPermissionStore(applicationContext) },
               notificationTap = tap,
