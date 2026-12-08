@@ -88,30 +88,31 @@ class LenderProfileViewModel(
     trustSummaryJob = viewModelScope.launch { loadTrustSummary(uid) }
   }
 
-  /** Follows the profile of [uid], and downloads its photo whenever its path changes. */
+  /**
+   * Follows the profile of [uid], and downloads its photo whenever its path changes. The previous
+   * photo is dropped as soon as the path changes, so a failed download of the new one shows the
+   * default avatar rather than a photo the lender replaced or removed.
+   */
   private suspend fun loadProfile(uid: String) {
     try {
       profileRepository
           .observeProfile(uid)
           .onEach { profile ->
-            _uiState.update {
-              it.copy(
-                  profile = profile,
-                  photo = if (profile?.photoPath == null) null else it.photo,
-                  profileLoaded = true,
-              )
-            }
+            _uiState.update { it.copy(profile = profile, profileLoaded = true) }
           }
           .map { it?.photoPath }
           .distinctUntilChanged()
-          .collectLatest { photoPath -> photoPath?.let { loadProfilePhoto(it) } }
+          .collectLatest { photoPath ->
+            _uiState.update { it.copy(photo = null) }
+            photoPath?.let { loadProfilePhoto(it) }
+          }
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
       _uiState.update { it.copy(error = exception.toAppError(), profileLoaded = true) }
     }
   }
 
-  /** On failure (when offline, for example) the avatar keeps what it was showing, with no error. */
+  /** On failure (when offline, for example) the avatar stays the default one, with no error. */
   private suspend fun loadProfilePhoto(photoPath: String) {
     try {
       val photo = profileRepository.loadProfilePhoto(photoPath)

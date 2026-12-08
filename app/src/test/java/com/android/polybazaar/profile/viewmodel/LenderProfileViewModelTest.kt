@@ -472,6 +472,42 @@ class LenderProfileViewModelTest {
   }
 
   @Test
+  fun profilePhotoChangedWhileOpen_dropsTheOldOneWhileTheNewOneDownloads() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val newPath = "profile_photos/${lender.uid}-2"
+    val newPhoto = byteArrayOf(4, 5)
+    profiles.photos[newPath] = newPhoto
+    val download = CompletableDeferred<Unit>()
+    profiles.photoGates[newPath] = download
+    profiles.users.value += lender.uid to lender.copy(photoPath = newPath)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.photo)
+    download.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertSame(newPhoto, viewModel.uiState.value.photo)
+  }
+
+  @Test
+  fun profilePhotoChangedWhileOpen_whenTheNewOneFails_showsTheDefaultNotTheOldOne() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertSame(lenderPhoto, viewModel.uiState.value.photo)
+
+    profiles.photoFailure = UnknownHostException("offline")
+    profiles.users.value += lender.uid to lender.copy(photoPath = "profile_photos/${lender.uid}-2")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.photo)
+    assertNull(state.error)
+  }
+
+  @Test
   fun loadLender_forAnotherLender_dropsThePreviousProfilePhoto() {
     giveTheLenderAPhoto()
     viewModel.loadLender(lender.uid)
