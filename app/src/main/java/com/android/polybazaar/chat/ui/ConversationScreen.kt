@@ -980,7 +980,8 @@ private fun MessageList(
         if (atTheEnd) {
           listState.requestScrollToItem(0)
         } else {
-          // Several can arrive in one change, all after the previous newest.
+          // Several can arrive in one change, all after the previous newest, which THEIRS_ARRIVED
+          // guarantees is still shown.
           unseenIds =
               unseenIds +
                   messages
