@@ -75,10 +75,10 @@ import org.junit.runner.RunWith
 
 /**
  * End-to-end tests of what a user can do in the app today: create an account, verify the email,
- * edit the profile, publish a listing, find another user's listing on Browse by search and
- * category, sign out and sign back in. The real navigation graph, screens and [AuthViewModel] run
- * together; only the data layer is replaced, by [InMemoryBackend] and [FakeListingRepository], so
- * state written by one screen is read back by the others as it would be from Firebase.
+ * edit the profile, publish and browse listings, and request, accept or decline a booking and
+ * confirm a handover. The real navigation graph, screens and [AuthViewModel] run together with
+ * [InMemoryBackend] and fake repositories. Booking state is copied and emitted by the tests between
+ * screens because [FakeBookingRepository] does not persist requests or handover changes.
  */
 @RunWith(AndroidJUnit4::class)
 class EndToEndFlowTest {
@@ -426,6 +426,7 @@ class EndToEndFlowTest {
 
   @Test
   fun lenderPublishes_listingIsRequestedAccepted_andHandoverIsConfirmedByBothUsers() {
+    // The listing fake publishes as uid-ada, so the lender must have that uid.
     val lender =
         backend.register(email = "lender@epfl.ch", password = "secret123", username = "ada")
     val renter =
