@@ -2072,6 +2072,23 @@ class AppNavHostTest {
   }
 
   @Test
+  fun signOut_fromMyBookings_returnsToSignIn() {
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+
+    viewModel.signOut()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    assertNull(navController.previousBackStackEntry)
+  }
+
+  @Test
   fun myBookingsRateLender_tappedTwice_opensOneReview() {
     openMyBookingsWithACompletedBooking()
     composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_LENDER).performScrollTo()
@@ -2112,6 +2129,20 @@ class AppNavHostTest {
         listOf(FakeReviewRepository.Submitted(completedLentBooking, 5, "")),
         reviewRepository.submitted,
     )
+  }
+
+  @Test
+  fun signOut_fromTheReview_returnsToSignIn() {
+    bookingRepository.lenderBookings = listOf(completedLentBooking)
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.runOnUiThread { navController.navigate(Routes.writeReview("booking-lent")) }
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+
+    viewModel.signOut()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    assertNull(navController.previousBackStackEntry)
   }
 
   /**
@@ -2603,6 +2634,28 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(ForgotPasswordScreenTags.BACK_TO_SIGN_IN_LINK).performClick()
     composeTestRule.onNodeWithTag(SignInScreenTags.FORGOT_PASSWORD_LINK).performClick()
     composeTestRule.onNodeWithTag(ForgotPasswordScreenTags.SENT_MESSAGE).assertDoesNotExist()
+  }
+
+  @Test
+  fun everyDestination_isEitherSignedInOrSignedOut() {
+    val signedOutRoutes =
+        setOf(Routes.LOADING, Routes.SIGN_IN, Routes.CREATE_ACCOUNT, Routes.FORGOT_PASSWORD)
+    setContent(FakeAuthRepository(currentUser = user))
+
+    val destinations = navController.graph.map { it.route }.toSet()
+    val declared = signedOutRoutes + signedInRoutes
+
+    assertEquals(
+        "Add these screens to signedInRoutes or signedOutRoutes",
+        emptySet<String?>(),
+        destinations - declared,
+    )
+    assertEquals(
+        "These routes are not in the nav graph",
+        emptySet<String>(),
+        declared - destinations,
+    )
+    assertEquals(emptySet<String>(), signedOutRoutes intersect signedInRoutes)
   }
 
   @Test
