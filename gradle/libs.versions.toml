@@ -1,5 +1,6 @@
 # Co-authored-by: Claude Code (Claude Opus 5.5)
 [versions]
+reownBom = "1.6.18"
 agp = "9.3.0"
 kotlin = "2.3.0"
 coreKtx = "1.19.0"
@@ -28,6 +29,9 @@ playServicesLocation = "21.4.0"
 secrets = "2.0.1"
 
 [libraries]
+reown-bom = { group = "com.reown", name = "android-bom", version.ref = "reownBom" }
+reown-core = { group = "com.reown", name = "android-core" }
+reown-appkit = { group = "com.reown", name = "appkit" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
