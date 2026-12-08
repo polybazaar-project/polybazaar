@@ -13,11 +13,14 @@
     <uses-feature
         android:name="android.hardware.camera.autofocus"
         android:required="false" />
-    <!-- Approximate location only, to centre the map on the renter (#340) and to open the listing
-         form's map picker where the lender is (#364). Never sent to the backend; the listing form
-         keeps it on the device, in its saved state, so the picker still opens there after the app
-         is killed. Without it the user picks their campus instead. -->
+    <!-- The location, to centre the map on the renter (#340) and to open the listing form's map
+         picker where the lender is (#364). The map asks for the precise one, which only the renter
+         sees (#665), and works with the approximate one if that is all they allow. Never sent to
+         the backend; the listing form keeps it on the device, in its saved state, so the picker
+         still opens there after the app is killed. Without it the user picks their campus
+         instead. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- To know when the device is offline, as choosing a listing's location on the map needs it. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- From Android 13, to show push notifications for new messages and booking updates. -->
@@ -28,6 +31,7 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
+        tools:replace="android:dataExtractionRules,android:fullBackupContent"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -44,6 +48,16 @@
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The wallet app sends the user back here after connecting or signing (#558); the
+                 scheme matches REDIRECT in AppKitWalletConnection. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="polybazaar-wc" android:host="request" />
             </intent-filter>
         </activity>
         <!-- FCM sends to this device by its Firebase Installation ID, which replaces the deprecated

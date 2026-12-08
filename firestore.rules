@@ -48,6 +48,14 @@ service cloud.firestore {
       return username is string && username.size() >= 3 && username.size() <= 30;
     }
 
+    // Whether either user has blocked the other (#642). A block works both ways, and only stops
+    // new conversations, messages and booking requests: what is already under way carries on.
+    // Rules read the blocks whatever their own read rule says, so the blocked user can't see them.
+    function blockedBetween(a, b) {
+      return exists(/databases/$(database)/documents/users/$(a)/blocked/$(b))
+          || exists(/databases/$(database)/documents/users/$(b)/blocked/$(a));
+    }
+
     // Username -> { uid }. Written once at sign-up, in the same batch as the profile document,
     // before the email is verified. The profile must name this username, so an account can only
     // ever hold one.
@@ -75,8 +83,12 @@ service cloud.firestore {
       function validProfile(data) {
         return data.keys().hasAll(['username'])
             && validUsernameLength(data.username)
-            && data.keys().hasOnly(['username', 'bio', 'photoPath'])
+            && data.keys().hasOnly(['username', 'bio', 'photoPath', 'walletAddress'])
             && (!('bio' in data) || (data.bio is string && data.bio.size() <= 500))
+            // The USDC wallet (#558): an EVM address, the only kind the escrow pays.
+            // FirebaseWalletRepository also refuses to change it while a booking is funded.
+            && (!('walletAddress' in data)
+                || (data.walletAddress is string && data.walletAddress.matches('^0x[0-9a-fA-F]{40}$')))
             && (!('photoPath' in data) || data.photoPath == 'users/' + uid + '/profile.jpg');
       }
 
@@ -111,6 +123,23 @@ service cloud.firestore {
         // Removing a device only stops notifications reaching it, so no verified email is needed.
         allow delete: if isOwner(uid);
       }
+
+      // The users this user blocked, one document per blocked uid (#642). Only the blocker reads
+      // them; blockedBetween checks them for everyone else.
+      match /blocked/{blockedUid} {
+        allow read: if isOwner(uid);
+
+        // A repeat block (a double tap, or a second device) is an update: it is allowed and only
+        // re-stamps the time, so it doesn't fail for a user who is blocked anyway.
+        allow create, update: if isVerified() && isOwner(uid)
+            && blockedUid != uid
+            && exists(/databases/$(database)/documents/users/$(blockedUid))
+            && request.resource.data.keys().hasOnly(['blockedAt'])
+            && request.resource.data.blockedAt == request.time;
+
+        // Unblocking only lets the other user reach this one again, so no verified email is needed.
+        allow delete: if isOwner(uid);
+      }
     }
 
     match /bookings/{bookingId} {
@@ -125,6 +154,7 @@ service cloud.firestore {
             && data.lenderUid == listing.ownerUid
             && listing.paused == false
             && data.renterUid != data.lenderUid
+            && !blockedBetween(data.renterUid, data.lenderUid)
             // The days booked, as LocalDate epoch days. They need not follow each other. Every one
             // must be on offer, once: hasAll plus no duplicates bounds the size by the listing's
             // availableDates, which are at most 366.
@@ -217,6 +247,9 @@ service cloud.firestore {
         return resource.data.lenderUid == request.auth.uid
             && resource.data.status == 'REQUESTED'
             && request.resource.data.status == 'CONFIRMED'
+            // A request still waiting isn't under way yet: a block stops it being confirmed, so
+            // two users who can no longer message each other don't start a rental (#642).
+            && !blockedBetween(resource.data.renterUid, resource.data.lenderUid)
             && get(listingPath).data.get('availableDates', []).hasAll(resource.data.days)
             && !getAfter(listingPath).data.get('availableDates', []).hasAny(resource.data.days)
             // Moved to the booked days rather than dropped, so they cannot be offered again (#399).
@@ -310,6 +343,13 @@ service cloud.firestore {
           && resource.data.renterUid == request.auth.uid
           && resource.data.status == 'REQUESTED'
           && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000;
+    }
+
+    // The admins notified of USDC escrow disputes (#561), one document per uid. Only the server
+    // reads and writes them (Cloud Functions and scripts/add-admin.js, with the admin SDK): who is
+    // an admin is not something a user can see or change.
+    match /admins/{uid} {
+      allow read, write: if false;
     }
 
     // A review is one party's rating of the other after a completed booking: one per booking and
@@ -574,7 +614,9 @@ service cloud.firestore {
                   || (exists(conversationPath())
                       && validImagePath(data.imagePath)
                       && data.photoPending == true))
-              && listingData(conversation.listingId).ownerUid == conversation.lenderUid;
+              && listingData(conversation.listingId).ownerUid == conversation.lenderUid
+              // A conversation starts with its first message, so this also stops new ones.
+              && !blockedBetween(conversation.renterUid, conversation.lenderUid);
         }
 
         // Once the photo is uploaded, its sender marks it so, once: photoPending goes from true to

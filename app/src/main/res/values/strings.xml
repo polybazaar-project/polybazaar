@@ -70,6 +70,8 @@
     <string name="profile_photo_remove">Remove</string>
     <string name="profile_photo_change">Change</string>
     <string name="profile_waiting_to_sync">Waiting to sync</string>
+    <string name="profile_edit_synced">Your profile changes made offline were saved.</string>
+    <string name="profile_edit_sync_failed">Your profile changes made offline couldn’t be saved. They’ll be tried again when you’re back online.</string>
     <string name="profile_photo_help">Use a clear photo that helps neighbours recognise you.</string>
     <string name="listing_create_eyebrow">SHARE WITH FELLOW STUDENTS</string>
     <string name="listing_offer_question">What would you like to offer?</string>
@@ -107,6 +109,9 @@
     <string name="listing_refund_placeholder">Same as the price if left empty</string>
     <string name="listing_price_range_error">Enter a price between CHF 0 and CHF %1$s</string>
     <string name="listing_refund_range_error">Enter a refund value between CHF 0 and CHF %1$s</string>
+    <string name="listing_max_rental_days_label">Max rental days</string>
+    <string name="listing_max_rental_days_placeholder">No limit if left empty</string>
+    <string name="listing_max_rental_days_error">Enter a number of days between 1 and %1$d</string>
     <string name="listing_photos_label">Photos</string>
     <string name="listing_photos_empty_help">A clear photo works best</string>
     <string name="listing_photo_take">Take photo</string>
@@ -184,6 +189,12 @@
     <string name="lender_profile_listings_title">Their listings</string>
     <string name="lender_profile_no_listings">No listings yet.</string>
     <string name="lender_profile_not_found">This profile no longer exists.</string>
+    <string name="lender_profile_as_lender">As a lender</string>
+    <string name="lender_profile_as_renter">As a renter</string>
+    <string name="lender_profile_no_ratings">No ratings yet</string>
+    <string name="lender_profile_rating_loading">—</string>
+    <string name="lender_profile_ratings_error">Couldn\'t load ratings</string>
+    <string name="lender_profile_open_reviews">%1$s, %2$s. Open the reviews</string>
 
     <!-- Create listing screen -->
     <string name="listing_published">Your listing was published.</string>
@@ -304,7 +315,7 @@
     <string name="conversation_photo_load_failed_retry">Couldn’t load the photo · Tap to retry</string>
     <string name="conversation_photo_load_failed">Couldn’t load the photo</string>
     <string name="conversation_photo_sending">Sending…</string>
-    <string name="conversation_photo_waiting">Waiting for connection</string>
+    <string name="conversation_photo_waiting">Will send when the connection improves</string>
     <string name="conversation_photo_not_sent">Not sent. %1$s</string>
     <string name="conversation_photo_remove">Remove</string>
     <string name="common_count_format">%1$d/%2$d</string>
@@ -315,7 +326,7 @@
 
     <!-- Map: renter location and campus fallback (#340) -->
     <string name="map_location_reason_title">See what\'s near you</string>
-    <string name="map_location_reason_text">PolyBazaar uses your approximate location only to show how far listings are and to centre the map on you. It\'s never saved or shared with other students.</string>
+    <string name="map_location_reason_text">PolyBazaar uses your location only to show how far listings are and to centre the map on you. It\'s never saved or shared with other students.</string>
     <string name="map_location_continue">Continue</string>
     <string name="map_location_not_now">Not now</string>
     <string name="map_campus_title">Where are you studying?</string>
@@ -481,6 +492,10 @@
     <string name="calendar_day_selected">Selected</string>
     <string name="calendar_day_booked">Booked</string>
     <string name="calendar_legend_booked">Booked by a renter: cannot be offered</string>
+    <string name="calendar_day_requested_by_you">Requested by you</string>
+    <string name="calendar_day_booked_by_you">Booked by you</string>
+    <string name="calendar_legend_requested_by_you">Requested by you: waiting for the lender</string>
+    <string name="calendar_legend_booked_by_you">Booked by you</string>
     <string name="calendar_day_range_start">Start of a range. Tap another day to select the days in between.</string>
     <string name="calendar_day_selected_range_start">Selected, and start of a range. Tap another day to select the days in between.</string>
     <!-- Lower case: TalkBack reads it after "Double-tap and hold to". -->
@@ -584,6 +599,9 @@
 
     <!-- Booking requests received by a lender -->
     <string name="listing_detail_booking_requests">Booking requests</string>
+    <string name="listing_detail_own_bookings">Your requests: %1$s</string>
+    <string name="listing_detail_own_booking_waiting">waiting</string>
+    <string name="listing_detail_own_booking_confirmed">confirmed</string>
     <string name="received_requests_title">Booking requests</string>
     <string name="received_requests_empty">No one has requested this listing yet.</string>
     <string name="received_requests_waiting">Waiting for your answer</string>
@@ -651,6 +669,30 @@
     <string name="review_sent_snackbar">Review sent. %1$s will see it once they’ve reviewed you, or in 7 days.</string>
     <string name="review_sent_snackbar_unnamed">Review sent. The other person will see it once they’ve reviewed you, or in 7 days.</string>
 
+    <!-- Reviews about a user, opened from their profile's averages (#620). The stars of each row
+         read review_star. -->
+    <string name="reviews_title">Reviews</string>
+    <string name="reviews_as_lender">As a lender</string>
+    <string name="reviews_as_renter">As a renter</string>
+    <string name="reviews_average_description">Average rating %1$s out of 5</string>
+    <plurals name="reviews_average_count">
+        <item quantity="one">Average of %d review</item>
+        <item quantity="other">Average of %d reviews</item>
+    </plurals>
+    <string name="reviews_filter_all">All</string>
+    <string name="reviews_filter_grade">%1$d★</string>
+    <!-- What TalkBack reads for a grade chip instead of "5★". -->
+    <plurals name="reviews_filter_grade_description">
+        <item quantity="one">%d star</item>
+        <item quantity="other">%d stars</item>
+    </plurals>
+    <string name="reviews_empty_lender">No ratings yet as a lender</string>
+    <string name="reviews_empty_renter">No ratings yet as a renter</string>
+    <string name="reviews_no_match">No %1$d-star reviews</string>
+    <string name="reviews_error">Couldn’t load the reviews. Check your connection.</string>
+    <string name="reviews_retry">Try again</string>
+    <string name="reviews_unknown_author">PolyBazaar user</string>
+
     <!-- Push notifications. The channel names show in the system's notification settings. -->
     <string name="notification_channel_messages">Messages</string>
     <string name="notification_channel_bookings">Booking updates</string>
@@ -666,6 +708,10 @@
     <string name="notification_booking_requested_text">%1$s wants to book %2$s.</string>
     <string name="notification_booking_confirmed_title">Booking accepted</string>
     <string name="notification_booking_confirmed_text">Your request for %1$s was accepted.</string>
+    <string name="notification_escrow_dispute_title">A USDC payment needs your decision</string>
+    <string name="notification_escrow_dispute_text">The renter asked for a refund and the lender is satisfied.</string>
+    <string name="notification_escrow_deadline_text">The payment is still in the escrow 3 days after the rental.</string>
+    <string name="notification_escrow_booking">Booking %1$s · %2$s USDC</string>
     <string name="notification_booking_declined_title">Booking declined</string>
     <string name="notification_booking_declined_text">Your request for %1$s was declined.</string>
     <string name="notification_booking_withdrawn_title">Request withdrawn</string>

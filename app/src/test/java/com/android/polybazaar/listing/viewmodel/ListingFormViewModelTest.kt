@@ -817,7 +817,7 @@ class ListingFormViewModelTest {
     assertEquals("12.5", state.price)
     assertEquals("80", state.refundValue)
     assertEquals(storedPaths, state.storedPhotos)
-    assertEquals(7, state.maxRentalDays)
+    assertEquals("7", state.maxRentalDays)
     assertTrue(state.photos.isEmpty())
     assertEquals(storedItem.copy(ownerUid = null), state.listing)
   }
@@ -862,7 +862,7 @@ class ListingFormViewModelTest {
     assertEquals(1, repository.getListingCalls)
     assertEquals("Cordless drill", restored.uiState.value.title)
     assertEquals(storedPaths, restored.uiState.value.storedPhotos)
-    assertEquals(7, restored.uiState.value.maxRentalDays)
+    assertEquals("7", restored.uiState.value.maxRentalDays)
   }
 
   /**
@@ -1088,7 +1088,7 @@ class ListingFormViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals("", editViewModel.uiState.value.refundValue)
-    assertNull(editViewModel.uiState.value.maxRentalDays)
+    assertEquals("", editViewModel.uiState.value.maxRentalDays)
     assertEquals(service.copy(ownerUid = null), editViewModel.uiState.value.listing)
   }
 
@@ -2359,5 +2359,191 @@ class ListingFormViewModelTest {
     assertEquals("Final drill", change.edit?.title)
     assertEquals(storedItem, change.base)
     assertEquals(true, change.paused)
+  }
+
+  // Max rental days (#260)
+
+  /** Fills the form with a complete item, leaving its max rental days to each test. */
+  private fun fillItemForm() {
+    viewModel.updateTitle("Drill")
+    viewModel.updateDescription("Works well")
+    viewModel.updatePrice("5")
+    viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
+  }
+
+  private fun builtMaxRentalDays() = (viewModel.uiState.value.listing as ItemListing).maxRentalDays
+
+  @Test
+  fun updateMaxRentalDays_putsTheTypedDaysInTheListing() {
+    fillItemForm()
+
+    viewModel.updateMaxRentalDays("14")
+
+    assertEquals("14", viewModel.uiState.value.maxRentalDays)
+    assertEquals(14, builtMaxRentalDays())
+  }
+
+  @Test
+  fun updateMaxRentalDays_ignoresLettersAndAFourthDigit() {
+    viewModel.updateMaxRentalDays("14")
+    viewModel.updateMaxRentalDays("14a")
+    viewModel.updateMaxRentalDays("1400")
+
+    assertEquals("14", viewModel.uiState.value.maxRentalDays)
+  }
+
+  @Test
+  fun maxRentalDaysError_onlyShowsOnceTheFieldIsLeft_andBlocksSaving() {
+    fillItemForm()
+    listOf("0", "250").forEach { days ->
+      viewModel.updateMaxRentalDays(days)
+      assertFalse(days, viewModel.uiState.value.showRentalDaysError)
+      assertFalse(days, viewModel.uiState.value.canSave)
+    }
+
+    viewModel.leaveMaxRentalDaysField()
+
+    assertTrue(viewModel.uiState.value.showRentalDaysError)
+    assertNull(viewModel.uiState.value.listing)
+    assertFalse(viewModel.uiState.value.canSave)
+  }
+
+  @Test
+  fun maxRentalDaysError_clearsOnceTheValueIsFixed() {
+    fillItemForm()
+    viewModel.updateMaxRentalDays("0")
+    viewModel.leaveMaxRentalDaysField()
+
+    viewModel.updateMaxRentalDays("30")
+
+    assertFalse(viewModel.uiState.value.showRentalDaysError)
+    assertTrue(viewModel.uiState.value.canSave)
+    assertEquals(30, builtMaxRentalDays())
+  }
+
+  @Test
+  fun emptyMaxRentalDays_meansNoLimit_andShowsNoError() {
+    fillItemForm()
+
+    viewModel.leaveMaxRentalDaysField()
+
+    assertFalse(viewModel.uiState.value.showRentalDaysError)
+    assertTrue(viewModel.uiState.value.canSave)
+    assertNull(builtMaxRentalDays())
+  }
+
+  @Test
+  fun service_ignoresTheMaxRentalDaysAndNeverShowsItsError() {
+    viewModel.updateMaxRentalDays("0")
+    viewModel.leaveMaxRentalDaysField()
+    fillForm()
+
+    assertFalse(viewModel.uiState.value.showRentalDaysError)
+    assertEquals(listing, viewModel.uiState.value.listing)
+  }
+
+  // Like the refund value, the typed days and the touched flag are kept while on a service.
+  @Test
+  fun switchingBackToItem_bringsBackTheMaxRentalDaysAndItsError() {
+    fillItemForm()
+    viewModel.updateMaxRentalDays("0")
+    viewModel.leaveMaxRentalDaysField()
+
+    viewModel.selectType(ListingType.SERVICE)
+    viewModel.selectType(ListingType.ITEM)
+
+    assertEquals("0", viewModel.uiState.value.maxRentalDays)
+    assertTrue(viewModel.uiState.value.showRentalDaysError)
+  }
+
+  @Test
+  fun create_sendsTheMaxRentalDaysOfItems() = runTest {
+    repository.result = storedItem
+    fillItemForm()
+    viewModel.updateMaxRentalDays("7")
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(7, (repository.createdListing as ItemListing).maxRentalDays)
+  }
+
+  @Test
+  fun create_offline_theQueuedDraftKeepsTheMaxRentalDays() = runTest {
+    connectivity.isOnline.value = false
+    testDispatcher.scheduler.advanceUntilIdle()
+    fillItemForm()
+    viewModel.updateMaxRentalDays("7")
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(7, (pendingQueue.pending.value.single().listing as ItemListing).maxRentalDays)
+  }
+
+  @Test
+  fun edit_clearingTheMaxRentalDays_savesNoLimit() = runTest {
+    val editViewModel = editForm()
+    repository.result = storedItem.copy(maxRentalDays = null)
+
+    editViewModel.updateMaxRentalDays("")
+    editViewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull((repository.updatedListings.single() as ItemListing).maxRentalDays)
+  }
+
+  @Test
+  fun edit_changingTheMaxRentalDays_savesTheNewLimit() = runTest {
+    val editViewModel = editForm()
+    repository.result = storedItem.copy(maxRentalDays = 10)
+
+    editViewModel.updateMaxRentalDays("10")
+    editViewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(10, (repository.updatedListings.single() as ItemListing).maxRentalDays)
+  }
+
+  @Test
+  fun edit_opensFromAQueuedEdit_withItsMaxRentalDays() = runTest {
+    pendingQueue.enqueueChange(
+        "l1",
+        paused = null,
+        edit = storedItem.copy(maxRentalDays = 21),
+        base = storedItem,
+    )
+
+    val editViewModel = editForm()
+
+    assertEquals("21", editViewModel.uiState.value.maxRentalDays)
+  }
+
+  @Test
+  fun edit_maxRentalDaysTypedBeforeTheLoad_isReplacedByTheLoadedListing() = runTest {
+    repository.storedListing = storedItem
+    repository.pendingLoad = CompletableDeferred()
+    val editViewModel = newForm("l1")
+    testDispatcher.scheduler.runCurrent()
+
+    editViewModel.updateMaxRentalDays("30")
+    editViewModel.leaveMaxRentalDaysField()
+    repository.pendingLoad!!.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals("7", editViewModel.uiState.value.maxRentalDays)
+    assertFalse(editViewModel.uiState.value.maxRentalDaysTouched)
+  }
+
+  @Test
+  fun maxRentalDaysAndItsError_surviveTheAppBeingKilled() {
+    viewModel.updateMaxRentalDays("250")
+    viewModel.leaveMaxRentalDaysField()
+
+    val restored = newForm(null, afterAppKilled(savedStateHandle)) { today }.uiState.value
+
+    assertEquals("250", restored.maxRentalDays)
+    assertTrue(restored.maxRentalDaysTouched)
+    assertTrue(restored.showRentalDaysError)
   }
 }

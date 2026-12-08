@@ -7,12 +7,17 @@ import android.net.Uri
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.photo.PhotoCompressor
 import com.android.polybazaar.photo.PhotoStorage
+import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
@@ -46,9 +51,19 @@ class FirebaseProfileRepository(
   }
 
   override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri): String {
+    awaitPendingDelete(uid)
     val photoReference = profilePhoto(uid)
     // Uploading the compressed JPEG rather than the original, which can weigh megabytes.
-    photoReference.putBytes(photoCompressor.compress(photoUri), PhotoStorage.JPEG_METADATA).await()
+    val upload =
+        photoReference.putBytes(photoCompressor.compress(photoUri), PhotoStorage.JPEG_METADATA)
+    try {
+      upload.await()
+    } catch (exception: CancellationException) {
+      // Waiting stops, but the upload would go on: an older photo could then land on the same
+      // path after a newer one.
+      upload.cancel()
+      throw exception
+    }
     // The path, not a download URL: a download URL works for anyone who has it, signed in or not.
     return profilePhotoPath(uid)
   }
@@ -60,8 +75,24 @@ class FirebaseProfileRepository(
     val profile = profileDocument(uid).get().await()
     if (profile.getString("photoPath") == null) return
 
-    profilePhoto(uid).delete().await()
+    // A delete can't be cancelled: one given up on, as after a timeout, still runs. It is kept
+    // until it ends, so the next upload waits for it rather than being deleted by it.
+    val delete = profilePhoto(uid).delete()
+    pendingDeletes[uid] = delete
+    delete.addOnCompleteListener(Runnable::run) { pendingDeletes.remove(uid, delete) }
+    delete.await()
     profileDocument(uid).update("photoPath", FieldValue.delete()).await()
+  }
+
+  /** Waits until a delete of [uid]'s photo still running has ended, whether or not it worked. */
+  private suspend fun awaitPendingDelete(uid: String) {
+    val delete = pendingDeletes[uid] ?: return
+    try {
+      delete.await()
+    } catch (exception: Exception) {
+      // Only the caller's own cancellation stops the upload; a failed delete doesn't.
+      currentCoroutineContext().ensureActive()
+    }
   }
 
   override suspend fun updateProfile(
@@ -91,6 +122,13 @@ class FirebaseProfileRepository(
 
   private fun profilePhoto(uid: String) = storage.reference.child(profilePhotoPath(uid))
 
+  private companion object {
+    // For the whole process: the activity builds a new repository when rotated, while a sync
+    // started by the old one may still be deleting. Only when a delete ends matters, not its
+    // result.
+    val pendingDeletes = ConcurrentHashMap<String, Task<*>>()
+  }
+
   private fun com.google.firebase.firestore.DocumentSnapshot.toUser(uid: String): User {
     // The public profile does not store the email (see firestore.rules), so only the signed-in
     // user's own profile has one; other users' profiles get an empty email.
@@ -105,6 +143,7 @@ class FirebaseProfileRepository(
         username = username,
         photoPath = getString("photoPath"),
         bio = getString("bio") ?: "",
+        walletAddress = getString("walletAddress"),
     )
   }
 }

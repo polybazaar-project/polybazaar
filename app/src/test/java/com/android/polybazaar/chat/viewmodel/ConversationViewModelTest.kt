@@ -2183,6 +2183,115 @@ class ConversationViewModelTest {
     assertEquals(emptyList<Pair<String, String>>(), chat.deletedPhotoMessages)
   }
 
+  /** [queuedPhoto], refused by the server with PERMISSION_DENIED. */
+  private fun refusedPhoto(
+      messageId: String,
+      conversationId: String = conversation.id,
+      senderUid: String = renter.uid,
+  ) =
+      queuedPhoto(messageId, conversationId = conversationId, senderUid = senderUid)
+          .copy(error = AppError.PERMISSION_DENIED)
+
+  @Test
+  fun retryQueuedPhoto_onMyRefusedPhoto_clearsIt_andItShowsWaitingAgain() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation()
+
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+
+    assertEquals(listOf(queuedPhoto("m1")), photoOutbox.queued.value)
+    assertEquals(listOf(queuedPhoto("m1")), viewModel.uiState.value.queuedPhotos)
+  }
+
+  @Test
+  fun retryQueuedPhoto_thenClosingTheScreen_stillClearsIt() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation()
+
+    viewModel.retryQueuedPhoto("m1")
+    viewModel.close()
+    advance()
+
+    assertEquals(listOf(queuedPhoto("m1")), photoOutbox.queued.value)
+  }
+
+  @Test
+  fun retryQueuedPhoto_onAPhotoNotRefused_changesNothing() {
+    photoOutbox.add(queuedPhoto("m1"))
+    val viewModel = inConversation()
+
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+
+    assertEquals(listOf(queuedPhoto("m1")), photoOutbox.queued.value)
+    assertEquals(listOf(queuedPhoto("m1")), viewModel.uiState.value.queuedPhotos)
+  }
+
+  @Test
+  fun retryQueuedPhoto_ofAnotherConversationsPhoto_isIgnored() {
+    photoOutbox.add(refusedPhoto("m1", conversationId = "bike_renter"))
+    val viewModel = inConversation()
+
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+
+    assertEquals(AppError.PERMISSION_DENIED, photoOutbox.queued.value.single().error)
+  }
+
+  @Test
+  fun retryQueuedPhoto_ofTheOtherParticipantsPhoto_isIgnored() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation(myUid = lender.uid)
+
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+
+    assertEquals(AppError.PERMISSION_DENIED, photoOutbox.queued.value.single().error)
+  }
+
+  @Test
+  fun retryQueuedPhoto_ofAnUnknownPhoto_changesNothing() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation()
+
+    viewModel.retryQueuedPhoto("unknown")
+    advance()
+
+    assertEquals(listOf(refusedPhoto("m1")), photoOutbox.queued.value)
+    assertEquals(listOf(refusedPhoto("m1")), viewModel.uiState.value.queuedPhotos)
+  }
+
+  @Test
+  fun retryQueuedPhoto_tappedTwice_clearsItOnce() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation()
+    val outboxStates = mutableListOf<List<QueuedPhoto>>()
+    // Unconfined: records every list the outbox holds, not just the latest.
+    val recorder = CoroutineScope(UnconfinedTestDispatcher(testDispatcher.scheduler))
+    recorder.launch { photoOutbox.queued.collect { outboxStates += it } }
+
+    viewModel.retryQueuedPhoto("m1")
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+    recorder.cancel()
+
+    assertEquals(listOf(listOf(refusedPhoto("m1")), listOf(queuedPhoto("m1"))), outboxStates)
+  }
+
+  @Test
+  fun retryQueuedPhoto_whileTheSenderSendsIt_keepsTheFailureUntilItIsDone() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation()
+    photoOutbox.claim("m1")
+    advance()
+
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+
+    assertEquals(AppError.PERMISSION_DENIED, photoOutbox.queued.value.single().error)
+  }
+
   @Test
   fun queuedPhoto_isNeverSentByTheConversation_evenAsTheOutboxChanges() {
     photoOutbox.add(queuedPhoto("m9"))

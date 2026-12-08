@@ -5,6 +5,7 @@ package com.android.polybazaar.profile.model
 
 import android.net.Uri
 import com.android.polybazaar.auth.model.User
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -22,6 +23,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -93,6 +95,7 @@ class FirebaseProfileRepositoryTest {
     whenever(snapshot.getString("username")).thenReturn(username)
     whenever(snapshot.getString("photoPath")).thenReturn("users/$uid/profile.jpg")
     whenever(snapshot.getString("bio")).thenReturn("Hello")
+    whenever(snapshot.getString("walletAddress")).thenReturn(WALLET)
 
     val observed = async { repository.observeProfile(uid).first() }
     runCurrent()
@@ -105,6 +108,7 @@ class FirebaseProfileRepositoryTest {
             username = username,
             photoPath = "users/$uid/profile.jpg",
             bio = "Hello",
+            walletAddress = WALLET,
         ),
         observed.await(),
     )
@@ -238,6 +242,42 @@ class FirebaseProfileRepositoryTest {
     assertTrue(result === failure)
     verify(storageRoot).child("users/$uid/profile.jpg")
     verify(photoReference).putBytes(eq(compressedBytes), any())
+  }
+
+  @Test
+  fun uploadProfilePhoto_noLongerAwaited_isCancelled() = runTest {
+    // Confirms an upload given up on, as after a timeout, does not land later over a newer photo.
+    val uploadTask = mock<UploadTask>()
+    whenever(photoReference.putBytes(any(), any())).thenReturn(uploadTask)
+
+    val result = withTimeoutOrNull(1_000) { repository.uploadProfilePhoto(uid, mock()) }
+
+    assertNull(result)
+    verify(uploadTask).cancel()
+  }
+
+  @Test
+  fun uploadAfterADeleteNoLongerAwaited_waitsUntilTheDeleteEnds() = runTest {
+    // A delete given up on, as after a timeout, keeps running: a newer photo must not be uploaded
+    // before it ends, or the delete would remove it.
+    val snapshot = mock<DocumentSnapshot>()
+    whenever(snapshot.getString("photoPath")).thenReturn("users/$uid/profile.jpg")
+    whenever(profileDocument.get()).thenReturn(Tasks.forResult(snapshot))
+    val delete = TaskCompletionSource<Void>()
+    whenever(photoReference.delete()).thenReturn(delete.task)
+    whenever(photoReference.putBytes(any(), any())).thenReturn(mock<UploadTask>())
+
+    assertNull(withTimeoutOrNull(1_000) { repository.removeProfilePhoto(uid) })
+    val upload = async { withTimeoutOrNull(1_000) { repository.uploadProfilePhoto(uid, mock()) } }
+    runCurrent()
+
+    verify(photoReference, never()).putBytes(any(), any())
+
+    delete.setResult(null)
+    runCurrent()
+
+    verify(photoReference).putBytes(eq(compressedBytes), any())
+    upload.cancel()
   }
 
   @Test
@@ -420,5 +460,9 @@ class FirebaseProfileRepositoryTest {
     whenever(uploadTask.isComplete).thenReturn(true)
     whenever(uploadTask.isSuccessful).thenReturn(true)
     whenever(uploadTask.result).thenReturn(mock())
+  }
+
+  private companion object {
+    const val WALLET = "0x1111111111111111111111111111111111111111"
   }
 }

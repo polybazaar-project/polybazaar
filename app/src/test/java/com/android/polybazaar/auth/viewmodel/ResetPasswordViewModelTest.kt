@@ -1,9 +1,8 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.auth.viewmodel
 
-import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.AuthRules
-import com.android.polybazaar.auth.model.User
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
 import com.google.firebase.FirebaseNetworkException
@@ -60,7 +59,7 @@ class ResetPasswordViewModelTest {
     viewModel.onNewPasswordChange("  abcd1234\n")
 
     assertEquals(ResetPasswordUiState(newPassword = "  abcd1234\n"), viewModel.uiState.value)
-    assertTrue(repository.resetCalls.isEmpty())
+    assertTrue(repository.confirmResetCalls.isEmpty())
   }
 
   @Test
@@ -68,7 +67,7 @@ class ResetPasswordViewModelTest {
     viewModel.onConfirmPasswordChange("\tabcd1234 ")
 
     assertEquals(ResetPasswordUiState(confirmPassword = "\tabcd1234 "), viewModel.uiState.value)
-    assertTrue(repository.resetCalls.isEmpty())
+    assertTrue(repository.confirmResetCalls.isEmpty())
   }
 
   @Test
@@ -186,7 +185,7 @@ class ResetPasswordViewModelTest {
     viewModel.resetPassword()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listOf(OOB_CODE to password), repository.resetCalls)
+    assertEquals(listOf(OOB_CODE to password), repository.confirmResetCalls)
   }
 
   @Test
@@ -196,7 +195,7 @@ class ResetPasswordViewModelTest {
     viewModel.resetPassword()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listOf(OOB_CODE to "abcdefg1"), repository.resetCalls)
+    assertEquals(listOf(OOB_CODE to "abcdefg1"), repository.confirmResetCalls)
     assertTrue(viewModel.uiState.value.passwordReset)
   }
 
@@ -209,7 +208,7 @@ class ResetPasswordViewModelTest {
       viewModel.resetPassword()
       testDispatcher.scheduler.advanceUntilIdle()
 
-      assertEquals("password $password", OOB_CODE to password, repository.resetCalls.last())
+      assertEquals("password $password", OOB_CODE to password, repository.confirmResetCalls.last())
       assertNull("password $password", viewModel.uiState.value.error)
       assertTrue("password $password", viewModel.uiState.value.passwordReset)
     }
@@ -269,7 +268,7 @@ class ResetPasswordViewModelTest {
     viewModel.resetPassword()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listOf(OOB_CODE to " abcd1234 "), repository.resetCalls)
+    assertEquals(listOf(OOB_CODE to " abcd1234 "), repository.confirmResetCalls)
     assertEquals(
         ResetPasswordUiState(
             newPassword = " abcd1234 ",
@@ -283,7 +282,7 @@ class ResetPasswordViewModelTest {
   @Test
   fun resetPassword_showsLoadingWhileRequestIsPending() = runTest {
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.confirmResetGate = gate
     enterPasswords("abcd1234")
 
     viewModel.resetPassword()
@@ -314,7 +313,7 @@ class ResetPasswordViewModelTest {
     enterPasswords("abcd1234")
 
     for ((exception, error) in expected) {
-      repository.resetResult = Result.failure(exception)
+      repository.confirmResetResult = Result.failure(exception)
 
       viewModel.resetPassword()
       testDispatcher.scheduler.advanceUntilIdle()
@@ -329,12 +328,12 @@ class ResetPasswordViewModelTest {
           viewModel.uiState.value,
       )
     }
-    assertEquals(expected.size, repository.resetCalls.size)
+    assertEquals(expected.size, repository.confirmResetCalls.size)
   }
 
   @Test
   fun resetPassword_firebaseWeakPassword_landsInRequestErrorNotError() = runTest {
-    repository.resetResult =
+    repository.confirmResetResult =
         Result.failure(
             FirebaseAuthWeakPasswordException("ERROR_WEAK_PASSWORD", "Too weak", "Too short")
         )
@@ -375,7 +374,7 @@ class ResetPasswordViewModelTest {
   @Test
   fun resetPassword_isIgnoredWhileARequestIsInFlight() = runTest {
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.confirmResetGate = gate
     enterPasswords("abcd1234")
 
     viewModel.resetPassword()
@@ -386,7 +385,7 @@ class ResetPasswordViewModelTest {
     gate.complete(Result.success(Unit))
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listOf(OOB_CODE to "abcd1234"), repository.resetCalls)
+    assertEquals(listOf(OOB_CODE to "abcd1234"), repository.confirmResetCalls)
     assertTrue(viewModel.uiState.value.passwordReset)
     assertFalse(viewModel.uiState.value.isLoading)
   }
@@ -400,7 +399,10 @@ class ResetPasswordViewModelTest {
     viewModel.resetPassword()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listOf(OOB_CODE to "abcd1234", OOB_CODE to "abcd1234"), repository.resetCalls)
+    assertEquals(
+        listOf(OOB_CODE to "abcd1234", OOB_CODE to "abcd1234"),
+        repository.confirmResetCalls,
+    )
     assertTrue(viewModel.uiState.value.passwordReset)
     assertFalse(viewModel.uiState.value.isLoading)
   }
@@ -408,7 +410,7 @@ class ResetPasswordViewModelTest {
   @Test
   fun resetPassword_successIsIgnoredAfterNewPasswordChanges() = runTest {
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.confirmResetGate = gate
     enterPasswords("abcd1234")
 
     viewModel.resetPassword()
@@ -426,7 +428,7 @@ class ResetPasswordViewModelTest {
   @Test
   fun resetPassword_successIsIgnoredAfterConfirmationChanges() = runTest {
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.confirmResetGate = gate
     enterPasswords("abcd1234")
 
     viewModel.resetPassword()
@@ -444,7 +446,7 @@ class ResetPasswordViewModelTest {
   @Test
   fun resetPassword_failureIsIgnoredAfterNewPasswordChanges() = runTest {
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.confirmResetGate = gate
     enterPasswords("abcd1234")
 
     viewModel.resetPassword()
@@ -462,7 +464,7 @@ class ResetPasswordViewModelTest {
   @Test
   fun resetPassword_failureIsIgnoredAfterConfirmationChanges() = runTest {
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.confirmResetGate = gate
     enterPasswords("abcd1234")
 
     viewModel.resetPassword()
@@ -481,7 +483,7 @@ class ResetPasswordViewModelTest {
   fun resetPassword_clearsPreviousRequestErrorWhileNewRequestIsPending() = runTest {
     failARequest()
     val gate = CompletableDeferred<Result<Unit>>()
-    repository.resetGate = gate
+    repository.confirmResetGate = gate
 
     viewModel.resetPassword()
     testDispatcher.scheduler.runCurrent()
@@ -496,7 +498,7 @@ class ResetPasswordViewModelTest {
   fun resetPassword_afterFailure_clearsPreviousRequestErrorWhenItSucceeds() = runTest {
     failARequest()
 
-    repository.resetResult = Result.success(Unit)
+    repository.confirmResetResult = Result.success(Unit)
     viewModel.resetPassword()
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -520,14 +522,14 @@ class ResetPasswordViewModelTest {
     viewModel.resetPassword()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listOf(OOB_CODE to "abcd1234"), repository.resetCalls)
+    assertEquals(listOf(OOB_CODE to "abcd1234"), repository.confirmResetCalls)
     assertNull(viewModel.uiState.value.error)
     assertTrue(viewModel.uiState.value.passwordReset)
   }
 
   /** Leaves the view model with valid fields and [AppError.NETWORK] in its request error. */
   private fun failARequest() {
-    repository.resetResult = Result.failure(FirebaseNetworkException("Offline"))
+    repository.confirmResetResult = Result.failure(FirebaseNetworkException("Offline"))
     enterPasswords("abcd1234")
     viewModel.resetPassword()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -540,41 +542,11 @@ class ResetPasswordViewModelTest {
   }
 
   private fun assertLocalError(case: String, expected: ResetPasswordError) {
-    assertTrue(case, repository.resetCalls.isEmpty())
+    assertTrue(case, repository.confirmResetCalls.isEmpty())
     assertEquals(case, expected, viewModel.uiState.value.error)
     assertNull(case, viewModel.uiState.value.requestError)
     assertFalse(case, viewModel.uiState.value.isLoading)
     assertFalse(case, viewModel.uiState.value.passwordReset)
-  }
-
-  private class FakeAuthRepository : AuthRepository {
-    var resetResult: Result<Unit> = Result.success(Unit)
-    var resetGate: CompletableDeferred<Result<Unit>>? = null
-    val resetCalls = mutableListOf<Pair<String, String>>()
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> {
-      resetCalls += code to newPassword
-      return resetGate?.await() ?: resetResult
-    }
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signIn(email: String, password: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signOut() = Unit
-
-    override suspend fun getCurrentUser(): User = throw IllegalStateException("Not used")
-
-    override suspend fun sendVerificationEmail(): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun refreshUser(): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
   }
 
   private companion object {
