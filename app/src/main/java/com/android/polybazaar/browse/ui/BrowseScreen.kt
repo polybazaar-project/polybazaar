@@ -92,7 +92,9 @@ import com.android.polybazaar.map.ui.rememberLocationActions
 import com.android.polybazaar.map.ui.shownCentre
 import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
-import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.photo.DecodedPhotoCache
+import com.android.polybazaar.photo.cardPhotoCache
+import com.android.polybazaar.photo.rememberCachedPhoto
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.android.polybazaar.ui.theme.SpaceGrotesk
 import com.android.polybazaar.ui.theme.appBody
@@ -992,12 +994,15 @@ private fun BrowseChip(
  * @param photo the listing's first photo, downloaded; null shows a placeholder icon instead, for a
  *   listing without photos or while the photo is downloading.
  * @param onClick called when the user taps the card, or null for a card that cannot be tapped.
+ * @param photoCache keeps the decoded photo, so the card shows it at once when it scrolls back
+ *   (#510).
  */
 @Composable
 internal fun ListingCard(
     listing: BrowseListing,
     photo: ByteArray? = null,
     onClick: (() -> Unit)? = null,
+    photoCache: DecodedPhotoCache = cardPhotoCache,
 ) {
   val shape = RoundedCornerShape(28.dp)
   val openLabel = stringResource(R.string.open_listing)
@@ -1019,7 +1024,7 @@ internal fun ListingCard(
               .testTag(BrowseScreenTags.LISTING_CARD),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    val decoded = rememberPhoto(photo)
+    val decoded = rememberCachedPhoto(photo, photoCache)
     Box(
         modifier =
             Modifier.size(90.dp)
