@@ -59,6 +59,10 @@ android {
 
   packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 
+  // Reown AppKit brings Timber, whose lint checks then flag every android.util.Log call. The app
+  // logs with Log and doesn't use Timber, so this check doesn't apply.
+  lint { disable += "LogNotTimber" }
+
   testOptions {
     unitTests {
       isIncludeAndroidResources = true
