@@ -522,7 +522,8 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
-    assertEquals(1, listingRepository.getAllListingsCalls)
+    // The fake answers at once, so the first load is over when the resume reload comes.
+    assertEquals(2, listingRepository.getAllListingsCalls)
   }
 
   @Test
@@ -3326,7 +3327,8 @@ class AppNavHostTest {
     assertEquals(user.uid, listingRepository.allListings.single().ownerUid)
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
     assertNull(navController.previousBackStackEntry)
-    assertEquals(2, listingRepository.getAllListingsCalls)
+    // Two on opening (the fake answers before the resume reload), two for the new Browse.
+    assertEquals(4, listingRepository.getAllListingsCalls)
 
     openCreateListing()
     composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
@@ -3402,8 +3404,8 @@ class AppNavHostTest {
     composeTestRule.onNodeWithText(publishedMessage).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BottomBarTags.BROWSE_TAB).assertIsSelected()
     composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
-    // Not rebuilt: the listings were loaded once, on the way in.
-    assertEquals(1, listingRepository.getAllListingsCalls)
+    // Not rebuilt: two loads on opening (the fake answers before the resume reload), one on return.
+    assertEquals(3, listingRepository.getAllListingsCalls)
   }
 
   @Test
@@ -3522,7 +3524,8 @@ class AppNavHostTest {
     openBrowse()
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
-    assertEquals(1, listingRepository.getAllListingsCalls)
+    // Not rebuilt: two loads on opening (the fake answers before the resume reload), one on return.
+    assertEquals(3, listingRepository.getAllListingsCalls)
   }
 
   @Config(qualifiers = "w640dp-h360dp-land")

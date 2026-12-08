@@ -462,6 +462,9 @@ fun AppNavHost(
                         }
                       },
               )
+          // Coming back to the tab shows listings created or paused meanwhile. On opening, the
+          // ViewModel ignores this call while its first load runs.
+          LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browseViewModel.refreshListings() }
           BrowseScreen(
               viewModel = browseViewModel,
               locationViewModel = renterLocationViewModel,

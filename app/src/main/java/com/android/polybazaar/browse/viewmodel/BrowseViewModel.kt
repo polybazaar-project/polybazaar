@@ -174,10 +174,24 @@ class BrowseViewModel(
   /**
    * Loads every listing from the repository except the signed-in user's own, which they manage from
    * the Toolbox. On failure the listings already shown are kept, so a reload while offline does not
-   * empty the screen. Each card's photo is then downloaded in the background. Ignored while a load
-   * is already running.
+   * empty the screen. Each card's photo is then downloaded in the background, again even if it is
+   * already shown, as on opening and Retry. Ignored while a load is already running.
    */
-  fun loadListings() {
+  fun loadListings() = load(downloadShownPhotos = true)
+
+  /**
+   * Reloads the listings when the user comes back to Browse, like [loadListings] but downloading
+   * only the photos not shown yet: those of new listings, and those that failed before. A photo
+   * already shown is kept, so switching tabs spends no data on it; an edit that put a new photo at
+   * the same path shows on the next [loadListings]. Ignored while a load is already running.
+   */
+  fun refreshListings() = load(downloadShownPhotos = false)
+
+  /**
+   * The load shared by [loadListings] and [refreshListings]: with [downloadShownPhotos] false, the
+   * photos already in [BrowseUiState.photos] are not downloaded again.
+   */
+  private fun load(downloadShownPhotos: Boolean) {
     // Two loads at once could finish in any order, and the older answer would overwrite the newer.
     if (_uiState.value.isLoading) return
     _uiState.update { it.copy(isLoading = true, error = null) }
@@ -203,7 +217,10 @@ class BrowseViewModel(
                     photos = it.photos.filterKeys { path -> path in photoPaths },
                 )
               }
-              photoPaths.forEach { downloadPhoto(it) }
+              val shown = _uiState.value.photos.keys
+              photoPaths
+                  .filter { downloadShownPhotos || it !in shown }
+                  .forEach { downloadPhoto(it) }
             }
             .onFailure { exception ->
               if (exception is CancellationException) throw exception
@@ -217,10 +234,10 @@ class BrowseViewModel(
 
   /**
    * Downloads the photo at [path] into [BrowseUiState.photos], in its own coroutine so the cards
-   * show without waiting for it. It is downloaded again even if it is already shown: an edit can
-   * put a new photo at the same path, and the old one stays shown until the new one arrives. A
-   * photo still downloading is skipped. A failure leaves the placeholder without an error, and the
-   * photo is tried again on the next load.
+   * show without waiting for it. [loadListings] downloads it again even if it is already shown: an
+   * edit can put a new photo at the same path, and the old one stays shown until the new one
+   * arrives; [refreshListings] skips it. A photo still downloading is skipped. A failure leaves the
+   * placeholder without an error, and the photo is tried again on the next load.
    */
   private fun downloadPhoto(path: String) {
     if (!photosDownloading.add(path)) return
