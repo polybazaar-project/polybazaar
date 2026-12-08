@@ -31,8 +31,9 @@ import kotlinx.coroutines.launch
  * returns, Firestore can still be reconnecting. If it still fails, or the user signed out
  * meanwhile, it stays and is tried again once the connection returns or a user signs in, never in a
  * loop while online. One that fails for another reason, such as the listing paused or deleted or
- * the photo unreadable, is marked failed and never tried again: the conversation shows it as not
- * sent, and the user can remove it.
+ * the photo unreadable, is marked failed and not tried again on its own: the conversation shows it
+ * as not sent, and the user can remove it, or retry it with [PhotoOutbox.clearFailure], which sends
+ * it again at once when online.
  *
  * A photo is never sent twice: each send reuses its message ID, which [ChatRepository.sendPhoto]
  * never writes twice, [PhotoOutbox.claim] stops a second send of it at once, and passes never
@@ -55,14 +56,17 @@ class PhotoOutboxSenderViewModel(
           .collectLatest { (isOnline, uid) ->
             if (!isOnline || uid == null) return@collectLatest
             // Each photo is tried once per session, so releasing a photo that failed, or removing
-            // a sent one, does not start another send of it.
+            // a sent one, does not start another send of it. A photo marked failed leaves the set
+            // right away, so a retry sends it again in this session; refused again, it is marked
+            // failed again, never in a loop.
             val tried = mutableSetOf<String>()
             outbox.queued.collect { photos ->
               photos
                   .filter { it.senderUid == uid && it.error == null && it.messageId !in tried }
                   .forEach { photo ->
                     tried += photo.messageId
-                    sendWithRetries(photo)
+                    val failure = sendWithRetries(photo)
+                    if (failure != null && failure !in KEPT_FOR_LATER) tried -= photo.messageId
                   }
             }
           }
@@ -78,13 +82,16 @@ class PhotoOutboxSenderViewModel(
    * Sends [photo], trying again after each of [RETRY_DELAYS_MS] while it fails for want of a
    * connection. The next photos wait meanwhile, so the order is kept; going offline or signing out
    * cancels the wait.
+   *
+   * Returns why its last try failed, or null when it was sent or not tried.
    */
-  private suspend fun sendWithRetries(photo: QueuedPhoto) {
+  private suspend fun sendWithRetries(photo: QueuedPhoto): AppError? {
     for (wait in RETRY_DELAYS_MS) {
-      if (send(photo) != AppError.NETWORK) return
+      val failure = send(photo)
+      if (failure != AppError.NETWORK) return failure
       delay(wait)
     }
-    send(photo)
+    return send(photo)
   }
 
   /**

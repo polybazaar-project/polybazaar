@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.profile.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.User
@@ -15,15 +16,26 @@ import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.model.TrustSummaryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class LenderProfileUiState(
     val profile: User? = null,
+    /**
+     * The profile photo's encoded bytes; null when there is none, it has not loaded or it failed.
+     */
+    val photo: ByteArray? = null,
     val listings: List<BrowseListing> = emptyList(),
+    /** The listing cards' first photos downloaded so far, by Storage path. */
+    val photos: Map<String, ByteArray> = emptyMap(),
     val profileLoaded: Boolean = false,
     val listingsLoaded: Boolean = false,
     val error: AppError? = null,
@@ -76,14 +88,38 @@ class LenderProfileViewModel(
     trustSummaryJob = viewModelScope.launch { loadTrustSummary(uid) }
   }
 
+  /**
+   * Follows the profile of [uid], and downloads its photo whenever its path changes. The previous
+   * photo is dropped as soon as the path changes, so a failed download of the new one shows the
+   * default avatar rather than a photo the lender replaced or removed.
+   */
   private suspend fun loadProfile(uid: String) {
     try {
-      profileRepository.observeProfile(uid).collect { profile ->
-        _uiState.update { it.copy(profile = profile, profileLoaded = true) }
-      }
+      profileRepository
+          .observeProfile(uid)
+          .onEach { profile ->
+            _uiState.update { it.copy(profile = profile, profileLoaded = true) }
+          }
+          .map { it?.photoPath }
+          .distinctUntilChanged()
+          .collectLatest { photoPath ->
+            _uiState.update { it.copy(photo = null) }
+            photoPath?.let { loadProfilePhoto(it) }
+          }
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
       _uiState.update { it.copy(error = exception.toAppError(), profileLoaded = true) }
+    }
+  }
+
+  /** On failure (when offline, for example) the avatar stays the default one, with no error. */
+  private suspend fun loadProfilePhoto(photoPath: String) {
+    try {
+      val photo = profileRepository.loadProfilePhoto(photoPath)
+      _uiState.update { it.copy(photo = photo) }
+    } catch (exception: Exception) {
+      if (exception is CancellationException) throw exception
+      Log.w(TAG, "Could not load the profile photo", exception)
     }
   }
 
@@ -103,20 +139,41 @@ class LenderProfileViewModel(
     listingRepository
         .getListingsByOwner(uid)
         .onSuccess { listings ->
-          _uiState.update {
-            it.copy(
-                // A paused listing is hidden from other users; its owner sees it in the Toolbox.
-                listings =
-                    listings
-                        .filterNot { listing -> listing.isPaused }
-                        .mapNotNull { listing -> listing.toBrowseListing() },
-                listingsLoaded = true,
-            )
+          // A paused listing is hidden from other users; its owner sees it in the Toolbox.
+          val shown =
+              listings
+                  .filterNot { listing -> listing.isPaused }
+                  .mapNotNull { listing -> listing.toBrowseListing() }
+          _uiState.update { it.copy(listings = shown, listingsLoaded = true) }
+          // Children of the listings job, so opening another user cancels them.
+          coroutineScope {
+            shown
+                .mapNotNull { it.photoPath }
+                .distinct()
+                .forEach { path -> launch { loadListingPhoto(path) } }
           }
         }
         .onFailure { exception ->
           if (exception is CancellationException) throw exception
           _uiState.update { it.copy(error = exception.toAppError(), listingsLoaded = true) }
         }
+  }
+
+  /**
+   * Downloads the listing photo at [path] into [LenderProfileUiState.photos]. A failure leaves the
+   * placeholder, with no error.
+   */
+  private suspend fun loadListingPhoto(path: String) {
+    try {
+      val photo = listingRepository.loadListingImage(path)
+      _uiState.update { it.copy(photos = it.photos + (path to photo)) }
+    } catch (exception: Exception) {
+      if (exception is CancellationException) throw exception
+      Log.w(TAG, "Could not load a listing photo", exception)
+    }
+  }
+
+  private companion object {
+    const val TAG = "LenderProfileViewModel"
   }
 }
