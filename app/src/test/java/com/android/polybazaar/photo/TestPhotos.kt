@@ -3,6 +3,7 @@ package com.android.polybazaar.photo
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import java.io.ByteArrayOutputStream
 
 /** A blank [width] x [height] JPEG, as downloaded. Decoding it needs `GraphicsMode.NATIVE`. */
@@ -13,6 +14,12 @@ internal fun jpeg(width: Int = 40, height: Int = 40): ByteArray {
     it.toByteArray()
   }
 }
+
+/** A [width] x [height] image of one [color] (an ARGB int), so a test can tell photos apart. */
+internal fun solidImage(color: Int, width: Int = 10, height: Int = 10): ImageBitmap =
+    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        .apply { eraseColor(color) }
+        .asImageBitmap()
 
 /**
  * A fake decoder for a [DecodedPhotoCache], which records every photo it is asked to decode.
