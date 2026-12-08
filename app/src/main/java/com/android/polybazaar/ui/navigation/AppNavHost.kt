@@ -33,6 +33,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -132,8 +133,11 @@ import com.android.polybazaar.profile.viewmodel.EditProfileViewModel
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
 import com.android.polybazaar.profile.viewmodel.ProfileViewModel
 import com.android.polybazaar.review.model.ReviewRepository
+import com.android.polybazaar.review.model.ReviewRole
 import com.android.polybazaar.review.model.TrustSummaryRepository
+import com.android.polybazaar.review.ui.ReviewsScreen
 import com.android.polybazaar.review.ui.WriteReviewScreen
+import com.android.polybazaar.review.viewmodel.ReviewsViewModel
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.safety.model.SafetyRepository
 import com.android.polybazaar.safety.ui.BlockUserMenu
@@ -142,6 +146,9 @@ import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
+import com.android.polybazaar.ui.FocusDismissalState
+import com.android.polybazaar.ui.LocalFocusDismissalState
+import com.android.polybazaar.ui.dismissFocusOnOutsideTap
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.offlineBanner
 import kotlinx.coroutines.launch
@@ -309,7 +316,9 @@ fun AppNavHost(
     }
   }
 
+  val focusDismissalState = remember { FocusDismissalState() }
   Scaffold(
+      modifier = Modifier.dismissFocusOnOutsideTap(focusDismissalState),
       containerColor = MaterialTheme.colorScheme.background,
       // The cutout too, for the screens that do not pad for it themselves: Browse and Map.
       contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
@@ -721,6 +730,43 @@ fun AppNavHost(
               menu = { lender ->
                 OtherUserMenu(lender, uiState.user?.uid, safetyRepository, bookingRepository)
               },
+              // Single top: a double tap on a rating opens the reviews once.
+              onOpenReviews = { uid, role ->
+                navController.navigate(Routes.reviews(uid, role)) { launchSingleTop = true }
+              },
+          )
+        }
+        composable(
+            route = Routes.REVIEWS,
+            arguments =
+                listOf(
+                    navArgument(Routes.REVIEW_UID) { type = NavType.StringType },
+                    navArgument(Routes.REVIEW_ROLE) { type = NavType.StringType },
+                ),
+        ) { entry ->
+          val uid = entry.arguments?.getString(Routes.REVIEW_UID) ?: return@composable
+          // A role the app doesn't know (an old or hand-made route) opens the lender reviews.
+          val roleName = entry.arguments?.getString(Routes.REVIEW_ROLE)
+          val role = ReviewRole.entries.firstOrNull { it.name == roleName } ?: ReviewRole.LENDER
+          val reviewsViewModel: ReviewsViewModel =
+              viewModel(
+                  key = uid,
+                  factory =
+                      viewModelFactory {
+                        initializer {
+                          ReviewsViewModel(
+                              reviewRepository,
+                              trustSummaryRepository,
+                              profileRepository,
+                          )
+                        }
+                      },
+              )
+          ReviewsScreen(
+              viewModel = reviewsViewModel,
+              uid = uid,
+              initialRole = role,
+              onBack = dropUnlessResumed { navController.popBackStack() },
           )
         }
         composable(
@@ -762,19 +808,21 @@ fun AppNavHost(
               )
           // The entry is resumed only while it is on top and the app is visible.
           OpenConversationEffect(conversationId(listingId, renterUid))
-          ConversationScreen(
-              viewModel = conversationViewModel,
-              onBack = { navController.popBackStack() },
-              // Both single top, so a double tap opens one screen. Both stay above the
-              // conversation, so its draft and photos are kept for when the user comes back.
-              onOpenProfile = {
-                navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
-              },
-              onOpenListing = {
-                navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
-              },
-              menu = { other -> OtherUserMenu(other, uid, safetyRepository, bookingRepository) },
-          )
+          CompositionLocalProvider(LocalFocusDismissalState provides focusDismissalState) {
+            ConversationScreen(
+                viewModel = conversationViewModel,
+                onBack = { navController.popBackStack() },
+                // Both single top, so a double tap opens one screen. Both stay above the
+                // conversation, so its draft and photos are kept for when the user comes back.
+                onOpenProfile = {
+                  navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
+                },
+                onOpenListing = {
+                  navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
+                },
+                menu = { other -> OtherUserMenu(other, uid, safetyRepository, bookingRepository) },
+            )
+          }
         }
         composable(Routes.MAP) {
           val uid = uiState.user?.uid ?: return@composable
@@ -996,7 +1044,11 @@ private fun OfflineBanner() {
   }
 }
 
-private val signedInRoutes =
+/**
+ * The screens a user is sent from to Sign in when the session ends. Every destination is either in
+ * here or a signed-out screen; `AppNavHostTest` fails on a new screen added to neither.
+ */
+internal val signedInRoutes =
     setOf(
         Routes.VERIFY_EMAIL,
         Routes.BROWSE,
@@ -1005,10 +1057,13 @@ private val signedInRoutes =
         Routes.EDIT_LISTING,
         Routes.LISTING_DETAIL,
         Routes.LENDER_PROFILE,
+        Routes.REVIEWS,
         Routes.INBOX,
         Routes.CONVERSATION,
         Routes.BOOKING_REQUEST,
+        Routes.RENTER_BOOKINGS,
         Routes.RECEIVED_REQUESTS,
+        Routes.WRITE_REVIEW,
         Routes.PROFILE,
         Routes.EDIT_PROFILE,
         Routes.SETTINGS,
