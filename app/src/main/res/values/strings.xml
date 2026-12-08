@@ -70,6 +70,8 @@
     <string name="profile_photo_remove">Remove</string>
     <string name="profile_photo_change">Change</string>
     <string name="profile_waiting_to_sync">Waiting to sync</string>
+    <string name="profile_edit_synced">Your profile changes made offline were saved.</string>
+    <string name="profile_edit_sync_failed">Your profile changes made offline couldn’t be saved. They’ll be tried again when you’re back online.</string>
     <string name="profile_photo_help">Use a clear photo that helps neighbours recognise you.</string>
     <string name="listing_create_eyebrow">SHARE WITH FELLOW STUDENTS</string>
     <string name="listing_offer_question">What would you like to offer?</string>
@@ -314,7 +316,7 @@
     <string name="conversation_photo_load_failed_retry">Couldn’t load the photo · Tap to retry</string>
     <string name="conversation_photo_load_failed">Couldn’t load the photo</string>
     <string name="conversation_photo_sending">Sending…</string>
-    <string name="conversation_photo_waiting">Waiting for connection</string>
+    <string name="conversation_photo_waiting">Will send when the connection improves</string>
     <string name="conversation_photo_not_sent">Not sent. %1$s</string>
     <string name="conversation_photo_remove">Remove</string>
     <string name="common_count_format">%1$d/%2$d</string>
@@ -325,7 +327,7 @@
 
     <!-- Map: renter location and campus fallback (#340) -->
     <string name="map_location_reason_title">See what\'s near you</string>
-    <string name="map_location_reason_text">PolyBazaar uses your approximate location only to show how far listings are and to centre the map on you. It\'s never saved or shared with other students.</string>
+    <string name="map_location_reason_text">PolyBazaar uses your location only to show how far listings are and to centre the map on you. It\'s never saved or shared with other students.</string>
     <string name="map_location_continue">Continue</string>
     <string name="map_location_not_now">Not now</string>
     <string name="map_campus_title">Where are you studying?</string>
@@ -707,6 +709,10 @@
     <string name="notification_booking_requested_text">%1$s wants to book %2$s.</string>
     <string name="notification_booking_confirmed_title">Booking accepted</string>
     <string name="notification_booking_confirmed_text">Your request for %1$s was accepted.</string>
+    <string name="notification_escrow_dispute_title">A USDC payment needs your decision</string>
+    <string name="notification_escrow_dispute_text">The renter asked for a refund and the lender is satisfied.</string>
+    <string name="notification_escrow_deadline_text">The payment is still in the escrow 3 days after the rental.</string>
+    <string name="notification_escrow_booking">Booking %1$s · %2$s USDC</string>
     <string name="notification_booking_declined_title">Booking declined</string>
     <string name="notification_booking_declined_text">Your request for %1$s was declined.</string>
     <string name="notification_booking_withdrawn_title">Request withdrawn</string>

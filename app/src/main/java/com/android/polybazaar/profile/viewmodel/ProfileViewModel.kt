@@ -51,11 +51,15 @@ class ProfileViewModel(
   private var profileObservation: Job? = null
   private val observedUid = MutableStateFlow<String?>(null)
 
-  /** The observed user's edit saved offline, with the bytes of its new photo if it has one. */
-  private val queuedEdit =
+  /** The observed user's edit saved offline. */
+  private val observedEdit =
       combine(observedUid, pendingEdits.edits) { uid, edits -> edits.find { it.uid == uid } }
           .distinctUntilChanged()
-          .map { edit -> edit?.let { it to pendingEdits.readPhoto(it) } }
+
+  /** The observed user's edit saved offline, with the bytes of its new photo if it has one. */
+  private val queuedEdit = observedEdit.map { edit ->
+    edit?.let { it to pendingEdits.readPhoto(it) }
+  }
 
   val uiState: StateFlow<ProfileUiState> =
       combine(_uiState, queuedEdit) { state, queued ->
@@ -65,6 +69,19 @@ class ProfileViewModel(
   private val photoReloads = MutableStateFlow(0)
   /** Whether this observation's latest download succeeded; until then the photo may be outdated. */
   private var isPhotoDownloaded = false
+
+  init {
+    // A sent edit's photo overwrites the saved one at the same path: download it again.
+    viewModelScope.launch {
+      var previous: PendingProfileEdit? = null
+      observedEdit.collect { edit ->
+        if (edit == null && previous?.photo != null && previous?.uid == observedUid.value) {
+          reloadPhoto()
+        }
+        previous = edit
+      }
+    }
+  }
 
   fun observeProfile(uid: String) {
     // The screen calls this every time it comes back from another screen, but the observation keeps

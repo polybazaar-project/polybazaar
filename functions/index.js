@@ -12,9 +12,10 @@ import {
   onDocumentUpdatedWithAuthContext,
 } from "firebase-functions/v2/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
+import { checkOverdueEscrows, notifyDispute } from "./src/adminNotify.js";
 import { arcChain } from "./src/chain.js";
 import { syncEscrowPayment } from "./src/escrowSync.js";
-import { onSchedule } from "firebase-functions/v2/scheduler";
 import { notifyBookingChange, notifyNewMessage, notifyUploadedPhoto } from "./src/notify.js";
 import { revealOldReviews } from "./src/revealReviews.js";
 import { tagReview } from "./src/tagReview.js";
@@ -64,18 +65,20 @@ export const onBookingDeleted = onDocumentDeleted("bookings/{bookingId}", (event
   });
 });
 
-// A booking has no field that says who cancelled it, so the auth context names the writer.
+// A booking has no field that says who cancelled it, so the auth context names the writer. The same
+// update may also make a USDC escrow disputed, which the admins hear about (#561).
 export const onBookingUpdated = onDocumentUpdatedWithAuthContext(
   "bookings/{bookingId}",
   (event) => {
     if (event.data == null) return;
-    return notifyBookingChange(
-      getFirestore(),
-      getMessaging(),
-      event.params,
-      { before: event.data.before.data(), after: event.data.after.data() },
-      { authType: event.authType, authId: event.authId },
-    );
+    const change = { before: event.data.before.data(), after: event.data.after.data() };
+    return Promise.all([
+      notifyBookingChange(getFirestore(), getMessaging(), event.params, change, {
+        authType: event.authType,
+        authId: event.authId,
+      }),
+      notifyDispute(getFirestore(), getMessaging(), event.params, change),
+    ]);
   },
 );
 
@@ -97,6 +100,21 @@ export const syncEscrow = onCall(async (request) => {
     txHash: request.data?.txHash,
   });
 });
+
+// Every morning, the admins hear of USDC escrows still funded 3 days after the rental (#561).
+export const checkEscrowDeadlines = onSchedule(
+  { schedule: "every day 09:00", timeZone: "Europe/Zurich" },
+  async () => {
+    if (ESCROW_ADDRESS.value() === "") return;
+    const todayEpochDay = Math.floor(Date.now() / 86_400_000);
+    await checkOverdueEscrows(
+      getFirestore(),
+      getMessaging(),
+      arcChain(ARC_RPC_URL.value(), ESCROW_ADDRESS.value()),
+      todayEpochDay,
+    );
+  },
+);
 
 // A review written offline is created when it syncs, so it is tagged then.
 export const onReviewCreated = onDocumentCreated("reviews/{reviewId}", (event) => {
