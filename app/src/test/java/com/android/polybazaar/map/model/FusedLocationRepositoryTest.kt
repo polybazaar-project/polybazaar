@@ -41,16 +41,15 @@ class FusedLocationRepositoryTest {
       }
 
   @Test
-  fun currentLocation_returnsTheFix_askingForBalancedAccuracy() = runTest {
+  fun currentLocation_returnsTheFix_askingForHighAccuracy() = runTest {
     whenever(client.getCurrentLocation(any<Int>(), any<CancellationToken>()))
         .thenReturn(Tasks.forResult(location(46.52, 6.57)))
 
     val result = repository.currentLocation()
 
     assertEquals(Coordinates(46.52, 6.57), result.getOrNull())
-    // Coarse is all the app asks for, so it never turns on GPS.
-    verify(client)
-        .getCurrentLocation(eq(Priority.PRIORITY_BALANCED_POWER_ACCURACY), any<CancellationToken>())
+    // The exact spot, which only the renter sees (#665).
+    verify(client).getCurrentLocation(eq(Priority.PRIORITY_HIGH_ACCURACY), any<CancellationToken>())
   }
 
   @Test
