@@ -88,3 +88,7 @@ internal val Typography.appProfileName: TextStyle
 internal val appSearchGlyph = TextStyle(fontSize = 30.sp)
 
 internal val appWordmark = TextStyle(fontSize = 32.sp)
+
+/** The big average rating at the top of the Reviews screen. */
+internal val Typography.appAverage: TextStyle
+  get() = TextStyle(fontSize = 36.sp)

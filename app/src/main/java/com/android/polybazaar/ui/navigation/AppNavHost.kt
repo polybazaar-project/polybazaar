@@ -132,8 +132,11 @@ import com.android.polybazaar.profile.viewmodel.EditProfileViewModel
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
 import com.android.polybazaar.profile.viewmodel.ProfileViewModel
 import com.android.polybazaar.review.model.ReviewRepository
+import com.android.polybazaar.review.model.ReviewRole
 import com.android.polybazaar.review.model.TrustSummaryRepository
+import com.android.polybazaar.review.ui.ReviewsScreen
 import com.android.polybazaar.review.ui.WriteReviewScreen
+import com.android.polybazaar.review.viewmodel.ReviewsViewModel
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
@@ -711,6 +714,43 @@ fun AppNavHost(
               lenderUid = lenderUid,
               onBack = { navController.popBackStack() },
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
+              // Single top: a double tap on a rating opens the reviews once.
+              onOpenReviews = { uid, role ->
+                navController.navigate(Routes.reviews(uid, role)) { launchSingleTop = true }
+              },
+          )
+        }
+        composable(
+            route = Routes.REVIEWS,
+            arguments =
+                listOf(
+                    navArgument(Routes.REVIEW_UID) { type = NavType.StringType },
+                    navArgument(Routes.REVIEW_ROLE) { type = NavType.StringType },
+                ),
+        ) { entry ->
+          val uid = entry.arguments?.getString(Routes.REVIEW_UID) ?: return@composable
+          // A role the app doesn't know (an old or hand-made route) opens the lender reviews.
+          val roleName = entry.arguments?.getString(Routes.REVIEW_ROLE)
+          val role = ReviewRole.entries.firstOrNull { it.name == roleName } ?: ReviewRole.LENDER
+          val reviewsViewModel: ReviewsViewModel =
+              viewModel(
+                  key = uid,
+                  factory =
+                      viewModelFactory {
+                        initializer {
+                          ReviewsViewModel(
+                              reviewRepository,
+                              trustSummaryRepository,
+                              profileRepository,
+                          )
+                        }
+                      },
+              )
+          ReviewsScreen(
+              viewModel = reviewsViewModel,
+              uid = uid,
+              initialRole = role,
+              onBack = dropUnlessResumed { navController.popBackStack() },
           )
         }
         composable(
@@ -985,7 +1025,11 @@ private fun OfflineBanner() {
   }
 }
 
-private val signedInRoutes =
+/**
+ * The screens a user is sent from to Sign in when the session ends. Every destination is either in
+ * here or a signed-out screen; `AppNavHostTest` fails on a new screen added to neither.
+ */
+internal val signedInRoutes =
     setOf(
         Routes.VERIFY_EMAIL,
         Routes.BROWSE,
@@ -994,10 +1038,13 @@ private val signedInRoutes =
         Routes.EDIT_LISTING,
         Routes.LISTING_DETAIL,
         Routes.LENDER_PROFILE,
+        Routes.REVIEWS,
         Routes.INBOX,
         Routes.CONVERSATION,
         Routes.BOOKING_REQUEST,
+        Routes.RENTER_BOOKINGS,
         Routes.RECEIVED_REQUESTS,
+        Routes.WRITE_REVIEW,
         Routes.PROFILE,
         Routes.EDIT_PROFILE,
         Routes.SETTINGS,
