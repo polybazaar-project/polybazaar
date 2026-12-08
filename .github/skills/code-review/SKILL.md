@@ -3,6 +3,7 @@ name: code-review
 description: Team checklist for reviewing a pull request in PolyBazaar, whether written by a teammate or an AI agent
 ---
 <!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
+<!-- Co-authored-by: Copilot (Auto) -->
 
 Read the whole diff and the surrounding code, then review against AGENTS.md and these points. Report each as OK or ISSUE, and do not approve what you cannot review.
 
@@ -12,7 +13,7 @@ Read the whole diff and the surrounding code, then review against AGENTS.md and 
 - **Offline:** the feature still works, or degrades cleanly, without a connection.
 - **Overlap:** a result that arrives after the input changed cannot overwrite newer state, and two edits at once do not silently lose one: they merge, or the overwrite is deliberate.
 - **Leaving early:** leaving the screen, or the app being killed, before an operation finishes leaves no half-written data or stuck state.
-- **Theme and text:** composables take text from string resources in `res/values/`, add no new `Color(0x…)` literals (colours come from `AuthColors` or the theme in `ui/theme/`), and take text styles from `MaterialTheme.typography` where it defines one.
+- **Theme and text:** composables take text from string resources in `res/values/`, add no new `Color(0x…)` literals (colours come from the theme in `ui/theme/`), and take text styles from `MaterialTheme.typography` where it defines one.
 - **Sonar:** every SonarCloud issue on new code (linked from the SonarCloud check in `gh pr checks`) is fixed, or marked Accepted or False positive in SonarCloud with a comment explaining why.
 - **Security:** no secrets or `google-services.json`; Firestore/Storage rules cover new data.
 - **Docs:** `ARCHITECTURE.md` still matches the code, including any new or renamed package, type it names, collection, Storage path, process-wide object, offline mechanism or Cloud Function.

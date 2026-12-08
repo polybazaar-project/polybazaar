@@ -59,6 +59,7 @@ object ProfileScreenTags {
   const val ERROR_MESSAGE = "profile_error_message"
   const val EDIT_PROFILE_BUTTON = "profile_edit_profile_button"
   const val MY_BOOKINGS_BUTTON = "profile_my_bookings_button"
+  const val WAITING_TO_SYNC = "profile_waiting_to_sync"
 }
 
 /**
@@ -74,6 +75,7 @@ private val MinPageHeight = 640.dp
  * @param photo the encoded bytes of the saved profile photo, or null to show the default photo.
  * @param isLoading whether the profile is loading.
  * @param error the error to show, if any.
+ * @param isWaitingToSync whether the bio and photo shown are an edit saved offline, not sent yet.
  * @param onEditProfile called when the user taps "Edit profile".
  * @param onOpenSettings called when the user taps the settings button.
  * @param onOpenBookings called when the user taps "My bookings".
@@ -87,6 +89,7 @@ fun ProfileContent(
     onEditProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     photo: ByteArray? = null,
+    isWaitingToSync: Boolean = false,
     onOpenBookings: () -> Unit = {},
     toolbox: @Composable () -> Unit = {},
 ) {
@@ -113,6 +116,7 @@ fun ProfileContent(
           photo = photo,
           isLoading = isLoading,
           error = error,
+          isWaitingToSync = isWaitingToSync,
       )
       Spacer(modifier = Modifier.height(24.dp))
       // Takes the height the other cards leave, and its content scrolls inside that height.
@@ -156,6 +160,7 @@ private fun IdentityCard(
     photo: ByteArray?,
     isLoading: Boolean,
     error: AppError?,
+    isWaitingToSync: Boolean,
 ) {
   val shape = RoundedCornerShape(20.dp)
   Column(
@@ -207,6 +212,14 @@ private fun IdentityCard(
               modifier = Modifier.testTag(ProfileScreenTags.BIO),
           )
         }
+    if (isWaitingToSync) {
+      Text(
+          text = stringResource(R.string.profile_waiting_to_sync),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+          modifier = Modifier.testTag(ProfileScreenTags.WAITING_TO_SYNC),
+      )
+    }
     error?.let {
       Text(
           text = it.message(),
