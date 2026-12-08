@@ -196,7 +196,6 @@ class EditListingScreenTest {
   }
 
   @Test
-  @Config(qualifiers = "w360dp-h600dp")
   fun invalidRentalDays_showsErrorOnSaveWithoutUpdatingTheListing() {
     val repository = FakeListingRepository(myListings = listOf(drill))
     setContent(repository = repository)
@@ -204,12 +203,25 @@ class EditListingScreenTest {
     node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD).performTextInput("0")
     node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).assertDoesNotExist()
 
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).performScrollTo().assertIsDisplayed()
+    assertTrue(repository.updatedListings.isEmpty())
+  }
+
+  @Test
+  @Config(qualifiers = "w360dp-h600dp")
+  fun invalidSave_scrollsToFirstErrorWithoutUpdatingTheListing() {
+    val repository = FakeListingRepository(myListings = listOf(drill))
+    setContent(repository = repository)
+    node(CreateListingScreenTags.TITLE_FIELD).performScrollTo().performTextClearance()
     node(EditListingScreenTags.SAVE_BUTTON).performScrollTo()
-    node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD).assertIsNotDisplayed()
+    node(CreateListingScreenTags.TITLE_FIELD).assertIsNotDisplayed()
+
     node(EditListingScreenTags.SAVE_BUTTON).performClick()
 
-    node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD).assertIsDisplayed()
-    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).assertIsDisplayed()
+    node(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
+    node(CreateListingScreenTags.TITLE_ERROR).assertIsDisplayed()
     assertTrue(repository.updatedListings.isEmpty())
   }
 
