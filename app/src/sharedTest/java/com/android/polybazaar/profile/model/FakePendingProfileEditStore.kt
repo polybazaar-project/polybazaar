@@ -16,7 +16,11 @@ class FakePendingProfileEditStore : PendingProfileEditStore {
 
   override suspend fun enqueue(edit: PendingProfileEdit) {
     failure?.let { throw it }
-    edits.update { kept -> kept.filterNot { it.uid == edit.uid } + edit }
+    edits.update { kept ->
+      val earlier = kept.find { it.uid == edit.uid }
+      val resaves = if (edit == earlier?.copy(resaves = 0)) earlier.resaves + 1 else 0
+      kept.filterNot { it.uid == edit.uid } + edit.copy(resaves = resaves)
+    }
   }
 
   override suspend fun remove(edit: PendingProfileEdit) {
