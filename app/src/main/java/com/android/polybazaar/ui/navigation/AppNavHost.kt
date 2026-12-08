@@ -1113,6 +1113,7 @@ internal val signedInRoutes =
         Routes.PROFILE,
         Routes.EDIT_PROFILE,
         Routes.SETTINGS,
+        Routes.WALLET,
     )
 
 /**
