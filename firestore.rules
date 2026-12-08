@@ -73,8 +73,12 @@ service cloud.firestore {
       function validProfile(data) {
         return data.keys().hasAll(['username'])
             && validUsernameLength(data.username)
-            && data.keys().hasOnly(['username', 'bio', 'photoPath'])
+            && data.keys().hasOnly(['username', 'bio', 'photoPath', 'walletAddress'])
             && (!('bio' in data) || (data.bio is string && data.bio.size() <= 500))
+            // The USDC wallet (#558): an EVM address, the only kind the escrow pays.
+            // FirebaseWalletRepository also refuses to change it while a booking is funded.
+            && (!('walletAddress' in data)
+                || (data.walletAddress is string && data.walletAddress.matches('^0x[0-9a-fA-F]{40}$')))
             && (!('photoPath' in data) || data.photoPath == 'users/' + uid + '/profile.jpg');
       }
 
