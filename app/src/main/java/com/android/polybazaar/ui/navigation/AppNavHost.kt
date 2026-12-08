@@ -183,9 +183,8 @@ object AppNavHostTags {
  * @param photoStorage keeps the photos of the listing being created.
  * @param editPhotoStorage keeps the photos added to the listing being edited. It must use another
  *   folder than [photoStorage]: opening a form deletes the photos its folder holds for other forms.
- * @param locationRepository reads the device's approximate location: to centre the Map tab on the
- *   renter, to measure Browse distances from, and to open the listing form's map picker where the
- *   lender is.
+ * @param locationRepository reads the device's location: to centre the Map tab on the renter, to
+ *   measure Browse distances from, and to open the listing form's map picker where the lender is.
  * @param placeNameRepository suggests the neighbourhood and town as the name of a listing location
  *   off campus.
  * @param connectivityRepository tells the listing forms and conversations whether the device is

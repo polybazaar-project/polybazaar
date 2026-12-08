@@ -7,7 +7,7 @@ import com.android.polybazaar.error.model.AppError
 fun interface LocationRepository {
 
   /**
-   * The device's approximate location, read now.
+   * The device's location, read now: precise if allowed, else approximate.
    *
    * Fails when the location permission is not granted, when location is turned off or no fix is
    * available (for example offline without a recent one), or when Play Services cannot answer. The

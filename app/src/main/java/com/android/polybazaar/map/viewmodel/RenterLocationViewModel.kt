@@ -23,10 +23,10 @@ sealed interface MapCentre {
   /** The screen hasn't reported the location permission yet: nothing to centre on. */
   data object Undecided : MapCentre
 
-  /** The permission is granted and the approximate location is being read. */
+  /** The permission is granted and the location is being read. */
   data object Locating : MapCentre
 
-  /** The renter's approximate location. */
+  /** The renter's location, precise if they allow it. */
   data class Located(val coordinates: Coordinates) : MapCentre
 
   /** The campus the renter picked. */
@@ -60,10 +60,10 @@ val MapCentre.origin: Coordinates?
       }
 
 /**
- * Where the renter is: their approximate location, or a campus they pick when they don't share it
- * (#340). One for the whole app, so the Map and Browse tabs ask once and agree (#467). The screens
- * ask Android for the permission and report the answer with [onPermissionResult]; this ViewModel
- * never sees the permission itself.
+ * Where the renter is: their location, or a campus they pick when they don't share it (#340). One
+ * for the whole app, so the Map and Browse tabs ask once and agree (#467). The screens ask Android
+ * for the permission and report the answer with [onPermissionResult]; this ViewModel never sees the
+ * permission itself.
  *
  * @param savedStateHandle remembers the campus picked for the session: across tab switches, and
  *   when Android kills the app in the background. Pass `createSavedStateHandle()` from the factory;
@@ -92,8 +92,8 @@ class RenterLocationViewModel(
 
   /**
    * Called by a screen with the location permission's answer, also when it was already granted.
-   * Granted, the approximate location is read; refused, the campus picked earlier this session is
-   * used, or the renter has to pick one.
+   * Granted, the location is read; refused, the campus picked earlier this session is used, or the
+   * renter has to pick one.
    */
   fun onPermissionResult(granted: Boolean) {
     // A second answer while the location is read (a recomposition, a quick resume, the other tab)
