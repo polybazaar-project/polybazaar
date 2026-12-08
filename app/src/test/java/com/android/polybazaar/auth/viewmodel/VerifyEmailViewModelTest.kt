@@ -1,7 +1,7 @@
 // Co-authored-by: Claude Opus 5.5
 package com.android.polybazaar.auth.viewmodel
 
-import com.android.polybazaar.auth.model.AuthRepository
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
@@ -302,40 +302,5 @@ class VerifyEmailViewModelTest {
     assertEquals(1, repository.refreshUserCalls)
     refreshGate.complete(Result.success(unverifiedUser))
     testDispatcher.scheduler.runCurrent()
-  }
-
-  private class FakeAuthRepository : AuthRepository {
-    var sendVerificationEmailResult: Result<Unit> = Result.success(Unit)
-    var refreshUserResult: Result<User> = Result.failure(IllegalStateException("Not configured"))
-    var sendVerificationEmailGate: CompletableDeferred<Result<Unit>>? = null
-    var refreshUserGate: CompletableDeferred<Result<User>>? = null
-    var sendVerificationEmailCalls = 0
-    var refreshUserCalls = 0
-
-    override suspend fun signIn(email: String, password: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signOut() {}
-
-    override suspend fun getCurrentUser(): User = throw IllegalStateException("Not used")
-
-    override suspend fun sendVerificationEmail(): Result<Unit> {
-      sendVerificationEmailCalls++
-      return sendVerificationEmailGate?.await() ?: sendVerificationEmailResult
-    }
-
-    override suspend fun refreshUser(): Result<User> {
-      refreshUserCalls++
-      return refreshUserGate?.await() ?: refreshUserResult
-    }
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
   }
 }
