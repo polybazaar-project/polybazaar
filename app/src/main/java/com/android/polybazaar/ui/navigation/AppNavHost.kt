@@ -33,6 +33,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -142,6 +143,9 @@ import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
+import com.android.polybazaar.ui.FocusDismissalState
+import com.android.polybazaar.ui.LocalFocusDismissalState
+import com.android.polybazaar.ui.dismissFocusOnOutsideTap
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.offlineBanner
 import kotlinx.coroutines.launch
@@ -305,7 +309,9 @@ fun AppNavHost(
     }
   }
 
+  val focusDismissalState = remember { FocusDismissalState() }
   Scaffold(
+      modifier = Modifier.dismissFocusOnOutsideTap(focusDismissalState),
       containerColor = MaterialTheme.colorScheme.background,
       // The cutout too, for the screens that do not pad for it themselves: Browse and Map.
       contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
@@ -792,18 +798,20 @@ fun AppNavHost(
               )
           // The entry is resumed only while it is on top and the app is visible.
           OpenConversationEffect(conversationId(listingId, renterUid))
-          ConversationScreen(
-              viewModel = conversationViewModel,
-              onBack = { navController.popBackStack() },
-              // Both single top, so a double tap opens one screen. Both stay above the
-              // conversation, so its draft and photos are kept for when the user comes back.
-              onOpenProfile = {
-                navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
-              },
-              onOpenListing = {
-                navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
-              },
-          )
+          CompositionLocalProvider(LocalFocusDismissalState provides focusDismissalState) {
+            ConversationScreen(
+                viewModel = conversationViewModel,
+                onBack = { navController.popBackStack() },
+                // Both single top, so a double tap opens one screen. Both stay above the
+                // conversation, so its draft and photos are kept for when the user comes back.
+                onOpenProfile = {
+                  navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
+                },
+                onOpenListing = {
+                  navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
+                },
+            )
+          }
         }
         composable(Routes.MAP) {
           val uid = uiState.user?.uid ?: return@composable
