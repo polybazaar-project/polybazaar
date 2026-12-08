@@ -43,7 +43,8 @@ android {
     }
   }
 
-  testCoverage { jacocoVersion = "0.8.11" }
+  // 0.8.14+ reads Java 25 classes, which Bouncy Castle (via Reown AppKit, #558) ships.
+  testCoverage { jacocoVersion = "0.8.16" }
 
   buildFeatures {
     compose = true
@@ -159,6 +160,12 @@ sonar {
         "sonar.coverage.jacoco.xmlReportPaths",
         "${project.layout.buildDirectory.get()}/reports/jacoco/jacocoTestReport/jacocoTestReport.xml",
     )
+    // Only starts Reown AppKit (#558), which needs the WalletConnect relay and native libraries
+    // and can't run in unit tests. Its session logic is in AppKitSession, which is covered.
+    property(
+        "sonar.coverage.exclusions",
+        "**/wallet/model/AppKitWalletConnection.kt",
+    )
   }
 }
 
@@ -188,6 +195,10 @@ dependencies {
   implementation(libs.compose.navigation)
   // Android Studio Preview support
   implementation(libs.compose.preview)
+  // Reown AppKit (WalletConnect): connects the user's own wallet for USDC payments (#558).
+  implementation(platform(libs.reown.bom))
+  implementation(libs.reown.core)
+  implementation(libs.reown.appkit)
   // Firebase
   implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)
@@ -273,3 +284,10 @@ tasks.register("jacocoTestReport", JacocoReport::class) {
       }
   )
 }
+
+// Reown AppKit (#574) brings Bouncy Castle 1.84, whose jar has Java 25 classes
+// (META-INF/versions/25). The Compose compiler's produceReleaseComposeMapping task cannot read
+// them ("Unsupported class file major version 69") and fails the release build. The mapping file
+// only makes obfuscated Compose stack traces readable, so it is left out until AppKit or the
+// Compose compiler handles those classes. See docs/wallet-connection-options.md.
+composeCompiler { includeComposeMappingFile.set(false) }
