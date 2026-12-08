@@ -35,6 +35,9 @@ android {
           getDefaultProguardFile("proguard-android-optimize.txt"),
           "proguard-rules.pro",
       )
+      // Signed with the debug key so a release build installs on a device to profile it; not for
+      // the Play Store.
+      signingConfig = signingConfigs.getByName("debug")
     }
 
     debug {
