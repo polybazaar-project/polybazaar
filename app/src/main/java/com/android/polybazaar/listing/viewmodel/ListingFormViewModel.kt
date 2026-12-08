@@ -32,7 +32,9 @@ import com.android.polybazaar.listing.model.ListingRules.categoriesFor
 import com.android.polybazaar.listing.model.ListingRules.formatAmountInput
 import com.android.polybazaar.listing.model.ListingRules.isValidPriceInput
 import com.android.polybazaar.listing.model.ListingRules.isValidRefundInput
+import com.android.polybazaar.listing.model.ListingRules.isValidRentalDaysInput
 import com.android.polybazaar.listing.model.ListingRules.parsePrice
+import com.android.polybazaar.listing.model.ListingRules.parseRentalDays
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.PendingListingQueue
@@ -60,8 +62,9 @@ import kotlinx.coroutines.launch
  * @property storedPhotos when editing, the Storage paths of the saved photos the user keeps. They
  *   come before [photos] in the listing, which is the order the repository stores them in.
  * @property photos photos on this device, to upload when the form is saved.
- * @property maxRentalDays kept from the edited listing, so that saving does not erase it. The form
- *   has no input for it yet.
+ * @property maxRentalDays the item's longest rental, in days, as typed; empty means no limit.
+ * @property maxRentalDaysTouched whether the user has left the max rental days field, like
+ *   [refundTouched]: a value out of range is only flagged after that.
  * @property location where the listing is offered, picked on the map, or null for none.
  * @property locationNameTouched whether the user has left the location's name field, like
  *   [priceTouched]: a missing name is only flagged after that.
@@ -108,7 +111,8 @@ data class ListingFormUiState(
     val category: ListingCategory? = null,
     val storedPhotos: List<String> = emptyList(),
     val photos: List<Uri> = emptyList(),
-    val maxRentalDays: Int? = null,
+    val maxRentalDays: String = "",
+    val maxRentalDaysTouched: Boolean = false,
     val location: ListingLocation? = null,
     val locationNameTouched: Boolean = false,
     val locationNameSuggested: Boolean = false,
@@ -180,6 +184,16 @@ data class ListingFormUiState(
         type == ListingType.ITEM && showAmountError(refundTouched, refundValue, MAX_REFUND_VALUE)
 
   /**
+   * Like [showRefundError]: an item's max rental days out of range, once the user left the field.
+   */
+  val showRentalDaysError: Boolean
+    get() =
+        type == ListingType.ITEM &&
+            maxRentalDaysTouched &&
+            maxRentalDays.isNotEmpty() &&
+            parseRentalDays(maxRentalDays) == null
+
+  /**
    * A chosen location needs a name: until it has one, the form cannot be saved. Like the price, the
    * missing name is only flagged once the user has left its field.
    */
@@ -206,7 +220,7 @@ private fun formFor(listing: Listing, today: LocalDate) =
         category = listing.category,
         storedPhotos = listing.imagePaths,
         photos = listing.images,
-        maxRentalDays = (listing as? ItemListing)?.maxRentalDays,
+        maxRentalDays = (listing as? ItemListing)?.maxRentalDays?.toString() ?: "",
         location = listing.location,
         suggestedPoint =
             listing.location?.let { Coordinates(it.latitude, it.longitude) } ?: Campus.EPFL.centre,
@@ -395,6 +409,13 @@ class ListingFormViewModel(
   fun leavePriceField() = changeForm { it.copy(priceTouched = true) }
 
   fun leaveRefundField() = changeForm { it.copy(refundTouched = true) }
+
+  /** Ignores input that is not up to three digits, so the field never shows letters. */
+  fun updateMaxRentalDays(maxRentalDays: String) {
+    if (isValidRentalDaysInput(maxRentalDays)) changeForm { it.copy(maxRentalDays = maxRentalDays) }
+  }
+
+  fun leaveMaxRentalDaysField() = changeForm { it.copy(maxRentalDaysTouched = true) }
 
   fun selectCategory(category: ListingCategory) = changeForm { it.copy(category = category) }
 
@@ -800,7 +821,9 @@ class ListingFormViewModel(
     const val CATEGORY = "category"
     const val STORED_PHOTOS = "storedPhotos"
     const val PHOTOS = "photos"
-    const val MAX_RENTAL_DAYS = "maxRentalDays"
+    // A new key for the text: the old "maxRentalDays" held a number.
+    const val MAX_RENTAL_DAYS = "maxRentalDaysInput"
+    const val MAX_RENTAL_DAYS_TOUCHED = "maxRentalDaysTouched"
     const val AVAILABLE_DATES = "availableDates"
     const val BOOKED_DATES = "bookedDates"
     const val LOCATION_LATITUDE = "locationLatitude"
@@ -831,6 +854,7 @@ class ListingFormViewModel(
       set(STORED_PHOTOS, ArrayList(state.storedPhotos))
       set(PHOTOS, ArrayList(state.photos))
       set(MAX_RENTAL_DAYS, state.maxRentalDays)
+      set(MAX_RENTAL_DAYS_TOUCHED, state.maxRentalDaysTouched)
       set(LOCATION_LATITUDE, state.location?.latitude)
       set(LOCATION_LONGITUDE, state.location?.longitude)
       set(LOCATION_NAME, state.location?.name)
@@ -875,7 +899,8 @@ class ListingFormViewModel(
             category = get<String>(CATEGORY)?.let(ListingCategory::fromId),
             storedPhotos = get<List<String>>(STORED_PHOTOS).orEmpty(),
             photos = get<List<Uri>>(PHOTOS).orEmpty(),
-            maxRentalDays = get(MAX_RENTAL_DAYS),
+            maxRentalDays = get(MAX_RENTAL_DAYS) ?: "",
+            maxRentalDaysTouched = get(MAX_RENTAL_DAYS_TOUCHED) ?: false,
             location = restoreLocation(),
             locationNameTouched = get(LOCATION_NAME_TOUCHED) ?: false,
             locationNameSuggested = get(LOCATION_NAME_SUGGESTED) ?: false,

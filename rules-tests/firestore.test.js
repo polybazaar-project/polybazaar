@@ -379,9 +379,13 @@ describe("blocked users", () => {
     await assertFails(setDoc(blockDoc(verified(ALICE)), {}));
   });
 
-  test("a block is never updated", async () => {
+  test("blocking again only re-stamps the time", async () => {
     await block(ALICE, BOB);
-    await assertFails(setDoc(blockDoc(verified(ALICE)), stamp()));
+    await assertSucceeds(setDoc(blockDoc(verified(ALICE)), stamp()));
+    await assertFails(setDoc(blockDoc(verified(ALICE)), { ...stamp(), reason: "spam" }));
+    await assertFails(setDoc(blockDoc(verified(ALICE)), { blockedAt: new Date() }));
+    await assertFails(setDoc(blockDoc(unverified(ALICE)), stamp()));
+    await assertFails(setDoc(blockDoc(verified(BOB), ALICE, BOB), stamp()));
   });
 
   test("a user can unblock, verified or not, but not for someone else", async () => {
@@ -1771,6 +1775,18 @@ describe("listings", () => {
     await seed("listings/l1", itemListing());
     await assertFails(updateDoc(doc(verified(BOB), "listings/l1"), { paused: true }));
     await assertFails(updateDoc(doc(unverified(ALICE), "listings/l1"), { paused: true }));
+  });
+});
+
+describe("admins (#561)", () => {
+  test("nobody in the app can read, list or write the admins, not even an admin", async () => {
+    await seed(`admins/${ALICE}`, { addedAt: 1 });
+    for (const db of [verified(ALICE), verified(BOB), signedOut()]) {
+      await assertFails(getDoc(doc(db, `admins/${ALICE}`)));
+      await assertFails(getDocs(collection(db, "admins")));
+      await assertFails(setDoc(doc(db, `admins/${BOB}`), { addedAt: 1 }));
+    }
+    await assertFails(deleteDoc(doc(verified(ALICE), `admins/${ALICE}`)));
   });
 });
 

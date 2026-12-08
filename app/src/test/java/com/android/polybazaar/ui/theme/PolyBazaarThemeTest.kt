@@ -7,7 +7,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.android.polybazaar.auth.ui.AuthColors
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -37,16 +36,16 @@ class PolyBazaarThemeTest {
         val colors = MaterialTheme.colorScheme
         val typography = MaterialTheme.typography
         assertEquals(expectedDarkTheme, isSystemInDarkTheme())
-        assertEquals(AuthColors.Background, colors.background)
-        assertEquals(AuthColors.CardBackground, colors.surface)
-        assertEquals(AuthColors.Outline, colors.outline)
-        assertEquals(AuthColors.Accent, colors.primary)
-        assertEquals(AuthColors.AccentContainer, colors.primaryContainer)
-        assertEquals(AuthColors.SelectedBackground, colors.secondaryContainer)
-        assertEquals(AuthColors.TextPrimary, colors.onSurface)
-        assertEquals(AuthColors.Wordmark, colors.tertiary)
-        assertEquals(AuthColors.TextSecondary, colors.onSurfaceVariant)
-        assertEquals(AuthColors.Danger, colors.error)
+        assertEquals(Background, colors.background)
+        assertEquals(CardBackground, colors.surface)
+        assertEquals(Outline, colors.outline)
+        assertEquals(Accent, colors.primary)
+        assertEquals(AccentContainer, colors.primaryContainer)
+        assertEquals(SelectedBackground, colors.secondaryContainer)
+        assertEquals(TextPrimary, colors.onSurface)
+        assertEquals(Wordmark, colors.tertiary)
+        assertEquals(TextSecondary, colors.onSurfaceVariant)
+        assertEquals(Danger, colors.error)
         assertEquals(OfflineBanner, colors.offlineBanner)
         assertEquals(androidx.compose.material3.Typography().labelLarge, typography.labelLarge)
         assertEquals(22.sp, typography.titleLarge.fontSize)

@@ -2,8 +2,6 @@
 // Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.ui
 
-import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -51,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
@@ -59,6 +56,8 @@ import com.android.polybazaar.listing.model.ListingRules.MAX_LOCATION_NAME_LENGT
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.map.model.Coordinates
+import com.android.polybazaar.map.ui.LOCATION_PERMISSIONS
+import com.android.polybazaar.map.ui.hasLocationPermission
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appCardTitle
 import com.android.polybazaar.ui.theme.appNote
@@ -298,15 +297,13 @@ private fun ListingLocationPicker(
     }
   }
   val context = LocalContext.current
-  var showMyLocation by remember {
-    mutableStateOf(
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-    )
-  }
+  var showMyLocation by remember { mutableStateOf(hasLocationPermission(context)) }
+  // Asks for the precise location too, as the map does: granted here only the approximate one, the
+  // map would never offer the precise one (#665).
   val requestPermission =
-      rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        showMyLocation = it
+      rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+          results ->
+        showMyLocation = results.values.any { it }
       }
   LaunchedEffect(showMyLocation) { if (showMyLocation) onLocateLender() }
   Dialog(
@@ -370,7 +367,7 @@ private fun ListingLocationPicker(
         )
         if (!showMyLocation) {
           TextButton(
-              onClick = { requestPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+              onClick = { requestPermission.launch(LOCATION_PERMISSIONS) },
               modifier = Modifier.fillMaxWidth().testTag(ListingLocationFieldTags.SHOW_MY_LOCATION),
           ) {
             Text(

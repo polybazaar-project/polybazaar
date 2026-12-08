@@ -111,12 +111,13 @@ service cloud.firestore {
       }
 
       // The users this user blocked, one document per blocked uid (#642). Only the blocker reads
-      // them; blockedBetween checks them for everyone else. Blocking again changes nothing, so a
-      // block is never updated.
+      // them; blockedBetween checks them for everyone else.
       match /blocked/{blockedUid} {
         allow read: if isOwner(uid);
 
-        allow create: if isVerified() && isOwner(uid)
+        // A repeat block (a double tap, or a second device) is an update: it is allowed and only
+        // re-stamps the time, so it doesn't fail for a user who is blocked anyway.
+        allow create, update: if isVerified() && isOwner(uid)
             && blockedUid != uid
             && exists(/databases/$(database)/documents/users/$(blockedUid))
             && request.resource.data.keys().hasOnly(['blockedAt'])
@@ -328,6 +329,13 @@ service cloud.firestore {
           && resource.data.renterUid == request.auth.uid
           && resource.data.status == 'REQUESTED'
           && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000;
+    }
+
+    // The admins notified of USDC escrow disputes (#561), one document per uid. Only the server
+    // reads and writes them (Cloud Functions and scripts/add-admin.js, with the admin SDK): who is
+    // an admin is not something a user can see or change.
+    match /admins/{uid} {
+      allow read, write: if false;
     }
 
     // A review is one party's rating of the other after a completed booking: one per booking and

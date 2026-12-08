@@ -45,7 +45,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.browse.viewmodel.BrowseFilters
 import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.browse.viewmodel.BrowseUiState
@@ -64,6 +63,8 @@ import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import com.android.polybazaar.testing.hasClickLabel
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.TextPrimary
+import com.android.polybazaar.ui.theme.Wordmark
 import java.io.ByteArrayOutputStream
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
@@ -192,9 +193,9 @@ class BrowseScreenTest {
     assertEquals(2, spans.size)
     val (poly, bazaar) = spans.sortedBy { it.start }
     assertEquals("Poly", text.text.substring(poly.start, poly.end))
-    assertEquals(AuthColors.TextPrimary, poly.item.color)
+    assertEquals(TextPrimary, poly.item.color)
     assertEquals("Bazaar", text.text.substring(bazaar.start, bazaar.end))
-    assertEquals(AuthColors.Wordmark, bazaar.item.color)
+    assertEquals(Wordmark, bazaar.item.color)
   }
 
   @Test

@@ -180,13 +180,13 @@ class MapLocationLayerTest {
   }
 
   @Test
-  fun hasCoarseLocation_followsThePermission() {
+  fun hasLocationPermission_followsThePermission() {
     val app = shadowOf(context as Application)
     app.denyPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
-    assertFalse(hasCoarseLocation(context))
+    assertFalse(hasLocationPermission(context))
 
     app.grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
-    assertTrue(hasCoarseLocation(context))
+    assertTrue(hasLocationPermission(context))
   }
 
   @Test
