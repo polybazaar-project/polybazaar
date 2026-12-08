@@ -14,6 +14,7 @@ import com.android.polybazaar.booking.model.awaitsPayment
 import com.android.polybazaar.booking.model.canReportDamage
 import com.android.polybazaar.booking.model.isEnded
 import com.android.polybazaar.booking.model.isRecorded
+import com.android.polybazaar.booking.model.isStillGoing
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.ListingRepository
@@ -112,12 +113,16 @@ data class BookingUiState(
  * lender); when a name cannot be read, the booking is listed without it. [reviewRepository] tells
  * which of the listed bookings the signed-in user, renter or lender, has reviewed; without it, that
  * is never known.
+ *
+ * @param today the device's day, read at each update of the list: on the renter's "My bookings",
+ *   the bookings still going on it come first (#674).
  */
 class BookingViewModel(
     private val bookingRepository: BookingRepository,
     private val listingRepository: ListingRepository? = null,
     private val profileRepository: ProfileRepository? = null,
     private val reviewRepository: ReviewRepository? = null,
+    private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BookingUiState())
@@ -202,7 +207,7 @@ class BookingViewModel(
           val reviewedJob = observeReviewedIds?.let { launch { collectReviewedIds(it) } }
           try {
             observe().collect { observed ->
-              val bookings = observed.bookings.sortedWith(BOOKING_ORDER)
+              val bookings = observed.bookings.sortedWith(bookingOrder())
               _uiState.update { it.withObservedBookings(observed, bookings) }
               ids.value = bookings.mapTo(mutableSetOf(), nameId)
             }
@@ -513,17 +518,38 @@ class BookingViewModel(
         listed != null -> it.copy(error = exception.toAppError())
         else ->
             it.copy(
-                bookings = (it.bookings + request).sortedWith(BOOKING_ORDER),
+                bookings = (it.bookings + request).sortedWith(bookingOrder()),
                 error = exception.toAppError(),
             )
       }
     }
   }
 
+  /**
+   * The order of the listed bookings: [upcomingFirst] on the renter's "My bookings" (#674), and
+   * [EARLIEST_FIRST] on a lender's listing, whose screen shows its accepted bookings by date.
+   */
+  private fun bookingOrder(): Comparator<Booking> =
+      if (party == BookingParty.RENTER) upcomingFirst(today()) else EARLIEST_FIRST
+
   private fun List<Booking>.withStatus(id: String, status: BookingStatus?): List<Booking> =
       if (status == null) this else map { if (it.id == id) it.copy(status = status) else it }
 }
 
 /** Earliest first; the ID only keeps the order stable between bookings of the same day. */
-private val BOOKING_ORDER: Comparator<Booking> =
+private val EARLIEST_FIRST: Comparator<Booking> =
     compareBy({ it.days.minOrNull() ?: LocalDate.MAX }, { it.id })
+
+/**
+ * The bookings still going on [today] ([isStillGoing]) first, soonest first. Then the others,
+ * cancelled, declined or over, most recent first, so the last rental, the one to review, comes
+ * right after them. The ID only keeps the order stable within each group.
+ */
+private fun upcomingFirst(today: LocalDate): Comparator<Booking> =
+    compareBy<Booking> { !it.isStillGoing(today) }
+        .thenComparator { a, b ->
+          // Both are in the same group here.
+          if (a.isStillGoing(today)) compareValues(a.days.minOrNull(), b.days.minOrNull())
+          else compareValues(b.days.maxOrNull(), a.days.maxOrNull())
+        }
+        .thenBy { it.id }

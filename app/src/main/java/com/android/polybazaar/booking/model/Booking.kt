@@ -246,11 +246,18 @@ val BookingStatus.isEnded: Boolean
   get() = this == BookingStatus.CANCELLED || this == BookingStatus.DECLINED
 
 /**
- * Of these bookings, the waiting and confirmed ones with a day from [today] on, earliest first:
- * what a renter still has going on a listing (#401).
+ * Whether this booking is still going: waiting or confirmed, with a day from [today] on. A booking
+ * that runs through [today] is still going.
  */
-fun List<Booking>.stillGoing(today: LocalDate): List<Booking> = filter { booking ->
-  (booking.status == BookingStatus.REQUESTED || booking.status == BookingStatus.CONFIRMED) &&
-      booking.days.any { !it.isBefore(today) }
+fun Booking.isStillGoing(today: LocalDate): Boolean =
+    (status == BookingStatus.REQUESTED || status == BookingStatus.CONFIRMED) &&
+        days.any { !it.isBefore(today) }
+
+/**
+ * Of these bookings, the ones still going ([isStillGoing]), earliest first: what a renter still has
+ * going on a listing (#401).
+ */
+fun List<Booking>.stillGoing(today: LocalDate): List<Booking> = filter {
+  it.isStillGoing(today)
 }
     .sortedBy { it.days.min() }
