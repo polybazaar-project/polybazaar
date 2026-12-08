@@ -587,7 +587,8 @@ private fun PriceAndCategoryRow(
     FormField(
         label = priceLabel,
         labelTag = CreateListingScreenTags.PRICE_LABEL,
-        modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.PRICE) }.weight(1f),
+        modifier =
+            with(errorScroll) { Modifier.scrollToError(InvalidListingField.PRICE) }.weight(1f),
     ) {
       FormTextField(
           value = uiState.price,
