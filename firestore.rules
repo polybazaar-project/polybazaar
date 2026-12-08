@@ -33,14 +33,14 @@ service cloud.firestore {
       return value is number && value > 0 && value <= max;
     }
 
-    // A text the user typed: 1 to max characters once trimmed. The app trims before sending, so
-    // surrounding whitespace does not count, but the whole text is capped at twice max. Messages
-    // and reports share it so their limits stay the same.
-    function boundedText(text, max) {
+    // A text the user typed: 1 to 1000 characters once trimmed. The app trims before sending, so
+    // surrounding whitespace does not count, but the whole text is capped at 2000. Messages and
+    // reports both call it, so the check and its limit live in this one place.
+    function boundedText(text) {
       return text is string
           && text.trim().size() >= 1
-          && text.trim().size() <= max
-          && text.size() <= 2 * max;
+          && text.trim().size() <= 1000
+          && text.size() <= 2000;
     }
 
     // Same bounds as AuthRules.MIN_USERNAME_LENGTH and MAX_USERNAME_LENGTH in the app.
@@ -482,7 +482,7 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/users/$(data.reportedUid))
             // The app's ReportRules (#644) must list the same reasons. OTHER must say what happened.
             && data.reason in ['SPAM', 'HARASSMENT', 'SCAM', 'INAPPROPRIATE', 'OTHER']
-            && (!('details' in data) || boundedText(data.details, 1000))
+            && (!('details' in data) || boundedText(data.details))
             && (data.reason != 'OTHER' || 'details' in data)
             && validContext(data)
             && data.createdAt == request.time
@@ -608,7 +608,7 @@ service cloud.firestore {
               && data.keys().hasAny(['text', 'imagePath'])
               && data.senderUid == request.auth.uid
               && data.sentAt == request.time
-              && (!('text' in data) || boundedText(data.text, 1000))
+              && (!('text' in data) || boundedText(data.text))
               && ('imagePath' in data) == ('photoPending' in data)
               && (!('imagePath' in data)
                   || (exists(conversationPath())
