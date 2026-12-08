@@ -124,8 +124,9 @@ class FirebaseProfileRepository(
 
   private companion object {
     // For the whole process: the activity builds a new repository when rotated, while a sync
-    // started by the old one may still be deleting.
-    val pendingDeletes = ConcurrentHashMap<String, Task<Void>>()
+    // started by the old one may still be deleting. Only when a delete ends matters, not its
+    // result.
+    val pendingDeletes = ConcurrentHashMap<String, Task<*>>()
   }
 
   private fun com.google.firebase.firestore.DocumentSnapshot.toUser(uid: String): User {
