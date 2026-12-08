@@ -13,11 +13,14 @@
     <uses-feature
         android:name="android.hardware.camera.autofocus"
         android:required="false" />
-    <!-- Approximate location only, to centre the map on the renter (#340) and to open the listing
-         form's map picker where the lender is (#364). Never sent to the backend; the listing form
-         keeps it on the device, in its saved state, so the picker still opens there after the app
-         is killed. Without it the user picks their campus instead. -->
+    <!-- The location, to centre the map on the renter (#340) and to open the listing form's map
+         picker where the lender is (#364). The map asks for the precise one, which only the renter
+         sees (#665), and works with the approximate one if that is all they allow. Never sent to
+         the backend; the listing form keeps it on the device, in its saved state, so the picker
+         still opens there after the app is killed. Without it the user picks their campus
+         instead. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- To know when the device is offline, as choosing a listing's location on the map needs it. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- From Android 13, to show push notifications for new messages and booking updates. -->
