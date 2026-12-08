@@ -3,6 +3,7 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Fable 5.2)
 // Co-authored-by: Copilot (Auto)
+// Co-authored-by: Copilot (GPT-6.1 Terra)
 package com.android.polybazaar.ui.navigation
 
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -32,6 +33,7 @@ import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.FakeBookingRepository
+import com.android.polybazaar.booking.model.ObservedBookings
 import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
 import com.android.polybazaar.booking.ui.BookingListScreenTags
@@ -186,6 +188,12 @@ class EndToEndFlowTest {
         .onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON)
         .performScrollTo()
         .performClick()
+  }
+
+  private fun pushBookings(booking: Booking) {
+    bookingRepository.listingBookings = listOf(booking)
+    bookingRepository.renterBookings = listOf(booking)
+    bookingRepository.bookingUpdates.tryEmit(ObservedBookings(listOf(booking)))
   }
 
   private fun signOutFromSettings() {
@@ -419,17 +427,19 @@ class EndToEndFlowTest {
   @Test
   fun lenderPublishes_listingIsRequestedAccepted_andHandoverIsConfirmedByBothUsers() {
     val lender =
-        backend.register(email = "lender@epfl.ch", password = "secret123", username = "lender")
+        backend.register(email = "lender@epfl.ch", password = "secret123", username = "ada")
     val renter =
         backend.register(email = "renter@epfl.ch", password = "secret456", username = "renter")
-    val availableDay = LocalDate.now().plusDays(2)
+    val availableDay = LocalDate.now()
     backend.setSignedIn(lender.uid)
     launchApp()
 
+    // The lender publishes a listing with an available day.
     publishDrillSet(availableDay)
     val listing = listingRepository.allListings.single()
     listingRepository.myListings = listOf(listing)
 
+    // The renter finds it on Browse and sends a request.
     signOutFromSettings()
     signIn("renter@epfl.ch", "secret456")
     composeTestRule.onNodeWithTag(BrowseScreenTags.LISTING_CARD).performClick()
@@ -441,57 +451,66 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(BookingRequestScreenTags.SENT_MESSAGE).assertExists()
     composeTestRule.onNodeWithTag(BookingRequestScreenTags.DONE_BUTTON).performClick()
 
-    val requested = bookingRepository.requestedBooking!!
-    bookingRepository.listingBookings = listOf(requested)
-    bookingRepository.renterBookings = listOf(requested)
-    bookingRepository.bookingUpdates.tryEmit(
-        com.android.polybazaar.booking.model.ObservedBookings(listOf(requested))
-    )
+    val sentRequest = requireNotNull(bookingRepository.requestedBooking)
+    assertEquals(listing.listingId, sentRequest.listingId)
+    assertEquals(lender.uid, sentRequest.lenderUid)
+    assertEquals(renter.uid, sentRequest.renterUid)
+    assertEquals(setOf(availableDay), sentRequest.days)
+    // The fake records the request but does not assign Firestore's document ID or persist it.
+    val requested = sentRequest.copy(id = "booking-drill")
+    pushBookings(requested)
 
+    // The lender sees and accepts the request.
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
     signOutFromSettings()
     signIn("lender@epfl.ch", "secret123")
     openProfileFromBrowse()
     composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
     composeTestRule.onNodeWithTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON).performClick()
     composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.request(requested.id)).assertExists()
-    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.acceptButton(requested.id)).performClick()
+    composeTestRule
+        .onNodeWithTag(ReceivedRequestsScreenTags.acceptButton(requested.id))
+        .performClick()
     composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.ACCEPT_CONFIRM).performClick()
     composeTestRule.waitForIdle()
 
     val accepted = bookingRepository.listingBookings.single()
-    bookingRepository.renterBookings = listOf(accepted)
-    bookingRepository.bookingUpdates.tryEmit(
-        com.android.polybazaar.booking.model.ObservedBookings(listOf(accepted))
-    )
+    pushBookings(accepted)
     composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.accepted(requested.id)).assertExists()
-    composeTestRule.onNodeWithTag(BookingListScreenTags.CONFIRMATION_ACTION).performClick()
-    val handedOver = accepted.copy(handoverNotified = true)
-    bookingRepository.listingBookings = listOf(handedOver)
-    bookingRepository.renterBookings = listOf(handedOver)
-    bookingRepository.bookingUpdates.tryEmit(
-        com.android.polybazaar.booking.model.ObservedBookings(listOf(handedOver))
-    )
-    assertEquals(listOf(requested.id), bookingRepository.handoverNotifications)
 
+    // The lender notifies the handover, then the renter confirms receipt.
+    composeTestRule.onNodeWithTag(BookingListScreenTags.CONFIRMATION_ACTION).performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(listOf(requested.id), bookingRepository.handoverNotifications)
+    val handedOver = accepted.copy(handoverNotified = true)
+    pushBookings(handedOver)
+
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
     signOutFromSettings()
     signIn("renter@epfl.ch", "secret456")
     openProfileFromBrowse()
-    composeTestRule.onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON).performScrollTo().performClick()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
     composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.STATUS).assertTextEquals("Confirmed")
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals("Handover notified")
     composeTestRule.onNodeWithTag(BookingListScreenTags.CONFIRMATION_ACTION).performClick()
-    val confirmed = handedOver.copy(renterHandoverConfirmed = true)
-    bookingRepository.renterBookings = listOf(confirmed)
-    bookingRepository.listingBookings = listOf(confirmed)
-    bookingRepository.bookingUpdates.tryEmit(
-        com.android.polybazaar.booking.model.ObservedBookings(listOf(confirmed))
-    )
+    composeTestRule.waitForIdle()
     assertEquals(listOf(requested.id), bookingRepository.handoverConfirmations)
-    assertEquals(BookingStatus.CONFIRMED, confirmed.status)
-    assertEquals(renter.uid, confirmed.renterUid)
+    val confirmed = handedOver.copy(renterHandoverConfirmed = true)
+    pushBookings(confirmed)
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .assertTextEquals("Ready to return")
   }
 
   @Test
-  fun lenderDeclinesRequest_renterSeesItAsDeclined() {
+  fun lenderDeclinesSeededRequest_renterSeesItAsDeclined() {
     val lender =
         backend.register(email = "lender@epfl.ch", password = "secret123", username = "lender")
     val renter =
@@ -526,15 +545,23 @@ class EndToEndFlowTest {
     openProfileFromBrowse()
     composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
     composeTestRule.onNodeWithTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON).performClick()
-    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.declineButton(request.id)).performClick()
+    composeTestRule
+        .onNodeWithTag(ReceivedRequestsScreenTags.declineButton(request.id))
+        .performClick()
     composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.DECLINE_CONFIRM).performClick()
     composeTestRule.waitForIdle()
+    assertEquals(listOf(request.id), bookingRepository.declinedIds)
 
     bookingRepository.renterBookings = bookingRepository.listingBookings
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
     signOutFromSettings()
     signIn("renter@epfl.ch", "secret456")
     openProfileFromBrowse()
-    composeTestRule.onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON).performScrollTo().performClick()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
     composeTestRule.onNodeWithTag(BookingListScreenTags.STATUS).assertTextEquals("Declined")
   }
 
