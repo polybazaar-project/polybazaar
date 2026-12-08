@@ -29,6 +29,7 @@ import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.FirebaseAuthRepository
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordUiState
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordViewModel
+import com.android.polybazaar.auth.viewmodel.RESEND_COOLDOWN_SECONDS
 import com.android.polybazaar.error.model.AppError
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseNetworkException
@@ -139,6 +140,22 @@ class ForgotPasswordScreenTest {
   }
 
   @Test
+  fun duringTheResendCooldown_disablesTheButtonAndCountsTheSecondsLeft() {
+    setContent(
+        uiState =
+            ForgotPasswordUiState(
+                email = "ada@epfl.ch",
+                emailSent = true,
+                resendCooldownSeconds = 42,
+            )
+    )
+
+    node(ForgotPasswordScreenTags.SEND_BUTTON)
+        .assertIsNotEnabled()
+        .assert(hasText("Resend link in 42s"))
+  }
+
+  @Test
   fun eachError_showsTheSameTextAsBeforeAppError() {
     var uiState by mutableStateOf(ForgotPasswordUiState(email = "ada@epfl.ch"))
     composeTestRule.setContent {
@@ -204,6 +221,9 @@ class ForgotPasswordScreenTest {
     node(ForgotPasswordScreenTags.SENT_MESSAGE)
         .assertTextEquals(string(R.string.forgot_password_sent_message, "ada@epfl.ch"))
     assertEquals(listOf("ada@epfl.ch"), repository.resetEmails)
+    node(ForgotPasswordScreenTags.SEND_BUTTON)
+        .assertIsNotEnabled()
+        .assert(hasText("Resend link in ${RESEND_COOLDOWN_SECONDS}s"))
   }
 
   @Test
