@@ -240,6 +240,48 @@ describe("users", () => {
     await assertFails(updateDoc(profile, { photoUrl: "https://example.com/p.jpg" }));
   });
 
+  test("a user can save and remove their USDC wallet (#558)", async () => {
+    await seedUser(ALICE, "alice");
+    const profile = doc(verified(ALICE), `users/${ALICE}`);
+    await assertSucceeds(updateDoc(profile, { walletAddress: "0xB4Fa236625AbF3b98DFe087963593827D16Ec7E7" }));
+    await assertSucceeds(updateDoc(profile, { walletAddress: deleteField() }));
+  });
+
+  test("a wallet is an EVM address, and only its owner sets it", async () => {
+    await seedUser(ALICE, "alice");
+    const profile = doc(verified(ALICE), `users/${ALICE}`);
+    for (const walletAddress of ["0x123", "B4Fa236625AbF3b98DFe087963593827D16Ec7E7", `0x${"g".repeat(40)}`, 42]) {
+      await assertFails(updateDoc(profile, { walletAddress }));
+    }
+    await seedUser(BOB, "bob");
+    await assertFails(updateDoc(doc(verified(ALICE), `users/${BOB}`), { walletAddress: `0x${"1".repeat(40)}` }));
+    await assertFails(updateDoc(doc(unverified(ALICE), `users/${ALICE}`), { walletAddress: `0x${"1".repeat(40)}` }));
+  });
+
+  test("a user can look for their funded bookings before changing wallet", async () => {
+    // FirebaseWalletRepository.hasFundedBooking runs this query, as renter then as lender.
+    const db = verified(ALICE);
+    for (const party of ["renterUid", "lenderUid"]) {
+      await assertSucceeds(
+        getDocs(query(collection(db, "bookings"), where(party, "==", ALICE), where("payment.state", "==", "FUNDED"), limit(1))),
+      );
+      await assertFails(
+        getDocs(query(collection(db, "bookings"), where(party, "==", BOB), where("payment.state", "==", "FUNDED"), limit(1))),
+      );
+    }
+  });
+
+  test("a user can look for their accepted USDC bookings before changing wallet", async () => {
+    // FirebaseWalletRepository.awaitsDeposit runs this query, as renter then as lender.
+    const db = verified(ALICE);
+    const accepted = (party, uid) =>
+      query(collection(db, "bookings"), where(party, "==", uid), where("paymentMethod", "==", "USDC"), where("status", "==", "CONFIRMED"));
+    for (const party of ["renterUid", "lenderUid"]) {
+      await assertSucceeds(getDocs(accepted(party, ALICE)));
+      await assertFails(getDocs(accepted(party, BOB)));
+    }
+  });
+
   test("a bio is text", async () => {
     await seedUser(ALICE, "alice");
     const profile = doc(verified(ALICE), `users/${ALICE}`);
@@ -379,9 +421,13 @@ describe("blocked users", () => {
     await assertFails(setDoc(blockDoc(verified(ALICE)), {}));
   });
 
-  test("a block is never updated", async () => {
+  test("blocking again only re-stamps the time", async () => {
     await block(ALICE, BOB);
-    await assertFails(setDoc(blockDoc(verified(ALICE)), stamp()));
+    await assertSucceeds(setDoc(blockDoc(verified(ALICE)), stamp()));
+    await assertFails(setDoc(blockDoc(verified(ALICE)), { ...stamp(), reason: "spam" }));
+    await assertFails(setDoc(blockDoc(verified(ALICE)), { blockedAt: new Date() }));
+    await assertFails(setDoc(blockDoc(unverified(ALICE)), stamp()));
+    await assertFails(setDoc(blockDoc(verified(BOB), ALICE, BOB), stamp()));
   });
 
   test("a user can unblock, verified or not, but not for someone else", async () => {
@@ -1756,6 +1802,18 @@ describe("listings", () => {
     await seed("listings/l1", itemListing());
     await assertFails(updateDoc(doc(verified(BOB), "listings/l1"), { paused: true }));
     await assertFails(updateDoc(doc(unverified(ALICE), "listings/l1"), { paused: true }));
+  });
+});
+
+describe("admins (#561)", () => {
+  test("nobody in the app can read, list or write the admins, not even an admin", async () => {
+    await seed(`admins/${ALICE}`, { addedAt: 1 });
+    for (const db of [verified(ALICE), verified(BOB), signedOut()]) {
+      await assertFails(getDoc(doc(db, `admins/${ALICE}`)));
+      await assertFails(getDocs(collection(db, "admins")));
+      await assertFails(setDoc(doc(db, `admins/${BOB}`), { addedAt: 1 }));
+    }
+    await assertFails(deleteDoc(doc(verified(ALICE), `admins/${ALICE}`)));
   });
 });
 
