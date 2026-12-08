@@ -5,6 +5,10 @@
 // Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.ui.navigation
 
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -52,6 +56,7 @@ import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.ProfileScreenTags
+import com.android.polybazaar.profile.ui.photoPicker
 import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import com.android.polybazaar.review.model.ReviewRules
@@ -60,6 +65,7 @@ import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.testing.InMemoryBackend
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
+import java.io.File
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -91,6 +97,7 @@ class EndToEndFlowTest {
       )
   private val editPhotoStorage =
       FilePhotoStorage(ApplicationProvider.getApplicationContext(), FilePhotoStorage.EDIT_FORM)
+  private val cacheDir = ApplicationProvider.getApplicationContext<Context>().cacheDir
   private val bookingRepository = FakeBookingRepository()
   private val reviewRepository = FakeReviewRepository()
   private lateinit var authViewModel: AuthViewModel
@@ -100,29 +107,36 @@ class EndToEndFlowTest {
     authViewModel = AuthViewModel(backend)
     composeTestRule.setContent {
       navController = rememberNavController()
-      AppNavHost(
-          authViewModel = authViewModel,
-          authRepository = backend,
-          profileRepository = backend,
-          listingRepository = listingRepository,
-          photoStorage = photoStorage,
-          editPhotoStorage = editPhotoStorage,
-          chatRepository = FakeChatRepository(),
-          bookingRepository = bookingRepository,
-          reviewRepository = reviewRepository,
-          trustSummaryRepository = FakeTrustSummaryRepository(),
-          locationRepository = FakeLocationRepository(),
-          placeNameRepository = FakePlaceNameRepository(),
-          listingsMap = { _, _ -> },
-          connectivityRepository = FakeConnectivityRepository(),
-          photoOutbox = FakePhotoOutbox(),
-          pendingListingQueue = FakePendingListingQueue(),
-          profilePhotoCache = FakeProfilePhotoCache(),
-          pendingProfileEdits = FakePendingProfileEditStore(),
-          toolboxSyncLog = FakeToolboxSyncLog(),
-          notificationPermissionStore = FakeNotificationPermissionStore(asked = true),
-          navController = navController,
-      )
+      // Stands in for the system photo picker, for the photo every listing needs. A file that does
+      // not exist, so its thumbnail load fails cleanly.
+      CompositionLocalProvider(
+          LocalActivityResultRegistryOwner provides
+              photoPicker(Uri.fromFile(File(cacheDir, "drill.png")))
+      ) {
+        AppNavHost(
+            authViewModel = authViewModel,
+            authRepository = backend,
+            profileRepository = backend,
+            listingRepository = listingRepository,
+            photoStorage = photoStorage,
+            editPhotoStorage = editPhotoStorage,
+            chatRepository = FakeChatRepository(),
+            bookingRepository = bookingRepository,
+            reviewRepository = reviewRepository,
+            trustSummaryRepository = FakeTrustSummaryRepository(),
+            locationRepository = FakeLocationRepository(),
+            placeNameRepository = FakePlaceNameRepository(),
+            listingsMap = { _, _ -> },
+            connectivityRepository = FakeConnectivityRepository(),
+            photoOutbox = FakePhotoOutbox(),
+            pendingListingQueue = FakePendingListingQueue(),
+            profilePhotoCache = FakeProfilePhotoCache(),
+            pendingProfileEdits = FakePendingProfileEditStore(),
+            toolboxSyncLog = FakeToolboxSyncLog(),
+            notificationPermissionStore = FakeNotificationPermissionStore(asked = true),
+            navController = navController,
+        )
+      }
     }
   }
 
@@ -153,6 +167,10 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(CreateListingScreenTags.CATEGORY_FIELD).performClick()
     composeTestRule
         .onNodeWithTag(CreateListingScreenTags.categoryOption(ListingCategory.ITEM_TOOLS))
+        .performClick()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.PHOTO_PICKER)
+        .performScrollTo()
         .performClick()
     composeTestRule
         .onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON)
