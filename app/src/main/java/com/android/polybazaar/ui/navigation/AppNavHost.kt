@@ -141,9 +141,12 @@ import com.android.polybazaar.review.ui.ReviewsScreen
 import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.ReviewsViewModel
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
+import com.android.polybazaar.safety.model.ReportContext
 import com.android.polybazaar.safety.model.SafetyRepository
 import com.android.polybazaar.safety.ui.BlockUserMenu
+import com.android.polybazaar.safety.ui.ReportUserDialog
 import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
+import com.android.polybazaar.safety.viewmodel.ReportViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
@@ -739,7 +742,13 @@ fun AppNavHost(
               onBack = { navController.popBackStack() },
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
               menu = { lender ->
-                OtherUserMenu(lender, uiState.user?.uid, safetyRepository, bookingRepository)
+                OtherUserMenu(
+                    lender,
+                    uiState.user?.uid,
+                    safetyRepository,
+                    bookingRepository,
+                    showMessage,
+                )
               },
               // Single top: a double tap on a rating opens the reviews once.
               onOpenReviews = { uid, role ->
@@ -831,7 +840,16 @@ fun AppNavHost(
                 onOpenListing = {
                   navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
                 },
-                menu = { other -> OtherUserMenu(other, uid, safetyRepository, bookingRepository) },
+                menu = { other ->
+                  OtherUserMenu(
+                      other,
+                      uid,
+                      safetyRepository,
+                      bookingRepository,
+                      showMessage,
+                      ReportContext.Conversation(conversationId(listingId, renterUid)),
+                  )
+                },
             )
           }
         }
@@ -1324,8 +1342,10 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
         .joinToString(" ")
 
 /**
- * The ⋮ menu to block or unblock [otherUser], once their profile has loaded. Nothing for the viewer
- * themselves, whom they can't block. One [BlockUserViewModel] per user, kept by the screen's entry.
+ * The ⋮ menu to block or unblock [otherUser], or report them, once their profile has loaded.
+ * Nothing for the viewer themselves, whom they can't block or report. One [BlockUserViewModel] and
+ * one [ReportViewModel] per user, kept by the screen's entry. A report keeps [reportContext], such
+ * as the conversation it is made from, and its outcome is told with [showMessage].
  */
 @Composable
 private fun OtherUserMenu(
@@ -1333,6 +1353,8 @@ private fun OtherUserMenu(
     viewerUid: String?,
     safetyRepository: SafetyRepository,
     bookingRepository: BookingRepository,
+    showMessage: (String) -> Unit,
+    reportContext: ReportContext? = null,
 ) {
   if (otherUser == null || otherUser.uid == viewerUid) return
   val blockViewModel: BlockUserViewModel =
@@ -1345,7 +1367,24 @@ private fun OtherUserMenu(
                 }
               },
       )
-  BlockUserMenu(viewModel = blockViewModel, username = otherUser.username)
+  val reportViewModel: ReportViewModel =
+      viewModel(
+          key = "report_${otherUser.uid}",
+          factory =
+              viewModelFactory {
+                initializer { ReportViewModel(otherUser.uid, reportContext, safetyRepository) }
+              },
+      )
+  BlockUserMenu(
+      viewModel = blockViewModel,
+      username = otherUser.username,
+      onReport = reportViewModel::open,
+  )
+  ReportUserDialog(
+      viewModel = reportViewModel,
+      username = otherUser.username,
+      onOutcome = showMessage,
+  )
 }
 
 /**
