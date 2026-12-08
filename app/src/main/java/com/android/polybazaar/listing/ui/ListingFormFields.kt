@@ -73,8 +73,8 @@ internal class ListingErrorScroll(
     private val scope: CoroutineScope,
     private val onSave: () -> Unit,
 ) {
-  fun modifierFor(field: InvalidListingField): Modifier =
-      if (field == firstError) Modifier.bringIntoViewRequester(requester) else Modifier
+  fun Modifier.scrollToError(field: InvalidListingField): Modifier =
+      if (field == firstError) bringIntoViewRequester(requester) else this
 
   fun save() {
     onSave()

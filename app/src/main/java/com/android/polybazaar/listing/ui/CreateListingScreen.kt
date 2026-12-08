@@ -378,7 +378,7 @@ internal fun ListingDetailsFields(
   val texts = formTextsFor(uiState.type)
   FormField(
       label = stringResource(R.string.listing_title_label),
-      modifier = errorScroll.modifierFor(InvalidListingField.TITLE),
+      modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.TITLE) },
       counter =
           stringResource(
               R.string.common_count_format,
@@ -402,7 +402,7 @@ internal fun ListingDetailsFields(
   }
   FormField(
       label = stringResource(R.string.listing_description_label),
-      modifier = errorScroll.modifierFor(InvalidListingField.DESCRIPTION),
+      modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.DESCRIPTION) },
       counter =
           stringResource(
               R.string.common_count_format,
@@ -461,14 +461,14 @@ internal fun ListingDetailsFields(
         onValueChange = actions.onRefundValueChange,
         showError = uiState.showRefundError,
         onFocusLost = actions.onRefundFieldLeft,
-        modifier = errorScroll.modifierFor(InvalidListingField.REFUND),
+        modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.REFUND) },
     )
     MaxRentalDaysField(
         value = uiState.maxRentalDays,
         onValueChange = actions.onMaxRentalDaysChange,
         showError = uiState.showRentalDaysError,
         onFocusLost = actions.onMaxRentalDaysFieldLeft,
-        modifier = errorScroll.modifierFor(InvalidListingField.RENTAL_DAYS),
+        modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.RENTAL_DAYS) },
     )
   }
   AvailabilityField(
@@ -484,7 +484,7 @@ internal fun ListingDetailsFields(
       uiState = uiState,
       actions = actions,
       map = locationMap,
-      modifier = errorScroll.modifierFor(InvalidListingField.LOCATION),
+      modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.LOCATION) },
   )
 }
 
@@ -587,7 +587,7 @@ private fun PriceAndCategoryRow(
     FormField(
         label = priceLabel,
         labelTag = CreateListingScreenTags.PRICE_LABEL,
-        modifier = errorScroll.modifierFor(InvalidListingField.PRICE).weight(1f),
+        modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.PRICE) }.weight(1f),
     ) {
       FormTextField(
           value = uiState.price,
@@ -601,7 +601,8 @@ private fun PriceAndCategoryRow(
     }
     FormField(
         label = stringResource(R.string.listing_category_label),
-        modifier = errorScroll.modifierFor(InvalidListingField.CATEGORY).weight(1f),
+        modifier =
+            with(errorScroll) { Modifier.scrollToError(InvalidListingField.CATEGORY) }.weight(1f),
     ) {
       CategoryDropdown(
           selected = uiState.category,
