@@ -4,9 +4,7 @@ package com.android.polybazaar.auth.model
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -165,29 +163,6 @@ class FirebaseAuthRepository(
       // With email enumeration protection on, Firebase already returns success; this covers
       // projects where it is off.
       if (e is FirebaseAuthInvalidUserException) Result.success(Unit) else Result.failure(e)
-    }
-  }
-
-  override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> {
-    // Firebase throws IllegalArgumentException on an empty code before any request is sent.
-    if (code.isBlank()) return Result.failure(AppException(AppError.INVALID_LINK))
-    return try {
-      auth.confirmPasswordReset(code, newPassword).await()
-      Result.success(Unit)
-    } catch (e: Exception) {
-      if (e is CancellationException) throw e
-      when {
-        // The account behind the link no longer exists or is disabled. Left as is, toAppError would
-        // show "Incorrect email or password" on a screen with no email; a new link is the useful
-        // instruction.
-        e is FirebaseAuthInvalidUserException ->
-            Result.failure(AppException(AppError.INVALID_LINK, e))
-        // toAppError would name an email or password the user did not enter on this screen. A weak
-        // password also extends this exception, and keeps its own message.
-        e is FirebaseAuthInvalidCredentialsException && e !is FirebaseAuthWeakPasswordException ->
-            Result.failure(AppException(AppError.UNKNOWN, e))
-        else -> Result.failure(e)
-      }
     }
   }
 

@@ -396,7 +396,7 @@
     <string name="forgot_password_sending_button">Sending…</string>
     <string name="forgot_password_resend_button">Resend link</string>
     <string name="forgot_password_back_to_sign_in">Back to sign in</string>
-    <string name="forgot_password_sent_message">If an account exists for %1$s, a reset link is on its way. Check your inbox and your spam folder.</string>
+    <string name="forgot_password_sent_message">If an account exists for %1$s, a reset link is on its way. Check your inbox and your spam folder. Once you’ve set a new password, come back here to sign in.</string>
 
     <!-- Verify email screen -->
     <string name="verify_email_not_verified_yet">Your email isn’t verified yet. Open the link we sent you, then try again.</string>
@@ -434,24 +434,8 @@
     <string name="inbox_last_message_photo">Photo</string>
     <string name="inbox_unread">Unread</string>
 
-    <!-- Reset password screen -->
-    <string name="reset_password_title">Reset password</string>
-    <string name="reset_password_heading">Create a new password</string>
-    <string name="reset_password_guidance">Choose a new password for your account. Make it different from your previous password.</string>
-    <string name="reset_password_new_password_label">New password</string>
-    <string name="reset_password_new_password_placeholder">Enter your new password</string>
-    <plurals name="reset_password_rules">
-        <item quantity="one">Use at least %1$d character, including a letter and a number.</item>
-        <item quantity="other">Use at least %1$d characters, including a letter and a number.</item>
-    </plurals>
+    <!-- Create account: the confirm password field -->
     <string name="reset_password_confirm_label">Confirm password</string>
-    <string name="reset_password_confirm_placeholder">Re-enter your new password</string>
-    <string name="reset_password_button">Reset password</string>
-    <string name="reset_password_resetting_button">Resetting…</string>
-    <string name="reset_password_back_to_sign_in">Back to sign in</string>
-    <string name="reset_password_error_empty">Enter a new password.</string>
-    <string name="reset_password_error_too_long">This password is too long. Choose a shorter one.</string>
-    <string name="reset_password_error_mismatch">The two passwords don’t match.</string>
 
     <!-- Listing form -->
     <string name="listing_form_availability_label">Availability</string>
