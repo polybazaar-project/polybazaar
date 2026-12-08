@@ -174,9 +174,12 @@ class BrowseViewModel(
   /**
    * Loads every listing from the repository except the signed-in user's own, which they manage from
    * the Toolbox. On failure the listings already shown are kept, so a reload while offline does not
-   * empty the screen. Each card's photo is then downloaded in the background.
+   * empty the screen. Each card's photo is then downloaded in the background. Ignored while a load
+   * is already running.
    */
   fun loadListings() {
+    // Two loads at once could finish in any order, and the older answer would overwrite the newer.
+    if (_uiState.value.isLoading) return
     _uiState.update { it.copy(isLoading = true, error = null) }
     viewModelScope.launch {
       try {
