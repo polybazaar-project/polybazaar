@@ -190,6 +190,28 @@ class WalletViewModelTest {
       }
 
   @Test
+  fun removedButTheSessionDidntEnd_retryOnlyEndsTheSession() =
+      runTest(dispatcher) {
+        val viewModel = viewModel()
+        connection.address.value = WALLET
+        advanceUntilIdle()
+        connection.disconnectFailure = UnknownHostException("relay down")
+
+        viewModel.disconnect()
+        advanceUntilIdle()
+        assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+
+        connection.disconnectFailure = null
+        viewModel.retry()
+        advanceUntilIdle()
+
+        // Removed once: the retry doesn't remove again or repeat the connect-time save.
+        assertEquals(listOf(WALLET, null), wallets.saved)
+        assertEquals(2, connection.disconnects)
+        assertNull(viewModel.uiState.value.savedAddress)
+      }
+
+  @Test
   fun withNothingSaved_disconnectingOnlyEndsTheSession_andAFailureIsShown() =
       runTest(dispatcher) {
         wallets.result = Result.failure(UnknownHostException("offline"))

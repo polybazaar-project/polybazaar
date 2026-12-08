@@ -113,9 +113,16 @@ class WalletViewModel(
       // A wallet saved on another device, or before the app restarted, has no session here: there
       // is nothing to end, and AppKit would answer with an error the user can't act on.
       if (!removed || _uiState.value.connectedAddress == null) return@launch
-      connection.disconnect().onFailure { failure ->
-        _uiState.update { it.copy(error = failure.toAppError()) }
-      }
+      connection
+          .disconnect()
+          // Retry ends the session again. The wallet is already off the profile, so the second
+          // disconnect() skips the removal (removesSaved is false) and doesn't repeat an older
+          // save.
+          .onSuccess { failedAction = null }
+          .onFailure { failure ->
+            failedAction = { disconnect() }
+            _uiState.update { it.copy(error = failure.toAppError()) }
+          }
     }
   }
 
