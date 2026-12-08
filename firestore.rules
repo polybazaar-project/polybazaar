@@ -33,6 +33,16 @@ service cloud.firestore {
       return value is number && value > 0 && value <= max;
     }
 
+    // A text the user typed: 1 to 1000 characters once trimmed. The app trims before sending, so
+    // surrounding whitespace does not count, but the whole text is capped at 2000. Messages and
+    // reports both call it, so the check and its limit live in this one place.
+    function boundedText(text) {
+      return text is string
+          && text.trim().size() >= 1
+          && text.trim().size() <= 1000
+          && text.size() <= 2000;
+    }
+
     // Same bounds as AuthRules.MIN_USERNAME_LENGTH and MAX_USERNAME_LENGTH in the app.
     function validUsernameLength(username) {
       return username is string && username.size() >= 3 && username.size() <= 30;
@@ -73,8 +83,12 @@ service cloud.firestore {
       function validProfile(data) {
         return data.keys().hasAll(['username'])
             && validUsernameLength(data.username)
-            && data.keys().hasOnly(['username', 'bio', 'photoPath'])
+            && data.keys().hasOnly(['username', 'bio', 'photoPath', 'walletAddress'])
             && (!('bio' in data) || (data.bio is string && data.bio.size() <= 500))
+            // The USDC wallet (#558): an EVM address, the only kind the escrow pays.
+            // FirebaseWalletRepository also refuses to change it while a booking is funded.
+            && (!('walletAddress' in data)
+                || (data.walletAddress is string && data.walletAddress.matches('^0x[0-9a-fA-F]{40}$')))
             && (!('photoPath' in data) || data.photoPath == 'users/' + uid + '/profile.jpg');
       }
 
@@ -331,6 +345,13 @@ service cloud.firestore {
           && resource.data.days[resource.data.days.size() - 1] >= request.time.toMillis() / 86400000;
     }
 
+    // The admins notified of USDC escrow disputes (#561), one document per uid. Only the server
+    // reads and writes them (Cloud Functions and scripts/add-admin.js, with the admin SDK): who is
+    // an admin is not something a user can see or change.
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+
     // A review is one party's rating of the other after a completed booking: one per booking and
     // author, final once written.
     match /reviews/{reviewId} {
@@ -437,14 +458,6 @@ service cloud.firestore {
     // once filed a report is final and no client reads it, its reporter included. A user may report
     // the same person more than once, each time with its own reason.
     match /reports/{reportId} {
-      // Same bounds as a message's text: surrounding whitespace does not count, but is capped.
-      function validDetails(details) {
-        return details is string
-            && details.trim().size() >= 1
-            && details.trim().size() <= 1000
-            && details.size() <= 2000;
-      }
-
       // A report may name where it happened, at most once, and only somewhere real: a conversation
       // between the two users, or a listing of the reported user.
       function validContext(data) {
@@ -469,7 +482,7 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/users/$(data.reportedUid))
             // The app's ReportRules (#644) must list the same reasons. OTHER must say what happened.
             && data.reason in ['SPAM', 'HARASSMENT', 'SCAM', 'INAPPROPRIATE', 'OTHER']
-            && (!('details' in data) || validDetails(data.details))
+            && (!('details' in data) || boundedText(data.details))
             && (data.reason != 'OTHER' || 'details' in data)
             && validContext(data)
             && data.createdAt == request.time
@@ -575,14 +588,6 @@ service cloud.firestore {
       allow delete: if false;
 
       match /messages/{messageId} {
-        // The app trims before sending; surrounding whitespace does not count, but is capped.
-        function validText(text) {
-          return text is string
-              && text.trim().size() >= 1
-              && text.trim().size() <= 1000
-              && text.size() <= 2000;
-        }
-
         // A photo is stored at the path storage.rules opens for this conversation and message.
         function validImagePath(path) {
           return path == 'conversations/' + conversationId + '/' + messageId + '.jpg';
@@ -603,7 +608,7 @@ service cloud.firestore {
               && data.keys().hasAny(['text', 'imagePath'])
               && data.senderUid == request.auth.uid
               && data.sentAt == request.time
-              && (!('text' in data) || validText(data.text))
+              && (!('text' in data) || boundedText(data.text))
               && ('imagePath' in data) == ('photoPending' in data)
               && (!('imagePath' in data)
                   || (exists(conversationPath())

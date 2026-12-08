@@ -38,6 +38,7 @@ import com.android.polybazaar.map.viewmodel.MapViewModel
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import java.net.UnknownHostException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -159,6 +160,29 @@ class MapScreenTest {
       assertTrue(camera.target.latitude in latitudes.min()..latitudes.max())
       assertTrue(camera.target.longitude in longitudes.min()..longitudes.max())
     }
+  }
+
+  // ---- Renter's location layer (#665) ----
+
+  @Test
+  fun renterLocation_isShown_onceLocatedWithThePermission() {
+    assertTrue(showsRenterLocation(MapCentre.Located(Coordinates(46.52, 6.57)), true))
+  }
+
+  @Test
+  fun renterLocation_isHidden_withoutThePermission_asGoogleMapsWouldThrow() {
+    assertFalse(showsRenterLocation(MapCentre.Located(Coordinates(46.52, 6.57)), false))
+  }
+
+  @Test
+  fun renterLocation_isHidden_untilLocated_evenWithThePermission() {
+    listOf(
+            MapCentre.OnCampus(Campus.EPFL),
+            MapCentre.Undecided,
+            MapCentre.Locating,
+            MapCentre.NeedsChoice(),
+        )
+        .forEach { centre -> assertFalse("$centre", showsRenterLocation(centre, true)) }
   }
 
   // ---- Markers ----

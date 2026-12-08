@@ -33,6 +33,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -130,6 +131,8 @@ import com.android.polybazaar.profile.ui.LenderProfileScreen
 import com.android.polybazaar.profile.ui.ProfileContent
 import com.android.polybazaar.profile.viewmodel.EditProfileViewModel
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
+import com.android.polybazaar.profile.viewmodel.ProfileEditSyncViewModel
+import com.android.polybazaar.profile.viewmodel.ProfileSyncNotice
 import com.android.polybazaar.profile.viewmodel.ProfileViewModel
 import com.android.polybazaar.review.model.ReviewRepository
 import com.android.polybazaar.review.model.ReviewRole
@@ -138,10 +141,16 @@ import com.android.polybazaar.review.ui.ReviewsScreen
 import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.ReviewsViewModel
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
+import com.android.polybazaar.safety.model.SafetyRepository
+import com.android.polybazaar.safety.ui.BlockUserMenu
+import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
+import com.android.polybazaar.ui.FocusDismissalState
+import com.android.polybazaar.ui.LocalFocusDismissalState
+import com.android.polybazaar.ui.dismissFocusOnOutsideTap
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.offlineBanner
 import kotlinx.coroutines.launch
@@ -177,9 +186,8 @@ object AppNavHostTags {
  * @param photoStorage keeps the photos of the listing being created.
  * @param editPhotoStorage keeps the photos added to the listing being edited. It must use another
  *   folder than [photoStorage]: opening a form deletes the photos its folder holds for other forms.
- * @param locationRepository reads the device's approximate location: to centre the Map tab on the
- *   renter, to measure Browse distances from, and to open the listing form's map picker where the
- *   lender is.
+ * @param locationRepository reads the device's location: to centre the Map tab on the renter, to
+ *   measure Browse distances from, and to open the listing form's map picker where the lender is.
  * @param placeNameRepository suggests the neighbourhood and town as the name of a listing location
  *   off campus.
  * @param connectivityRepository tells the listing forms and conversations whether the device is
@@ -188,9 +196,12 @@ object AppNavHostTags {
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
  * @param profilePhotoCache keeps the signed-in user's profile photo, shown at once and offline.
- * @param pendingProfileEdits keeps the profile edits saved offline, shown on the profile.
+ * @param pendingProfileEdits keeps the profile edits saved offline, shown on the profile and saved
+ *   from any screen once back online.
  * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
  * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
+ * @param safetyRepository blocks and unblocks other users from their profile and from a
+ *   conversation with them.
  * @param notificationTap the tapped notification whose target to open, if any.
  * @param onNotificationTapHandled clears the tap it is given, once opened or dropped.
  */
@@ -215,6 +226,7 @@ fun AppNavHost(
     pendingProfileEdits: PendingProfileEditStore,
     toolboxSyncLog: ToolboxSyncLog,
     notificationPermissionStore: NotificationPermissionStore,
+    safetyRepository: SafetyRepository,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
     notificationTap: NotificationTap? = null,
@@ -242,6 +254,15 @@ fun AppNavHost(
       user = uiState.user,
       pendingListingQueue = pendingListingQueue,
       listingRepository = listingRepository,
+      connectivityRepository = connectivityRepository,
+      showMessage = showMessage,
+  )
+
+  // Outside the NavHost, so the profile edit saved offline is saved whichever screen is open.
+  SyncProfileEditWhenOnline(
+      user = uiState.user,
+      pendingProfileEdits = pendingProfileEdits,
+      profileRepository = profileRepository,
       connectivityRepository = connectivityRepository,
       showMessage = showMessage,
   )
@@ -306,7 +327,9 @@ fun AppNavHost(
     }
   }
 
+  val focusDismissalState = remember { FocusDismissalState() }
   Scaffold(
+      modifier = Modifier.dismissFocusOnOutsideTap(focusDismissalState),
       containerColor = MaterialTheme.colorScheme.background,
       // The cutout too, for the screens that do not pad for it themselves: Browse and Map.
       contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
@@ -715,6 +738,9 @@ fun AppNavHost(
               lenderUid = lenderUid,
               onBack = { navController.popBackStack() },
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
+              menu = { lender ->
+                OtherUserMenu(lender, uiState.user?.uid, safetyRepository, bookingRepository)
+              },
               // Single top: a double tap on a rating opens the reviews once.
               onOpenReviews = { uid, role ->
                 navController.navigate(Routes.reviews(uid, role)) { launchSingleTop = true }
@@ -793,18 +819,21 @@ fun AppNavHost(
               )
           // The entry is resumed only while it is on top and the app is visible.
           OpenConversationEffect(conversationId(listingId, renterUid))
-          ConversationScreen(
-              viewModel = conversationViewModel,
-              onBack = { navController.popBackStack() },
-              // Both single top, so a double tap opens one screen. Both stay above the
-              // conversation, so its draft and photos are kept for when the user comes back.
-              onOpenProfile = {
-                navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
-              },
-              onOpenListing = {
-                navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
-              },
-          )
+          CompositionLocalProvider(LocalFocusDismissalState provides focusDismissalState) {
+            ConversationScreen(
+                viewModel = conversationViewModel,
+                onBack = { navController.popBackStack() },
+                // Both single top, so a double tap opens one screen. Both stay above the
+                // conversation, so its draft and photos are kept for when the user comes back.
+                onOpenProfile = {
+                  navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
+                },
+                onOpenListing = {
+                  navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
+                },
+                menu = { other -> OtherUserMenu(other, uid, safetyRepository, bookingRepository) },
+            )
+          }
         }
         composable(Routes.MAP) {
           val uid = uiState.user?.uid ?: return@composable
@@ -1026,7 +1055,11 @@ private fun OfflineBanner() {
   }
 }
 
-private val signedInRoutes =
+/**
+ * The screens a user is sent from to Sign in when the session ends. Every destination is either in
+ * here or a signed-out screen; `AppNavHostTest` fails on a new screen added to neither.
+ */
+internal val signedInRoutes =
     setOf(
         Routes.VERIFY_EMAIL,
         Routes.BROWSE,
@@ -1039,7 +1072,9 @@ private val signedInRoutes =
         Routes.INBOX,
         Routes.CONVERSATION,
         Routes.BOOKING_REQUEST,
+        Routes.RENTER_BOOKINGS,
         Routes.RECEIVED_REQUESTS,
+        Routes.WRITE_REVIEW,
         Routes.PROFILE,
         Routes.EDIT_PROFILE,
         Routes.SETTINGS,
@@ -1287,6 +1322,72 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
         .filter { (_, count) -> count > 0 }
         .map { (plural, count) -> pluralStringResource(plural, count, count) }
         .joinToString(" ")
+
+/**
+ * The ⋮ menu to block or unblock [otherUser], once their profile has loaded. Nothing for the viewer
+ * themselves, whom they can't block. One [BlockUserViewModel] per user, kept by the screen's entry.
+ */
+@Composable
+private fun OtherUserMenu(
+    otherUser: User?,
+    viewerUid: String?,
+    safetyRepository: SafetyRepository,
+    bookingRepository: BookingRepository,
+) {
+  if (otherUser == null || otherUser.uid == viewerUid) return
+  val blockViewModel: BlockUserViewModel =
+      viewModel(
+          key = "block_${otherUser.uid}",
+          factory =
+              viewModelFactory {
+                initializer {
+                  BlockUserViewModel(otherUser.uid, safetyRepository, bookingRepository)
+                }
+              },
+      )
+  BlockUserMenu(viewModel = blockViewModel, username = otherUser.username)
+}
+
+/**
+ * Saves [user]'s profile edit kept offline whenever the device is online, and tells the outcome
+ * with [showMessage]. Only a verified user saves, as for the listing outbox.
+ */
+@Composable
+private fun SyncProfileEditWhenOnline(
+    user: User?,
+    pendingProfileEdits: PendingProfileEditStore,
+    profileRepository: ProfileRepository,
+    connectivityRepository: ConnectivityRepository,
+    showMessage: (String) -> Unit,
+) {
+  val editSync: ProfileEditSyncViewModel =
+      viewModel(
+          factory =
+              viewModelFactory {
+                initializer {
+                  ProfileEditSyncViewModel(
+                      pendingProfileEdits,
+                      profileRepository,
+                      connectivityRepository,
+                  )
+                }
+              }
+      )
+  val syncUid = user?.takeIf { it.isEmailVerified }?.uid
+  LaunchedEffect(syncUid) { editSync.setSignedInUser(syncUid) }
+  val notice by editSync.notice.collectAsState()
+  // Read while composing, so the text follows a configuration change such as the language.
+  val message =
+      when (notice) {
+        ProfileSyncNotice.SAVED -> stringResource(R.string.profile_edit_synced)
+        ProfileSyncNotice.FAILED -> stringResource(R.string.profile_edit_sync_failed)
+        null -> null
+      }
+  LaunchedEffect(notice) {
+    showMessage(message ?: return@LaunchedEffect)
+    editSync.clearNotice()
+  }
+}
 
 /**
  * Sends [user]'s chat photos kept in [photoOutbox] whenever the device is online. Only a verified

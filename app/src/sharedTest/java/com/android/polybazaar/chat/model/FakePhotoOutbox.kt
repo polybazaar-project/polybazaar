@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.update
 
 /**
  * A [PhotoOutbox] in memory, for tests. [enqueue] keeps the photo as it is, sent by [senderUid], or
- * fails with [failure] when it is set. [claim], [release], [markFailed] and [remove] behave as in
- * [FilePhotoOutbox].
+ * fails with [failure] when it is set. [claim], [release], [markFailed], [clearFailure] and
+ * [remove] behave as in [FilePhotoOutbox].
  */
 class FakePhotoOutbox(var senderUid: String = "me") : PhotoOutbox {
   private val _queued = MutableStateFlow<List<QueuedPhoto>>(emptyList())
@@ -57,6 +57,16 @@ class FakePhotoOutbox(var senderUid: String = "me") : PhotoOutbox {
     _queued.update { photos ->
       photos.map { if (it.messageId == messageId) it.copy(error = error) else it }
     }
+  }
+
+  override suspend fun clearFailure(messageId: String): Boolean {
+    var cleared = false
+    _queued.update { photos ->
+      cleared = photos.any { it.messageId == messageId && it.error != null && !it.sending }
+      if (cleared) photos.map { if (it.messageId == messageId) it.copy(error = null) else it }
+      else photos
+    }
+    return cleared
   }
 
   override suspend fun remove(messageId: String): Boolean {
