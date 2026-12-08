@@ -344,13 +344,16 @@ private fun BottomPill(tag: String, content: @Composable RowScope.() -> Unit) {
   }
 }
 
+/** Width of a listing or campus pin, in dp. */
+internal const val PIN_SIZE_DP = 32
+
 /** The round accent pin with a white icon, drawn for listing and campus markers. */
 @Composable
 internal fun MarkerPin(@DrawableRes icon: Int, modifier: Modifier = Modifier) {
   Box(
       modifier =
           modifier
-              .size(32.dp)
+              .size(PIN_SIZE_DP.dp)
               .background(MaterialTheme.colorScheme.primary, CircleShape)
               .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
       contentAlignment = Alignment.Center,
