@@ -11,6 +11,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import java.net.UnknownHostException
+import java.time.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -35,7 +36,7 @@ class FirebaseWalletRepositoryTest {
   private val fundedAs = mapOf("renterUid" to mock<Query>(), "lenderUid" to mock<Query>())
   // The accepted-USDC-booking query per party.
   private val acceptedUsdcAs = mapOf("renterUid" to mock<Query>(), "lenderUid" to mock<Query>())
-  private val repository = FirebaseWalletRepository(firestore)
+  private val repository = FirebaseWalletRepository(firestore) { TODAY }
 
   @Before
   fun setUp() {
@@ -111,6 +112,16 @@ class FirebaseWalletRepositoryTest {
   }
 
   @Test
+  fun anAcceptedUsdcBookingWhoseDaysArePast_doesntLockTheWallet() = runTest {
+    // Never paid and never will be: the renter didn't show up. Today still locks.
+    acceptedUsdc("renterUid", listOf(false), days = listOf(TODAY.minusDays(2), TODAY.minusDays(1)))
+    assertTrue(repository.saveWalletAddress(UID, WALLET).isSuccess)
+
+    acceptedUsdc("renterUid", listOf(false), days = listOf(TODAY.minusDays(1), TODAY))
+    assertTrue(repository.saveWalletAddress(UID, WALLET).exceptionOrNull() is WalletLockedException)
+  }
+
+  @Test
   fun anAcceptedUsdcBookingAlreadySettled_doesntLockTheWallet() = runTest {
     // Released or refunded: it has a payment, and isn't funded any more.
     acceptedUsdc("renterUid", listOf(true))
@@ -152,9 +163,16 @@ class FirebaseWalletRepositoryTest {
   }
 
   /** The accepted USDC bookings of [party]: for each, whether it has a payment recorded. */
-  private fun acceptedUsdc(party: String, hasPayment: List<Boolean> = emptyList()) {
+  private fun acceptedUsdc(
+      party: String,
+      hasPayment: List<Boolean> = emptyList(),
+      days: List<LocalDate> = listOf(TODAY),
+  ) {
     val documents = hasPayment.map { paid ->
-      mock<DocumentSnapshot>().also { whenever(it.contains("payment")).thenReturn(paid) }
+      mock<DocumentSnapshot>().also {
+        whenever(it.contains("payment")).thenReturn(paid)
+        whenever(it.get("days")).thenReturn(days.map(LocalDate::toEpochDay))
+      }
     }
     val snapshot = mock<QuerySnapshot>()
     whenever(snapshot.documents).thenReturn(documents)
@@ -164,6 +182,7 @@ class FirebaseWalletRepositoryTest {
 
   private companion object {
     const val UID = "uid-1"
+    val TODAY: LocalDate = LocalDate.of(2026, 12, 8)
     const val WALLET = "0x1111111111111111111111111111111111111111"
   }
 }
