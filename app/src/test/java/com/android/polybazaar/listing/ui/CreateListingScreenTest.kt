@@ -113,6 +113,16 @@ class CreateListingScreenTest {
     assertEquals("Up to 2 photos", resources.getQuantityString(R.plurals.listing_photo_limit, 2, 2))
   }
 
+  /** The form [createViewModel] made last, which [fillForm] gives a photo. */
+  private var formViewModel: ListingFormViewModel? = null
+
+  /**
+   * The photo [fillForm] adds: every listing needs one. A file that does not exist, like
+   * [pickedPhotos], so its thumbnail load fails cleanly.
+   */
+  private val formPhoto: Uri
+    get() = Uri.fromFile(File(context.cacheDir, "form_photo.png"))
+
   /**
    * Shows the screen driven by a real [ListingFormViewModel], so typing in the form goes through
    * it. The listing it creates can be read from [repository].
@@ -124,17 +134,18 @@ class CreateListingScreenTest {
       today: () -> LocalDate = LocalDate::now,
   ) =
       ListingFormViewModel(
-          null,
-          repository,
-          createStorage(),
-          SavedStateHandle(),
-          FakeLocationRepository(),
-          FakePlaceNameRepository(),
-          connectivity,
-          queue,
-          FakeBookingRepository(),
-          today,
-      )
+              null,
+              repository,
+              createStorage(),
+              SavedStateHandle(),
+              FakeLocationRepository(),
+              FakePlaceNameRepository(),
+              connectivity,
+              queue,
+              FakeBookingRepository(),
+              today,
+          )
+          .also { formViewModel = it }
 
   private fun setContent(
       repository: RecordingListingRepository = RecordingListingRepository(),
@@ -151,7 +162,12 @@ class CreateListingScreenTest {
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag)
 
+  /** Fills the form's fields, and gives it [formPhoto] when it has no photo yet. */
   private fun fillForm(title: String, description: String, price: String, category: String) {
+    composeTestRule.runOnIdle {
+      val viewModel = checkNotNull(formViewModel) { "fillForm needs a form from createViewModel" }
+      if (viewModel.uiState.value.photoCount == 0) viewModel.addPhotos(listOf(formPhoto))
+    }
     node(CreateListingScreenTags.TITLE_FIELD).performTextInput(title)
     node(CreateListingScreenTags.DESCRIPTION_FIELD).performTextInput(description)
     node(CreateListingScreenTags.PRICE_FIELD).performTextInput(price)
@@ -221,7 +237,9 @@ class CreateListingScreenTest {
 
   @Test
   fun createButton_isDisabledUntilFormIsComplete() {
-    setContent()
+    val registry = FakePickerRegistry()
+    registry.results.add(pickedPhotos(1..1))
+    setContent(registry = registry)
     val button = node(CreateListingScreenTags.CREATE_BUTTON)
 
     button.performScrollTo().assertIsNotEnabled()
@@ -230,7 +248,32 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.PRICE_FIELD).performTextInput("5")
     button.assertIsNotEnabled()
     selectCategory("Tools")
-    button.assertIsEnabled()
+    // Every listing needs a photo.
+    button.assertIsNotEnabled()
+    node(CreateListingScreenTags.PHOTO_PICKER).performScrollTo().performClick()
+    button.performScrollTo().assertIsEnabled()
+  }
+
+  @Test
+  fun photoError_isNotShownOnAFreshForm_butOnceTheLastPhotoIsRemoved_untilOneIsAdded() {
+    val registry = FakePickerRegistry()
+    registry.results.add(pickedPhotos(1..1))
+    setContent(registry = registry)
+    fillForm("Drill", "Works well", "5", "Tools")
+    // The user has not had the chance to add a photo yet: nothing to flag.
+    node(CreateListingScreenTags.PHOTO_ERROR).assertDoesNotExist()
+
+    node(CreateListingScreenTags.removePhoto(0)).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.PHOTO_ERROR)
+        .assertIsDisplayed()
+        .assertTextEquals(context.getString(R.string.listing_photo_required))
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsNotEnabled()
+
+    node(CreateListingScreenTags.PHOTO_PICKER).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.PHOTO_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsEnabled()
   }
 
   @Test
@@ -259,6 +302,7 @@ class CreateListingScreenTest {
             price = 12.5,
             title = "Bosch drill",
             description = "Comes with bits",
+            images = listOf(formPhoto),
         ),
         repository.received,
     )
@@ -535,8 +579,10 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.CREATE_BUTTON)
         .assertIsNotEnabled()
         .assertTextContains(context.getString(R.string.listing_creating))
+    node(CreateListingScreenTags.photo(0)).performScrollTo().assertIsNotEnabled()
+    node(CreateListingScreenTags.removePhoto(0)).performScrollTo().assertIsNotEnabled()
     node(CreateListingScreenTags.TAKE_PHOTO).performScrollTo().assertIsNotEnabled()
-    node(CreateListingScreenTags.PHOTO_PICKER).performScrollTo().assertIsNotEnabled()
+    node(CreateListingScreenTags.ADD_PHOTO).performScrollTo().assertIsNotEnabled()
   }
 
   private fun uris(count: Int) = (1..count).map { Uri.parse("content://photos/$it") }
@@ -724,7 +770,15 @@ class CreateListingScreenTest {
 
     val sent = repository.received
     assertTrue(sent is ServiceListing)
-    assertEquals((sent as ServiceListing).copy(listingId = "listing-1"), created)
+    // With the photo uploaded.
+    assertEquals(
+        (sent as ServiceListing).copy(
+            listingId = "listing-1",
+            images = emptyList(),
+            imagePaths = listOf("listings/owner/listing-1/images/0"),
+        ),
+        created,
+    )
   }
 
   @Test

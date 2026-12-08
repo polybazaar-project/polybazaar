@@ -62,6 +62,8 @@ import kotlinx.coroutines.launch
  * @property storedPhotos when editing, the Storage paths of the saved photos the user keeps. They
  *   come before [photos] in the listing, which is the order the repository stores them in.
  * @property photos photos on this device, to upload when the form is saved.
+ * @property photosTouched whether the user has removed a photo, like [priceTouched]: a create form
+ *   left without a photo is only flagged after that.
  * @property maxRentalDays the item's longest rental, in days, as typed; empty means no limit.
  * @property maxRentalDaysTouched whether the user has left the max rental days field, like
  *   [refundTouched]: a value out of range is only flagged after that.
@@ -111,6 +113,7 @@ data class ListingFormUiState(
     val category: ListingCategory? = null,
     val storedPhotos: List<String> = emptyList(),
     val photos: List<Uri> = emptyList(),
+    val photosTouched: Boolean = false,
     val maxRentalDays: String = "",
     val maxRentalDaysTouched: Boolean = false,
     val location: ListingLocation? = null,
@@ -199,6 +202,13 @@ data class ListingFormUiState(
    */
   val showLocationNameError: Boolean
     get() = locationNameTouched && location != null && location.name.isBlank()
+
+  /**
+   * A listing needs at least one photo: until it has one, the form cannot be saved. Flagged once
+   * the user has removed a photo, and right away on an edit, since an old listing may have none.
+   */
+  val showPhotoError: Boolean
+    get() = photoCount == 0 && (isEditing || photosTouched)
 }
 
 /** Whether to flag [input] as an invalid amount: only once the user has left a non-empty field. */
@@ -532,7 +542,7 @@ class ListingFormViewModel(
   fun removePhoto(photo: Uri) {
     // The repository is still reading the photos, so none may be deleted.
     if (_uiState.value.isSaving || !_uiState.value.canEdit) return
-    updateState { it.copy(photos = it.photos - photo) }
+    updateState { it.copy(photos = it.photos - photo, photosTouched = true) }
     photoStorage.delete(photo)
   }
 
@@ -542,7 +552,7 @@ class ListingFormViewModel(
    */
   fun removeStoredPhoto(path: String) {
     if (_uiState.value.isSaving) return
-    changeForm { it.copy(storedPhotos = it.storedPhotos - path) }
+    changeForm { it.copy(storedPhotos = it.storedPhotos - path, photosTouched = true) }
   }
 
   /**
@@ -821,6 +831,7 @@ class ListingFormViewModel(
     const val CATEGORY = "category"
     const val STORED_PHOTOS = "storedPhotos"
     const val PHOTOS = "photos"
+    const val PHOTOS_TOUCHED = "photosTouched"
     // A new key for the text: the old "maxRentalDays" held a number.
     const val MAX_RENTAL_DAYS = "maxRentalDaysInput"
     const val MAX_RENTAL_DAYS_TOUCHED = "maxRentalDaysTouched"
@@ -853,6 +864,7 @@ class ListingFormViewModel(
       set(CATEGORY, state.category?.id)
       set(STORED_PHOTOS, ArrayList(state.storedPhotos))
       set(PHOTOS, ArrayList(state.photos))
+      set(PHOTOS_TOUCHED, state.photosTouched)
       set(MAX_RENTAL_DAYS, state.maxRentalDays)
       set(MAX_RENTAL_DAYS_TOUCHED, state.maxRentalDaysTouched)
       set(LOCATION_LATITUDE, state.location?.latitude)
@@ -899,6 +911,7 @@ class ListingFormViewModel(
             category = get<String>(CATEGORY)?.let(ListingCategory::fromId),
             storedPhotos = get<List<String>>(STORED_PHOTOS).orEmpty(),
             photos = get<List<Uri>>(PHOTOS).orEmpty(),
+            photosTouched = get(PHOTOS_TOUCHED) ?: false,
             maxRentalDays = get(MAX_RENTAL_DAYS) ?: "",
             maxRentalDaysTouched = get(MAX_RENTAL_DAYS_TOUCHED) ?: false,
             location = restoreLocation(),

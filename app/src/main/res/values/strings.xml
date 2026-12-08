@@ -114,6 +114,7 @@
     <string name="listing_max_rental_days_error">Enter a number of days between 1 and %1$d</string>
     <string name="listing_photos_label">Photos</string>
     <string name="listing_photos_empty_help">A clear photo works best</string>
+    <string name="listing_photo_required">Add at least one photo.</string>
     <string name="listing_photo_take">Take photo</string>
     <string name="listing_photo_take_help">Show its real condition</string>
     <string name="listing_photo_gallery">Gallery</string>

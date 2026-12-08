@@ -77,6 +77,8 @@ class ListingFormViewModelTest {
           price = 25.0,
           title = "Math tutoring",
           description = "One-hour session",
+          // Every listing needs a photo: fillForm adds this one.
+          images = uris(1),
       )
 
   @Before
@@ -119,6 +121,7 @@ class ListingFormViewModelTest {
     viewModel.updateDescription("One-hour session")
     viewModel.updatePrice("25")
     viewModel.selectCategory(ListingCategory.SERVICE_TUTORING)
+    viewModel.addPhotos(uris(1))
   }
 
   private fun uris(count: Int) = (1..count).map { Uri.parse("content://photos/$it") }
@@ -390,10 +393,11 @@ class ListingFormViewModelTest {
     testDispatcher.scheduler.runCurrent()
 
     // They would be cleared with the form once the listing is saved, without being uploaded.
-    viewModel.addPhotos(uris(1))
+    viewModel.addPhotos(uris(2))
     assertNull(viewModel.startTakingPhoto(retakeIndex = null))
 
-    assertTrue(viewModel.uiState.value.photos.isEmpty())
+    // Only the photo being uploaded.
+    assertEquals(uris(1), viewModel.uiState.value.photos)
     assertTrue(photoStorage.taken.isEmpty())
   }
 
@@ -423,7 +427,8 @@ class ListingFormViewModelTest {
     viewModel.finishTakingPhoto(saved = true)
 
     assertTrue(viewModel.uiState.value.photos.isEmpty())
-    assertEquals(listOf(photoStorage.taken[0].uri), photoStorage.deleted)
+    // The photo taken late, and the uploaded one.
+    assertEquals(setOf(photoStorage.taken[0].uri) + uris(1), photoStorage.deleted.toSet())
   }
 
   @Test
@@ -665,6 +670,7 @@ class ListingFormViewModelTest {
     viewModel.updatePrice("5")
     viewModel.updateRefundValue("120")
     viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
+    viewModel.addPhotos(uris(1))
 
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -705,9 +711,12 @@ class ListingFormViewModelTest {
           ownerUid = "owner",
       )
 
-  /** An edit form for [storedItem], with the given saved state, after its load has finished. */
-  private fun editForm(handle: SavedStateHandle = savedStateHandle): ListingFormViewModel {
-    repository.storedListing = storedItem
+  /** An edit form for [stored], with the given saved state, after its load has finished. */
+  private fun editForm(
+      handle: SavedStateHandle = savedStateHandle,
+      stored: Listing = storedItem,
+  ): ListingFormViewModel {
+    repository.storedListing = stored
     // The same fixed day as the other forms: with the real date, available days chosen in these
     // tests end up in the past and are dropped.
     val editViewModel = newForm("l1", handle) { today }
@@ -2369,6 +2378,7 @@ class ListingFormViewModelTest {
     viewModel.updateDescription("Works well")
     viewModel.updatePrice("5")
     viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
+    viewModel.addPhotos(uris(1))
   }
 
   private fun builtMaxRentalDays() = (viewModel.uiState.value.listing as ItemListing).maxRentalDays
@@ -2545,5 +2555,132 @@ class ListingFormViewModelTest {
     assertEquals("250", restored.maxRentalDays)
     assertTrue(restored.maxRentalDaysTouched)
     assertTrue(restored.showRentalDaysError)
+  }
+
+  // Every listing needs a photo (#675)
+
+  @Test
+  fun aFormWithoutAPhoto_cannotBeSaved_untilOneIsAdded_andAFreshFormDoesNotFlagIt() {
+    viewModel.selectType(ListingType.SERVICE)
+    viewModel.updateTitle("Math tutoring")
+    viewModel.updateDescription("One-hour session")
+    viewModel.updatePrice("25")
+    viewModel.selectCategory(ListingCategory.SERVICE_TUTORING)
+
+    assertNull(viewModel.uiState.value.listing)
+    assertFalse(viewModel.uiState.value.canSave)
+    // The user has not had the chance to add one yet.
+    assertFalse(viewModel.uiState.value.showPhotoError)
+
+    viewModel.addPhotos(uris(1))
+
+    assertEquals(listing, viewModel.uiState.value.listing)
+    assertTrue(viewModel.uiState.value.canSave)
+    assertFalse(viewModel.uiState.value.showPhotoError)
+  }
+
+  @Test
+  fun create_withoutAPhoto_savesNothing() = runTest {
+    fillForm()
+    viewModel.removePhoto(uris(1).single())
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(repository.createdListing)
+    assertTrue(pendingQueue.pending.value.isEmpty())
+  }
+
+  @Test
+  fun removingTheLastNewPhoto_flagsTheMissingPhoto_untilOneIsAddedAgain() {
+    fillForm()
+    viewModel.addPhotos(uris(2))
+
+    viewModel.removePhoto(uris(2)[1])
+    assertTrue(viewModel.uiState.value.photosTouched)
+    // One photo is left, so there is nothing to flag.
+    assertFalse(viewModel.uiState.value.showPhotoError)
+
+    viewModel.removePhoto(uris(1).single())
+    assertTrue(viewModel.uiState.value.showPhotoError)
+    assertFalse(viewModel.uiState.value.canSave)
+
+    viewModel.addPhotos(uris(1))
+    assertFalse(viewModel.uiState.value.showPhotoError)
+    assertTrue(viewModel.uiState.value.canSave)
+  }
+
+  @Test
+  fun removingAPhotoWhileSaving_isIgnored_andFlagsNothing() = runTest {
+    repository.pendingResult = CompletableDeferred()
+    fillForm()
+    viewModel.save()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.removePhoto(uris(1).single())
+
+    assertFalse(viewModel.uiState.value.photosTouched)
+    assertFalse(viewModel.uiState.value.showPhotoError)
+  }
+
+  @Test
+  fun editingAStoredListingWithoutAPhoto_flagsItRightAway_andCannotBeSavedUntilOneIsAdded() =
+      runTest {
+        val editViewModel = editForm(stored = storedItem.copy(imagePaths = emptyList()))
+
+        assertTrue(editViewModel.uiState.value.showPhotoError)
+        assertFalse(editViewModel.uiState.value.canSave)
+        editViewModel.save()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(repository.updatedListings.isEmpty())
+
+        editViewModel.addPhotos(uris(1))
+        assertFalse(editViewModel.uiState.value.showPhotoError)
+        assertTrue(editViewModel.uiState.value.canSave)
+        repository.result = storedItem
+        editViewModel.save()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(uris(1), repository.updatedListings.single().images)
+      }
+
+  @Test
+  fun editingAStoredListingWithPhotos_flagsNothing() {
+    val editViewModel = editForm()
+
+    assertFalse(editViewModel.uiState.value.showPhotoError)
+    assertTrue(editViewModel.uiState.value.canSave)
+  }
+
+  @Test
+  fun removingTheLastStoredPhoto_flagsTheMissingPhoto_andBlocksSaving() {
+    val editViewModel = editForm(stored = storedItem.copy(imagePaths = listOf(storedPaths[0])))
+    assertFalse(editViewModel.uiState.value.showPhotoError)
+
+    editViewModel.removeStoredPhoto(storedPaths[0])
+
+    assertTrue(editViewModel.uiState.value.photosTouched)
+    assertTrue(editViewModel.uiState.value.showPhotoError)
+    assertFalse(editViewModel.uiState.value.canSave)
+  }
+
+  @Test
+  fun removedPhotoFlag_survivesTheAppBeingKilled() {
+    fillForm()
+    viewModel.removePhoto(uris(1).single())
+
+    val restored = newForm(null, afterAppKilled(savedStateHandle))
+
+    assertTrue(restored.uiState.value.photosTouched)
+    assertTrue(restored.uiState.value.showPhotoError)
+  }
+
+  @Test
+  fun aRestoredFormWhosePhotosWereNeverRemoved_flagsNothing() {
+    viewModel.updateTitle("Math tutoring")
+
+    val restored = newForm(null, afterAppKilled(savedStateHandle))
+
+    assertFalse(restored.uiState.value.photosTouched)
+    assertFalse(restored.uiState.value.showPhotoError)
   }
 }

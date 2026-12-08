@@ -203,6 +203,7 @@ fun EditListingContent(
               actions = actions,
               // The repository is still reading these photos, so none may be removed or replaced.
               enabled = !uiState.isSaving,
+              showError = uiState.showPhotoError,
               storedPhotos = uiState.storedPhotos,
               storedPhotoBytes = storedPhotoBytes,
           )
