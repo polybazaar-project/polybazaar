@@ -390,7 +390,10 @@ class ListingLocationFieldTest {
 
     node(ListingLocationFieldTags.SHOW_MY_LOCATION).performClick()
 
-    assertEquals(List(2) { Manifest.permission.ACCESS_COARSE_LOCATION }, registry.requested)
+    // The precise location with the approximate one, as the map asks (#665).
+    val bothLocations =
+        listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    assertEquals(List(2) { bothLocations }, registry.requested)
     node(ListingLocationFieldTags.SHOW_MY_LOCATION).assertDoesNotExist()
     assertEquals(true, myLocationShown)
     assertEquals(listOf<Any>("locate"), calls)
@@ -503,9 +506,10 @@ class ListingLocationFieldTest {
   }
 
   /** Stands in for the permission dialog: answers each request with the next of [answers]. */
+  /** Android's dialog: each request grants or refuses every permission asked, per [answers]. */
   private class FakePermissionRegistry(private val answers: ArrayDeque<Boolean> = ArrayDeque()) :
       ActivityResultRegistry() {
-    val requested = mutableListOf<Any?>()
+    val requested = mutableListOf<List<String>>()
 
     override fun <I, O> onLaunch(
         requestCode: Int,
@@ -513,8 +517,10 @@ class ListingLocationFieldTest {
         input: I,
         options: ActivityOptionsCompat?,
     ) {
-      requested += input
-      dispatchResult(requestCode, answers.removeFirst())
+      val asked = (input as Array<*>).map { it as String }
+      requested += asked
+      val granted = answers.removeFirst()
+      dispatchResult(requestCode, asked.associateWith { granted })
     }
   }
 

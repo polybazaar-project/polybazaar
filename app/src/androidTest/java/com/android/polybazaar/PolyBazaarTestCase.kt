@@ -17,8 +17,10 @@ import com.android.polybazaar.listing.model.FilePhotoStorage
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
 import com.android.polybazaar.notification.model.FakeNotificationPermissionStore
+import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
 import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import com.android.polybazaar.testing.InMemoryBackend
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.ui.navigation.AppNavHost
@@ -67,12 +69,14 @@ abstract class PolyBazaarTestCase :
           chatRepository = FakeChatRepository(),
           bookingRepository = FakeBookingRepository(),
           reviewRepository = FakeReviewRepository(),
+          trustSummaryRepository = FakeTrustSummaryRepository(),
           locationRepository = FakeLocationRepository(),
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
           notificationPermissionStore = FakeNotificationPermissionStore(asked = true),
           navController = rememberNavController(),

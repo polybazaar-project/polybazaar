@@ -32,10 +32,11 @@ class FusedLocationRepository(private val client: FusedLocationProviderClient) :
       // the limit the request is cancelled and the renter gets the campus choice instead.
       val location =
           withTimeoutOrNull(LOCATION_TIMEOUT_MILLIS) {
-            // Balanced power: city-block accuracy, which is all coarse location gives and all the
-            // map needs, without turning on GPS.
+            // High accuracy (#665): the exact spot, which only the renter sees, for their dot on
+            // the map and the distances. One fix, so GPS is on only briefly; with only the
+            // approximate location allowed, Android blurs it anyway.
             client
-                .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cancellation.token)
+                .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancellation.token)
                 .await(cancellation)
           }
               // Null when the time ran out, location is turned off, or no fix could be obtained.
@@ -57,8 +58,9 @@ class FusedLocationRepository(private val client: FusedLocationProviderClient) :
 
   private companion object {
     /**
-     * How long to wait for a fix: a coarse one from Wi-Fi or cell towers usually takes a second or
-     * two, so after 10 s it is unlikely to come and the campus choice is the better answer.
+     * How long to wait for a fix: the fused provider answers within a few seconds from GPS, Wi-Fi
+     * or cell towers, so after 10 s it is unlikely to come and the campus choice is the better
+     * answer.
      */
     const val LOCATION_TIMEOUT_MILLIS = 10_000L
   }
