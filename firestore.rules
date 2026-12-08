@@ -722,6 +722,12 @@ service cloud.firestore {
             // Same limits as ListingRules.MAX_PRICE and MAX_REFUND_VALUE in the app.
             && isAmount(data.price, 10000)
             && validImagePaths(data.imagePaths)
+            // At least one photo, same as ListingRules.errorFor in the app. A write that leaves the
+            // photos as they are is still allowed, like the days for #399, so a listing saved
+            // without one can still be paused, resumed and booked.
+            && (data.imagePaths.size() > 0
+                || (request.method == 'update'
+                    && data.imagePaths == resource.data.get('imagePaths', [])))
             && ((data.type == 'ITEM' && isAmount(data.refundValue, 100000))
                 || (data.type == 'SERVICE' && !('refundValue' in data)))
             // Optional rental duration in days, items only. Same bounds as
