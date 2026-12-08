@@ -115,7 +115,7 @@ data class PendingPhoto(
  *   they may have blocked me; the message box gives way to a neutral notice until the screen opens
  *   again. The text sent is back in the draft.
  * @property isUnblocking true while Unblock, on the [blockedByMe] notice, is being saved.
- * @property unblockError why Unblock failed, shown on the notice.
+ * @property unblockError why Unblock failed, shown on the notice until Unblock is tapped again.
  */
 data class ConversationUiState(
     val myUid: String,
@@ -297,10 +297,6 @@ class ConversationViewModel(
           .onFailure { exception -> onUnblockFailure(exception) }
       _uiState.update { it.copy(isUnblocking = false) }
     }
-  }
-
-  fun dismissUnblockError() {
-    _uiState.update { it.copy(unblockError = null) }
   }
 
   /** Runs on any thread: Firestore may report a refused unblock from a background thread. */

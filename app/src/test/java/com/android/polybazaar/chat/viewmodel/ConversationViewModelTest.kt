@@ -611,6 +611,48 @@ class ConversationViewModelTest {
   }
 
   @Test
+  fun refusedMessage_forADeletedListing_isntTakenAsABlock() {
+    givenConversation()
+    val viewModel = loadedViewModel()
+    viewModel.onDraftChange("Hello")
+    viewModel.send()
+    advance()
+
+    // Deleted before the refusal reaches the screen.
+    listings.allListings = emptyList()
+    chat.writeFailureCallbacks.single()(
+        firestoreError(FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    )
+    advance()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.refusedByBlock)
+    assertFalse(state.isBlocked)
+    assertEquals(AppError.PERMISSION_DENIED, state.sendError)
+    assertEquals("Hello", state.draft)
+  }
+
+  @Test
+  fun refusedFirstMessage_forAListingPausedBefore_isntTakenAsABlock() {
+    val viewModel = loadedViewModel()
+    viewModel.onDraftChange("Hello")
+    viewModel.send()
+    advance()
+
+    // Paused before the refusal reaches the screen, with no conversation yet.
+    listings.allListings = listOf(listing.copy(isPaused = true))
+    chat.writeFailureCallbacks.single()(
+        firestoreError(FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    )
+    advance()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.refusedByBlock)
+    assertFalse(state.isBlocked)
+    assertEquals(AppError.PERMISSION_DENIED, state.sendError)
+  }
+
+  @Test
   fun refusedMessage_beforeSendReturns_isTakenAsABlock() {
     givenConversation()
     val viewModel = loadedViewModel()
@@ -725,7 +767,7 @@ class ConversationViewModelTest {
   }
 
   @Test
-  fun aFailedUnblock_saysWhy_untilDismissed() {
+  fun aFailedUnblock_saysWhy_untilTriedAgain() {
     givenConversation()
     safety.blocked.value = setOf(lender.uid)
     safety.writeError = firestoreError(FirebaseFirestoreException.Code.UNAVAILABLE)
@@ -738,7 +780,8 @@ class ConversationViewModelTest {
     assertTrue(viewModel.uiState.value.blockedByMe)
     assertFalse(viewModel.uiState.value.isUnblocking)
 
-    viewModel.dismissUnblockError()
+    safety.writeError = null
+    viewModel.unblock()
     assertNull(viewModel.uiState.value.unblockError)
   }
 
