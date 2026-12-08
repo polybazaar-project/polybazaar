@@ -190,7 +190,21 @@ class EditListingScreenTest {
 
     node(CreateListingScreenTags.PRICE_ERROR).assertIsDisplayed()
     node(CreateListingScreenTags.PRICE_HINT).assertDoesNotExist()
-    node(EditListingScreenTags.SAVE_BUTTON).assertIsNotEnabled()
+    node(EditListingScreenTags.SAVE_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun invalidRentalDays_showsErrorOnSaveWithoutUpdatingTheListing() {
+    val repository = FakeListingRepository(myListings = listOf(drill))
+    setContent(repository = repository)
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD).performScrollTo().performTextClearance()
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD).performTextInput("0")
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).assertDoesNotExist()
+
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).performScrollTo().assertIsDisplayed()
+    assertTrue(repository.updatedListings.isEmpty())
   }
 
   @Test
@@ -496,7 +510,9 @@ class EditListingScreenTest {
     repository.gate = CompletableDeferred()
     node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
 
-    node(EditListingScreenTags.SAVE_BUTTON).assertTextContains(string(R.string.edit_listing_saving))
+    node(EditListingScreenTags.SAVE_BUTTON)
+        .assertIsNotEnabled()
+        .assertTextContains(string(R.string.edit_listing_saving))
     node(EditListingScreenTags.BACK_BUTTON).assertIsNotEnabled().performClick()
     node(EditListingScreenTags.CANCEL_BUTTON).assertIsNotEnabled().performClick()
     assertEquals(0, backs)

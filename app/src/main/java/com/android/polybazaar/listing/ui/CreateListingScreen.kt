@@ -587,7 +587,7 @@ private fun ColumnScope.CreateListingFooter(uiState: ListingFormUiState, onCreat
               if (uiState.isSaving) R.string.listing_creating else R.string.listing_create_button
           ),
       onClick = onCreate,
-      enabled = uiState.canSave,
+      enabled = uiState.canAttemptSave,
       modifier =
           Modifier.fillMaxWidth()
               .padding(horizontal = 18.dp, vertical = 10.dp)

@@ -273,7 +273,7 @@ private fun EditListingFooter(
                 if (uiState.isSaving) R.string.edit_listing_saving else R.string.edit_listing_save
             ),
         onClick = onSave,
-        enabled = uiState.canSave,
+        enabled = uiState.canAttemptSave,
         modifier = Modifier.weight(1f).fillMaxSize().testTag(EditListingScreenTags.SAVE_BUTTON),
     )
   }
