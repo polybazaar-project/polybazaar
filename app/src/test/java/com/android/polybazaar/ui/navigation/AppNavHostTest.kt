@@ -140,6 +140,7 @@ import com.android.polybazaar.notification.model.PushNotifier
 import com.android.polybazaar.notification.ui.NotificationPermissionTags
 import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
+import com.android.polybazaar.profile.model.PendingProfileEdit
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.LenderProfileScreenTags
@@ -159,6 +160,7 @@ import com.android.polybazaar.safety.model.FakeSafetyRepository
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
+import java.io.IOException
 import java.net.UnknownHostException
 import java.time.Instant
 import java.time.LocalDate
@@ -210,6 +212,8 @@ class AppNavHostTest {
   private val connectivity = FakeConnectivityRepository()
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
   private val pendingQueue = FakePendingListingQueue(ownerUid = user.uid)
+  // Profile edits kept on the device, sent from any screen once back online.
+  private val pendingProfileEdits = FakePendingProfileEditStore()
   // Already asked, so the notification permission dialog stays off Browse unless a test wants it.
   private val notificationPermissionStore = FakeNotificationPermissionStore(asked = true)
 
@@ -266,7 +270,7 @@ class AppNavHostTest {
             photoOutbox = photoOutbox,
             pendingListingQueue = pendingQueue,
             profilePhotoCache = FakeProfilePhotoCache(),
-            pendingProfileEdits = FakePendingProfileEditStore(),
+            pendingProfileEdits = pendingProfileEdits,
             toolboxSyncLog = FakeToolboxSyncLog(),
             safetyRepository = safetyRepository,
             notificationPermissionStore = notificationPermissionStore,
@@ -770,6 +774,33 @@ class AppNavHostTest {
     assertTrue(listingRepository.publishedListingIds.isEmpty())
     assertEquals(listOf("d1"), pendingQueue.pending.value.map { it.id })
     composeTestRule.onNodeWithText(draftsPublishedMessage(1)).assertDoesNotExist()
+  }
+
+  @Test
+  fun profileEditKeptOffline_isSavedWhenTheAppStartsOnline_withAMessage() {
+    pendingProfileEdits.edits.value = listOf(PendingProfileEdit(user.uid, "Queued bio"))
+    setContent(FakeAuthRepository(currentUser = user))
+
+    val message = context.getString(R.string.profile_edit_synced)
+    composeTestRule.waitUntil {
+      composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertEquals("Queued bio", profileRepository.savedBio)
+    assertTrue(pendingProfileEdits.edits.value.isEmpty())
+  }
+
+  @Test
+  fun profileEditThatCannotBeSaved_staysOnTheDevice_withAMessage() {
+    val edit = PendingProfileEdit(user.uid, "Queued bio", removePhoto = true)
+    pendingProfileEdits.edits.value = listOf(edit)
+    profileRepository.removeFailure = IOException("Network down")
+    setContent(FakeAuthRepository(currentUser = user))
+
+    val message = context.getString(R.string.profile_edit_sync_failed)
+    composeTestRule.waitUntil {
+      composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertEquals(listOf(edit), pendingProfileEdits.edits.value)
   }
 
   @Test

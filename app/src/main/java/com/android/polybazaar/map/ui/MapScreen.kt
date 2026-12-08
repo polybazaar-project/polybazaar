@@ -105,6 +105,14 @@ internal fun cameraFor(centre: MapCentre): MapCamera =
       is MapCentre.NeedsChoice -> MapCamera(campusesMidpoint(), OVERVIEW_ZOOM)
     }
 
+/**
+ * Whether the map shows Google's my-location layer, the renter's dot with its real accuracy radius
+ * (#665): only once they are located, and only with the location permission, as Google Maps throws
+ * a SecurityException when the layer is on without it.
+ */
+internal fun showsRenterLocation(centre: MapCentre, hasPermission: Boolean): Boolean =
+    centre is MapCentre.Located && hasPermission
+
 /** Halfway between the campuses, so the overview shows both. */
 private fun campusesMidpoint(): Coordinates =
     Coordinates(

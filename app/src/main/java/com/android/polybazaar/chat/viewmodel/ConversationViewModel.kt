@@ -97,7 +97,8 @@ data class PendingPhoto(
  *   message may already be in [messages], since it is written before the photo is uploaded.
  * @property queuedPhotos my photos of this conversation that failed for want of a connection, kept
  *   on the device to be sent once back online, oldest first. Their message may already be in
- *   [messages] too.
+ *   [messages] too. One the server then refused has a [QueuedPhoto.error]; see
+ *   [ConversationViewModel.retryQueuedPhoto].
  * @property messagePhotos the photos of [messages] downloaded so far, by [ChatMessage.imagePath].
  * @property photoLoadErrors why the photo at each path could not be downloaded;
  *   [ConversationViewModel.loadPhoto] tries again.
@@ -467,6 +468,20 @@ class ConversationViewModel(
         chatRepository.deletePhotoMessage(queued.conversationId, messageId)
       }
     }
+  }
+
+  /**
+   * Clears the failure of my queued photo of [messageId], so [PhotoOutboxSenderViewModel] sends it
+   * again: at once when online, otherwise once back online. Ignored unless it is one of
+   * [ConversationUiState.queuedPhotos] and failed; [PhotoOutbox.clearFailure] also ignores it while
+   * it is being sent or once it was cleared, as by a second tap.
+   */
+  fun retryQueuedPhoto(messageId: String) {
+    val queued = _uiState.value.queuedPhotos.find { it.messageId == messageId } ?: return
+    if (queued.error == null) return
+    // In uploadScope, like removeQueuedPhoto, so that closing the screen does not stop the retry
+    // before it is saved on the device.
+    uploadScope.launch { photoOutbox.clearFailure(messageId) }
   }
 
   /**

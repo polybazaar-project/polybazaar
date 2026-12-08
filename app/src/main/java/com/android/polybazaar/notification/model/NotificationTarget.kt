@@ -18,6 +18,12 @@ sealed interface NotificationTarget {
 
   /** The signed-in renter's bookings. */
   data object RenterBookings : NotificationTarget
+
+  /**
+   * The app as the user left it, for a notification without a screen of its own: an admin's escrow
+   * dispute (#561), settled with a script rather than in the app.
+   */
+  data object Home : NotificationTarget
 }
 
 /**
@@ -45,6 +51,8 @@ data class NotificationTap(val recipientUid: String, val target: NotificationTar
             putExtra(EXTRA_LISTING_ID, target.listingId)
           }
           NotificationTarget.RenterBookings -> putExtra(EXTRA_TARGET, RENTER_BOOKINGS)
+          // No target extra: from() then reads no tap, and the app opens as from its icon.
+          NotificationTarget.Home -> Unit
         }
       }
 

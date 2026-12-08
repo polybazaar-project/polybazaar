@@ -194,6 +194,9 @@ object ConversationScreenTags {
   /** Tag of the bubble of the photo with message ID [id] kept to be sent once back online. */
   fun queuedPhoto(id: String) = "conversation_queued_photo_$id"
 
+  /** Tag of Retry on the failed queued photo with message ID [id]. */
+  fun retryQueuedPhoto(id: String) = "conversation_retry_queued_photo_$id"
+
   /** Tag of Remove on the queued photo with message ID [id]. */
   fun removeQueuedPhoto(id: String) = "conversation_remove_queued_photo_$id"
 }
@@ -337,6 +340,7 @@ fun ConversationScreen(
       onLoadPhoto = viewModel::loadPhoto,
       onRetryPhoto = viewModel::retryPhoto,
       onDiscardPhoto = viewModel::discardPhoto,
+      onRetryQueuedPhoto = viewModel::retryQueuedPhoto,
       onRemoveQueuedPhoto = viewModel::removeQueuedPhoto,
       menu = { menu(uiState.otherUser) },
   )
@@ -370,6 +374,8 @@ fun ConversationScreen(
  *   user taps a photo that failed to load.
  * @param onRetryPhoto called with the message ID of a failed photo when the user taps Retry.
  * @param onDiscardPhoto called with the message ID of a failed photo when the user taps Remove.
+ * @param onRetryQueuedPhoto called with the message ID of a queued photo that failed when the user
+ *   taps Retry.
  * @param onRemoveQueuedPhoto called with the message ID of a queued photo, waiting for a connection
  *   or failed, when the user taps Remove.
  * @param zone time zone of the message times and days.
@@ -392,6 +398,7 @@ fun ConversationContent(
     onLoadPhoto: (String) -> Unit = {},
     onRetryPhoto: (String) -> Unit = {},
     onDiscardPhoto: (String) -> Unit = {},
+    onRetryQueuedPhoto: (String) -> Unit = {},
     onRemoveQueuedPhoto: (String) -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
     now: Instant = Instant.now(),
@@ -460,7 +467,13 @@ fun ConversationContent(
                 today = now.atZone(zone).toLocalDate(),
                 onRetry = onRetry,
                 photoActions =
-                    PhotoActions(onLoadPhoto, onRetryPhoto, onDiscardPhoto, onRemoveQueuedPhoto),
+                    PhotoActions(
+                        onLoadPhoto,
+                        onRetryPhoto,
+                        onDiscardPhoto,
+                        onRetryQueuedPhoto,
+                        onRemoveQueuedPhoto,
+                    ),
             )
       }
     }
@@ -901,6 +914,7 @@ private class PhotoActions(
     val load: (path: String) -> Unit,
     val retry: (messageId: String) -> Unit,
     val discard: (messageId: String) -> Unit,
+    val retryQueued: (messageId: String) -> Unit,
     val removeQueued: (messageId: String) -> Unit,
 )
 
@@ -1016,6 +1030,7 @@ private fun MessageList(
         items(queuedPhotos.asReversed(), key = ::queuedPhotoKey) { queued ->
           QueuedPhotoBubble(
               queued = queued,
+              onRetry = { photoActions.retryQueued(queued.messageId) },
               onRemove = { photoActions.removeQueued(queued.messageId) },
           )
         }
@@ -1397,22 +1412,12 @@ private fun PendingPhotoBubble(pending: PendingPhoto, onRetry: () -> Unit, onDis
       BubbleFooter(text = stringResource(R.string.conversation_photo_sending))
     } else {
       NotSent(pending.error)
-      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(
-            onClick = onRetry,
-            modifier = Modifier.testTag(ConversationScreenTags.retryPhoto(pending.messageId)),
-        ) {
-          Text(
-              text = stringResource(R.string.conversation_retry),
-              color = MaterialTheme.colorScheme.primary,
-              fontWeight = FontWeight.SemiBold,
-          )
-        }
-        RemovePhotoButton(
-            onClick = onDiscard,
-            tag = ConversationScreenTags.discardPhoto(pending.messageId),
-        )
-      }
+      RetryAndRemove(
+          onRetry = onRetry,
+          retryTag = ConversationScreenTags.retryPhoto(pending.messageId),
+          onRemove = onDiscard,
+          removeTag = ConversationScreenTags.discardPhoto(pending.messageId),
+      )
     }
   }
 }
@@ -1420,10 +1425,10 @@ private fun PendingPhotoBubble(pending: PendingPhoto, onRetry: () -> Unit, onDis
 /**
  * A photo the user sent offline, kept on the device to be sent once back online, as their own
  * bubble like [PendingPhotoBubble]: waiting for a connection with Remove; with a spinner while it
- * is sent; or with why it failed and Remove only, as a retry would fail again.
+ * is sent; or with why it failed, Retry and Remove.
  */
 @Composable
-private fun QueuedPhotoBubble(queued: QueuedPhoto, onRemove: () -> Unit) {
+private fun QueuedPhotoBubble(queued: QueuedPhoto, onRetry: () -> Unit, onRemove: () -> Unit) {
   FadedPhotoBubble(
       tag = ConversationScreenTags.queuedPhoto(queued.messageId),
       photo = queued.photo,
@@ -1432,21 +1437,28 @@ private fun QueuedPhotoBubble(queued: QueuedPhoto, onRemove: () -> Unit) {
   ) {
     when {
       queued.sending -> BubbleFooter(text = stringResource(R.string.conversation_photo_sending))
-      queued.error != null -> NotSent(queued.error)
-      else ->
-          Text(
-              text = stringResource(R.string.conversation_photo_waiting),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
-              // Announced when it starts waiting: TalkBack's focus is elsewhere, on Send say.
-              modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-          )
-    }
-    if (!queued.sending) {
-      RemovePhotoButton(
-          onClick = onRemove,
-          tag = ConversationScreenTags.removeQueuedPhoto(queued.messageId),
-      )
+      queued.error != null -> {
+        NotSent(queued.error)
+        RetryAndRemove(
+            onRetry = onRetry,
+            retryTag = ConversationScreenTags.retryQueuedPhoto(queued.messageId),
+            onRemove = onRemove,
+            removeTag = ConversationScreenTags.removeQueuedPhoto(queued.messageId),
+        )
+      }
+      else -> {
+        Text(
+            text = stringResource(R.string.conversation_photo_waiting),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+            // Announced when it starts waiting: TalkBack's focus is elsewhere, on Send say.
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        RemovePhotoButton(
+            onClick = onRemove,
+            tag = ConversationScreenTags.removeQueuedPhoto(queued.messageId),
+        )
+      }
     }
   }
 }
@@ -1510,6 +1522,26 @@ private fun NotSent(error: AppError?) {
       // Announced when it fails: TalkBack's focus is elsewhere, on Send or the field.
       modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
   )
+}
+
+/** Retry and Remove side by side, on a photo of mine that failed. */
+@Composable
+private fun RetryAndRemove(
+    onRetry: () -> Unit,
+    retryTag: String,
+    onRemove: () -> Unit,
+    removeTag: String,
+) {
+  Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    TextButton(onClick = onRetry, modifier = Modifier.testTag(retryTag)) {
+      Text(
+          text = stringResource(R.string.conversation_retry),
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.SemiBold,
+      )
+    }
+    RemovePhotoButton(onClick = onRemove, tag = removeTag)
+  }
 }
 
 /** Remove, on a photo of mine that is not sent. */
@@ -1942,8 +1974,8 @@ internal fun ConversationPhotosPreview() {
 }
 
 /**
- * Two of my photos sent offline: one that failed once back online, and one waiting for a
- * connection.
+ * Two of my photos sent offline: one that the server refused once back online, with Retry and
+ * Remove, and one waiting for a connection.
  */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable
