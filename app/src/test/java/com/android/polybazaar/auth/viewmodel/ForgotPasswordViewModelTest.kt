@@ -327,10 +327,55 @@ class ForgotPasswordViewModelTest {
 
     assertEquals(listOf("typo@example.com", "user@example.com"), repository.resetEmails)
     assertEquals(RESEND_COOLDOWN_SECONDS, viewModel.uiState.value.resendCooldownSeconds)
-    // The first countdown was stopped, so only the new one counts: one second takes one off.
+    // Each address counts its own seconds: one second takes one off the new one.
     testDispatcher.scheduler.advanceTimeBy(1_000L)
     testDispatcher.scheduler.runCurrent()
     assertEquals(RESEND_COOLDOWN_SECONDS - 1, viewModel.uiState.value.resendCooldownSeconds)
+  }
+
+  @Test
+  fun onEmailChange_deletingACharacterAndTypingItBack_keepsTheCooldown() = runTest {
+    viewModel.onEmailChange("user@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.onEmailChange("user@example.co")
+    assertEquals(0, viewModel.uiState.value.resendCooldownSeconds)
+    viewModel.onEmailChange("user@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(RESEND_COOLDOWN_SECONDS, viewModel.uiState.value.resendCooldownSeconds)
+    assertEquals(listOf("user@example.com"), repository.resetEmails)
+  }
+
+  @Test
+  fun onEmailChange_backToAnAddress_showsItsCooldown_thatKeptCountingMeanwhile() = runTest {
+    viewModel.onEmailChange("a@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.onEmailChange("b@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+    testDispatcher.scheduler.advanceTimeBy(20_000L)
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.onEmailChange("a@example.com")
+    assertEquals(RESEND_COOLDOWN_SECONDS - 20, viewModel.uiState.value.resendCooldownSeconds)
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(listOf("a@example.com", "b@example.com"), repository.resetEmails)
+
+    testDispatcher.scheduler.advanceTimeBy((RESEND_COOLDOWN_SECONDS - 20) * 1_000L)
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(0, viewModel.uiState.value.resendCooldownSeconds)
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(
+        listOf("a@example.com", "b@example.com", "a@example.com"),
+        repository.resetEmails,
+    )
   }
 
   @Test

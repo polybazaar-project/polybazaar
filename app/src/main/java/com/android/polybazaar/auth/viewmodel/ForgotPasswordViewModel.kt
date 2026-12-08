@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,24 +41,25 @@ class ForgotPasswordViewModel(private val authRepository: AuthRepository) : View
   private val _uiState = MutableStateFlow(ForgotPasswordUiState())
   val uiState: StateFlow<ForgotPasswordUiState> = _uiState.asStateFlow()
 
-  /** The trimmed address the cooldown is for, and the job counting it down. */
-  private var cooldownEmail: String? = null
-  private var cooldownJob: Job? = null
+  /**
+   * Seconds left before another link can go to each trimmed address a link was sent to. They keep
+   * counting while another address is typed, so editing the address and typing it back doesn't skip
+   * its cooldown.
+   */
+  private val cooldowns = mutableMapOf<String, Int>()
 
   /**
    * Updates the email and clears the result of the previous request, which was for another one.
-   * Another address ends the cooldown, since no link was sent to it; spaces around the same one do
-   * not.
+   * Shows the cooldown of the address now typed: none for an address no link was sent to, so a typo
+   * can be fixed and sent at once; spaces around an address don't change it.
    */
   fun onEmailChange(email: String) {
-    val endsCooldown = email.trim() != cooldownEmail
-    if (endsCooldown) stopCooldown()
     _uiState.update {
       it.copy(
           email = email,
           emailSent = false,
           error = null,
-          resendCooldownSeconds = if (endsCooldown) 0 else it.resendCooldownSeconds,
+          resendCooldownSeconds = cooldownFor(email),
       )
     }
   }
@@ -84,18 +84,18 @@ class ForgotPasswordViewModel(private val authRepository: AuthRepository) : View
           .fold(
               onSuccess = {
                 val current = _uiState.value.email.trim() == email
+                if (current) startCooldown(email)
                 _uiState.update {
                   if (current) {
                     it.copy(
                         isLoading = false,
                         emailSent = true,
-                        resendCooldownSeconds = RESEND_COOLDOWN_SECONDS,
+                        resendCooldownSeconds = cooldownFor(it.email),
                     )
                   } else {
                     it.copy(isLoading = false)
                   }
                 }
-                if (current) startCooldown(email)
               },
               onFailure = { exception ->
                 val error = exception.toAppError()
@@ -108,20 +108,22 @@ class ForgotPasswordViewModel(private val authRepository: AuthRepository) : View
     }
   }
 
-  private fun startCooldown(email: String) {
-    cooldownEmail = email
-    cooldownJob = viewModelScope.launch {
-      while (_uiState.value.resendCooldownSeconds > 0) {
-        delay(1_000)
-        _uiState.update { it.copy(resendCooldownSeconds = it.resendCooldownSeconds - 1) }
-      }
-      cooldownEmail = null
-    }
-  }
+  /** The seconds left before another link can go to [email], 0 if it can go now. */
+  private fun cooldownFor(email: String): Int = cooldowns[email.trim()] ?: 0
 
-  private fun stopCooldown() {
-    cooldownJob?.cancel()
-    cooldownJob = null
-    cooldownEmail = null
+  /**
+   * Starts [RESEND_COOLDOWN_SECONDS] for [email] and counts it down. A send is refused during it
+   * and while a request is in flight, so an address never has two at once.
+   */
+  private fun startCooldown(email: String) {
+    cooldowns[email] = RESEND_COOLDOWN_SECONDS
+    viewModelScope.launch {
+      while (cooldowns.getValue(email) > 0) {
+        delay(1_000)
+        cooldowns[email] = cooldowns.getValue(email) - 1
+        _uiState.update { it.copy(resendCooldownSeconds = cooldownFor(it.email)) }
+      }
+      cooldowns.remove(email)
+    }
   }
 }

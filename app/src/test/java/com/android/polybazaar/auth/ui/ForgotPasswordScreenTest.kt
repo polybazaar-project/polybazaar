@@ -152,7 +152,7 @@ class ForgotPasswordScreenTest {
 
     node(ForgotPasswordScreenTags.SEND_BUTTON)
         .assertIsNotEnabled()
-        .assert(hasText("Resend link in 42s"))
+        .assert(hasText(string(R.string.forgot_password_resend_cooldown, 42)))
   }
 
   @Test
@@ -223,7 +223,7 @@ class ForgotPasswordScreenTest {
     assertEquals(listOf("ada@epfl.ch"), repository.resetEmails)
     node(ForgotPasswordScreenTags.SEND_BUTTON)
         .assertIsNotEnabled()
-        .assert(hasText("Resend link in ${RESEND_COOLDOWN_SECONDS}s"))
+        .assert(hasText(string(R.string.forgot_password_resend_cooldown, RESEND_COOLDOWN_SECONDS)))
   }
 
   @Test
