@@ -25,9 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.model.AuthRepository
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.FirebaseAuthRepository
-import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordUiState
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordViewModel
 import com.android.polybazaar.error.model.AppError
@@ -195,7 +194,7 @@ class ForgotPasswordScreenTest {
 
   @Test
   fun withTheViewModel_sendingShowsTheConfirmation() {
-    val repository = FakeAuthRepository(Result.success(Unit))
+    val repository = FakeAuthRepository(resetEmailResult = Result.success(Unit))
     val viewModel = ForgotPasswordViewModel(repository)
     composeTestRule.setContent { ForgotPasswordScreen(forgotPasswordViewModel = viewModel) {} }
 
@@ -263,34 +262,6 @@ class ForgotPasswordScreenTest {
 
     node(ForgotPasswordScreenTags.ERROR_MESSAGE).assertTextEquals(INVALID_EMAIL_TEXT)
     verify(auth, never()).sendPasswordResetEmail(any<String>())
-  }
-
-  private class FakeAuthRepository(private val resetResult: Result<Unit>) : AuthRepository {
-    val resetEmails = mutableListOf<String>()
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
-      resetEmails += email
-      return resetResult
-    }
-
-    override suspend fun signIn(email: String, password: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signOut() = Unit
-
-    override suspend fun getCurrentUser(): User = throw IllegalStateException("Not used")
-
-    override suspend fun sendVerificationEmail(): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun refreshUser(): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
   }
 
   private companion object {

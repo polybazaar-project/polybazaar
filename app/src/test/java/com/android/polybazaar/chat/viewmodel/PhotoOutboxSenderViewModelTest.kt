@@ -88,6 +88,18 @@ class PhotoOutboxSenderViewModelTest {
 
   private fun queuedIds() = outbox.queued.value.map { it.messageId }
 
+  /** The user taps Retry on the failed photo of [messageId]; returns whether it was cleared. */
+  private fun retry(messageId: String) = runBlocking { outbox.clearFailure(messageId) }
+
+  /** Queues [messageId], has the server refuse it with [error], then lets later sends through. */
+  private fun refused(messageId: String, error: AppError = AppError.PERMISSION_DENIED) {
+    queued(messageId)
+    chat.sendFailure = AppException(error)
+    advance()
+    chat.sendFailure = null
+    assertEquals(error, outbox.queued.value.single { it.messageId == messageId }.error)
+  }
+
   private fun goOfflineThenOnline() {
     connectivity.isOnline.value = false
     advance()
@@ -440,6 +452,159 @@ class PhotoOutboxSenderViewModelTest {
     advance()
 
     assertEquals(listOf("m1", "m2"), sentIds())
+    assertTrue(outbox.queued.value.isEmpty())
+  }
+
+  @Test
+  fun retriedPhoto_isSentInTheSameSession_andRemoved() {
+    sender()
+    refused("m1")
+    advance()
+    assertEquals(listOf("m1"), sentIds())
+
+    assertTrue(retry("m1"))
+    advance()
+
+    assertEquals(listOf("m1", "m1"), sentIds())
+    assertTrue(outbox.queued.value.isEmpty())
+  }
+
+  @Test
+  fun retriedWhileOffline_isNotSent_untilTheConnectionReturns() {
+    sender()
+    refused("m1")
+    connectivity.isOnline.value = false
+    advance()
+
+    assertTrue(retry("m1"))
+    advance()
+    assertEquals(listOf("m1"), sentIds())
+    assertEquals(listOf("m1"), queuedIds())
+
+    connectivity.isOnline.value = true
+    advance()
+    assertEquals(listOf("m1", "m1"), sentIds())
+    assertTrue(outbox.queued.value.isEmpty())
+  }
+
+  @Test
+  fun retriedAndRefusedAgain_isMarkedFailedWithTheNewReason_andTriedOnlyOnce() {
+    sender()
+    refused("m1")
+
+    chat.sendFailure = AppException(AppError.NOT_FOUND)
+    retry("m1")
+    advance()
+    // Another photo changes the outbox, but must not send m1 again.
+    chat.sendFailure = null
+    queued("m2")
+    advance()
+
+    assertEquals(listOf("m1", "m1", "m2"), sentIds())
+    val failed = outbox.queued.value.single()
+    assertEquals(AppError.NOT_FOUND, failed.error)
+    assertFalse(failed.sending)
+  }
+
+  @Test
+  fun retriedPhoto_refusedAgain_canBeRetriedOnceMore() {
+    sender()
+    refused("m1")
+    chat.sendFailure = AppException(AppError.PERMISSION_DENIED)
+    retry("m1")
+    advance()
+    chat.sendFailure = null
+
+    assertTrue(retry("m1"))
+    advance()
+
+    assertEquals(listOf("m1", "m1", "m1"), sentIds())
+    assertTrue(outbox.queued.value.isEmpty())
+  }
+
+  @Test
+  fun aRetry_doesNotSendAgainAPhotoKeptForANetworkFailure_inTheSameSession() {
+    queued("kept")
+    chat.sendFailure = AppException(AppError.NETWORK)
+    sender()
+    advance()
+    refused("refused")
+
+    retry("refused")
+    advance()
+
+    // kept: the first try and one after each delay, then nothing until the next reconnect.
+    assertEquals(listOf("kept", "kept", "kept", "kept", "refused", "refused"), sentIds())
+    val kept = outbox.queued.value.single()
+    assertEquals("kept", kept.messageId)
+    assertNull(kept.error)
+  }
+
+  @Test
+  fun retriedWhileAnotherPhotoIsBeingSent_isSentAfterIt() {
+    sender()
+    refused("m1")
+    chat.gate = CompletableDeferred()
+    queued("m2")
+    advance()
+    assertEquals(listOf("m1", "m2"), sentIds())
+
+    retry("m1")
+    advance()
+    // m1 waits for m2.
+    assertEquals(listOf("m1", "m2"), sentIds())
+    chat.gate!!.complete(Unit)
+    advance()
+
+    assertEquals(listOf("m1", "m2", "m1"), sentIds())
+    assertTrue(outbox.queued.value.isEmpty())
+  }
+
+  @Test
+  fun retriedThenRemovedBeforeItsSendStarts_isNeverSent() {
+    sender()
+    refused("m1")
+    chat.gate = CompletableDeferred()
+    queued("m2")
+    advance()
+
+    retry("m1")
+    runBlocking { assertTrue(outbox.remove("m1")) }
+    chat.gate!!.complete(Unit)
+    advance()
+
+    assertEquals(listOf("m1", "m2"), sentIds())
+    assertTrue(outbox.queued.value.isEmpty())
+  }
+
+  @Test
+  fun anotherUsersFailedPhoto_cleared_isNotSent() {
+    queued("theirs", uid = other, error = AppError.PERMISSION_DENIED)
+    sender()
+    advance()
+
+    assertTrue(retry("theirs"))
+    advance()
+
+    assertTrue(chat.sentPhotos.isEmpty())
+    val theirs = outbox.queued.value.single()
+    assertEquals("theirs", theirs.messageId)
+    assertNull(theirs.error)
+  }
+
+  @Test
+  fun aRetriedPhoto_keepsItsPlaceBeforePhotosQueuedAfterIt() {
+    sender()
+    refused("older")
+    connectivity.isOnline.value = false
+    advance()
+    queued("newer")
+    retry("older")
+
+    connectivity.isOnline.value = true
+    advance()
+
+    assertEquals(listOf("older", "older", "newer"), sentIds())
     assertTrue(outbox.queued.value.isEmpty())
   }
 }
