@@ -102,6 +102,36 @@ sealed interface PushNotification {
           else NotificationTarget.ReceivedRequests(listingId)
   }
 
+  /**
+   * A USDC escrow needs an admin's decision (#561), sent by `functions/src/adminNotify.js` to the
+   * admins only. The admin settles it with `functions/scripts/resolve-dispute.js`, which calls
+   * `RentalEscrow.resolve` (`contracts/src/RentalEscrow.sol`).
+   *
+   * @property reason why it needs them.
+   * @property amount the USDC held in the escrow, as the function wrote it, or empty.
+   */
+  data class EscrowDispute(
+      override val recipientUid: String,
+      val bookingId: String,
+      val reason: Reason,
+      val amount: String,
+  ) : PushNotification {
+    enum class Reason {
+      /** The renter asked for a refund and the lender is satisfied. */
+      DISPUTE,
+
+      /** Still in the escrow 3 days after the rental: someone didn't answer. */
+      DEADLINE,
+    }
+
+    // Not "booking:…": an admin may also rent or lend, and this must not replace their own.
+    override val tag: String
+      get() = "escrow:$bookingId"
+
+    override val target: NotificationTarget
+      get() = NotificationTarget.Home
+  }
+
   companion object {
     /** The tag of the notification of the conversation [conversationId]. */
     fun messageTag(conversationId: String) = "message:$conversationId"
@@ -154,8 +184,21 @@ sealed interface PushNotification {
                 wasRequest = data["wasRequest"]?.toBooleanStrictOrNull() ?: return null,
                 renterUid = id("renterUid") ?: return null,
             )
+        "escrow_dispute" -> escrowDispute(data, recipientUid, id("bookingId") ?: return null)
         else -> null
       }
+    }
+
+    /** The admins' notification, read apart to keep [parse] simple. Null for an unknown reason. */
+    private fun escrowDispute(
+        data: Map<String, String>,
+        recipientUid: String,
+        bookingId: String,
+    ): EscrowDispute? {
+      val reason =
+          EscrowDispute.Reason.entries.firstOrNull { it.name.lowercase() == data["reason"] }
+              ?: return null
+      return EscrowDispute(recipientUid, bookingId, reason, data["amount"].orEmpty())
     }
   }
 }
