@@ -58,6 +58,7 @@ import com.android.polybazaar.ui.theme.appIntro
 object SettingsScreenTags {
   const val SCREEN = "settings_screen"
   const val BACK_BUTTON = "settings_back_button"
+  const val WALLET_BUTTON = "settings_wallet_button"
   const val NOTIFICATIONS_ROW = "settings_notifications_row"
   const val BLOCKED_USERS_ROW = "settings_blocked_users_row"
   const val BLOCKED_USERS_COUNT = "settings_blocked_users_count"
@@ -68,11 +69,13 @@ object SettingsScreenTags {
 }
 
 /**
- * Settings of the signed-in user, opened from the profile. It lets them open the system's
- * notification settings for the app, the in-app way back for someone who declined the permission
- * prompt or turned notifications off, see who they blocked, and sign out after confirming.
+ * Settings of the signed-in user, opened from the profile. It lets them open their USDC wallet,
+ * open the system's notification settings for the app, the in-app way back for someone who declined
+ * the permission prompt or turned notifications off, see who they blocked, and sign out after
+ * confirming.
  *
  * @param onBack called when the user taps the back arrow.
+ * @param onOpenWallet opens the USDC wallet screen (#558).
  * @param onSignOut called once the user has confirmed they want to sign out.
  * @param signingOut whether a sign-out is running. Offline it takes a few seconds, so the row says
  *   so and cannot be tapped again meanwhile.
@@ -83,6 +86,7 @@ object SettingsScreenTags {
 @Composable
 fun SettingsContent(
     onBack: () -> Unit,
+    onOpenWallet: () -> Unit,
     onSignOut: () -> Unit,
     signingOut: Boolean = false,
     onOpenBlockedUsers: () -> Unit = {},
@@ -106,6 +110,15 @@ fun SettingsContent(
     ) {
       AuthBackButton(onClick = onBack, modifier = Modifier.testTag(SettingsScreenTags.BACK_BUTTON))
       AuthTitleGroup(title = stringResource(R.string.settings_title))
+    }
+    Spacer(modifier = Modifier.height(7.dp))
+    AuthCard {
+      SettingsSectionTitle(text = stringResource(R.string.settings_payments))
+      SettingsRow(
+          text = stringResource(R.string.settings_wallet),
+          onClick = onOpenWallet,
+          tag = SettingsScreenTags.WALLET_BUTTON,
+      )
     }
     Spacer(modifier = Modifier.height(7.dp))
     AuthCard {
@@ -268,5 +281,5 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
 @Composable
 private fun SettingsContentPreview() {
-  PolyBazaarTheme { SettingsContent(onBack = {}, onSignOut = {}) }
+  PolyBazaarTheme { SettingsContent(onBack = {}, onOpenWallet = {}, onSignOut = {}) }
 }
