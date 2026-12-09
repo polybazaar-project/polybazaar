@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.safety.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,7 @@ object UserMenuTags {
   const val BUTTON = "user_menu_button"
   const val BLOCK = "user_menu_block"
   const val UNBLOCK = "user_menu_unblock"
+  const val REPORT = "user_menu_report"
   const val BLOCK_DIALOG = "block_dialog"
   const val BLOCK_DIALOG_BOOKING_WARNING = "block_dialog_booking_warning"
   const val BLOCK_CONFIRM = "block_dialog_confirm"
@@ -59,6 +61,7 @@ object UserMenuTags {
  * Another user's ⋮ button and its menu, with the dialogs it opens: Block, which asks to confirm
  * first, or Unblock, as [state] says. Until whether they are blocked is known, the menu has neither
  * item, and the button is disabled; if finding out failed, the button calls [onRetry] instead.
+ * Report follows, when [onReport] is given (#648).
  *
  * @param username the other user's name for the dialog, or null while their profile loads.
  */
@@ -73,6 +76,7 @@ fun UserMenu(
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
     onRetry: () -> Unit = {},
+    onReport: (() -> Unit)? = null,
 ) {
   // Whether the menu is open is the screen's own state: the ViewModel only hears the choice.
   var expanded by remember { mutableStateOf(false) }
@@ -96,6 +100,7 @@ fun UserMenu(
       if (isBlocked == true) {
         MenuItem(
             text = stringResource(R.string.user_menu_unblock),
+            icon = R.drawable.ic_user_check,
             color = MaterialTheme.colorScheme.onSurface,
             tag = UserMenuTags.UNBLOCK,
             onClick = {
@@ -106,11 +111,24 @@ fun UserMenu(
       } else {
         MenuItem(
             text = stringResource(R.string.user_menu_block),
+            icon = R.drawable.ic_ban,
             color = MaterialTheme.colorScheme.error,
             tag = UserMenuTags.BLOCK,
             onClick = {
               expanded = false
               onBlock()
+            },
+        )
+      }
+      onReport?.let { report ->
+        MenuItem(
+            text = stringResource(R.string.user_menu_report),
+            icon = R.drawable.ic_flag,
+            color = MaterialTheme.colorScheme.onSurface,
+            tag = UserMenuTags.REPORT,
+            onClick = {
+              expanded = false
+              report()
             },
         )
       }
@@ -127,9 +145,15 @@ fun UserMenu(
   state.error?.let { ErrorDialog(error = it, onDismiss = onDismissError) }
 }
 
-/** A 48dp menu row with the "ban" icon before the text, both in [color]. */
+/** A 48dp menu row with [icon] before the text, both in [color]. */
 @Composable
-private fun MenuItem(text: String, color: Color, tag: String, onClick: () -> Unit) {
+private fun MenuItem(
+    text: String,
+    @DrawableRes icon: Int,
+    color: Color,
+    tag: String,
+    onClick: () -> Unit,
+) {
   DropdownMenuItem(
       text = {
         Text(
@@ -142,7 +166,7 @@ private fun MenuItem(text: String, color: Color, tag: String, onClick: () -> Uni
       // Decorative: the text says what the item does.
       leadingIcon = {
         Icon(
-            painter = painterResource(R.drawable.ic_ban),
+            painter = painterResource(icon),
             contentDescription = null,
             tint = color,
             modifier = Modifier.size(17.dp),
@@ -264,9 +288,17 @@ private fun ButtonText(text: String, color: Color) {
   )
 }
 
-/** [UserMenu] for the user [viewModel] blocks and unblocks, named [username]. */
+/**
+ * [UserMenu] for the user [viewModel] blocks and unblocks, named [username], with Report when
+ * [onReport] is given.
+ */
 @Composable
-fun BlockUserMenu(viewModel: BlockUserViewModel, username: String?, modifier: Modifier = Modifier) {
+fun BlockUserMenu(
+    viewModel: BlockUserViewModel,
+    username: String?,
+    modifier: Modifier = Modifier,
+    onReport: (() -> Unit)? = null,
+) {
   val state by viewModel.uiState.collectAsState()
   UserMenu(
       state = state,
@@ -278,5 +310,6 @@ fun BlockUserMenu(viewModel: BlockUserViewModel, username: String?, modifier: Mo
       onDismissError = viewModel::dismissError,
       modifier = modifier,
       onRetry = viewModel::retryLoad,
+      onReport = onReport,
   )
 }
