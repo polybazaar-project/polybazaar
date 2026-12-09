@@ -389,8 +389,13 @@ class MapScreenTest {
   }
 
   @Test
-  fun preview_ofASkill_saysSkill() {
+  fun preview_ofASkill_saysSkill_andItsPricePerHour() {
     setContent(MapUiState(markers = listOf(skill), selectedMarkerId = "tutor"))
+
+    // A skill isn't rented by the day (#292).
+    composeTestRule
+        .onNodeWithText("CHF 25 ${context.getString(R.string.browse_price_per_hour)}")
+        .assertIsDisplayed()
 
     composeTestRule
         .onNodeWithText(context.getString(R.string.map_preview_skill))
