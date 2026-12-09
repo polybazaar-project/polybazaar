@@ -158,6 +158,21 @@ class WalletViewModelTest {
       }
 
   @Test
+  fun aSavedWalletThatIsntConnected_isRemoved_withoutEndingASession() =
+      runTest(dispatcher) {
+        profiles.users = mapOf(UID to user(WALLET))
+        val viewModel = viewModel()
+
+        viewModel.disconnect()
+        advanceUntilIdle()
+
+        assertEquals(listOf<String?>(null), wallets.saved)
+        assertEquals(0, connection.disconnects)
+        assertNull(viewModel.uiState.value.savedAddress)
+        assertNull(viewModel.uiState.value.error)
+      }
+
+  @Test
   fun aLockedRemoval_keepsTheWalletConnected() =
       runTest(dispatcher) {
         profiles.users = mapOf(UID to user(WALLET))
@@ -172,6 +187,7 @@ class WalletViewModelTest {
         assertEquals(0, connection.disconnects)
         assertTrue(viewModel.uiState.value.isLocked)
         assertEquals(WALLET, viewModel.uiState.value.savedAddress)
+        assertFalse(viewModel.uiState.value.canRetry)
       }
 
   @Test
@@ -185,6 +201,7 @@ class WalletViewModelTest {
         viewModel.disconnect()
         advanceUntilIdle()
         assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+        assertTrue(viewModel.uiState.value.canRetry)
 
         connection.disconnectFailure = null
         viewModel.retry()
@@ -194,6 +211,30 @@ class WalletViewModelTest {
         assertEquals(listOf(WALLET, null), wallets.saved)
         assertEquals(2, connection.disconnects)
         assertNull(viewModel.uiState.value.savedAddress)
+        assertFalse(viewModel.uiState.value.canRetry)
+      }
+
+  @Test
+  fun aRemovalFailedOffline_canBeRetried_thoughTheWalletIsTheSavedOne() =
+      runTest(dispatcher) {
+        profiles.users = mapOf(UID to user(WALLET))
+        val viewModel = viewModel()
+        connection.address.value = WALLET
+        advanceUntilIdle()
+        wallets.result = Result.failure(UnknownHostException("offline"))
+
+        viewModel.disconnect()
+        advanceUntilIdle()
+        // Saved and connected are the same wallet, yet Retry has the removal to repeat.
+        assertTrue(viewModel.uiState.value.canRetry)
+
+        wallets.result = Result.success(Unit)
+        viewModel.retry()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.savedAddress)
+        assertEquals(1, connection.disconnects)
+        assertFalse(viewModel.uiState.value.canRetry)
       }
 
   @Test
