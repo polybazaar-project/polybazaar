@@ -35,6 +35,9 @@ android {
           getDefaultProguardFile("proguard-android-optimize.txt"),
           "proguard-rules.pro",
       )
+      // Signed with the debug key so a release build installs on a device to profile it; not for
+      // the Play Store.
+      signingConfig = signingConfigs.getByName("debug")
     }
 
     debug {
@@ -203,6 +206,7 @@ dependencies {
   implementation(platform(libs.reown.bom))
   implementation(libs.reown.core)
   implementation(libs.reown.appkit)
+  implementation(libs.bouncycastle.prov)
   // Firebase
   implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)
@@ -210,6 +214,9 @@ dependencies {
   implementation(libs.firebase.storage)
   implementation(libs.firebase.messaging)
   implementation(libs.firebase.installations)
+  // Calls syncEscrow, which mirrors a booking's USDC escrow (#559).
+  implementation(libs.firebase.functions)
+
   // Coroutines
   implementation(libs.kotlinx.coroutines.play.services)
   // Google Maps

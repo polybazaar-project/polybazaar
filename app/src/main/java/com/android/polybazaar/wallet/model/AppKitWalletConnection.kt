@@ -3,13 +3,18 @@ package com.android.polybazaar.wallet.model
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.content.Intent
 import android.util.Log
+import androidx.core.net.toUri
 import com.android.polybazaar.BuildConfig
 import com.reown.android.Core
 import com.reown.android.CoreClient
 import com.reown.android.relay.ConnectionType
 import com.reown.appkit.client.AppKit
 import com.reown.appkit.client.Modal
+import com.reown.appkit.client.models.Session
+import com.reown.appkit.client.models.request.Request
+import com.reown.appkit.client.models.request.SentRequestResult
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The real AppKit, for [AppKitSession]. */
@@ -18,6 +23,34 @@ private object AppKitSdk : AppKitClient {
 
   override fun disconnect(onSuccess: () -> Unit, onError: (Throwable) -> Unit) =
       AppKit.disconnect(onSuccess = onSuccess, onError = onError)
+
+  override fun request(
+      method: String,
+      params: String,
+      onSent: (requestId: Long) -> Unit,
+      onError: (Throwable) -> Unit,
+  ) =
+      AppKit.request(
+          request = Request(method = method, params = params),
+          onSuccess = { sent ->
+            // Coinbase's SDK answers differently; it is turned off (initialize), so every request
+            // goes through WalletConnect and has an id.
+            if (sent is SentRequestResult.WalletConnect) onSent(sent.requestId)
+            else onError(IllegalStateException("Not a WalletConnect request"))
+          },
+          onError = onError,
+      )
+
+  override fun openWallet() {
+    val link = (AppKit.getSession() as? Session.WalletConnectSession)?.redirect ?: return
+    val context = application ?: return
+    val intent = Intent(Intent.ACTION_VIEW, link.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // A wallet that gave a link it can't open: the user switches to it by hand.
+    runCatching { context.startActivity(intent) }
+  }
+
+  // Set by AppKitWalletConnection.initialize, to open the wallet app from outside an activity.
+  var application: Application? = null
 }
 
 private val session = AppKitSession(AppKitSdk)
@@ -71,6 +104,7 @@ object AppKitWalletConnection : WalletConnection by session {
    */
   fun initialize(application: Application) {
     if (!started.compareAndSet(false, true)) return
+    AppKitSdk.application = application
     val metadata =
         Core.Model.AppMetaData(
             name = "PolyBazaar",
