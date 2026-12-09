@@ -141,6 +141,13 @@ private fun ListingMarkers(
       remember(markers, labels) { markers.zip(labels) { m, label -> ListingClusterItem(m, label) } }
   val scope = rememberCoroutineScope()
   val zoomPadding = with(LocalDensity.current) { CLUSTER_ZOOM_PADDING_DP.dp.roundToPx() }
+  val clicks =
+      ClusterClicks(
+          zoomTo = { bounds ->
+            scope.launch { cameraState.animate(bounds.cameraUpdate(zoomPadding)) }
+          },
+          openListing = actions.onMarkerClick,
+      )
   val clusterManager = rememberClusterManager<ListingClusterItem>()
   val renderer =
       rememberClusterRenderer(
@@ -156,23 +163,15 @@ private fun ListingMarkers(
       (renderer as? DefaultClusterRenderer<ListingClusterItem>)?.minClusterSize = MIN_CLUSTER_SIZE
       manager.renderer = renderer
     }
-    // true: handled here, so Google Maps doesn't open its own info bubble or recentre.
-    manager.setOnClusterClickListener { cluster ->
-      val bounds = clusterBounds(cluster.items)
-      scope.launch {
-        cameraState.animate(
-            CameraUpdateFactory.newLatLngBounds(
-                LatLngBounds(bounds.southWest.toLatLng(), bounds.northEast.toLatLng()),
-                zoomPadding,
-            )
-        )
-      }
-      true
-    }
-    manager.setOnClusterItemClickListener { item ->
-      actions.onMarkerClick(item.marker.id)
-      true
-    }
+    manager.setOnClusterClickListener(clicks::onClusterClick)
+    manager.setOnClusterItemClickListener(clicks::onItemClick)
   }
   clusterManager?.let { Clustering(items = items, clusterManager = it) }
 }
+
+// The camera move that shows every pin of [this], [padding] pixels inside the map's edges.
+private fun ClusterBounds.cameraUpdate(padding: Int) =
+    CameraUpdateFactory.newLatLngBounds(
+        LatLngBounds(southWest.toLatLng(), northEast.toLatLng()),
+        padding,
+    )

@@ -11,6 +11,7 @@ import com.android.polybazaar.R
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.viewmodel.MapMarker
+import com.google.maps.android.clustering.algo.StaticCluster
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
@@ -77,6 +78,37 @@ class MarkerClustersTest {
     assertEquals(items.maxOf { it.drawnAt.latitude }, bounds.northEast.latitude, 0.0)
     assertEquals(items.minOf { it.drawnAt.longitude }, bounds.southWest.longitude, 0.0)
     assertEquals(items.maxOf { it.drawnAt.longitude }, bounds.northEast.longitude, 0.0)
+  }
+
+  @Test
+  fun clusterBounds_ofPinsInAnyOrder_isTheSame() {
+    val items = (1..10).map { item("listing-$it") }
+
+    assertEquals(clusterBounds(items), clusterBounds(items.reversed()))
+    assertEquals(clusterBounds(items), clusterBounds(items.shuffled(java.util.Random(531))))
+  }
+
+  @Test
+  fun tappingAGroup_zoomsToItsPins_andIsHandled() {
+    val items = (1..3).map { item("listing-$it") }
+    val group =
+        StaticCluster<ListingClusterItem>(items.first().position).apply { items.forEach(::add) }
+    val zoomedTo = mutableListOf<ClusterBounds>()
+    val clicks = ClusterClicks(zoomTo = { zoomedTo += it }, openListing = {})
+
+    assertTrue(clicks.onClusterClick(group))
+
+    assertEquals(listOf(clusterBounds(items)), zoomedTo)
+  }
+
+  @Test
+  fun tappingASinglePin_previewsItsListing_andIsHandled() {
+    val opened = mutableListOf<String>()
+    val clicks = ClusterClicks(zoomTo = {}, openListing = { opened += it })
+
+    assertTrue(clicks.onItemClick(item("drill")))
+
+    assertEquals(listOf("drill"), opened)
   }
 
   @Test

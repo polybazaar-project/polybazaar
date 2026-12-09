@@ -20,6 +20,7 @@ import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.viewmodel.MapMarker
 import com.android.polybazaar.ui.theme.appCaption
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.clustering.Cluster
 import com.google.maps.android.clustering.ClusterItem
 
 /**
@@ -82,6 +83,31 @@ internal fun clusterBounds(items: Collection<ListingClusterItem>): ClusterBounds
       southWest = Coordinates(points.minOf { it.latitude }, points.minOf { it.longitude }),
       northEast = Coordinates(points.maxOf { it.latitude }, points.maxOf { it.longitude }),
   )
+}
+
+/**
+ * What tapping a pin on the map does, apart from the map itself so it can be tested without it.
+ * Both answers are true: the tap is handled here, so Google Maps doesn't also open its info bubble
+ * or recentre on the pin.
+ *
+ * @param zoomTo moves the camera to show the given pins, closer than now.
+ * @param openListing previews the listing with this id.
+ */
+internal class ClusterClicks(
+    private val zoomTo: (ClusterBounds) -> Unit,
+    private val openListing: (String) -> Unit,
+) {
+  /** A group: zooms to its pins, which splits it once they no longer overlap. */
+  fun onClusterClick(cluster: Cluster<ListingClusterItem>): Boolean {
+    zoomTo(clusterBounds(cluster.items))
+    return true
+  }
+
+  /** A single pin: previews its listing, as before clustering. */
+  fun onItemClick(item: ListingClusterItem): Boolean {
+    openListing(item.marker.id)
+    return true
+  }
 }
 
 /** The count a cluster shows: "12", or "99+" past [MAX_SHOWN_CLUSTER_COUNT]. */
