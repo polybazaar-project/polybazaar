@@ -1193,6 +1193,42 @@ class ConversationScreenTest {
     assertShownWhole(unmerged(ConversationScreenTags.EMPTY_TAGLINE))
   }
 
+  // A window short enough that both states scroll, so a stale offset would show.
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h240dp-land")
+  fun shortWindow_switchingStates_startsEachStateFromTheTop() {
+    val change = showChanging(emptyActive)
+    fun offset(contentTag: String) =
+        stateColumn(contentTag)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+            .value()
+
+    unmerged(ConversationScreenTags.EMPTY_TAGLINE).performScrollTo()
+    assertShownWhole(unmerged(ConversationScreenTags.EMPTY_TAGLINE))
+    assertTrue(offset(ConversationScreenTags.EMPTY_TAGLINE) > 0f)
+
+    // The first messages arrive.
+    change { loaded }
+    node(ConversationScreenTags.MESSAGE_LIST).assertIsDisplayed()
+    node(ConversationScreenTags.theirMessage("m2")).assertIsDisplayed()
+    node(ConversationScreenTags.EMPTY_STATE).assertDoesNotExist()
+
+    // A reload finds none and fails: the error starts from its top, then reaches Retry.
+    change { it.copy(messages = emptyList(), loadError = AppError.NETWORK) }
+    node(ConversationScreenTags.MESSAGE_LIST).assertDoesNotExist()
+    assertEquals(0f, offset(ConversationScreenTags.RETRY_BUTTON), 0f)
+    node(ConversationScreenTags.RETRY_BUTTON).performScrollTo().assertIsDisplayed()
+    assertTrue(offset(ConversationScreenTags.RETRY_BUTTON) > 0f)
+
+    // The next load finds no message: the empty state starts from its top again.
+    change { it.copy(loadError = null) }
+    node(ConversationScreenTags.RETRY_BUTTON).assertDoesNotExist()
+    node(ConversationScreenTags.EMPTY_STATE).assertIsDisplayed()
+    assertEquals(0f, offset(ConversationScreenTags.EMPTY_TAGLINE), 0f)
+  }
+
   // ---- Blocked users (#37) ----
 
   @Test
