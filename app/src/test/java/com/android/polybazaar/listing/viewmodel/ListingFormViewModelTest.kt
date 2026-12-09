@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.viewmodel
 
 import android.net.Uri
@@ -196,6 +197,98 @@ class ListingFormViewModelTest {
   }
 
   @Test
+  fun invalidSave_revealsAllErrorsAndRestoresThemWithoutSaving() = runTest {
+    viewModel.updateTitle("Drill")
+    viewModel.updateDescription("Works well")
+    viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
+    viewModel.updatePrice("0")
+    viewModel.updateRefundValue("0")
+    viewModel.updateMaxRentalDays("0")
+    viewModel.setLocationPoint(Coordinates(46.1, 6.1))
+    val before = viewModel.uiState.value
+    assertFalse(before.showPriceError)
+    assertFalse(before.showRefundError)
+    assertFalse(before.showRentalDaysError)
+    assertFalse(before.showLocationNameError)
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.showPriceError)
+    assertTrue(state.showRefundError)
+    assertTrue(state.showRentalDaysError)
+    assertTrue(state.showLocationNameError)
+    assertTrue(state.showPhotoError)
+    assertNull(repository.createdListing)
+    assertFalse(state.isSaving)
+    assertFalse(state.isQueued)
+
+    val restored = newForm(null, afterAppKilled(savedStateHandle)) { today }
+    assertTrue(restored.uiState.value.showPriceError)
+    assertTrue(restored.uiState.value.showRefundError)
+    assertTrue(restored.uiState.value.showRentalDaysError)
+    assertTrue(restored.uiState.value.showLocationNameError)
+    assertTrue(restored.uiState.value.showPhotoError)
+    restored.addPhotos(uris(1))
+    restored.updatePrice("5")
+    restored.updateRefundValue("10")
+    restored.updateMaxRentalDays("7")
+    restored.updateLocationName("Flat")
+    restored.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(repository.createdListing is ItemListing)
+  }
+
+  @Test
+  fun invalidSave_showsMissingPriceButNotOptionalItemFieldsForService() {
+    viewModel.selectType(ListingType.SERVICE)
+    viewModel.updateRefundValue("0")
+    viewModel.updateMaxRentalDays("0")
+    assertFalse(viewModel.uiState.value.showPriceError)
+
+    viewModel.save()
+
+    assertTrue(viewModel.uiState.value.showPriceError)
+    assertFalse(viewModel.uiState.value.showRefundError)
+    assertFalse(viewModel.uiState.value.showRentalDaysError)
+  }
+
+  @Test
+  fun invalidSave_showsMissingRequiredFieldsUntilCorrected() = runTest {
+    viewModel.updatePrice("5")
+    val before = viewModel.uiState.value
+    assertFalse(before.showTitleError)
+    assertFalse(before.showDescriptionError)
+    assertFalse(before.showCategoryError)
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val restored = newForm(null, afterAppKilled(savedStateHandle)) { today }
+    assertTrue(restored.uiState.value.showTitleError)
+    assertTrue(restored.uiState.value.showDescriptionError)
+    assertTrue(restored.uiState.value.showCategoryError)
+    assertNull(repository.createdListing)
+
+    restored.updateTitle("Drill")
+    restored.updateDescription("Works well")
+    restored.selectCategory(ListingCategory.SERVICE_TUTORING)
+    assertFalse(restored.uiState.value.showTitleError)
+    assertFalse(restored.uiState.value.showDescriptionError)
+    assertTrue(restored.uiState.value.showCategoryError)
+
+    restored.selectCategory(ListingCategory.ITEM_TOOLS)
+    assertFalse(restored.uiState.value.showCategoryError)
+    assertTrue(restored.uiState.value.showPhotoError)
+    restored.addPhotos(uris(1))
+    assertFalse(restored.uiState.value.showPhotoError)
+    restored.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(repository.createdListing is ItemListing)
+  }
+
+  @Test
   fun amountErrors_areNotShownForEmptyOrValidAmounts() {
     viewModel.leavePriceField()
     assertFalse(viewModel.uiState.value.showPriceError)
@@ -352,6 +445,10 @@ class ListingFormViewModelTest {
 
     assertNull(repository.createdListing)
     assertFalse(viewModel.uiState.value.isSaving)
+    assertTrue(viewModel.uiState.value.showPriceError)
+    assertFalse(viewModel.uiState.value.showRefundError)
+    assertFalse(viewModel.uiState.value.showRentalDaysError)
+    assertFalse(viewModel.uiState.value.showLocationNameError)
   }
 
   @Test
@@ -2577,6 +2674,22 @@ class ListingFormViewModelTest {
     assertEquals(listing, viewModel.uiState.value.listing)
     assertTrue(viewModel.uiState.value.canSave)
     assertFalse(viewModel.uiState.value.showPhotoError)
+  }
+
+  @Test
+  fun savingAFormThatNeverHadAPhoto_flagsTheMissingPhoto_andSavesNothing() = runTest {
+    viewModel.selectType(ListingType.SERVICE)
+    viewModel.updateTitle("Math tutoring")
+    viewModel.updateDescription("One-hour session")
+    viewModel.updatePrice("25")
+    viewModel.selectCategory(ListingCategory.SERVICE_TUTORING)
+
+    viewModel.save()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.showPhotoError)
+    assertNull(repository.createdListing)
+    assertTrue(pendingQueue.pending.value.isEmpty())
   }
 
   @Test

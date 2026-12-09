@@ -154,6 +154,7 @@ fun EditListingContent(
     onConfirmDecline: () -> Unit = {},
     onDismissDecline: () -> Unit = {},
 ) {
+  val errorScroll = rememberListingErrorScroll(uiState, actions.onSave)
   if (uiState.requestsToDecline > 0) {
     DeclineRequestsDialog(
         count = uiState.requestsToDecline,
@@ -210,11 +211,12 @@ fun EditListingContent(
           ListingDetailsFields(
               uiState = uiState,
               actions = actions,
+              errorScroll = errorScroll,
               priceHint = stringResource(R.string.edit_listing_price_hint),
               locationMap = locationMap,
           )
         }
-        EditListingFooter(uiState = uiState, onCancel = onBack, onSave = actions.onSave)
+        EditListingFooter(uiState = uiState, onCancel = onBack, onSave = errorScroll::save)
       }
     }
   }
@@ -274,7 +276,7 @@ private fun EditListingFooter(
                 if (uiState.isSaving) R.string.edit_listing_saving else R.string.edit_listing_save
             ),
         onClick = onSave,
-        enabled = uiState.canSave,
+        enabled = uiState.canAttemptSave,
         modifier = Modifier.weight(1f).fillMaxSize().testTag(EditListingScreenTags.SAVE_BUTTON),
     )
   }

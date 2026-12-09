@@ -29,6 +29,8 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -75,6 +77,7 @@ import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.formatAmountLimit
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
+import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
 import com.android.polybazaar.photo.PHOTO_PREVIEW_MAX_SIZE
@@ -94,6 +97,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 
@@ -236,22 +240,39 @@ class CreateListingScreenTest {
   }
 
   @Test
-  fun createButton_isDisabledUntilFormIsComplete() {
-    val registry = FakePickerRegistry()
-    registry.results.add(pickedPhotos(1..1))
-    setContent(registry = registry)
+  fun createButton_remainsEnabledWhileFormIsIncomplete() {
+    setContent()
     val button = node(CreateListingScreenTags.CREATE_BUTTON)
 
-    button.performScrollTo().assertIsNotEnabled()
+    button.performScrollTo().assertIsEnabled()
     node(CreateListingScreenTags.TITLE_FIELD).performTextInput("Drill")
     node(CreateListingScreenTags.DESCRIPTION_FIELD).performTextInput("Works well")
     node(CreateListingScreenTags.PRICE_FIELD).performTextInput("5")
-    button.assertIsNotEnabled()
+    button.assertIsEnabled()
     selectCategory("Tools")
-    // Every listing needs a photo.
-    button.assertIsNotEnabled()
-    node(CreateListingScreenTags.PHOTO_PICKER).performScrollTo().performClick()
-    button.performScrollTo().assertIsEnabled()
+    button.assertIsEnabled()
+  }
+
+  @Test
+  fun submittingWithoutAPhoto_showsThePhotoError_andSavesNothing() {
+    val repository = RecordingListingRepository()
+    val viewModel = setContent(repository)
+    // Not fillForm, which gives the form a photo.
+    composeTestRule.runOnIdle {
+      viewModel.updateTitle("Drill")
+      viewModel.updateDescription("Works well")
+      viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
+      viewModel.updatePrice("5")
+    }
+    node(CreateListingScreenTags.PHOTO_ERROR).assertDoesNotExist()
+
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsEnabled().performClick()
+
+    node(CreateListingScreenTags.PHOTO_ERROR)
+        .performScrollTo()
+        .assertIsDisplayed()
+        .assertTextEquals(context.getString(R.string.listing_photo_required))
+    assertNull(repository.received)
   }
 
   @Test
@@ -268,12 +289,10 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.PHOTO_ERROR)
         .assertIsDisplayed()
         .assertTextEquals(context.getString(R.string.listing_photo_required))
-    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsNotEnabled()
 
     node(CreateListingScreenTags.PHOTO_PICKER).performScrollTo().performClick()
 
     node(CreateListingScreenTags.PHOTO_ERROR).assertDoesNotExist()
-    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsEnabled()
   }
 
   @Test
@@ -285,7 +304,7 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.CATEGORY_FIELD)
         .assertTextContains(context.getString(R.string.listing_category_choose))
-    node(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+    node(CreateListingScreenTags.CREATE_BUTTON).assertIsEnabled()
   }
 
   @Test
@@ -324,6 +343,106 @@ class CreateListingScreenTest {
   }
 
   @Test
+  fun submittingInvalidForm_revealsEveryErrorWithoutSaving() {
+    val repository = RecordingListingRepository()
+    val viewModel = setContent(repository)
+    composeTestRule.runOnIdle {
+      viewModel.updateTitle("Drill")
+      viewModel.updateDescription("Works well")
+      viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
+      viewModel.updatePrice("0")
+      viewModel.updateRefundValue("0")
+      viewModel.setLocationPoint(Coordinates(46.1, 6.1))
+    }
+    rentalDaysField().performScrollTo().performTextInput("0")
+    rentalDaysField().assertIsFocused()
+    node(CreateListingScreenTags.PRICE_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.REFUND_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).assertDoesNotExist()
+    node(ListingLocationFieldTags.NAME_ERROR).assertDoesNotExist()
+
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsEnabled().performClick()
+
+    node(CreateListingScreenTags.PRICE_ERROR).performScrollTo().assertIsDisplayed()
+    node(CreateListingScreenTags.REFUND_ERROR).performScrollTo().assertIsDisplayed()
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).performScrollTo().assertIsDisplayed()
+    node(ListingLocationFieldTags.NAME_ERROR).performScrollTo().assertIsDisplayed()
+    assertNull(repository.received)
+  }
+
+  @Test
+  fun submittingMissingRequiredFields_showsErrorsUntilCorrected() {
+    val repository = RecordingListingRepository()
+    val viewModel = setContent(repository)
+    node(CreateListingScreenTags.PRICE_FIELD).performTextInput("5")
+    node(CreateListingScreenTags.TITLE_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.DESCRIPTION_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.CATEGORY_ERROR).assertDoesNotExist()
+
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.TITLE_ERROR)
+        .performScrollTo()
+        .assertTextEquals(context.getString(R.string.listing_title_required))
+    node(CreateListingScreenTags.DESCRIPTION_ERROR)
+        .performScrollTo()
+        .assertTextEquals(context.getString(R.string.listing_description_required))
+    node(CreateListingScreenTags.CATEGORY_ERROR)
+        .performScrollTo()
+        .assertTextEquals(context.getString(R.string.listing_category_required))
+    node(CreateListingScreenTags.PHOTO_ERROR).performScrollTo().assertIsDisplayed()
+    assertNull(repository.received)
+
+    composeTestRule.runOnIdle { viewModel.addPhotos(listOf(formPhoto)) }
+    node(CreateListingScreenTags.PHOTO_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.TITLE_FIELD).performScrollTo().performTextInput("Drill")
+    node(CreateListingScreenTags.TITLE_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.DESCRIPTION_FIELD).performScrollTo().performTextInput("Works well")
+    node(CreateListingScreenTags.DESCRIPTION_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.CATEGORY_FIELD).performScrollTo()
+    selectCategory("Tools")
+    node(CreateListingScreenTags.CATEGORY_ERROR).assertDoesNotExist()
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
+    assertTrue(repository.received is ItemListing)
+  }
+
+  @Test
+  @Config(qualifiers = "w360dp-h600dp")
+  fun invalidSave_scrollsToFirstErrorOnEveryAttempt() {
+    val repository = RecordingListingRepository()
+    val viewModel = setContent(repository)
+    composeTestRule.runOnIdle {
+      viewModel.updatePrice("0")
+      viewModel.updateRefundValue("0")
+      viewModel.updateMaxRentalDays("0")
+      viewModel.setLocationPoint(Coordinates(46.1, 6.1))
+    }
+
+    fun submitAndSee(tag: String) {
+      node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
+      node(tag).assertIsDisplayed()
+    }
+
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo()
+    node(CreateListingScreenTags.TITLE_FIELD).assertIsNotDisplayed()
+    submitAndSee(CreateListingScreenTags.TITLE_FIELD)
+    submitAndSee(CreateListingScreenTags.TITLE_FIELD)
+    composeTestRule.runOnIdle { viewModel.updateTitle("Drill") }
+    submitAndSee(CreateListingScreenTags.DESCRIPTION_FIELD)
+    composeTestRule.runOnIdle { viewModel.updateDescription("Works well") }
+    submitAndSee(CreateListingScreenTags.PRICE_FIELD)
+    composeTestRule.runOnIdle { viewModel.updatePrice("5") }
+    submitAndSee(CreateListingScreenTags.CATEGORY_FIELD)
+    composeTestRule.runOnIdle { viewModel.selectCategory(ListingCategory.ITEM_TOOLS) }
+    submitAndSee(CreateListingScreenTags.REFUND_FIELD)
+    composeTestRule.runOnIdle { viewModel.updateRefundValue("10") }
+    submitAndSee(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD)
+    composeTestRule.runOnIdle { viewModel.updateMaxRentalDays("7") }
+    submitAndSee(ListingLocationFieldTags.NAME_FIELD)
+    assertNull(repository.received)
+  }
+
+  @Test
   fun priceField_showsErrorForZeroPrice() {
     setContent()
     node(CreateListingScreenTags.PRICE_ERROR).assertDoesNotExist()
@@ -351,7 +470,7 @@ class CreateListingScreenTest {
                 formatAmountLimit(MAX_PRICE, context.resources.configuration.locales[0]),
             )
         )
-    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsNotEnabled()
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsEnabled()
   }
 
   @Test
@@ -396,7 +515,7 @@ class CreateListingScreenTest {
                 formatAmountLimit(MAX_REFUND_VALUE, context.resources.configuration.locales[0]),
             )
         )
-    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsNotEnabled()
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsEnabled()
   }
 
   @Test
@@ -754,7 +873,7 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TITLE_FIELD).performScrollTo().performClick()
 
     node(CreateListingScreenTags.REFUND_ERROR).performScrollTo().assertIsDisplayed()
-    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsNotEnabled()
+    node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().assertIsEnabled()
   }
 
   @Test
