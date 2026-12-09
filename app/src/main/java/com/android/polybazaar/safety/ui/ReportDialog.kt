@@ -163,7 +163,10 @@ internal fun ReportDialogContent(
         }
       }
       Details(state = state, enabled = enabled, onDetailsChange = onDetailsChange)
-      AlsoBlock(checked = state.alsoBlock, enabled = enabled, onChange = onAlsoBlockChange)
+      // Someone already blocked isn't offered to be blocked again.
+      if (!state.alreadyBlocked) {
+        AlsoBlock(checked = state.alsoBlock, enabled = enabled, onChange = onAlsoBlockChange)
+      }
       state.error?.let {
         Text(
             text = it.message(),

@@ -139,6 +139,13 @@ class ReportDialogTest {
   }
 
   @Test
+  fun someoneAlreadyBlocked_isntOfferedToBeBlockedAgain() {
+    setContent(ReportUiState(isOpen = true, alreadyBlocked = true))
+
+    node(ReportDialogTags.ALSO_BLOCK).assertDoesNotExist()
+  }
+
+  @Test
   fun whileSending_everythingIsOff_andSendSaysSo() {
     setContent(
         ReportUiState(isOpen = true, reason = ReportReason.SPAM, details = "x", isSending = true)

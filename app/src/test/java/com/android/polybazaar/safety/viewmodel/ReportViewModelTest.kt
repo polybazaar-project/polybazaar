@@ -137,7 +137,10 @@ class ReportViewModelTest {
     )
     assertEquals(setOf(BOB), safety.blocked.value)
     // Closed and emptied for a next report.
-    assertEquals(ReportUiState(outcome = ReportOutcome.SENT_AND_BLOCKED), viewModel.uiState.value)
+    assertEquals(
+        ReportUiState(alreadyBlocked = true, outcome = ReportOutcome.SENT_AND_BLOCKED),
+        viewModel.uiState.value,
+    )
   }
 
   @Test
@@ -274,6 +277,128 @@ class ReportViewModelTest {
     advance()
 
     assertEquals(1, safety.reports.size)
+  }
+
+  @Test
+  fun someoneAlreadyBlocked_isntBlockedAgain() {
+    safety.blocked.value = setOf(BOB)
+    var blocks = 0
+    val counting =
+        object : SafetyRepository by safety {
+          override suspend fun block(uid: String, onWriteFailure: (Exception) -> Unit) {
+            blocks++
+            safety.block(uid, onWriteFailure)
+          }
+        }
+    val viewModel = viewModel(counting)
+    advance()
+    assertTrue(viewModel.uiState.value.alreadyBlocked)
+
+    viewModel.selectReason(ReportReason.HARASSMENT)
+    viewModel.send()
+    advance()
+
+    assertEquals(0, blocks)
+    assertEquals(1, safety.reports.size)
+    assertEquals(ReportOutcome.SENT, viewModel.uiState.value.outcome)
+    assertTrue(viewModel.uiState.value.alreadyBlocked)
+  }
+
+  @Test
+  fun aReportRefusedWhileAnotherIsSending_opensOnceThatOneIsSent() {
+    var gate: CompletableDeferred<Unit>? = null
+    val slow =
+        object : SafetyRepository by safety {
+          override suspend fun report(report: Report, onWriteFailure: (Exception) -> Unit) {
+            gate?.await()
+            safety.report(report, onWriteFailure)
+          }
+        }
+    val viewModel = viewModel(slow)
+    // A is queued offline.
+    viewModel.selectReason(ReportReason.SCAM)
+    viewModel.updateDetails("Report A")
+    viewModel.setAlsoBlock(false)
+    viewModel.send()
+    advance()
+    viewModel.outcomeShown()
+    val refuseA = safety.writeFailure!!
+    // B is sending when the server refuses A.
+    gate = CompletableDeferred()
+    viewModel.open()
+    viewModel.selectReason(ReportReason.SPAM)
+    viewModel.updateDetails("Report B")
+    viewModel.send()
+    advance()
+
+    refuseA(FirebaseFirestoreException("no", FirebaseFirestoreException.Code.PERMISSION_DENIED))
+
+    // B's form is left alone while it sends.
+    val sending = viewModel.uiState.value
+    assertTrue(sending.isSending)
+    assertFalse(sending.canSend)
+    assertEquals("Report B", sending.details)
+    assertNull(sending.error)
+
+    gate!!.complete(Unit)
+    advance()
+
+    // B is sent, then A opens with its text and why.
+    val state = viewModel.uiState.value
+    assertEquals(listOf("Report A", "Report B"), safety.reports.map { it.details })
+    assertEquals(ReportOutcome.SENT_AND_BLOCKED, state.outcome)
+    assertTrue(state.isOpen)
+    assertFalse(state.isSending)
+    assertEquals(ReportReason.SCAM, state.reason)
+    assertEquals("Report A", state.details)
+    assertFalse(state.alsoBlock)
+    assertEquals(AppError.PERMISSION_DENIED, state.error)
+  }
+
+  @Test
+  fun aReportRefusedWhileAnotherFailsToSend_opensWhenThatOneIsClosed() {
+    var refuseA: ((Exception) -> Unit)? = null
+    // B fails at once, and the server refuses A while B is in flight.
+    val failingB =
+        object : SafetyRepository by safety {
+          override suspend fun report(report: Report, onWriteFailure: (Exception) -> Unit) {
+            val refuse = refuseA ?: return safety.report(report, onWriteFailure)
+            refuse(
+                FirebaseFirestoreException("no", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+            )
+            throw unavailable()
+          }
+        }
+    val viewModel = viewModel(failingB)
+    viewModel.selectReason(ReportReason.SCAM)
+    viewModel.updateDetails("Report A")
+    // Not blocking, so the last write kept is A's report.
+    viewModel.setAlsoBlock(false)
+    viewModel.send()
+    advance()
+    viewModel.outcomeShown()
+    refuseA = safety.writeFailure!!
+    viewModel.open()
+    viewModel.selectReason(ReportReason.SPAM)
+    viewModel.updateDetails("Report B")
+
+    viewModel.send()
+    advance()
+
+    // B's failure shows first, with its text.
+    assertEquals("Report B", viewModel.uiState.value.details)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+
+    viewModel.close()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.isOpen)
+    assertEquals("Report A", state.details)
+    assertEquals(AppError.PERMISSION_DENIED, state.error)
+
+    // Closing again closes it.
+    viewModel.close()
+    assertFalse(viewModel.uiState.value.isOpen)
   }
 
   @Test
