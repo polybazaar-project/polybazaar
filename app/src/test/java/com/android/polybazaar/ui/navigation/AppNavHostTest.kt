@@ -60,6 +60,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -159,6 +160,7 @@ import com.android.polybazaar.review.model.RoleRating
 import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.ui.ReviewsScreenTags
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
+import com.android.polybazaar.safety.model.FakeSafetyRepository
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
@@ -212,6 +214,7 @@ class AppNavHostTest {
   private val photoOutbox = FakePhotoOutbox(senderUid = user.uid)
   private val bookingRepository = FakeBookingRepository()
   private val reviewRepository = FakeReviewRepository()
+  private val safetyRepository = FakeSafetyRepository()
   private val trustSummaryRepository = FakeTrustSummaryRepository()
   private val locationRepository = FakeLocationRepository()
   private val connectivity = FakeConnectivityRepository()
@@ -289,6 +292,7 @@ class AppNavHostTest {
             profilePhotoCache = FakeProfilePhotoCache(),
             pendingProfileEdits = pendingProfileEdits,
             toolboxSyncLog = FakeToolboxSyncLog(),
+            safetyRepository = safetyRepository,
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
             wallet = wallet,
@@ -348,6 +352,7 @@ class AppNavHostTest {
             profilePhotoCache = FakeProfilePhotoCache(),
             pendingProfileEdits = FakePendingProfileEditStore(),
             toolboxSyncLog = FakeToolboxSyncLog(),
+            safetyRepository = safetyRepository,
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
         )
@@ -1180,6 +1185,7 @@ class AppNavHostTest {
           profilePhotoCache = FakeProfilePhotoCache(),
           pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          safetyRepository = safetyRepository,
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -2756,6 +2762,7 @@ class AppNavHostTest {
           profilePhotoCache = FakeProfilePhotoCache(),
           pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          safetyRepository = safetyRepository,
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -2844,6 +2851,7 @@ class AppNavHostTest {
           profilePhotoCache = FakeProfilePhotoCache(),
           pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          safetyRepository = safetyRepository,
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -3364,7 +3372,10 @@ class AppNavHostTest {
     assertEquals(2, listingRepository.getAllListingsCalls)
 
     openCreateListing()
-    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsEnabled()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
   }
 
@@ -3422,7 +3433,10 @@ class AppNavHostTest {
     assertEquals(Routes.CREATE_LISTING, navController.currentDestination?.route)
     composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
-    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsEnabled()
   }
 
   @Test

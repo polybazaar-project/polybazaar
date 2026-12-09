@@ -121,6 +121,7 @@ private val RatingIconSize = 18.dp
  *
  * @param onBack called when the user taps the back button.
  * @param onOpenListing called with a listing's id when the user taps its card.
+ * @param menu the ⋮ menu at the end of the header, given the user once their profile has loaded.
  * @param onOpenReviews called with the user's uid and a role when one of their average ratings is
  *   tapped, to show their reviews in that role. Does nothing by default.
  */
@@ -130,6 +131,7 @@ fun LenderProfileScreen(
     lenderUid: String,
     onBack: () -> Unit,
     onOpenListing: (String) -> Unit,
+    menu: @Composable (otherUser: User?) -> Unit = {},
     onOpenReviews: (uid: String, role: ReviewRole) -> Unit = { _, _ -> },
 ) {
   // Keyed on the uid, so the screen loads again only when it is given another user.
@@ -139,6 +141,7 @@ fun LenderProfileScreen(
       uiState = uiState,
       onBack = onBack,
       onOpenListing = onOpenListing,
+      menu = { menu(uiState.profile) },
       onOpenReviews = onOpenReviews,
   )
 }
@@ -152,6 +155,7 @@ fun LenderProfileScreen(
  * @param uiState what [LenderProfileViewModel] loaded.
  * @param onBack called when the user taps the back button.
  * @param onOpenListing called with a listing's id when the user taps its card.
+ * @param menu the ⋮ menu at the end of the header, such as Block (#645).
  * @param onOpenReviews called with the user's uid and a role when one of their average ratings is
  *   tapped, to show their reviews in that role. Does nothing by default.
  */
@@ -160,6 +164,7 @@ fun LenderProfileContent(
     uiState: LenderProfileUiState,
     onBack: () -> Unit,
     onOpenListing: (String) -> Unit,
+    menu: @Composable () -> Unit = {},
     onOpenReviews: (uid: String, role: ReviewRole) -> Unit = { _, _ -> },
 ) {
   // A single lazy list, so the header, the card and any number of listings scroll together.
@@ -171,7 +176,7 @@ fun LenderProfileContent(
               .testTag(LenderProfileScreenTags.SCREEN),
       contentPadding = PaddingValues(bottom = 16.dp),
   ) {
-    item { Header(onBack = onBack) }
+    item { Header(onBack = onBack, menu = menu) }
     when (lenderProfileBody(uiState)) {
       LenderProfileBody.LOADING -> item { LoadingIndicator() }
       LenderProfileBody.ERROR ->
@@ -240,7 +245,7 @@ private fun LazyListScope.profileItems(
 }
 
 @Composable
-private fun Header(onBack: () -> Unit) {
+private fun Header(onBack: () -> Unit, menu: @Composable () -> Unit) {
   // 54dp: height of the "Profile header" row in the Figma profile frames.
   Row(
       modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = PageMargin),
@@ -251,10 +256,14 @@ private fun Header(onBack: () -> Unit) {
         onClick = onBack,
         modifier = Modifier.testTag(LenderProfileScreenTags.BACK_BUTTON),
     )
-    AuthTitleGroup(
-        title = stringResource(R.string.lender_profile_title),
-        eyebrow = stringResource(R.string.lender_profile_eyebrow),
-    )
+    // Takes the free width, so the menu sits at the end of the row.
+    Box(modifier = Modifier.weight(1f)) {
+      AuthTitleGroup(
+          title = stringResource(R.string.lender_profile_title),
+          eyebrow = stringResource(R.string.lender_profile_eyebrow),
+      )
+    }
+    menu()
   }
 }
 
