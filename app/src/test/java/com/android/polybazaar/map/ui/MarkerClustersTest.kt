@@ -11,7 +11,14 @@ import com.android.polybazaar.R
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.viewmodel.MapMarker
+import com.google.android.gms.maps.CameraUpdate
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.clustering.algo.StaticCluster
+import com.google.maps.android.compose.CameraPositionState
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
@@ -19,6 +26,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.MockedStatic
+import org.mockito.Mockito.mockStatic
+import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
 
 @RunWith(AndroidJUnit4::class)
 class MarkerClustersTest {
@@ -179,5 +191,38 @@ class MarkerClustersTest {
     // a pin grows without the distance growing too.
     assertTrue(CLUSTER_DISTANCE_DP / 2 >= CLUSTER_PIN_SIZE_DP / 2 + PIN_SIZE_DP / 2)
     assertTrue(CLUSTER_DISTANCE_DP / 2 >= CLUSTER_PIN_SIZE_DP)
+  }
+
+  // CameraUpdateFactory only works once a real map is created, which unit tests can't do: it is
+  // replaced here so the tests can check what the camera is asked to show.
+  private fun withCameraUpdates(block: (MockedStatic<CameraUpdateFactory>) -> Unit) =
+      mockStatic(CameraUpdateFactory::class.java).use { factory ->
+        factory
+            .`when`<CameraUpdate> { CameraUpdateFactory.newLatLngBounds(any(), anyInt()) }
+            .thenReturn(mock())
+        block(factory)
+      }
+
+  private val bounds = ClusterBounds(Coordinates(46.51, 6.55), Coordinates(46.53, 6.57))
+
+  private val expectedBounds = LatLngBounds(LatLng(46.51, 6.55), LatLng(46.53, 6.57))
+
+  @Test
+  fun aClustersCameraMove_fitsItsBox_insideThePadding() = withCameraUpdates { factory ->
+    bounds.cameraUpdate(padding = 48)
+
+    factory.verify { CameraUpdateFactory.newLatLngBounds(expectedBounds, 48) }
+  }
+
+  @Test
+  fun zoomingToACluster_startsMovingTheCameraToItsBox() = withCameraUpdates { factory ->
+    val scope = TestScope()
+
+    val move = scope.zoomCamera(CameraPositionState(), bounds, padding = 48)
+    scope.runCurrent()
+
+    factory.verify { CameraUpdateFactory.newLatLngBounds(expectedBounds, 48) }
+    // With no map the animation waits for one: stop it so the test leaves nothing running.
+    move.cancel()
   }
 }

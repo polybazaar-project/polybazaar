@@ -19,9 +19,16 @@ import com.android.polybazaar.R
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.viewmodel.MapMarker
 import com.android.polybazaar.ui.theme.appCaption
+import com.google.android.gms.maps.CameraUpdate
+import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.clustering.Cluster
 import com.google.maps.android.clustering.ClusterItem
+import com.google.maps.android.compose.CameraPositionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * The grouping distance given to the clustering library, in dp (#531). The library takes a pin that
@@ -84,6 +91,27 @@ internal fun clusterBounds(items: Collection<ListingClusterItem>): ClusterBounds
       northEast = Coordinates(points.maxOf { it.latitude }, points.maxOf { it.longitude }),
   )
 }
+
+/** The camera move that shows every pin of [this], [padding] pixels inside the map's edges. */
+internal fun ClusterBounds.cameraUpdate(padding: Int): CameraUpdate =
+    CameraUpdateFactory.newLatLngBounds(
+        LatLngBounds(
+            LatLng(southWest.latitude, southWest.longitude),
+            LatLng(northEast.latitude, northEast.longitude),
+        ),
+        padding,
+    )
+
+/**
+ * Starts moving [cameraState] to show [bounds], [padding] pixels inside the map's edges. Launched
+ * in this scope because the library's tap listener isn't a coroutine, and animating suspends until
+ * the camera arrives.
+ */
+internal fun CoroutineScope.zoomCamera(
+    cameraState: CameraPositionState,
+    bounds: ClusterBounds,
+    padding: Int,
+): Job = launch { cameraState.animate(bounds.cameraUpdate(padding)) }
 
 /**
  * What tapping a pin on the map does, apart from the map itself so it can be tested without it.

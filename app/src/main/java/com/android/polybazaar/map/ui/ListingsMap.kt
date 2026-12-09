@@ -18,10 +18,8 @@ import com.android.polybazaar.R
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.MapMarker
-import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.clustering.view.DefaultClusterRenderer
 import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.Circle
@@ -37,7 +35,6 @@ import com.google.maps.android.compose.clustering.rememberClusterManager
 import com.google.maps.android.compose.clustering.rememberClusterRenderer
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
-import kotlinx.coroutines.launch
 
 /**
  * Around the selected listing (#23): its point is snapped to the nearest corner of a 0.02° grid, so
@@ -143,9 +140,7 @@ private fun ListingMarkers(
   val zoomPadding = with(LocalDensity.current) { CLUSTER_ZOOM_PADDING_DP.dp.roundToPx() }
   val clicks =
       ClusterClicks(
-          zoomTo = { bounds ->
-            scope.launch { cameraState.animate(bounds.cameraUpdate(zoomPadding)) }
-          },
+          zoomTo = { bounds -> scope.zoomCamera(cameraState, bounds, zoomPadding) },
           openListing = actions.onMarkerClick,
       )
   val clusterManager = rememberClusterManager<ListingClusterItem>()
@@ -168,10 +163,3 @@ private fun ListingMarkers(
   }
   clusterManager?.let { Clustering(items = items, clusterManager = it) }
 }
-
-// The camera move that shows every pin of [this], [padding] pixels inside the map's edges.
-private fun ClusterBounds.cameraUpdate(padding: Int) =
-    CameraUpdateFactory.newLatLngBounds(
-        LatLngBounds(southWest.toLatLng(), northEast.toLatLng()),
-        padding,
-    )
