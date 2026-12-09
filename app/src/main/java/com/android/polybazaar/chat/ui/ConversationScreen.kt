@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,10 +33,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -830,14 +833,39 @@ private fun LoadingIndicator() {
   }
 }
 
-/** Why no message could be loaded, with Retry. */
+/**
+ * The column of the body's empty and error states: centred in the body when it fits, and scrolling
+ * when the window is too short for it, such as a phone in landscape (#698).
+ *
+ * The column is at least as tall as the body, so its centred arrangement still places the content
+ * in the middle; only when the content is taller does it grow and scroll.
+ *
+ * @param modifier applied to the column holding the content, such as its test tag.
+ */
+@Composable
+private fun ScrollingStateColumn(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = PageMargin)
+                .then(modifier),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        content = content,
+    )
+  }
+}
+
+/** Why no message could be loaded, with Retry. It scrolls in a short window (#698). */
 @Composable
 private fun LoadError(text: String, onRetry: () -> Unit) {
-  Column(
-      modifier = Modifier.fillMaxSize().padding(horizontal = PageMargin),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-  ) {
+  ScrollingStateColumn {
     // Decorative: the title under it says what failed.
     CircledIcon(
         icon = R.drawable.ic_wifi_off,
@@ -869,7 +897,7 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
 /**
  * A conversation without messages. Only an active listing invites a first message, with the listing
  * to ask about when its title is known: the rules refuse a first message about a paused or deleted
- * listing.
+ * listing. It scrolls in a short window (#698).
  */
 @Composable
 private fun EmptyState(
@@ -878,14 +906,7 @@ private fun EmptyState(
     listingStatus: ConversationListingStatus?,
 ) {
   val invites = listingStatus == null || listingStatus == ConversationListingStatus.ACTIVE
-  Column(
-      modifier =
-          Modifier.fillMaxSize()
-              .padding(horizontal = PageMargin)
-              .testTag(ConversationScreenTags.EMPTY_STATE),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-  ) {
+  ScrollingStateColumn(modifier = Modifier.testTag(ConversationScreenTags.EMPTY_STATE)) {
     // Decorative: the text under it says what the empty conversation is for.
     CircledIcon(icon = R.drawable.ic_message_circle)
     if (invites) {
