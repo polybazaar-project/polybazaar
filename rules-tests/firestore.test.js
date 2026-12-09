@@ -240,6 +240,48 @@ describe("users", () => {
     await assertFails(updateDoc(profile, { photoUrl: "https://example.com/p.jpg" }));
   });
 
+  test("a user can save and remove their USDC wallet (#558)", async () => {
+    await seedUser(ALICE, "alice");
+    const profile = doc(verified(ALICE), `users/${ALICE}`);
+    await assertSucceeds(updateDoc(profile, { walletAddress: "0xB4Fa236625AbF3b98DFe087963593827D16Ec7E7" }));
+    await assertSucceeds(updateDoc(profile, { walletAddress: deleteField() }));
+  });
+
+  test("a wallet is an EVM address, and only its owner sets it", async () => {
+    await seedUser(ALICE, "alice");
+    const profile = doc(verified(ALICE), `users/${ALICE}`);
+    for (const walletAddress of ["0x123", "B4Fa236625AbF3b98DFe087963593827D16Ec7E7", `0x${"g".repeat(40)}`, 42]) {
+      await assertFails(updateDoc(profile, { walletAddress }));
+    }
+    await seedUser(BOB, "bob");
+    await assertFails(updateDoc(doc(verified(ALICE), `users/${BOB}`), { walletAddress: `0x${"1".repeat(40)}` }));
+    await assertFails(updateDoc(doc(unverified(ALICE), `users/${ALICE}`), { walletAddress: `0x${"1".repeat(40)}` }));
+  });
+
+  test("a user can look for their funded bookings before changing wallet", async () => {
+    // FirebaseWalletRepository.hasFundedBooking runs this query, as renter then as lender.
+    const db = verified(ALICE);
+    for (const party of ["renterUid", "lenderUid"]) {
+      await assertSucceeds(
+        getDocs(query(collection(db, "bookings"), where(party, "==", ALICE), where("payment.state", "==", "FUNDED"), limit(1))),
+      );
+      await assertFails(
+        getDocs(query(collection(db, "bookings"), where(party, "==", BOB), where("payment.state", "==", "FUNDED"), limit(1))),
+      );
+    }
+  });
+
+  test("a user can look for their accepted USDC bookings before changing wallet", async () => {
+    // FirebaseWalletRepository.awaitsDeposit runs this query, as renter then as lender.
+    const db = verified(ALICE);
+    const accepted = (party, uid) =>
+      query(collection(db, "bookings"), where(party, "==", uid), where("paymentMethod", "==", "USDC"), where("status", "==", "CONFIRMED"));
+    for (const party of ["renterUid", "lenderUid"]) {
+      await assertSucceeds(getDocs(accepted(party, ALICE)));
+      await assertFails(getDocs(accepted(party, BOB)));
+    }
+  });
+
   test("a bio is text", async () => {
     await seedUser(ALICE, "alice");
     const profile = doc(verified(ALICE), `users/${ALICE}`);
