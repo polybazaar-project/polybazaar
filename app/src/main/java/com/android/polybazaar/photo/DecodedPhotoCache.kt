@@ -38,7 +38,7 @@ internal class DecodedPhotoCache(
       }
 
   /** The decoded [photo] if it is still cached, without decoding it. */
-  fun cached(photo: ByteArray): ImageBitmap? = bitmaps.get(photo)
+  fun cached(photo: ByteArray): ImageBitmap? = bitmaps[photo]
 
   /**
    * The decoded [photo], from the cache or decoded and then cached. Null, and nothing cached, when
