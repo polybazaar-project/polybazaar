@@ -481,6 +481,9 @@ fun AppNavHost(
                         }
                       },
               )
+          // Coming back to the tab shows listings created or paused meanwhile. On opening, the
+          // ViewModel ignores this call while its first load runs.
+          LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browseViewModel.refreshListings() }
           BrowseScreen(
               viewModel = browseViewModel,
               locationViewModel = renterLocationViewModel,
@@ -494,10 +497,10 @@ fun AppNavHost(
           val queuedMessage = stringResource(R.string.listing_saved_offline)
           CreateListingScreen(
               listingViewModel = createListingViewModel,
-              onListingCreated = { navController.openNewBrowse() },
+              onListingCreated = { navController.backToBrowseAfterPublish() },
               onListingQueued = {
                 showMessage(queuedMessage)
-                navController.openNewBrowse()
+                navController.backToBrowseAfterPublish()
               },
           )
         }
@@ -1274,12 +1277,13 @@ private fun NavHostController.renterLocationViewModel(
 }
 
 /**
- * Replaces Browse, so its new ViewModel loads the listings again and drops any search or filter
- * left from before. The listing just published does not appear there, since Browse hides the user's
- * own listings.
+ * Goes back to the Browse tab under the form, which reloads on resume and keeps its search, filters
+ * and scroll. The listing just published does not appear there, since Browse hides the user's own
+ * listings. Unlike [navigateToTab], the form's screen state is not saved, so the emptied form opens
+ * at the top next time instead of scrolled down to its Create button.
  */
-private fun NavHostController.openNewBrowse() {
-  navigate(Routes.BROWSE) { popUpTo(Routes.BROWSE) { inclusive = true } }
+private fun NavHostController.backToBrowseAfterPublish() {
+  popBackStack(Routes.BROWSE, inclusive = false)
 }
 
 /** Builds the Create listing form's ViewModel, which lives for the whole activity. */
