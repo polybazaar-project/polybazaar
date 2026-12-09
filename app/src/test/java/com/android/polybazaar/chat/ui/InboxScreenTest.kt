@@ -2,6 +2,7 @@
 package com.android.polybazaar.chat.ui
 
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -481,5 +482,32 @@ class InboxScreenTest {
     node(InboxScreenTags.RETRY_BUTTON).assertIsDisplayed().performClick()
 
     assertEquals(1, retries)
+  }
+
+  @Test
+  @Config(qualifiers = "w640dp-h240dp-land")
+  fun scrolledEmptyState_switchesToTheListAndBack_showingTheEmptyStateFromTheTop() {
+    val drill = conversation("drill")
+    val state = mutableStateOf(loaded())
+    composeTestRule.setContent {
+      InboxContent(state = state.value, actions = InboxActions(), now = now)
+    }
+    val title = textNode(R.string.inbox_empty_title)
+    val topBeforeScroll = title.top()
+    node(InboxScreenTags.BROWSE_BUTTON).performScrollTo()
+    assertTrue("title did not move up: ${title.top()}", title.top() < topBeforeScroll)
+
+    // A first message arrives while the empty state is scrolled.
+    state.value = loaded(row(drill))
+    composeTestRule.waitForIdle()
+    node(InboxScreenTags.row(drill.id)).assertIsDisplayed()
+    node(InboxScreenTags.EMPTY_STATE).assertDoesNotExist()
+
+    // The conversation goes away: the empty state is back, not scrolled.
+    state.value = loaded()
+    composeTestRule.waitForIdle()
+    node(InboxScreenTags.LIST).assertDoesNotExist()
+    title.assertIsDisplayed()
+    assertEquals(topBeforeScroll.value, title.top().value, 0.5f)
   }
 }
