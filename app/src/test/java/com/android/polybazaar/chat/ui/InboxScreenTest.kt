@@ -2,12 +2,16 @@
 package com.android.polybazaar.chat.ui
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -16,6 +20,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
@@ -33,9 +40,11 @@ import java.net.UnknownHostException
 import java.time.Duration
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
 class InboxScreenTest {
@@ -86,6 +95,14 @@ class InboxScreenTest {
   }
 
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag, useUnmergedTree = true)
+
+  /** The node showing the string [resId]; the empty state's title and message have no tag. */
+  private fun textNode(resId: Int) =
+      composeTestRule.onNode(hasText(context.getString(resId)), useUnmergedTree = true)
+
+  private fun SemanticsNodeInteraction.top(): Dp = getUnclippedBoundsInRoot().top
+
+  private fun SemanticsNodeInteraction.bottom(): Dp = getUnclippedBoundsInRoot().bottom
 
   /** The row of [conversation], merged so it holds the texts of its children. */
   private fun rowOf(conversation: Conversation) =
@@ -389,5 +406,80 @@ class InboxScreenTest {
     composeTestRule.setContent { InboxEmptyPreview() }
 
     node(InboxScreenTags.EMPTY_STATE).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun emptyInLandscape_scrollsToBrowseListingsWhichCallsOnBrowse() {
+    var browses = 0
+    setContent(loaded(), InboxActions(onBrowse = { browses++ }))
+
+    node(InboxScreenTags.EMPTY_STATE)
+        .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
+    node(InboxScreenTags.BROWSE_BUTTON).performScrollTo().assertIsDisplayed().performClick()
+
+    assertEquals(1, browses)
+  }
+
+  @Test
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun emptyInLandscape_showsTheTitleAndMessageBelowTheHeader() {
+    setContent(loaded())
+
+    // The empty state's top is the header's bottom: before #504 the title was drawn under it.
+    val bodyTop = node(InboxScreenTags.EMPTY_STATE).top()
+    val title = textNode(R.string.inbox_empty_title)
+    title.performScrollTo().assertIsDisplayed()
+    assertTrue("title top ${title.top()} above $bodyTop", title.top() >= bodyTop)
+    textNode(R.string.inbox_empty_message).performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w360dp-h800dp")
+  fun emptyInPortrait_fitsWithoutScrolling_centredAboveTheFigmaOffset() {
+    setContent(loaded())
+
+    val body = node(InboxScreenTags.EMPTY_STATE)
+    val title = textNode(R.string.inbox_empty_title).assertIsDisplayed()
+    textNode(R.string.inbox_empty_message).assertIsDisplayed()
+    val button = node(InboxScreenTags.BROWSE_BUTTON).assertIsDisplayed()
+
+    // The 52dp icon and the 20dp gap sit above the title. Centred between 24dp at the top and
+    // 100dp at the bottom: the same free space on both sides, within rounding.
+    val iconTop = title.top() - 72.dp
+    val spaceAbove = iconTop - body.top() - 24.dp
+    val spaceBelow = body.bottom() - button.bottom() - 100.dp
+    assertTrue("space above $spaceAbove, below $spaceBelow", spaceAbove > 0.dp)
+    assertEquals(spaceAbove.value, spaceBelow.value, 1f)
+  }
+
+  @Test
+  @Config(qualifiers = "w640dp-h240dp-land")
+  fun emptyInAVeryShortWindow_scrollsToBrowseListingsWhichCallsOnBrowse() {
+    var browses = 0
+    setContent(loaded(), InboxActions(onBrowse = { browses++ }))
+
+    val body = node(InboxScreenTags.EMPTY_STATE)
+    val button = node(InboxScreenTags.BROWSE_BUTTON)
+    // Below the window until scrolled to.
+    assertTrue("button top ${button.top()}", button.top() >= body.bottom())
+
+    button.performScrollTo().assertIsDisplayed()
+    assertTrue("button bottom ${button.bottom()}", button.bottom() <= body.bottom())
+    button.performClick()
+
+    assertEquals(1, browses)
+  }
+
+  @Test
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun errorWithoutRowsInLandscape_showsRetryWhichCallsOnRetry() {
+    var retries = 0
+    setContent(loaded(error = AppError.NETWORK), InboxActions(onRetry = { retries++ }))
+
+    node(InboxScreenTags.ERROR_MESSAGE).assertIsDisplayed()
+    node(InboxScreenTags.RETRY_BUTTON).assertIsDisplayed().performClick()
+
+    assertEquals(1, retries)
   }
 }
