@@ -9,6 +9,7 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.functions.FirebaseFunctionsException
 import com.google.firebase.storage.StorageException
 import java.io.FileNotFoundException
 import java.net.ConnectException
@@ -164,6 +165,36 @@ class AppErrorTest {
   @Test
   fun unhandledFirestoreCode_isUnknown() {
     assertEquals(AppError.UNKNOWN, firestore(FirebaseFirestoreException.Code.INTERNAL).map())
+  }
+
+  // Firebase keeps the exception's constructor internal, so tests stub its code.
+  private fun functionsError(code: FirebaseFunctionsException.Code) =
+      mock<FirebaseFunctionsException> { on { this.code } doReturn code }
+
+  @Test
+  fun cloudFunctionCodes_mapToTheirError() {
+    val expected =
+        mapOf(
+            FirebaseFunctionsException.Code.UNAVAILABLE to AppError.NETWORK,
+            FirebaseFunctionsException.Code.DEADLINE_EXCEEDED to AppError.NETWORK,
+            FirebaseFunctionsException.Code.PERMISSION_DENIED to AppError.PERMISSION_DENIED,
+            FirebaseFunctionsException.Code.NOT_FOUND to AppError.NOT_FOUND,
+            FirebaseFunctionsException.Code.UNAUTHENTICATED to AppError.UNAUTHENTICATED,
+            FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED to AppError.TOO_MANY_REQUESTS,
+        )
+
+    expected.forEach { (code, error) ->
+      assertEquals("Code $code", error, functionsError(code).map())
+    }
+    assertTrue(logged.isEmpty())
+  }
+
+  @Test
+  fun aCloudFunctionRefusal_isLeftToTheCaller() {
+    // syncEscrow's reasons (no wallet, not accepted yet, wrong transaction) have no shared message.
+    val refusal = functionsError(FirebaseFunctionsException.Code.FAILED_PRECONDITION)
+
+    assertEquals(AppError.UNKNOWN, refusal.map())
   }
 
   @Test
