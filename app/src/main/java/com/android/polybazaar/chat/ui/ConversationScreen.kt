@@ -290,6 +290,8 @@ private val TimeFormat = DateTimeFormatter.ofPattern("HH:mm")
  * @param onBack called when the user taps the back button.
  * @param onOpenProfile called with the other participant's uid when the user taps them.
  * @param onOpenListing called with the listing's ID when the user taps its card.
+ * @param menu the ⋮ menu at the end of the header, given the other participant once their profile
+ *   has loaded.
  */
 @Composable
 fun ConversationScreen(
@@ -297,6 +299,7 @@ fun ConversationScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenListing: (String) -> Unit,
+    menu: @Composable (otherUser: User?) -> Unit = {},
 ) {
   // Collected without dispatching, as on the listing forms: a text field that lags behind its input
   // can jump its cursor or drop characters.
@@ -339,6 +342,7 @@ fun ConversationScreen(
       onDiscardPhoto = viewModel::discardPhoto,
       onRetryQueuedPhoto = viewModel::retryQueuedPhoto,
       onRemoveQueuedPhoto = viewModel::removeQueuedPhoto,
+      menu = { menu(uiState.otherUser) },
   )
   if (camera.showPermissionExplanation) {
     CameraPermissionDialog(onDismiss = camera::dismissPermissionExplanation)
@@ -376,6 +380,7 @@ fun ConversationScreen(
  *   or failed, when the user taps Remove.
  * @param zone time zone of the message times and days.
  * @param now the current time, which the day dividers count "Today" and "Yesterday" from.
+ * @param menu the ⋮ menu at the end of the header, such as Block (#645).
  */
 @Composable
 fun ConversationContent(
@@ -397,6 +402,7 @@ fun ConversationContent(
     onRemoveQueuedPhoto: (String) -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
     now: Instant = Instant.now(),
+    menu: @Composable () -> Unit = {},
 ) {
   val body = conversationBody(uiState)
   val deleted = uiState.listingStatus == ConversationListingStatus.DELETED
@@ -422,6 +428,7 @@ fun ConversationContent(
         isRenter = uiState.isRenter,
         onBack = onBack,
         onOpenProfile = onOpenProfile,
+        menu = menu,
     )
     val listingPhoto = rememberPhoto(uiState.listingPhoto)
     // A deleted listing is kept in the state, but its detail no longer exists.
@@ -494,9 +501,9 @@ fun ConversationContent(
 }
 
 /**
- * Back, the other participant's username with their role under it, then their photo. Everything
- * after Back is one button that opens their profile, once it has loaded. Without the profile (still
- * loading, unreadable or missing), only the role shows.
+ * Back, the other participant's username with their role under it, then their photo, then [menu].
+ * Everything between Back and the menu is one button that opens their profile, once it has loaded.
+ * Without the profile (still loading, unreadable or missing), only the role shows.
  */
 @Composable
 private fun Header(
@@ -505,6 +512,7 @@ private fun Header(
     isRenter: Boolean,
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
+    menu: @Composable () -> Unit,
 ) {
   val openProfileLabel = stringResource(R.string.conversation_open_profile)
   Row(
@@ -546,6 +554,7 @@ private fun Header(
               Modifier.size(38.dp).clip(CircleShape).testTag(ConversationScreenTags.OTHER_AVATAR),
       )
     }
+    menu()
   }
 }
 
