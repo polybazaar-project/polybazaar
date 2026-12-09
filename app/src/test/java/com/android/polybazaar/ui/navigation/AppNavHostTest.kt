@@ -3327,8 +3327,8 @@ class AppNavHostTest {
     assertEquals(user.uid, listingRepository.allListings.single().ownerUid)
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
     assertNull(navController.previousBackStackEntry)
-    // Two on opening (the fake answers before the resume reload), two for the new Browse.
-    assertEquals(4, listingRepository.getAllListingsCalls)
+    // Not rebuilt: two loads on opening (the fake answers before the resume reload), one on return.
+    assertEquals(3, listingRepository.getAllListingsCalls)
 
     openCreateListing()
     composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
