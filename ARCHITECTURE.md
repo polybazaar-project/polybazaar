@@ -216,3 +216,4 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 - The Cloud Functions send data-only messages and the app writes each notification's words, so the copy stays in `strings.xml` and the app controls the tap target (#453).
 - Cloud Functions run in `europe-west1`, inside the Firestore database's `eur3` region (#464).
 - The fakes live in `sharedTest/` so the unit and instrumented tests share them (#291).
+- A listing's location is stored snapped to a 0.005° grid, about 500 m, and the security rules check it; points saved on the earlier 0.02° grid still pass (#23, #666). They are not re-snapped: their real spot can be up to about 1.4 km away, but the 500 m circle and text are shown for them too, since the listings saved before the change are test data.
