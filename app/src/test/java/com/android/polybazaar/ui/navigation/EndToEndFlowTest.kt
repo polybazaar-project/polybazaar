@@ -9,7 +9,10 @@ package com.android.polybazaar.ui.navigation
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -71,10 +74,15 @@ import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.testing.InMemoryBackend
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
+import com.android.polybazaar.wallet.model.FakeWalletConnection
+import com.android.polybazaar.wallet.ui.WalletScreenTags
+import com.android.polybazaar.wallet.ui.WalletServices
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,6 +116,24 @@ class EndToEndFlowTest {
   private val reviewRepository = FakeReviewRepository()
   private lateinit var authViewModel: AuthViewModel
   private lateinit var navController: NavHostController
+  private val walletConnection = FakeWalletConnection()
+
+  /**
+   * AppKit can't run here: the connection is a fake and the wallet list an empty stand-in. Saving
+   * writes the profile, as FirebaseWalletRepository writes `users/{uid}.walletAddress`.
+   */
+  private val wallet =
+      WalletServices(
+          repository = { uid, address ->
+            backend.profiles.update { users ->
+              users + (uid to users.getValue(uid).copy(walletAddress = address))
+            }
+            Result.success(Unit)
+          },
+          connection = walletConnection,
+          start = {},
+          connectSheet = { Box(modifier = Modifier.testTag(WALLET_SHEET)) },
+      )
 
   private fun launchApp() {
     authViewModel = AuthViewModel(backend)
@@ -142,6 +168,7 @@ class EndToEndFlowTest {
             safetyRepository = FakeSafetyRepository(),
             notificationPermissionStore = FakeNotificationPermissionStore(asked = true),
             navController = navController,
+            wallet = wallet,
         )
       }
     }
@@ -650,6 +677,34 @@ class EndToEndFlowTest {
   }
 
   @Test
+  fun user_connectsAWalletFromSettings_findsItSavedLater_andDisconnectsIt() {
+    val user = backend.register(email = "ada@epfl.ch", password = "secret123", username = "ada")
+    backend.setSignedIn(user.uid)
+    launchApp()
+    openProfileFromBrowse()
+    composeTestRule.onNodeWithTag(ProfileScreenTags.SETTINGS_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.WALLET_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.CONNECT_BUTTON).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(WALLET_SHEET).assertExists()
+    // What AppKit does once the user approves in their wallet app.
+    composeTestRule.runOnIdle { walletConnection.address.value = WALLET }
+    composeTestRule.waitForIdle()
+    assertEquals(WALLET, backend.profiles.value.getValue(user.uid).walletAddress)
+
+    // Back to Settings and in again: the wallet comes from the profile.
+    composeTestRule.onNodeWithTag(WalletScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.WALLET_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(WalletScreenTags.ADDRESS).assertTextEquals(WALLET)
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.REMOVE_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertNull(backend.profiles.value.getValue(user.uid).walletAddress)
+    assertNull(walletConnection.address.value)
+    composeTestRule.onNodeWithTag(WalletScreenTags.CONNECT_BUTTON).assertExists()
+  }
+
+  @Test
   fun lenderWithACompletedBooking_ratesTheRenter_andTheRequestsSayReviewSent() {
     val ada = backend.register(email = "ada@epfl.ch", password = "secret123", username = "ada")
     val grace =
@@ -717,6 +772,8 @@ class EndToEndFlowTest {
   }
 
   private companion object {
+    const val WALLET_SHEET = "wallet_sheet_stand_in"
+    const val WALLET = "0xB4Fa236625AbF3b98DFe087963593827D16Ec7E7"
     const val DRILL = "Bosch drill set"
     const val TEXTBOOK = "Calculus textbook"
   }

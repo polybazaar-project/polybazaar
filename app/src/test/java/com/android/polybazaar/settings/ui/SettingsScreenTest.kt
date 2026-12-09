@@ -37,9 +37,16 @@ class SettingsScreenTest {
 
   private var backs = 0
   private var signOuts = 0
+  private var wallets = 0
 
   private fun setContent() {
-    composeTestRule.setContent { SettingsContent(onBack = { backs++ }, onSignOut = { signOuts++ }) }
+    composeTestRule.setContent {
+      SettingsContent(
+          onBack = { backs++ },
+          onOpenWallet = { wallets++ },
+          onSignOut = { signOuts++ },
+      )
+    }
   }
 
   @Test
@@ -50,6 +57,16 @@ class SettingsScreenTest {
     composeTestRule.onNodeWithTag(SettingsScreenTags.NOTIFICATIONS_ROW).assertIsDisplayed()
     composeTestRule.onNodeWithTag(SettingsScreenTags.SIGN_OUT_BUTTON).assertIsDisplayed()
     composeTestRule.onNodeWithTag(SettingsScreenTags.SIGN_OUT_DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun walletRow_opensTheWallet() {
+    setContent()
+
+    composeTestRule.onNodeWithTag(SettingsScreenTags.WALLET_BUTTON).performClick()
+
+    assertEquals(1, wallets)
+    assertEquals(0, signOuts)
   }
 
   @Test
@@ -115,7 +132,12 @@ class SettingsScreenTest {
     val app = ApplicationProvider.getApplicationContext<Application>()
     setContent()
 
-    for (title in listOf(R.string.settings_notifications, R.string.settings_account)) {
+    for (title in
+        listOf(
+            R.string.settings_payments,
+            R.string.settings_notifications,
+            R.string.settings_account,
+        )) {
       composeTestRule
           .onNodeWithText(app.getString(title))
           .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
@@ -155,7 +177,12 @@ class SettingsScreenTest {
   @Test
   fun whileSigningOut_theRowSaysSoAndCannotOpenTheDialog() {
     composeTestRule.setContent {
-      SettingsContent(onBack = {}, onSignOut = { signOuts++ }, signingOut = true)
+      SettingsContent(
+          onBack = {},
+          onOpenWallet = {},
+          onSignOut = { signOuts++ },
+          signingOut = true,
+      )
     }
 
     composeTestRule
