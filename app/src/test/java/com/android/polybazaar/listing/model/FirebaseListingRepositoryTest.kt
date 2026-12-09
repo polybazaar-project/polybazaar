@@ -596,9 +596,9 @@ class FirebaseListingRepositoryTest {
 
     val stored = argumentCaptor<Map<String, Any>>()
     verify(newDocument, times(2)).set(stored.capture())
-    // Snapped to the 0.02° grid (#23): the exact point the lender picked is never stored.
+    // Snapped to the 0.005° grid (#23, #666): the exact point the lender picked is never stored.
     assertEquals(
-        mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to "Rolex Learning Center"),
+        mapOf("latitude" to 46.52, "longitude" to 6.565, "name" to "Rolex Learning Center"),
         stored.firstValue["location"],
     )
     // No location: the key is left out, like on a listing written before the field existed.
@@ -625,7 +625,7 @@ class FirebaseListingRepositoryTest {
 
     val loaded = repository.getListing(listingId).getOrThrow()
 
-    assertEquals(ListingLocation(-33.86, 151.22, "Opera House"), loaded.location)
+    assertEquals(ListingLocation(-33.855, 151.215, "Opera House"), loaded.location)
     assertEquals(
         service.copy(listingId = listingId, ownerUid = uid, location = location.approximate()),
         loaded,
@@ -726,7 +726,7 @@ class FirebaseListingRepositoryTest {
 
     val loaded = repository.getListing(listingId).getOrThrow()
 
-    assertEquals(ListingLocation(46.52, 6.56, "Rolex Learning"), loaded.location)
+    assertEquals(ListingLocation(46.52, 6.565, "Rolex Learning"), loaded.location)
   }
 
   // Well-formed but invalid: the edit form would keep it and every save would then be refused.
@@ -801,12 +801,34 @@ class FirebaseListingRepositoryTest {
     val written = argumentCaptor<Map<String, Any>>()
     verify(document, times(2)).update(written.capture())
     assertEquals(
-        mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to "EPFL"),
+        mapOf("latitude" to 46.52, "longitude" to 6.565, "name" to "EPFL"),
         written.firstValue["location"],
     )
     assertEquals(FieldValue.delete(), written.secondValue["location"])
     assertEquals(location.approximate(), kept.location)
     assertEquals(null, removed.location)
+  }
+
+  @Test
+  fun updateListing_ofAListingOnTheEarlierGrid_writesItsPointBackUnchanged() = runTest {
+    // Saved on the 0.02° grid before #666: editing the listing keeps the same point.
+    givenStoredListing(
+        storedService() +
+            ("location" to mapOf("latitude" to 46.54, "longitude" to 6.58, "name" to "Renens"))
+    )
+    whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    val loaded = repository.getListing(listingId).getOrThrow()
+
+    val saved =
+        repository.updateListing(editedService(emptyList()).copy(location = loaded.location))
+
+    val written = argumentCaptor<Map<String, Any>>()
+    verify(document).update(written.capture())
+    assertEquals(
+        mapOf("latitude" to 46.54, "longitude" to 6.58, "name" to "Renens"),
+        written.firstValue["location"],
+    )
+    assertEquals(ListingLocation(46.54, 6.58, "Renens"), saved.location)
   }
 
   @Test
@@ -1897,7 +1919,8 @@ class FirebaseListingRepositoryTest {
   fun publishListing_storesOnlyTheApproximateLocation() = runTest {
     givenServerListing(null)
     whenever(document.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
-    // A draft saved offline keeps the exact point on the device; publishing snaps it (#23).
+    // A draft saved offline keeps the exact point on the device; publishing snaps it to the 0.005°
+    // grid (#23, #666).
     val draft =
         ServiceListing(
             category = ListingCategory.SERVICE_TUTORING,
@@ -1912,7 +1935,7 @@ class FirebaseListingRepositoryTest {
     val stored = argumentCaptor<Map<String, Any>>()
     verify(document).set(stored.capture())
     assertEquals(
-        mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to "Rolex Learning Center"),
+        mapOf("latitude" to 46.52, "longitude" to 6.565, "name" to "Rolex Learning Center"),
         stored.firstValue["location"],
     )
   }
