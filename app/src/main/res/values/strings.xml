@@ -226,6 +226,14 @@
         <item quantity="one">A change made offline wasn’t saved because the listing was changed elsewhere.</item>
         <item quantity="other">%d changes made offline weren’t saved because their listings were changed elsewhere.</item>
     </plurals>
+    <plurals name="listing_drafts_without_photo">
+        <item quantity="one">A listing created offline had no photo, so it was removed. Create it again with a photo.</item>
+        <item quantity="other">%d listings created offline had no photo, so they were removed. Create them again with a photo.</item>
+    </plurals>
+    <plurals name="listing_edits_without_photo">
+        <item quantity="one">An edit made offline removed every photo of its listing, so it wasn’t saved.</item>
+        <item quantity="other">%d edits made offline removed every photo of their listings, so they weren’t saved.</item>
+    </plurals>
     <string name="listing_edit_declines_failed">Saved, but some waiting requests could not be declined. Save the listing again to retry.</string>
     <string name="listing_edit_saved_offline">Saved on your phone. Your changes will be saved once they sync.</string>
 

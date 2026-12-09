@@ -64,6 +64,13 @@ object ListingRules {
   fun isValidAmount(amount: Double, max: Double = MAX_PRICE): Boolean = amount > 0 && amount <= max
 
   /**
+   * Whether [listing] has a stored photo kept or a new one. Renters need to see what they would
+   * rent, so every listing has at least one photo.
+   */
+  fun hasPhoto(listing: Listing): Boolean =
+      listing.imagePaths.isNotEmpty() || listing.images.isNotEmpty()
+
+  /**
    * Returns why [listing] cannot be stored, or null if it is valid. Lengths are measured on the
    * trimmed text because that is what gets stored.
    */
@@ -75,8 +82,7 @@ object ListingRules {
       title.length > MAX_TITLE_LENGTH -> "Title must be at most $MAX_TITLE_LENGTH characters"
       // Stored photos kept plus new ones: storage.rules only allow images/0 to images/4.
       listing.imagePaths.size + listing.images.size > MAX_PHOTOS -> PHOTOS_LIMIT_MESSAGE
-      // Renters need to see what they would rent, so every listing has at least one photo.
-      listing.imagePaths.size + listing.images.size == 0 -> PHOTO_REQUIRED_MESSAGE
+      !hasPhoto(listing) -> PHOTO_REQUIRED_MESSAGE
       description.isEmpty() -> "Description is required"
       description.length > MAX_DESCRIPTION_LENGTH ->
           "Description must be at most $MAX_DESCRIPTION_LENGTH characters"

@@ -1308,7 +1308,7 @@ private fun SyncListingOutboxWhenOnline(
   }
 }
 
-/** How many drafts and changes [notice] saved, failed or dropped, in one message. */
+/** How many drafts and changes [notice] saved, failed, dropped or removed, in one message. */
 @Composable
 private fun syncNoticeMessage(notice: ListingSyncNotice): String =
     listOf(
@@ -1318,6 +1318,8 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
             R.plurals.listing_changes_failed to notice.changesFailed,
             R.plurals.listing_changes_dropped to notice.changesDropped,
             R.plurals.listing_changes_conflicted to notice.changesConflicted,
+            R.plurals.listing_drafts_without_photo to notice.draftsWithoutPhoto,
+            R.plurals.listing_edits_without_photo to notice.editsWithoutPhoto,
         )
         .filter { (_, count) -> count > 0 }
         .map { (plural, count) -> pluralStringResource(plural, count, count) }
