@@ -6,6 +6,7 @@
 // Co-authored-by: Copilot (GPT-6 Luna)
 package com.android.polybazaar.ui.navigation
 
+import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -143,7 +144,10 @@ import com.android.polybazaar.review.viewmodel.ReviewsViewModel
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.safety.model.SafetyRepository
 import com.android.polybazaar.safety.ui.BlockUserMenu
+import com.android.polybazaar.safety.ui.BlockedUsersContent
 import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
+import com.android.polybazaar.safety.viewmodel.BlockedCountViewModel
+import com.android.polybazaar.safety.viewmodel.BlockedUsersViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
@@ -153,6 +157,11 @@ import com.android.polybazaar.ui.LocalFocusDismissalState
 import com.android.polybazaar.ui.dismissFocusOnOutsideTap
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.offlineBanner
+import com.android.polybazaar.wallet.ui.AppKitWallet
+import com.android.polybazaar.wallet.ui.WalletActions
+import com.android.polybazaar.wallet.ui.WalletContent
+import com.android.polybazaar.wallet.ui.WalletServices
+import com.android.polybazaar.wallet.viewmodel.WalletViewModel
 import kotlinx.coroutines.launch
 
 object AppNavHostTags {
@@ -204,6 +213,7 @@ object AppNavHostTags {
  *   conversation with them.
  * @param notificationTap the tapped notification whose target to open, if any.
  * @param onNotificationTapHandled clears the tap it is given, once opened or dropped.
+ * @param wallet the user's USDC wallet (#558): AppKit in the app, fakes in tests.
  */
 @Composable
 fun AppNavHost(
@@ -231,6 +241,7 @@ fun AppNavHost(
     listingsMap: MapSlot = GoogleListingsMap,
     notificationTap: NotificationTap? = null,
     onNotificationTapHandled: (NotificationTap) -> Unit = {},
+    wallet: WalletServices = AppKitWallet,
 ) {
   val uiState by authViewModel.uiState.collectAsState()
   val isOnline by connectivityRepository.isOnline.collectAsState()
@@ -1010,11 +1021,81 @@ fun AppNavHost(
               authViewModel.clearError()
             }
           }
+          val blockedCountViewModel: BlockedCountViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory { initializer { BlockedCountViewModel(safetyRepository) } }
+              )
+          val blockedCount by blockedCountViewModel.count.collectAsState()
           SettingsContent(
               onBack = { navController.popBackStack() },
+              onOpenWallet = { navController.navigate(Routes.WALLET) { launchSingleTop = true } },
               onSignOut = authViewModel::signOut,
               // A signed-in user's only loading state is a sign-out.
               signingOut = uiState.isLoading,
+              onOpenBlockedUsers =
+                  dropUnlessResumed { navController.navigate(Routes.BLOCKED_USERS) },
+              blockedCount = blockedCount,
+          )
+        }
+        composable(Routes.BLOCKED_USERS) {
+          val blockedViewModel: BlockedUsersViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory {
+                        initializer { BlockedUsersViewModel(safetyRepository, profileRepository) }
+                      }
+              )
+          val blockedState by blockedViewModel.uiState.collectAsState()
+          // A failed unblock is shown once, like the other passing errors.
+          val unblockError = blockedState.error?.message()
+          LaunchedEffect(blockedState.error) {
+            unblockError?.let {
+              showMessage(it)
+              blockedViewModel.dismissError()
+            }
+          }
+          BlockedUsersContent(
+              uiState = blockedState,
+              onBack = { navController.popBackStack() },
+              onUnblock = blockedViewModel::unblock,
+              onRetry = blockedViewModel::retry,
+          )
+        }
+        composable(Routes.WALLET) {
+          // Renders nothing for the frame between sign-out and the redirect to sign-in.
+          val uid = uiState.user?.uid ?: return@composable
+          val application = LocalContext.current.applicationContext as Application
+          // Started here rather than at app start, so only users who open their wallet reach the
+          // WalletConnect relay. start() does nothing after the first time.
+          LaunchedEffect(Unit) { wallet.start(application) }
+          val walletViewModel: WalletViewModel =
+              viewModel(
+                  key = uid,
+                  factory =
+                      viewModelFactory {
+                        initializer {
+                          WalletViewModel(
+                              uid,
+                              profileRepository,
+                              wallet.repository,
+                              wallet.connection,
+                          )
+                        }
+                      },
+              )
+          val walletState by walletViewModel.uiState.collectAsState()
+          WalletContent(
+              state = walletState,
+              isOnline = isOnline,
+              actions =
+                  WalletActions(
+                      onBack = { navController.popBackStack() },
+                      onRetry = walletViewModel::retry,
+                      onRemove = walletViewModel::disconnect,
+                      onDismissError = walletViewModel::dismissError,
+                  ),
+              connectSheet = wallet.connectSheet,
           )
         }
       }
@@ -1078,6 +1159,8 @@ internal val signedInRoutes =
         Routes.PROFILE,
         Routes.EDIT_PROFILE,
         Routes.SETTINGS,
+        Routes.BLOCKED_USERS,
+        Routes.WALLET,
     )
 
 /**

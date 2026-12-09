@@ -1395,7 +1395,7 @@ class BrowseScreenTest {
         .onNode(originText(R.string.browse_distance_from_campus, "EPFL"))
         .assertIsDisplayed()
     composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).assertIsDisplayed()
-    cardWith("Campus kettle", "Under 2 km").assertIsDisplayed()
+    cardWith("Campus kettle", "Under 1 km").assertIsDisplayed()
     cardWith("Renens bike", "About 3 km").assertIsDisplayed()
     cardWith("Lausanne lamp", "About 5 km").assertIsDisplayed()
   }
@@ -1427,7 +1427,7 @@ class BrowseScreenTest {
     composeTestRule.onNodeWithTag(MapLocationTags.REASON_CARD).assertDoesNotExist()
     composeTestRule.onNode(originText(R.string.browse_distance_from_you)).assertIsDisplayed()
     // The fake location is the EPFL campus centre.
-    cardWith("Campus kettle", "Under 2 km").assertIsDisplayed()
+    cardWith("Campus kettle", "Under 1 km").assertIsDisplayed()
   }
 
   @Test
@@ -1441,7 +1441,7 @@ class BrowseScreenTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(MapLocationTags.CHOOSER_CARD).assertDoesNotExist()
-    cardWith("Campus kettle", "Under 2 km").assertIsDisplayed()
+    cardWith("Campus kettle", "Under 1 km").assertIsDisplayed()
   }
 
   @Test
@@ -1460,22 +1460,32 @@ class BrowseScreenTest {
     composeTestRule
         .onNode(originText(R.string.browse_distance_from_campus, "EPFL"))
         .assertIsDisplayed()
-    cardWith("Campus kettle", "Under 2 km").assertIsDisplayed()
+    cardWith("Campus kettle", "Under 1 km").assertIsDisplayed()
   }
 
   @Test
   fun distanceLabel_isRoundedToWhatTheGridAllows() {
     val labels = mutableListOf<String>()
     composeTestRule.setContent {
-      listOf(0.0, 1_999.0, 2_000.0, 2_534.0, 4_837.0, 12_400.0).forEach {
+      listOf(0.0, 999.0, 1_000.0, 1_499.0, 1_500.0, 2_534.0, 4_837.0, 12_400.0).forEach {
         labels += distanceLabel(it)
       }
     }
     composeTestRule.waitForIdle()
 
+    // Listings sit on a grid of about 500 m (#666): anything closer than 1 km reads "Under 1 km".
     assertEquals(
-        listOf("Under 2 km", "Under 2 km", "About 2 km", "About 3 km", "About 5 km", "About 12 km"),
-        labels.take(6),
+        listOf(
+            "Under 1 km",
+            "Under 1 km",
+            "About 1 km",
+            "About 1 km",
+            "About 2 km",
+            "About 3 km",
+            "About 5 km",
+            "About 12 km",
+        ),
+        labels.take(8),
     )
   }
 }

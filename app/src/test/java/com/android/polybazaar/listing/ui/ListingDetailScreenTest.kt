@@ -298,6 +298,7 @@ class ListingDetailScreenTest {
         .assertTextEquals(
             context.getString(R.string.listing_detail_location_approximate, "Rolex Learning Center")
         )
+        .assertTextEquals("Rolex Learning Center · area of about 500 m")
   }
 
   @Test

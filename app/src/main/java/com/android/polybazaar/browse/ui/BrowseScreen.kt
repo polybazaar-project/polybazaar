@@ -392,16 +392,20 @@ private fun campusName(campus: Campus): String =
     )
 
 /**
- * [meters] rounded to what the approximate locations allow (#467): "Under 2 km", since listings are
- * placed on a grid of about 2 km (#23), and otherwise "About N km" to the nearest kilometer.
+ * [meters] rounded to what the approximate locations allow (#467): "Under 1 km", since listings are
+ * placed on a grid of about 500 m (#666) and the renter's own location may be approximate, and
+ * otherwise "About N km" to the nearest kilometer.
  */
 @Composable
 internal fun distanceLabel(meters: Double): String =
     if (meters < NEAR_METERS) stringResource(R.string.browse_distance_near)
     else stringResource(R.string.browse_distance_about, (meters / 1000).roundToInt())
 
-/** Below this, a distance is shown as "Under 2 km": the size of the grid listings are placed on. */
-private const val NEAR_METERS = 2_000.0
+/**
+ * Below this, a distance is shown as "Under 1 km": listings are placed on a grid of about 500 m
+ * (#666), and the renter's own location may be approximate.
+ */
+private const val NEAR_METERS = 1_000.0
 
 @Composable
 internal fun BrowseError(error: AppError, onRetry: () -> Unit) {
