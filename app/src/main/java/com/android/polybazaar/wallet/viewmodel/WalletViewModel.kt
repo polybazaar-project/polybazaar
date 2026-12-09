@@ -28,6 +28,8 @@ import kotlinx.coroutines.withTimeout
  * @property isSaving a save or a removal is running.
  * @property error why the last save or removal failed, or null.
  * @property isLocked the last change was refused because a booking still has USDC in the escrow.
+ * @property canRetry [WalletViewModel.retry] would repeat what failed: the save, the removal or
+ *   ending the session. False when locked, which retrying can't change.
  */
 data class WalletUiState(
     val savedAddress: String? = null,
@@ -35,6 +37,7 @@ data class WalletUiState(
     val isSaving: Boolean = false,
     val error: AppError? = null,
     val isLocked: Boolean = false,
+    val canRetry: Boolean = false,
 )
 
 /**
@@ -94,29 +97,33 @@ class WalletViewModel(
   }
 
   /**
-   * Removes the wallet from the profile, then ends the WalletConnect session. If the removal is
-   * refused (a funded booking, offline), the wallet stays connected so the user can try again. A
-   * connected wallet that isn't the saved one only disconnects: the saved one stays on the profile.
+   * Removes the wallet from the profile, then ends the WalletConnect session if there is one. If
+   * the removal is refused (a funded booking, offline), the wallet stays connected so the user can
+   * try again. A connected wallet that isn't the saved one only disconnects: the saved one stays on
+   * the profile.
    */
   fun disconnect() {
     val state = _uiState.value
     if (state.isSaving) return
-    // Removing is for the wallet the user disconnects. Another one connected (its save failed)
-    // must not take the saved one with it.
+    // Removing is for the wallet the user disconnects, or the saved one when none is connected
+    // (#636's "Remove"). Another one connected (its save failed) must not take the saved one along.
     val removesSaved =
         state.savedAddress != null &&
-            state.savedAddress.equals(state.connectedAddress, ignoreCase = true)
+            (state.connectedAddress == null ||
+                state.savedAddress.equals(state.connectedAddress, ignoreCase = true))
     viewModelScope.launch {
       val removed = !removesSaved || change(null) { disconnect() }
-      if (!removed) return@launch
+      // A wallet saved on another device, or before the app restarted, has no session here: there
+      // is nothing to end, and AppKit would answer with an error the user can't act on.
+      if (!removed || _uiState.value.connectedAddress == null) return@launch
       connection
           .disconnect()
           // Retry ends the session again. The wallet is already off the profile, so the second
           // disconnect() skips the removal (removesSaved is false) and doesn't repeat an older
           // save.
-          .onSuccess { failedAction = null }
+          .onSuccess { setFailedAction(null) }
           .onFailure { failure ->
-            failedAction = { disconnect() }
+            setFailedAction { disconnect() }
             _uiState.update { it.copy(error = failure.toAppError()) }
           }
     }
@@ -158,8 +165,18 @@ class WalletViewModel(
           isLocked = failure is WalletLockedException,
       )
     }
-    failedAction = if (result.isSuccess) null else again
+    setFailedAction(if (result.isSuccess) null else again)
     return result.isSuccess
+  }
+
+  /**
+   * Keeps what [retry] repeats, and tells the screen whether there is one, so it shows Retry
+   * exactly when retrying does something (review of #636: the screen used to guess it from the
+   * addresses).
+   */
+  private fun setFailedAction(action: (() -> Unit)?) {
+    failedAction = action
+    _uiState.update { it.copy(canRetry = action != null && !it.isLocked) }
   }
 
   private companion object {
