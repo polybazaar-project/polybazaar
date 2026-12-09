@@ -50,6 +50,37 @@ class SettingsScreenTest {
   }
 
   @Test
+  fun blockedUsersRow_opensBlockedUsersAndShowsTheCount() {
+    var opened = 0
+    composeTestRule.setContent {
+      SettingsContent(
+          onBack = {},
+          onOpenWallet = {},
+          onSignOut = {},
+          onOpenBlockedUsers = { opened++ },
+          blockedCount = 3,
+      )
+    }
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_COUNT, useUnmergedTree = true)
+        .assertTextEquals("3")
+    composeTestRule.onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_ROW).performClick()
+
+    assertEquals(1, opened)
+  }
+
+  @Test
+  fun blockedUsersRow_hasNoCountWhileUnknown() {
+    setContent()
+
+    composeTestRule.onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_ROW).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_COUNT, useUnmergedTree = true)
+        .assertDoesNotExist()
+  }
+
+  @Test
   fun displaysNotificationsAndSignOutWithoutDialog() {
     setContent()
 

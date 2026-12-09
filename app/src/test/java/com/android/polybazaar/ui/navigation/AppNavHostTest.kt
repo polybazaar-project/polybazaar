@@ -116,6 +116,7 @@ import com.android.polybazaar.chat.ui.InboxScreenTags
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
+import com.android.polybazaar.error.ui.messageRes
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
@@ -161,6 +162,7 @@ import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.ui.ReviewsScreenTags
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.safety.model.FakeSafetyRepository
+import com.android.polybazaar.safety.ui.BlockedUsersScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
@@ -168,6 +170,7 @@ import com.android.polybazaar.wallet.model.FakeWalletConnection
 import com.android.polybazaar.wallet.model.FakeWalletRepository
 import com.android.polybazaar.wallet.ui.WalletScreenTags
 import com.android.polybazaar.wallet.ui.WalletServices
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.IOException
 import java.net.UnknownHostException
 import java.time.Instant
@@ -2526,6 +2529,26 @@ class AppNavHostTest {
   }
 
   @Test
+  fun blockedUsers_openFromSettingsAndUnblock() {
+    safetyRepository.blocked.value = setOf("bob")
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_COUNT, useUnmergedTree = true)
+        .assertTextEquals("1")
+    composeTestRule.onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_ROW).performClick()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.row("bob")).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.unblock("bob")).performClick()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.EMPTY_STATE).assertIsDisplayed()
+    assertTrue(safetyRepository.blocked.value.isEmpty())
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
   fun walletFromSettings_connectsAndSavesTheWallet_andBackReturnsToSettings() {
     setContent(FakeAuthRepository(currentUser = user))
     openSettings()
@@ -2545,6 +2568,23 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(WalletScreenTags.BACK_BUTTON).performClick()
     composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun blockedUsers_aFailedUnblockShowsAMessage() {
+    safetyRepository.blocked.value = setOf("bob")
+    safetyRepository.writeError =
+        FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_ROW).performClick()
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.unblock("bob")).performClick()
+
+    composeTestRule
+        .onNodeWithText(context.getString(AppError.PERMISSION_DENIED.messageRes))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.row("bob")).assertIsDisplayed()
   }
 
   @Test

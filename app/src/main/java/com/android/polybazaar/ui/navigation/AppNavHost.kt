@@ -144,7 +144,10 @@ import com.android.polybazaar.review.viewmodel.ReviewsViewModel
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
 import com.android.polybazaar.safety.model.SafetyRepository
 import com.android.polybazaar.safety.ui.BlockUserMenu
+import com.android.polybazaar.safety.ui.BlockedUsersContent
 import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
+import com.android.polybazaar.safety.viewmodel.BlockedCountViewModel
+import com.android.polybazaar.safety.viewmodel.BlockedUsersViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
@@ -1025,12 +1028,45 @@ fun AppNavHost(
               authViewModel.clearError()
             }
           }
+          val blockedCountViewModel: BlockedCountViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory { initializer { BlockedCountViewModel(safetyRepository) } }
+              )
+          val blockedCount by blockedCountViewModel.count.collectAsState()
           SettingsContent(
               onBack = { navController.popBackStack() },
               onOpenWallet = { navController.navigate(Routes.WALLET) { launchSingleTop = true } },
               onSignOut = authViewModel::signOut,
               // A signed-in user's only loading state is a sign-out.
               signingOut = uiState.isLoading,
+              onOpenBlockedUsers =
+                  dropUnlessResumed { navController.navigate(Routes.BLOCKED_USERS) },
+              blockedCount = blockedCount,
+          )
+        }
+        composable(Routes.BLOCKED_USERS) {
+          val blockedViewModel: BlockedUsersViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory {
+                        initializer { BlockedUsersViewModel(safetyRepository, profileRepository) }
+                      }
+              )
+          val blockedState by blockedViewModel.uiState.collectAsState()
+          // A failed unblock is shown once, like the other passing errors.
+          val unblockError = blockedState.error?.message()
+          LaunchedEffect(blockedState.error) {
+            unblockError?.let {
+              showMessage(it)
+              blockedViewModel.dismissError()
+            }
+          }
+          BlockedUsersContent(
+              uiState = blockedState,
+              onBack = { navController.popBackStack() },
+              onUnblock = blockedViewModel::unblock,
+              onRetry = blockedViewModel::retry,
           )
         }
         composable(Routes.WALLET) {
@@ -1130,6 +1166,7 @@ internal val signedInRoutes =
         Routes.PROFILE,
         Routes.EDIT_PROFILE,
         Routes.SETTINGS,
+        Routes.BLOCKED_USERS,
         Routes.WALLET,
     )
 
