@@ -18,6 +18,7 @@ import com.android.polybazaar.screens.CreateListingPage
 import com.kaspersky.kaspresso.device.permissions.Permissions
 import io.github.kakaocup.compose.node.element.ComposeScreen.Companion.onComposeScreen
 import java.io.ByteArrayOutputStream
+import java.util.regex.Pattern
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -39,6 +40,12 @@ class CameraPermissionTest : PolyBazaarTestCase() {
   private val appPackage: String
     get() = ApplicationProvider.getApplicationContext<Context>().packageName
 
+  private val appLabel: String
+    get() =
+        ApplicationProvider.getApplicationContext<Context>().let {
+          it.applicationInfo.loadLabel(it.packageManager).toString()
+        }
+
   private fun cameraGranted() =
       ContextCompat.checkSelfPermission(
           ApplicationProvider.getApplicationContext(),
@@ -56,12 +63,12 @@ class CameraPermissionTest : PolyBazaarTestCase() {
   private fun tapTakePhotoUntilPermissionDialog(buttonId: String) {
     val button = By.res("com.android.permissioncontroller", buttonId)
     repeat(TAP_ATTEMPTS) { attempt ->
-      waitThroughSystemUiNotResponding()
+      waitThroughOtherAppNotResponding()
       if (attempt == 0 || tapWasLost()) {
         onComposeScreen<CreateListingPage>(composeTestRule) { takePhoto.performClick() }
       }
       if (device.uiDevice.wait(Until.hasObject(button), DIALOG_TIMEOUT_MS / TAP_ATTEMPTS)) return
-      if (attempt == TAP_ATTEMPTS - 1 && waitThroughSystemUiNotResponding()) {
+      if (attempt == TAP_ATTEMPTS - 1 && waitThroughOtherAppNotResponding()) {
         if (device.uiDevice.wait(Until.hasObject(button), DIALOG_TIMEOUT_MS / TAP_ATTEMPTS)) return
       }
     }
@@ -83,15 +90,22 @@ class CameraPermissionTest : PolyBazaarTestCase() {
               .fetchSemanticsNodes()
               .isEmpty()
 
-  /** Lets the emulator's System UI recover without dismissing an app ANR. */
-  private fun waitThroughSystemUiNotResponding(): Boolean {
-    val title = By.res("android", "alertTitle").textContains("System UI")
-    if (!device.uiDevice.hasObject(title)) return false
+  /**
+   * Lets a slow emulator app recover (System UI, the launcher, ...) without hiding an ANR of
+   * PolyBazaar itself, which stays a failure.
+   */
+  private fun waitThroughOtherAppNotResponding(): Boolean {
+    val title =
+        device.uiDevice.findObject(
+            By.res("android", "alertTitle").text(Pattern.compile(".+ isn.t responding"))
+        ) ?: return false
+    val titleText = runCatching { title.text }.getOrNull() ?: return false
+    if (titleText.startsWith(appLabel)) return false
     val waitButton = By.res("android", "aerr_wait")
     val wait = device.uiDevice.findObject(waitButton) ?: return false
     wait.click()
     check(device.uiDevice.wait(Until.gone(waitButton), ANR_DIALOG_TIMEOUT_MS)) {
-      "System UI ANR dialog did not close. ${foregroundDiagnostics()}"
+      "ANR dialog \"$titleText\" did not close. ${foregroundDiagnostics()}"
     }
     return true
   }

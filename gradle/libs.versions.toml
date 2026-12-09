@@ -1,6 +1,8 @@
 # Co-authored-by: Claude Code (Claude Opus 5.5)
 [versions]
 reownBom = "1.6.18"
+# Keccak-256 for the escrow calls (#559). The version Reown AppKit already brings in.
+bouncycastle = "1.84"
 agp = "9.3.0"
 kotlin = "2.3.0"
 coreKtx = "1.19.0"
@@ -18,7 +20,7 @@ lifecycleRuntimeKtx = "2.11.0"
 kaspresso = "1.6.1"
 robolectric = "4.16.1"
 sonar = "7.5.0.8588"
-firebaseAuth = "24.2.0"
+firebaseBom = "35.2.0"
 mockitoKotlin = "5.4.0"
 mockitoInline = "5.2.0"
 kotlinxCoroutinesTest = "1.7.3"
@@ -32,6 +34,7 @@ secrets = "2.0.1"
 reown-bom = { group = "com.reown", name = "android-bom", version.ref = "reownBom" }
 reown-core = { group = "com.reown", name = "android-core" }
 reown-appkit = { group = "com.reown", name = "appkit" }
+bouncycastle-prov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
@@ -58,11 +61,13 @@ kaspresso-compose = { group = "com.kaspersky.android-components", name = "kaspre
 
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 
-firebase-auth = { group = "com.google.firebase", name = "firebase-auth", version.ref = "firebaseAuth" }
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
+firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 firebase-firestore = { group = "com.google.firebase", name = "firebase-firestore" }
 firebase-storage = { group = "com.google.firebase", name = "firebase-storage" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
 firebase-installations = { group = "com.google.firebase", name = "firebase-installations" }
+firebase-functions = { group = "com.google.firebase", name = "firebase-functions" }
 mockito-kotlin = { group = "org.mockito.kotlin", name = "mockito-kotlin", version.ref = "mockitoKotlin" }
 mockito-inline = { group = "org.mockito", name = "mockito-inline", version.ref = "mockitoInline" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutinesTest" }
