@@ -26,6 +26,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -633,6 +634,190 @@ class BrowseViewModelTest {
     imageGate.complete(Unit)
 
     assertTrue(viewModel.uiState.value.photos.isEmpty())
+  }
+
+  // ---- One load at a time, and the reload on coming back (#209) ----
+
+  /** Another user's listing titled [id], with a photo at "photos/[id]" unless [photo] is false. */
+  private fun others(
+      id: String,
+      category: ListingCategory = ListingCategory.ITEM_TOOLS,
+      photo: Boolean = true,
+  ) =
+      ItemListing(
+          category,
+          5.0,
+          id,
+          "",
+          listingId = id,
+          ownerUid = otherUid,
+          imagePaths = if (photo) listOf("photos/$id") else emptyList(),
+      )
+
+  @Test
+  fun aLoadWhileOneIsRunning_isIgnored_andTheRunningOnesAnswerIsShown() {
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
+    // Changed after the running load read it: a second load would show only the drill.
+    repository.allListings = repository.allListings.take(1)
+
+    viewModel.refreshListings()
+    viewModel.loadListings()
+    gate.complete(Unit)
+
+    assertEquals(1, repository.getAllListingsCalls)
+    assertEquals(listings, viewModel.uiState.value.listings)
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun aLoadRunsAgainAfterASuccess_aFailure_andACancellation() {
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
+
+    repository.failure = UnknownHostException("offline")
+    viewModel.refreshListings()
+    assertEquals(2, repository.getAllListingsCalls)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isLoading)
+
+    repository.failure = CancellationException("left the screen")
+    viewModel.refreshListings()
+    assertEquals(3, repository.getAllListingsCalls)
+    assertFalse(viewModel.uiState.value.isLoading)
+
+    repository.failure = null
+    viewModel.refreshListings()
+    assertEquals(4, repository.getAllListingsCalls)
+    assertNull(viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun refreshListings_showsANewListing_andDropsADeletedAndAPausedOne_withTheirPhotos() {
+    val projector = others("projector", ListingCategory.ITEM_ELECTRONICS)
+    repository.allListings = listOf(others("drill"), projector, others("saw"))
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
+    viewModel.selectCategory(ListingCategory.ITEM_ELECTRONICS)
+    assertEquals(
+        setOf("photos/drill", "photos/projector", "photos/saw"),
+        viewModel.uiState.value.photos.keys,
+    )
+
+    // While the user was away: the projector paused, the saw deleted, a lamp published.
+    repository.allListings =
+        listOf(others("drill"), projector.copy(isPaused = true), others("lamp"))
+    viewModel.refreshListings()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("drill", "lamp"), state.listings.map { it.id })
+    assertEquals(setOf("photos/drill", "photos/lamp"), state.photos.keys)
+    // The projector's category has no listing left, so its filter is cleared.
+    assertNull(state.filters.category)
+    assertEquals(listOf("drill", "lamp"), viewModel.shownIds())
+  }
+
+  @Test
+  fun refreshListings_downloadsOnlyTheNewPhotos_andKeepsThoseShown() {
+    repository.allListings = listOf(others("drill"))
+    repository.images["photos/drill"] = byteArrayOf(1)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
+    val drillPhoto = viewModel.uiState.value.photos["photos/drill"]
+    repository.loadedImagePaths.clear()
+
+    // An edit put a new photo at the drill's path: a reload on return does not fetch it.
+    repository.images["photos/drill"] = byteArrayOf(9)
+    repository.images["photos/lamp"] = byteArrayOf(2)
+    repository.allListings = listOf(others("drill"), others("lamp"))
+    viewModel.refreshListings()
+
+    assertEquals(listOf("photos/lamp"), repository.loadedImagePaths)
+    val photos = viewModel.uiState.value.photos
+    assertSame(drillPhoto, photos["photos/drill"])
+    assertArrayEquals(byteArrayOf(2), photos["photos/lamp"])
+  }
+
+  @Test
+  fun refreshListings_downloadsAPhotoThatFailedBefore() {
+    repository.allListings = listOf(others("drill"), others("lamp", photo = false))
+    repository.imageFailure = UnknownHostException("offline")
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
+    assertTrue(viewModel.uiState.value.photos.isEmpty())
+    repository.loadedImagePaths.clear()
+
+    repository.imageFailure = null
+    repository.images["photos/drill"] = byteArrayOf(7)
+    viewModel.refreshListings()
+
+    assertEquals(listOf("photos/drill"), repository.loadedImagePaths)
+    assertArrayEquals(byteArrayOf(7), viewModel.uiState.value.photos["photos/drill"])
+  }
+
+  @Test
+  fun loadListings_downloadsEveryPhotoAgain_soAnEditedOneShows() {
+    repository.allListings = listOf(others("drill"), others("lamp"))
+    repository.images["photos/drill"] = byteArrayOf(1)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
+    repository.loadedImagePaths.clear()
+
+    // An edit put a new photo at the drill's path: Retry fetches every photo again.
+    repository.images["photos/drill"] = byteArrayOf(9)
+    viewModel.loadListings()
+
+    assertEquals(setOf("photos/drill", "photos/lamp"), repository.loadedImagePaths.toSet())
+    assertArrayEquals(byteArrayOf(9), viewModel.uiState.value.photos["photos/drill"])
+  }
+
+  @Test
+  fun refreshListings_keepsTheSearchTheTypeTheCategoryAndTheMaxPrice() {
+    mixedTypes()
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
+    viewModel.updateQuery("odd")
+    viewModel.applyPanelFilters(ListingType.ITEM, ListingCategory.ITEM_OTHER, 5.0)
+
+    repository.allListings +=
+        ItemListing(ListingCategory.ITEM_OTHER, 3.0, "Odd lamp", "", listingId = "odd-lamp")
+    viewModel.refreshListings()
+
+    assertEquals(
+        BrowseFilters("odd", ListingType.ITEM, ListingCategory.ITEM_OTHER, 5.0),
+        viewModel.uiState.value.filters,
+    )
+    assertEquals(listOf("odd-item", "odd-lamp"), viewModel.shownIds())
+  }
+
+  @Test
+  fun refreshListings_onFailure_keepsTheListingsAndThePhotos() {
+    repository.allListings = listOf(others("drill"), others("lamp"))
+    repository.images["photos/drill"] = byteArrayOf(1)
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
+    val before = viewModel.uiState.value
+
+    repository.failure = UnknownHostException("offline")
+    viewModel.refreshListings()
+
+    val state = viewModel.uiState.value
+    assertEquals(AppError.NETWORK, state.error)
+    assertFalse(state.isLoading)
+    assertEquals(listOf("drill", "lamp"), state.listings.map { it.id })
+    assertEquals(before.listings, state.listings)
+    assertEquals(before.photos, state.photos)
+  }
+
+  @Test
+  fun refreshListings_whileRunning_keepsTheListingsShown() {
+    val viewModel = BrowseViewModel(repository, currentUid, centre)
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+
+    viewModel.refreshListings()
+    // Loading with listings shown: the screen keeps them instead of its spinner.
+    assertTrue(viewModel.uiState.value.isLoading)
+    assertEquals(listings, viewModel.uiState.value.listings)
+
+    gate.complete(Unit)
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertEquals(listings, viewModel.uiState.value.listings)
   }
 
   /** An item and a service in each "Other" category, plus the drill and a tutoring service. */
