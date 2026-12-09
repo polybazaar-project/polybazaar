@@ -18,9 +18,12 @@ import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import com.android.polybazaar.map.viewmodel.origin
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -153,11 +156,14 @@ internal fun Listing.toBrowseListing(): BrowseListing? {
  *
  * @param centre where the renter is, from the [RenterLocationViewModel] shared with the map: the
  *   distances are measured from its [origin] (#467).
+ * @param blockedUids the users the signed-in user blocked, whose listings are left out too (#37),
+ *   and shown again once unblocked, without reloading. A failure hides nobody's.
  */
 class BrowseViewModel(
     private val listingRepository: ListingRepository,
     private val currentUid: String,
     centre: StateFlow<MapCentre>,
+    blockedUids: Flow<Set<String>> = emptyFlow(),
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BrowseUiState())
@@ -166,15 +172,31 @@ class BrowseViewModel(
   /** The photos being downloaded, so that no photo is downloaded twice at once. */
   private val photosDownloading = mutableSetOf<String>()
 
+  /** The listings last loaded, before the blocked users' are left out; null until loaded. */
+  private var loaded: List<Listing>? = null
+  /** The users I blocked, whose listings are left out (#37). */
+  private var blocked = emptySet<String>()
+
   init {
     viewModelScope.launch { centre.collect { setOrigin(it.origin) } }
+    viewModelScope.launch {
+      blockedUids
+          // Without them, nobody's listings are hidden: the rules still refuse contacting them.
+          .catch { exception -> exception.toAppError() }
+          .collect { uids ->
+            blocked = uids
+            // The photos shown are kept: only those of cards shown again are downloaded.
+            loaded?.let { show(it, downloadShown = false) }
+          }
+    }
     loadListings()
   }
 
   /**
    * Loads every listing from the repository except the signed-in user's own, which they manage from
-   * the Toolbox. On failure the listings already shown are kept, so a reload while offline does not
-   * empty the screen. Each card's photo is then downloaded in the background.
+   * the Toolbox, and those of the users they blocked, which come back if they unblock them. On
+   * failure the listings already shown are kept, so a reload while offline does not empty the
+   * screen. Each card's photo is then downloaded in the background.
    */
   fun loadListings() {
     _uiState.update { it.copy(isLoading = true, error = null) }
@@ -183,24 +205,8 @@ class BrowseViewModel(
         listingRepository
             .getAllListings()
             .onSuccess { listings ->
-              val cards = listings.visibleTo(currentUid).mapNotNull { it.toBrowseListing() }
-              val photoPaths = cards.mapNotNull { it.photoPath }.toSet()
-              _uiState.update {
-                it.copy(
-                    listings = cards.measuredFrom(it.origin),
-                    // A category with no listing left has no chip, so could not be unselected.
-                    filters =
-                        it.filters.copy(
-                            category =
-                                it.filters.category?.takeIf { category ->
-                                  cards.any { card -> card.category == category }
-                                }
-                        ),
-                    // A photo no card shows any more is dropped with its card.
-                    photos = it.photos.filterKeys { path -> path in photoPaths },
-                )
-              }
-              photoPaths.forEach { downloadPhoto(it) }
+              loaded = listings
+              show(listings)
             }
             .onFailure { exception ->
               if (exception is CancellationException) throw exception
@@ -210,6 +216,32 @@ class BrowseViewModel(
         _uiState.update { it.copy(isLoading = false) }
       }
     }
+  }
+
+  /**
+   * Shows [listings] as cards, less the signed-in user's own and those of the users they blocked,
+   * and downloads each card's photo, or only those not shown yet when [downloadShown] is false.
+   */
+  private fun show(listings: List<Listing>, downloadShown: Boolean = true) {
+    val cards = listings.visibleTo(currentUid, blocked).mapNotNull { it.toBrowseListing() }
+    val photoPaths = cards.mapNotNull { it.photoPath }.toSet()
+    _uiState.update {
+      it.copy(
+          listings = cards.measuredFrom(it.origin),
+          // A category with no listing left has no chip, so could not be unselected.
+          filters =
+              it.filters.copy(
+                  category =
+                      it.filters.category?.takeIf { category ->
+                        cards.any { card -> card.category == category }
+                      }
+              ),
+          // A photo no card shows any more is dropped with its card.
+          photos = it.photos.filterKeys { path -> path in photoPaths },
+      )
+    }
+    val shown = _uiState.value.photos.keys
+    photoPaths.filter { downloadShown || it !in shown }.forEach { downloadPhoto(it) }
   }
 
   /**

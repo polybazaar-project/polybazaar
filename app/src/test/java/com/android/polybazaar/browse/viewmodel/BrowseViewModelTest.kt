@@ -18,6 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -531,6 +532,76 @@ class BrowseViewModelTest {
     viewModel.updateQuery("drill")
 
     assertEquals(listOf(listings[0]), viewModel.uiState.value.filteredListings)
+  }
+
+  // ---- Blocked users' listings (#37) ----
+
+  private val blocked = MutableStateFlow<Set<String>>(emptySet())
+
+  /** A listing of "uid-blocked", next to the two of [otherUid]. */
+  private fun withAListingOfABlockedUser() {
+    repository.allListings +=
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            5.0,
+            "Hammer",
+            "",
+            listingId = "hammer",
+            ownerUid = "uid-blocked",
+            imagePaths = listOf("listings/hammer/0"),
+        )
+    repository.images["listings/hammer/0"] = byteArrayOf(4)
+  }
+
+  @Test
+  fun listingsOfUsersIBlocked_areLeftOut() {
+    withAListingOfABlockedUser()
+    blocked.value = setOf("uid-blocked")
+
+    val viewModel = BrowseViewModel(repository, currentUid, centre, blocked)
+
+    assertEquals(listings, viewModel.uiState.value.listings)
+  }
+
+  @Test
+  fun blockingAndUnblocking_hidesAndShowsTheirListingsWithoutReloading() {
+    withAListingOfABlockedUser()
+    val viewModel = BrowseViewModel(repository, currentUid, centre, blocked)
+    assertEquals(3, viewModel.uiState.value.listings.size)
+    val loads = repository.getAllListingsCalls
+
+    blocked.value = setOf("uid-blocked")
+    assertEquals(listings, viewModel.uiState.value.listings)
+    assertFalse("listings/hammer/0" in viewModel.uiState.value.photos)
+
+    blocked.value = emptySet()
+    assertEquals(3, viewModel.uiState.value.listings.size)
+    // Its photo is downloaded again, as its card is shown again.
+    assertTrue("listings/hammer/0" in viewModel.uiState.value.photos)
+    assertEquals(loads, repository.getAllListingsCalls)
+  }
+
+  @Test
+  fun aCategoryOnlyABlockedUserOffered_isUnselected() {
+    withAListingOfABlockedUser()
+    repository.allListings = repository.allListings.filter { it.ownerUid == "uid-blocked" }
+    val viewModel = BrowseViewModel(repository, currentUid, centre, blocked)
+    viewModel.selectCategory(ListingCategory.ITEM_TOOLS)
+
+    blocked.value = setOf("uid-blocked")
+
+    assertNull(viewModel.uiState.value.filters.category)
+  }
+
+  @Test
+  fun blocksThatCantBeRead_hideNobody() {
+    withAListingOfABlockedUser()
+    val failing = flow<Set<String>> { throw IllegalStateException("offline") }
+
+    val viewModel = BrowseViewModel(repository, currentUid, centre, failing)
+
+    assertEquals(3, viewModel.uiState.value.listings.size)
+    assertNull(viewModel.uiState.value.error)
   }
 
   /** The drill with the photos at [paths], the projector unchanged. */

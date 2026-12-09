@@ -55,6 +55,8 @@
     <string name="settings_notifications">Notifications</string>
     <string name="settings_notifications_open">Notification settings</string>
     <string name="settings_notifications_unavailable">Couldn\'t open notification settings</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_blocked_users">Blocked users</string>
     <string name="settings_account">Account</string>
     <string name="settings_payments">Payments</string>
     <string name="settings_wallet">USDC wallet</string>
@@ -292,6 +294,14 @@
     <string name="user_menu">More options</string>
     <string name="user_menu_block">Block</string>
     <string name="user_menu_unblock">Unblock</string>
+    <string name="blocked_users_eyebrow">SETTINGS</string>
+    <string name="blocked_users_intro">People you block can\'t message or book you, and you can\'t message or book them.</string>
+    <string name="blocked_users_unknown">Unknown user</string>
+    <string name="blocked_users_loading_name">Loading…</string>
+    <string name="blocked_users_retry">Retry</string>
+    <string name="blocked_users_unblock_description">Unblock %1$s</string>
+    <string name="blocked_users_empty_title">You haven\'t blocked anyone</string>
+    <string name="blocked_users_empty_text">People you block will show up here.</string>
     <string name="block_dialog_title">Block %1$s?</string>
     <string name="block_dialog_text">Neither of you will be able to message or book the other. Open booking requests between you are declined or cancelled. Confirmed bookings go ahead.</string>
     <string name="block_dialog_booking_title">You have a confirmed booking with %1$s.</string>
@@ -329,6 +339,11 @@
     <string name="conversation_paused_first_message_body">You can send a message once it’s active again.</string>
     <string name="conversation_deleted_title">This listing has been deleted</string>
     <string name="conversation_deleted_body">You can read past messages, but neither of you can send new ones.</string>
+    <string name="conversation_blocked_title">You blocked %1$s.</string>
+    <string name="conversation_blocked_title_unknown">You blocked this user.</string>
+    <string name="conversation_blocked_body">Neither of you can message or book the other.</string>
+    <string name="conversation_cant_message_title">You can’t message this user.</string>
+    <string name="conversation_cant_message_body">You can still read your past messages.</string>
     <string name="conversation_load_error_title">Couldn’t load this conversation</string>
     <string name="conversation_retry">Retry</string>
     <string name="conversation_empty_title">Say hello to %1$s</string>

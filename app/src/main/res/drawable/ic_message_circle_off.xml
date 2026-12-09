@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
+<!-- "message-circle-off" icon of the notice that replaces the message box when a user can't be
+     messaged (Figma "Conversation with a blocked user", #649); tinted by the notice. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <path
+      android:strokeColor="#000000"
+      android:strokeWidth="2"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M2,2l20,20M4.93,4.93a10,10 0,0 0,-1.94 11.41a2,2 0,0 1,0.09 1.17l-1.06,3.29a1,1 0,0 0,1.24 1.17l3.41,-1a2,2 0,0 1,1.1 0.09a10,10 0,0 0,11.3 -1.99M8.35,2.69A10,10 0,0 1,21.31 15.65" />
+</vector>
