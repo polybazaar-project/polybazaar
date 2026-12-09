@@ -3014,7 +3014,7 @@ class AppNavHostTest {
     // One place says where the renter is (#467): Browse measures from the campus picked on the map.
     composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).assertDoesNotExist()
-    composeTestRule.onNodeWithText("Under 2 km", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Under 1 km", substring = true).assertIsDisplayed()
   }
 
   @Test

@@ -133,7 +133,10 @@ internal fun markerIcon(type: ListingType): Int =
  */
 private const val MIN_MARKER_SPREAD_METRES = 40.0
 
-/** Furthest a marker is drawn from its listing's stored point: well inside the 1 km area circle. */
+/**
+ * Furthest a marker is drawn from its listing's stored point: inside the area circle
+ * ([LISTING_AREA_RADIUS_METRES]).
+ */
 private const val MAX_MARKER_SPREAD_METRES = 150.0
 
 /** Metres per degree of latitude, everywhere; a degree of longitude shrinks with cos(latitude). */
