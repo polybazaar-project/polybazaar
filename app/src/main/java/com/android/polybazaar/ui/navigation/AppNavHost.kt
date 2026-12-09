@@ -142,12 +142,15 @@ import com.android.polybazaar.review.ui.ReviewsScreen
 import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.ReviewsViewModel
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
+import com.android.polybazaar.safety.model.ReportContext
 import com.android.polybazaar.safety.model.SafetyRepository
 import com.android.polybazaar.safety.ui.BlockUserMenu
 import com.android.polybazaar.safety.ui.BlockedUsersContent
+import com.android.polybazaar.safety.ui.ReportUserDialog
 import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
 import com.android.polybazaar.safety.viewmodel.BlockedCountViewModel
 import com.android.polybazaar.safety.viewmodel.BlockedUsersViewModel
+import com.android.polybazaar.safety.viewmodel.ReportViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
@@ -478,6 +481,9 @@ fun AppNavHost(
                         }
                       },
               )
+          // Coming back to the tab shows listings created or paused meanwhile. On opening, the
+          // ViewModel ignores this call while its first load runs.
+          LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browseViewModel.refreshListings() }
           BrowseScreen(
               viewModel = browseViewModel,
               locationViewModel = renterLocationViewModel,
@@ -491,10 +497,10 @@ fun AppNavHost(
           val queuedMessage = stringResource(R.string.listing_saved_offline)
           CreateListingScreen(
               listingViewModel = createListingViewModel,
-              onListingCreated = { navController.openNewBrowse() },
+              onListingCreated = { navController.backToBrowseAfterPublish() },
               onListingQueued = {
                 showMessage(queuedMessage)
-                navController.openNewBrowse()
+                navController.backToBrowseAfterPublish()
               },
           )
         }
@@ -755,7 +761,13 @@ fun AppNavHost(
               onBack = { navController.popBackStack() },
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
               menu = { lender ->
-                OtherUserMenu(lender, uiState.user?.uid, safetyRepository, bookingRepository)
+                OtherUserMenu(
+                    lender,
+                    uiState.user?.uid,
+                    safetyRepository,
+                    bookingRepository,
+                    showMessage,
+                )
               },
               // Single top: a double tap on a rating opens the reviews once.
               onOpenReviews = { uid, role ->
@@ -848,7 +860,16 @@ fun AppNavHost(
                 onOpenListing = {
                   navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
                 },
-                menu = { other -> OtherUserMenu(other, uid, safetyRepository, bookingRepository) },
+                menu = { other ->
+                  OtherUserMenu(
+                      other,
+                      uid,
+                      safetyRepository,
+                      bookingRepository,
+                      showMessage,
+                      ReportContext.Conversation(conversationId(listingId, renterUid)),
+                  )
+                },
             )
           }
         }
@@ -1256,12 +1277,13 @@ private fun NavHostController.renterLocationViewModel(
 }
 
 /**
- * Replaces Browse, so its new ViewModel loads the listings again and drops any search or filter
- * left from before. The listing just published does not appear there, since Browse hides the user's
- * own listings.
+ * Goes back to the Browse tab under the form, which reloads on resume and keeps its search, filters
+ * and scroll. The listing just published does not appear there, since Browse hides the user's own
+ * listings. Unlike [navigateToTab], the form's screen state is not saved, so the emptied form opens
+ * at the top next time instead of scrolled down to its Create button.
  */
-private fun NavHostController.openNewBrowse() {
-  navigate(Routes.BROWSE) { popUpTo(Routes.BROWSE) { inclusive = true } }
+private fun NavHostController.backToBrowseAfterPublish() {
+  popBackStack(Routes.BROWSE, inclusive = false)
 }
 
 /** Builds the Create listing form's ViewModel, which lives for the whole activity. */
@@ -1414,8 +1436,10 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
         .joinToString(" ")
 
 /**
- * The ⋮ menu to block or unblock [otherUser], once their profile has loaded. Nothing for the viewer
- * themselves, whom they can't block. One [BlockUserViewModel] per user, kept by the screen's entry.
+ * The ⋮ menu to block or unblock [otherUser], or report them, once their profile has loaded.
+ * Nothing for the viewer themselves, whom they can't block or report. One [BlockUserViewModel] and
+ * one [ReportViewModel] per user, kept by the screen's entry. A report keeps [reportContext], such
+ * as the conversation it is made from, and its outcome is told with [showMessage].
  */
 @Composable
 private fun OtherUserMenu(
@@ -1423,6 +1447,8 @@ private fun OtherUserMenu(
     viewerUid: String?,
     safetyRepository: SafetyRepository,
     bookingRepository: BookingRepository,
+    showMessage: (String) -> Unit,
+    reportContext: ReportContext? = null,
 ) {
   if (otherUser == null || otherUser.uid == viewerUid) return
   val blockViewModel: BlockUserViewModel =
@@ -1435,7 +1461,24 @@ private fun OtherUserMenu(
                 }
               },
       )
-  BlockUserMenu(viewModel = blockViewModel, username = otherUser.username)
+  val reportViewModel: ReportViewModel =
+      viewModel(
+          key = "report_${otherUser.uid}",
+          factory =
+              viewModelFactory {
+                initializer { ReportViewModel(otherUser.uid, reportContext, safetyRepository) }
+              },
+      )
+  BlockUserMenu(
+      viewModel = blockViewModel,
+      username = otherUser.username,
+      onReport = reportViewModel::open,
+  )
+  ReportUserDialog(
+      viewModel = reportViewModel,
+      username = otherUser.username,
+      onOutcome = showMessage,
+  )
 }
 
 /**
