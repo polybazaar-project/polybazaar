@@ -156,6 +156,7 @@ import com.android.polybazaar.review.model.RoleRating
 import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.ui.ReviewsScreenTags
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
+import com.android.polybazaar.safety.model.FakeSafetyRepository
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
@@ -206,6 +207,7 @@ class AppNavHostTest {
   private val photoOutbox = FakePhotoOutbox(senderUid = user.uid)
   private val bookingRepository = FakeBookingRepository()
   private val reviewRepository = FakeReviewRepository()
+  private val safetyRepository = FakeSafetyRepository()
   private val trustSummaryRepository = FakeTrustSummaryRepository()
   private val locationRepository = FakeLocationRepository()
   private val connectivity = FakeConnectivityRepository()
@@ -277,6 +279,7 @@ class AppNavHostTest {
             profilePhotoCache = FakeProfilePhotoCache(),
             pendingProfileEdits = pendingProfileEdits,
             toolboxSyncLog = FakeToolboxSyncLog(),
+            safetyRepository = safetyRepository,
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
             notificationTap = notificationTap,
@@ -338,6 +341,7 @@ class AppNavHostTest {
             profilePhotoCache = FakeProfilePhotoCache(),
             pendingProfileEdits = FakePendingProfileEditStore(),
             toolboxSyncLog = FakeToolboxSyncLog(),
+            safetyRepository = safetyRepository,
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
         )
@@ -1175,6 +1179,7 @@ class AppNavHostTest {
           profilePhotoCache = FakeProfilePhotoCache(),
           pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          safetyRepository = safetyRepository,
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -2734,6 +2739,7 @@ class AppNavHostTest {
           profilePhotoCache = FakeProfilePhotoCache(),
           pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          safetyRepository = safetyRepository,
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -2822,6 +2828,7 @@ class AppNavHostTest {
           profilePhotoCache = FakeProfilePhotoCache(),
           pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          safetyRepository = safetyRepository,
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
