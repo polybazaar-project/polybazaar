@@ -208,9 +208,9 @@ data class ItemListing(
 
 /**
  * The listings shown to [uid] when browsing, on the list and on the map (#393): everyone's but
- * their own. Paused listings are already left out by the query. One rule for both screens, so they
- * can't disagree, for example once blocked users are hidden too.
+ * their own and those of the users in [blocked], the users they blocked (#37). Paused listings are
+ * already left out by the query. One rule for both screens, so they can't disagree.
  */
-fun List<Listing>.visibleTo(uid: String?): List<Listing> =
+fun List<Listing>.visibleTo(uid: String?, blocked: Set<String> = emptySet()): List<Listing> =
     // Without a user nothing is "their own": `null != null` would also drop ownerless listings.
-    if (uid == null) this else filter { it.ownerUid != uid }
+    filter { (uid == null || it.ownerUid != uid) && it.ownerUid !in blocked }

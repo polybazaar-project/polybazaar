@@ -469,7 +469,12 @@ fun AppNavHost(
                   factory =
                       viewModelFactory {
                         initializer {
-                          BrowseViewModel(listingRepository, uid, renterLocationViewModel.centre)
+                          BrowseViewModel(
+                              listingRepository,
+                              uid,
+                              renterLocationViewModel.centre,
+                              safetyRepository.observeBlocked(),
+                          )
                         }
                       },
               )
@@ -824,6 +829,7 @@ fun AppNavHost(
                               savedStateHandle = createSavedStateHandle(),
                               uploadScope = photoUploadScope,
                               photoOutbox = photoOutbox,
+                              safetyRepository = safetyRepository,
                           )
                         }
                       }
@@ -861,6 +867,7 @@ fun AppNavHost(
                               listingRepository = listingRepository,
                               currentUid = uid,
                               centre = renterLocationViewModel.centre,
+                              blockedUids = safetyRepository.observeBlocked(),
                           )
                         }
                       },
