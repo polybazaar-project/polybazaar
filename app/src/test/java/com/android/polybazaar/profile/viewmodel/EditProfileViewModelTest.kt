@@ -624,49 +624,89 @@ class EditProfileViewModelTest {
   }
 
   @Test
-  fun onlineSave_dropsTheQueuedEditOnceTheProfileIsUpdated() = runTest {
-    val queued = PendingProfileEdit(uid, "Queued bio")
+  fun onlineSave_withAQueuedEdit_replacesItInsteadOfWriting() = runTest {
+    val photo = mock<Uri>()
     val otherUsers = PendingProfileEdit("other-user", "Not mine")
-    pendingEdits.edits.value = listOf(queued, otherUsers)
+    pendingEdits.edits.value = listOf(PendingProfileEdit(uid, "Queued bio", photo), otherUsers)
+    restartViewModel()
+    loadProfile()
+    viewModel.updateBio("New bio")
+
+    viewModel.saveProfile()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The sync may be sending the queued edit: writing directly could land before it.
+    assertTrue(repository.operations.isEmpty())
+    assertEquals(
+        listOf(otherUsers, PendingProfileEdit(uid, "New bio", photo)),
+        pendingEdits.edits.value,
+    )
+    assertTrue(viewModel.uiState.value.isSaved)
+    assertFalse(viewModel.uiState.value.isSaving)
+  }
+
+  @Test
+  fun onlineSave_ofTheSameEditAsTheQueuedOne_keepsItAgainForTheSync() = runTest {
+    // An edit that failed to send, saved again: kept as a new save, which the sync tries.
+    pendingEdits.edits.value = listOf(PendingProfileEdit(uid, "Queued bio"))
     restartViewModel()
     loadProfile()
 
-    // A failed save keeps it.
-    repository.updateFailure = UnknownHostException("offline")
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
-    assertEquals(listOf(queued, otherUsers), pendingEdits.edits.value)
 
-    // A save whose photo removal failed drops it: the bio is saved, and the screen retries the
-    // removal itself.
-    repository.updateFailure = null
-    repository.removeFailure = IllegalStateException("Removal failed")
+    assertTrue(repository.operations.isEmpty())
+    assertEquals(
+        listOf(PendingProfileEdit(uid, "Queued bio", resaves = 1)),
+        pendingEdits.edits.value,
+    )
+    assertTrue(viewModel.uiState.value.isSaved)
+  }
+
+  @Test
+  fun onlineSave_withoutAQueuedEdit_writesAndKeepsNothing() = runTest {
+    val otherUsers = PendingProfileEdit("other-user", "Not mine")
+    pendingEdits.edits.value = listOf(otherUsers)
+    restartViewModel()
+    loadProfile()
     viewModel.updateBio("New bio")
-    viewModel.removeProfilePhoto()
+
     viewModel.saveProfile()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertTrue(viewModel.uiState.value.isPartiallySaved)
     assertEquals(
         ProfileUpdate(uid, photoPath = null, bio = "New bio"),
         repository.profileUpdates.lastOrNull(),
     )
     assertEquals(listOf(otherUsers), pendingEdits.edits.value)
+    assertTrue(viewModel.uiState.value.isSaved)
   }
 
   @Test
-  fun onlineSave_uploadsTheQueuedPhoto() = runTest {
+  fun sentQueuedEdit_forgetsItsPhotoButKeepsAnotherOne() = runTest {
     val photo = mock<Uri>()
-    pendingEdits.edits.value = listOf(PendingProfileEdit(uid, "Queued", photo))
+    val queued = PendingProfileEdit(uid, "Queued", photo)
+    pendingEdits.edits.value = listOf(queued)
     restartViewModel()
     loadProfile()
 
-    viewModel.saveProfile()
+    pendingEdits.remove(queued)
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(uid to photo, repository.uploads.lastOrNull())
-    assertTrue(viewModel.uiState.value.isSaved)
-    assertTrue(pendingEdits.edits.value.isEmpty())
+    // Its copy is deleted once sent, and the photo is saved: nothing left to save.
+    assertNull(viewModel.uiState.value.selectedPhotoUri)
+    assertEquals("Queued", viewModel.uiState.value.bio)
+
+    pendingEdits.edits.value = listOf(queued)
+    restartViewModel()
+    loadProfile()
+    val chosen = mock<Uri>()
+    viewModel.selectProfilePhoto(chosen)
+
+    pendingEdits.remove(queued)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertSame(chosen, viewModel.uiState.value.selectedPhotoUri)
   }
 
   @Test

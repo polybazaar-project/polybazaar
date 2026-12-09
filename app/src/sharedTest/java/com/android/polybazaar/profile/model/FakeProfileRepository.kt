@@ -28,8 +28,9 @@ data class ProfileUpdate(val uid: String, val photoPath: String?, val bio: Strin
  *
  * [loadProfilePhoto] answers from [photos], or for a path [photos] does not have with [photo] when
  * it is set, and with new empty bytes otherwise, so each download is a different array. It records
- * each path in [loadedPhotoPaths], waits for [photoGate] when it is set, then fails with
- * [photoFailure] when that is set, and with [failure] for a path in [failingPhotoPaths].
+ * each path in [loadedPhotoPaths], waits for [photoGate] when it is set and for the gate in
+ * [photoGates] for that path if any, then fails with [photoFailure] when that is set, and with
+ * [failure] for a path in [failingPhotoPaths].
  *
  * The writes are recorded in [uploads], [photoRemovals] and [profileUpdates], and their order in
  * [operations]. [uploadProfilePhoto] answers with [uploadedPhotoPath]. Each write fails with its
@@ -69,6 +70,7 @@ class FakeProfileRepository(
   var photoFailure: Exception? = null
   val failingPhotoPaths = mutableSetOf<String>()
   var photoGate: CompletableDeferred<Unit>? = null
+  val photoGates = mutableMapOf<String, CompletableDeferred<Unit>>()
 
   var uploadedPhotoPath = "photo-path"
   var uploadFailure: Exception? = null
@@ -130,6 +132,7 @@ class FakeProfileRepository(
   override suspend fun loadProfilePhoto(photoPath: String): ByteArray {
     photoPaths += photoPath
     photoGate?.await()
+    photoGates[photoPath]?.await()
     photoFailure?.let { throw it }
     if (photoPath in failingPhotoPaths) throw failure
     return photos[photoPath] ?: photo ?: ByteArray(0)

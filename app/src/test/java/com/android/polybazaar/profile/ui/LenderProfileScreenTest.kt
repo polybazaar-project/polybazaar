@@ -2,9 +2,12 @@
 package com.android.polybazaar.profile.ui
 
 import android.content.Context
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -33,6 +36,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.User
+import com.android.polybazaar.browse.ui.BrowseScreenTags
 import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
@@ -51,6 +55,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 class LenderProfileScreenTest {
@@ -343,6 +348,20 @@ class LenderProfileScreenTest {
   }
 
   @Test
+  fun menu_showsInTheHeader() {
+    composeTestRule.setContent {
+      LenderProfileContent(
+          uiState = loaded(),
+          onBack = {},
+          onOpenListing = {},
+          menu = { Text("menu", Modifier.testTag("menu")) },
+      )
+    }
+
+    node("menu").assertIsDisplayed()
+  }
+
+  @Test
   fun loading_showsOnlyTheIndicator() {
     setContent(LenderProfileUiState(profileLoaded = true))
 
@@ -564,5 +583,102 @@ class LenderProfileScreenTest {
     assertLenderRating("4.5")
     assertRenterRating("4.8")
     assertEquals(listOf(lender.uid to ReviewRole.LENDER), opened)
+  }
+
+  // --- Photos (#239) ---
+
+  /** The listing card photo inside the card of [listingId], in the unmerged tree. */
+  private fun listingPhoto(listingId: String) =
+      hasTestTag(BrowseScreenTags.LISTING_PHOTO) and
+          hasAnyAncestor(hasTestTag(LenderProfileScreenTags.listing(listingId)))
+
+  /** Waits for the card of [listingId] to show its photo, decoded off the main thread. */
+  private fun waitForListingPhoto(listingId: String) {
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule
+          .onAllNodes(listingPhoto(listingId), useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE) // Decoding and drawing the photo need real bitmaps.
+  fun profilePhoto_isDrawnInTheAvatar() {
+    setContent(loaded().copy(photo = redPhoto()))
+
+    composeTestRule.waitForAvatar(isRed = true)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun noProfilePhoto_showsTheDefaultPhoto() {
+    setContent(loaded())
+
+    composeTestRule.waitForAvatar(isRed = false)
+    node(ProfileComponentTags.AVATAR).assertIsDisplayed()
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun listingCards_showTheirDownloadedPhoto_andThePlaceholderOtherwise() {
+    val withPhoto = drill.copy(photoPath = "listings/drill/0")
+    val notDownloaded =
+        drill.copy(id = "projector", title = "Mini projector", photoPath = "listings/projector/0")
+    val withoutPhoto = drill.copy(id = "tent", title = "Tent", photoPath = null)
+    setContent(
+        loaded(listings = listOf(withPhoto, notDownloaded, withoutPhoto))
+            .copy(photos = mapOf("listings/drill/0" to redPhoto()))
+    )
+
+    waitForListingPhoto("drill")
+    composeTestRule.onNode(listingPhoto("drill"), useUnmergedTree = true).assertIsDisplayed()
+    listOf("projector", "tent").forEach {
+      composeTestRule
+          .onNodeWithTag(LenderProfileScreenTags.SCREEN)
+          .performScrollToNode(hasTestTag(LenderProfileScreenTags.listing(it)))
+      composeTestRule.onAllNodes(listingPhoto(it), useUnmergedTree = true).assertCountEquals(0)
+    }
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun screen_downloadsAndShowsTheProfileAndListingPhotos() {
+    val photoPath = "profile_photos/${lender.uid}"
+    val listings =
+        FakeListingRepository(
+            allListings =
+                listOf(
+                    ItemListing(
+                        ListingCategory.ITEM_TOOLS,
+                        8.0,
+                        "Bosch drill set",
+                        "",
+                        listingId = "drill",
+                        ownerUid = lender.uid,
+                        imagePaths = listOf("listings/drill/0"),
+                    )
+                )
+        )
+    listings.images["listings/drill/0"] = redPhoto()
+    val viewModel =
+        LenderProfileViewModel(
+            FakeProfileRepository(listOf(lender.copy(photoPath = photoPath)).associateBy { it.uid })
+                .apply { photos[photoPath] = redPhoto() },
+            listings,
+            FakeTrustSummaryRepository(),
+        )
+    composeTestRule.setContent {
+      LenderProfileScreen(
+          viewModel = viewModel,
+          lenderUid = lender.uid,
+          onBack = {},
+          onOpenListing = {},
+      )
+    }
+
+    composeTestRule.waitForAvatar(isRed = true)
+    waitForListingPhoto("drill")
+    composeTestRule.onNode(listingPhoto("drill"), useUnmergedTree = true).assertIsDisplayed()
   }
 }

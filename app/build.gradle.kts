@@ -43,7 +43,8 @@ android {
     }
   }
 
-  testCoverage { jacocoVersion = "0.8.11" }
+  // 0.8.14+ reads Java 25 classes, which Bouncy Castle (via Reown AppKit, #558) ships.
+  testCoverage { jacocoVersion = "0.8.16" }
 
   buildFeatures {
     compose = true
@@ -57,6 +58,10 @@ android {
   }
 
   packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+
+  // Reown AppKit brings Timber, whose lint checks then flag every android.util.Log call. The app
+  // logs with Log and doesn't use Timber, so this check doesn't apply.
+  lint { disable += "LogNotTimber" }
 
   testOptions {
     unitTests {
@@ -159,6 +164,12 @@ sonar {
         "sonar.coverage.jacoco.xmlReportPaths",
         "${project.layout.buildDirectory.get()}/reports/jacoco/jacocoTestReport/jacocoTestReport.xml",
     )
+    // Only starts Reown AppKit (#558), which needs the WalletConnect relay and native libraries
+    // and can't run in unit tests. Its session logic is in AppKitSession, which is covered.
+    property(
+        "sonar.coverage.exclusions",
+        "**/wallet/model/AppKitWalletConnection.kt",
+    )
   }
 }
 
@@ -174,16 +185,8 @@ dependencies {
   implementation(libs.material)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.runtime.compose)
+  // Jetpack Compose
   implementation(platform(libs.compose.bom))
-  testImplementation(libs.junit)
-  globalTestImplementation(libs.androidx.junit)
-  globalTestImplementation(libs.androidx.espresso.core)
-
-  // ------------- Jetpack Compose ------------------
-  val composeBom = platform(libs.compose.bom)
-  implementation(composeBom)
-  globalTestImplementation(composeBom)
-
   implementation(libs.compose.ui)
   implementation(libs.compose.ui.graphics)
   // Material Design 3
@@ -196,35 +199,41 @@ dependencies {
   implementation(libs.compose.navigation)
   // Android Studio Preview support
   implementation(libs.compose.preview)
-  debugImplementation(libs.compose.tooling)
-  // UI Tests
-  globalTestImplementation(libs.compose.test.junit)
-  debugImplementation(libs.compose.test.manifest)
-
-  // --------- Kaspresso test framework ----------
-  globalTestImplementation(libs.kaspresso)
-  globalTestImplementation(libs.kaspresso.compose)
-
-  // ----------       Robolectric     ------------
-  testImplementation(libs.robolectric)
-  testImplementation(libs.mockito.kotlin)
-  testImplementation(libs.mockito.inline)
-  testImplementation(libs.kotlinx.coroutines.test)
-
-  // --------       Google-Services     ----------
-  implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
+  // Reown AppKit (WalletConnect): connects the user's own wallet for USDC payments (#558).
+  implementation(platform(libs.reown.bom))
+  implementation(libs.reown.core)
+  implementation(libs.reown.appkit)
+  // Firebase
+  implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.storage)
   implementation(libs.firebase.messaging)
   implementation(libs.firebase.installations)
-
-  // ----------       Coroutines      ------------
+  // Coroutines
   implementation(libs.kotlinx.coroutines.play.services)
-
-  // ----------       Google Maps     ------------
+  // Google Maps
   implementation(libs.maps.compose)
   implementation(libs.play.services.location)
+
+  debugImplementation(libs.compose.tooling)
+  debugImplementation(libs.compose.test.manifest)
+
+  // Robolectric and unit tests
+  testImplementation(libs.junit)
+  testImplementation(libs.robolectric)
+  testImplementation(libs.mockito.kotlin)
+  testImplementation(libs.mockito.inline)
+  testImplementation(libs.kotlinx.coroutines.test)
+
+  globalTestImplementation(libs.androidx.junit)
+  globalTestImplementation(libs.androidx.espresso.core)
+  globalTestImplementation(platform(libs.compose.bom))
+  // UI Tests
+  globalTestImplementation(libs.compose.test.junit)
+  // Kaspresso test framework
+  globalTestImplementation(libs.kaspresso)
+  globalTestImplementation(libs.kaspresso.compose)
 }
 
 tasks.withType<Test> {
@@ -279,3 +288,10 @@ tasks.register("jacocoTestReport", JacocoReport::class) {
       }
   )
 }
+
+// Reown AppKit (#574) brings Bouncy Castle 1.84, whose jar has Java 25 classes
+// (META-INF/versions/25). The Compose compiler's produceReleaseComposeMapping task cannot read
+// them ("Unsupported class file major version 69") and fails the release build. The mapping file
+// only makes obfuscated Compose stack traces readable, so it is left out until AppKit or the
+// Compose compiler handles those classes. See docs/wallet-connection-options.md.
+composeCompiler { includeComposeMappingFile.set(false) }

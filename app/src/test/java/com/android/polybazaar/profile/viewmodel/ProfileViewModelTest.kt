@@ -526,6 +526,36 @@ class ProfileViewModelTest {
     assertFalse(viewModel.uiState.value.isWaitingToSync)
   }
 
+  @Test
+  fun queuedPhotoEditLeavingTheQueue_downloadsThePhotoAgain() = runTest {
+    // The sent photo overwrites the saved one at the same path, so the document does not change.
+    val queuedPhoto = Uri.parse("file:///pending/photo_1.jpg")
+    pendingEdits.edits.value = listOf(PendingProfileEdit(profile.uid, "Queued bio", queuedPhoto))
+    observe()
+    assertEquals(listOf(profile.photoPath), repository.loadedPhotoPaths)
+    val sent = byteArrayOf(9, 9)
+    repository.photo = sent
+
+    pendingEdits.edits.value = emptyList()
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf(profile.photoPath, profile.photoPath), repository.loadedPhotoPaths)
+    assertSame(sent, viewModel.uiState.value.photo)
+    assertSame(sent, photoCache.photos[profile.uid])
+  }
+
+  @Test
+  fun queuedEditWithoutAPhotoLeavingTheQueue_downloadsNothing() = runTest {
+    pendingEdits.edits.value = listOf(PendingProfileEdit(profile.uid, "Queued bio"))
+    observe()
+
+    pendingEdits.edits.value = emptyList()
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf(profile.photoPath), repository.loadedPhotoPaths)
+    assertEquals(profile, viewModel.uiState.value.profile)
+  }
+
   private fun neverEmits(): Flow<User?> = flow {
     suspendCancellableCoroutine<Unit> { continuation -> continuation.invokeOnCancellation {} }
   }
