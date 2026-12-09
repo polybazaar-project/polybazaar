@@ -27,6 +27,7 @@ val AppError.messageRes: Int
         AppError.CONFIRMATION_NOT_SAVED -> R.string.booking_confirmation_not_saved
         AppError.CHANGED_ELSEWHERE -> R.string.error_changed_elsewhere
         AppError.LOCATION_UNAVAILABLE -> R.string.error_location_unavailable
+        AppError.BLOCKED -> R.string.error_blocked
         AppError.UNKNOWN -> R.string.error_unknown
       }
 
