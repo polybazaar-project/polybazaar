@@ -888,14 +888,14 @@ class FirebaseListingRepositoryTest {
   fun updateListing_ofAListingOnTheEarlierGrid_writesItsPointBackUnchanged() = runTest {
     // Saved on the 0.02° grid before #666: editing the listing keeps the same point.
     givenStoredListing(
-        storedService() +
+        storedService(listOf(path(0))) +
             ("location" to mapOf("latitude" to 46.54, "longitude" to 6.58, "name" to "Renens"))
     )
     whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
     val loaded = repository.getListing(listingId).getOrThrow()
 
     val saved =
-        repository.updateListing(editedService(emptyList()).copy(location = loaded.location))
+        repository.updateListing(editedService(listOf(path(0))).copy(location = loaded.location))
 
     val written = argumentCaptor<Map<String, Any>>()
     verify(document).update(written.capture())
