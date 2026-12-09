@@ -86,6 +86,7 @@ import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.ui.FieldLabel
 import com.android.polybazaar.listing.ui.FormField
 import com.android.polybazaar.listing.ui.FormTextField
+import com.android.polybazaar.listing.ui.priceUnit
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.ui.LocationCards
 import com.android.polybazaar.map.ui.rememberLocationActions
@@ -583,14 +584,6 @@ internal fun FilterButton(activeCount: Int, onClick: () -> Unit) {
     }
   }
 }
-
-/** The unit a price of [type] is given in: "/ day" for items, "/ hour" for services. */
-@Composable
-internal fun priceUnit(type: ListingType): String =
-    when (type) {
-      ListingType.ITEM -> stringResource(R.string.browse_price_per_day)
-      ListingType.SERVICE -> stringResource(R.string.browse_price_per_hour)
-    }
 
 /**
  * A pill per filter of the panel that is on (type, category, max price), each removing its filter
