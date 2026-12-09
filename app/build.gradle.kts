@@ -203,6 +203,7 @@ dependencies {
   implementation(platform(libs.reown.bom))
   implementation(libs.reown.core)
   implementation(libs.reown.appkit)
+  implementation(libs.bouncycastle.prov)
   // Firebase
   implementation(platform(libs.firebase.bom))
   implementation(libs.firebase.auth)
@@ -210,6 +211,9 @@ dependencies {
   implementation(libs.firebase.storage)
   implementation(libs.firebase.messaging)
   implementation(libs.firebase.installations)
+  // Calls syncEscrow, which mirrors a booking's USDC escrow (#559).
+  implementation(libs.firebase.functions)
+
   // Coroutines
   implementation(libs.kotlinx.coroutines.play.services)
   // Google Maps
