@@ -138,6 +138,29 @@ class MapScreenTest {
   }
 
   @Test
+  fun listingAreaCircle_isAboutHalfAKilometreAcross_asTheAppTellsUsers() {
+    // The 0.005° cell (#666) is about 560 m × 380 m at EPFL: the circle hugs it rather than
+    // drawing the earlier 1.4 km area.
+    val step = 1.0 / ListingLocation.APPROXIMATE_STEPS_PER_DEGREE
+    val northSouth = step * 111_320.0
+    val eastWest = step * 111_320.0 * kotlin.math.cos(Math.toRadians(46.52))
+
+    assertEquals(0.005, step, 1e-12)
+    assertTrue("$northSouth m", northSouth in 500.0..600.0)
+    assertTrue("$eastWest m", eastWest in 350.0..420.0)
+    assertTrue(LISTING_AREA_RADIUS_METRES in 300.0..400.0)
+  }
+
+  @Test
+  fun markerPosition_staysInsideTheListingAreaCircle() {
+    // Each marker is drawn inside its own area, so the circle never misses the pin.
+    for (id in (1..500).map { "listing-$it" }) {
+      val distance = metresBetween(Coordinates(46.52, 6.56), markerPosition(atEpflCell(id)))
+      assertTrue("$id is $distance m away", distance < LISTING_AREA_RADIUS_METRES)
+    }
+  }
+
+  @Test
   fun camera_isCloseOnTheRenter() {
     val renter = Coordinates(46.52, 6.57)
 
@@ -340,6 +363,7 @@ class MapScreenTest {
     // The marker is the snapped point, not the lender's spot (#23).
     node(MapScreenTags.PREVIEW_AREA)
         .assertTextEquals(context.getString(R.string.map_preview_approximate))
+        .assertTextEquals("Area of about 500 m")
     // The bottom of the map holds one thing at a time: the preview, not the loading pill.
     node(MapScreenTags.LOADING).assertDoesNotExist()
   }

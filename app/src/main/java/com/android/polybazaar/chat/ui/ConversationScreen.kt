@@ -151,6 +151,10 @@ object ConversationScreenTags {
   const val EMPTY_TAGLINE = "conversation_empty_tagline"
   const val PAUSED_NOTICE = "conversation_paused_notice"
   const val DELETED_NOTICE = "conversation_deleted_notice"
+  const val BLOCKED_NOTICE = "conversation_blocked_notice"
+  const val CANT_MESSAGE_NOTICE = "conversation_cant_message_notice"
+  const val UNBLOCK_BUTTON = "conversation_unblock_button"
+  const val UNBLOCK_ERROR = "conversation_unblock_error"
   const val LOADING_INDICATOR = "conversation_loading_indicator"
   const val ERROR_MESSAGE = "conversation_error_message"
   const val RETRY_BUTTON = "conversation_retry_button"
@@ -343,6 +347,7 @@ fun ConversationScreen(
       onDiscardPhoto = viewModel::discardPhoto,
       onRetryQueuedPhoto = viewModel::retryQueuedPhoto,
       onRemoveQueuedPhoto = viewModel::removeQueuedPhoto,
+      onUnblock = viewModel::unblock,
       menu = { menu(uiState.otherUser) },
   )
   if (camera.showPermissionExplanation) {
@@ -381,6 +386,8 @@ fun ConversationScreen(
  *   or failed, when the user taps Remove.
  * @param zone time zone of the message times and days.
  * @param now the current time, which the day dividers count "Today" and "Yesterday" from.
+ * @param onUnblock called when the user taps Unblock on the notice shown while they blocked the
+ *   other participant.
  * @param menu the ⋮ menu at the end of the header, such as Block (#645).
  */
 @Composable
@@ -403,6 +410,7 @@ fun ConversationContent(
     onRemoveQueuedPhoto: (String) -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
     now: Instant = Instant.now(),
+    onUnblock: () -> Unit = {},
     menu: @Composable () -> Unit = {},
 ) {
   val body = conversationBody(uiState)
@@ -477,6 +485,11 @@ fun ConversationContent(
                     ),
             )
       }
+    }
+    // While either user blocked the other, the composer gives way to a notice saying why (#37).
+    if (uiState.isBlocked) {
+      BlockedNotice(uiState = uiState, onUnblock = onUnblock)
+      return@Column
     }
     Composer(
         draft = uiState.draft,
@@ -1668,6 +1681,118 @@ private fun Composer(
         }
       }
     }
+  }
+}
+
+/**
+ * In place of the composer while the users can't message each other, as in the Figma "Conversation
+ * with a blocked user" frames (#649). If I blocked them, it says so and offers Unblock, with why an
+ * unblock failed under it. Otherwise a message was refused, maybe by their block, which my app
+ * can't see: a neutral notice that doesn't say who blocked whom.
+ */
+@Composable
+private fun BlockedNotice(uiState: ConversationUiState, onUnblock: () -> Unit) {
+  val username = uiState.otherUser?.username
+  HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+  Column(
+      modifier =
+          Modifier.fillMaxWidth()
+              .background(MaterialTheme.colorScheme.surface)
+              .padding(horizontal = PageMargin, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    if (uiState.blockedByMe) {
+      BlockNoticeCard(
+          title =
+              if (username != null) stringResource(R.string.conversation_blocked_title, username)
+              else stringResource(R.string.conversation_blocked_title_unknown),
+          body = stringResource(R.string.conversation_blocked_body),
+          icon = R.drawable.ic_ban,
+          iconTint = MaterialTheme.colorScheme.primary,
+          background = MaterialTheme.colorScheme.primaryContainer,
+          tag = ConversationScreenTags.BLOCKED_NOTICE,
+      ) {
+        TextButton(
+            onClick = onUnblock,
+            enabled = !uiState.isUnblocking,
+            modifier = Modifier.testTag(ConversationScreenTags.UNBLOCK_BUTTON),
+        ) {
+          Text(
+              text = stringResource(R.string.user_menu_unblock),
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+              fontWeight = FontWeight.SemiBold,
+          )
+        }
+      }
+      uiState.unblockError?.let {
+        Text(
+            text = it.message(),
+            color = MaterialTheme.colorScheme.error,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+            modifier =
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag(ConversationScreenTags.UNBLOCK_ERROR),
+        )
+      }
+    } else {
+      BlockNoticeCard(
+          title = stringResource(R.string.conversation_cant_message_title),
+          body = stringResource(R.string.conversation_cant_message_body),
+          icon = R.drawable.ic_message_circle_off,
+          iconTint = MaterialTheme.colorScheme.deletedBadgeText,
+          background = MaterialTheme.colorScheme.deletedBadgeBackground,
+          tag = ConversationScreenTags.CANT_MESSAGE_NOTICE,
+      )
+    }
+  }
+}
+
+/** A rounded card with a decorative [icon], a [title] and its [body], then [action] at the end. */
+@Composable
+private fun BlockNoticeCard(
+    title: String,
+    body: String,
+    @DrawableRes icon: Int,
+    iconTint: Color,
+    background: Color,
+    tag: String,
+    action: @Composable () -> Unit = {},
+) {
+  Row(
+      modifier =
+          Modifier.fillMaxWidth()
+              .background(background, RoundedCornerShape(14.dp))
+              .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+              .testTag(tag),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    // Decorative: the title says why the message box is gone.
+    Icon(
+        painter = painterResource(icon),
+        contentDescription = null,
+        tint = iconTint,
+        modifier = Modifier.size(18.dp),
+    )
+    // One TalkBack announcement for the title and its explanation; the action stays its own.
+    Column(
+        modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(
+          text = title,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+          fontWeight = FontWeight.SemiBold,
+      )
+      Text(
+          text = body,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+          lineHeight = 17.sp,
+      )
+    }
+    action()
   }
 }
 

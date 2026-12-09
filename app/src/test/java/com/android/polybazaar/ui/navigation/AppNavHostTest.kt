@@ -13,13 +13,16 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -57,6 +60,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -112,6 +116,7 @@ import com.android.polybazaar.chat.ui.InboxScreenTags
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
+import com.android.polybazaar.error.ui.messageRes
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
@@ -157,9 +162,15 @@ import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.ui.ReviewsScreenTags
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.safety.model.FakeSafetyRepository
+import com.android.polybazaar.safety.ui.BlockedUsersScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
+import com.android.polybazaar.wallet.model.FakeWalletConnection
+import com.android.polybazaar.wallet.model.FakeWalletRepository
+import com.android.polybazaar.wallet.ui.WalletScreenTags
+import com.android.polybazaar.wallet.ui.WalletServices
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.IOException
 import java.net.UnknownHostException
 import java.time.Instant
@@ -210,6 +221,18 @@ class AppNavHostTest {
   private val trustSummaryRepository = FakeTrustSummaryRepository()
   private val locationRepository = FakeLocationRepository()
   private val connectivity = FakeConnectivityRepository()
+  private val walletRepository = FakeWalletRepository()
+  private val walletConnection = FakeWalletConnection()
+  private var walletStarts = 0
+
+  /** Fakes for AppKit, which can't run in Robolectric; the sheet is an empty stand-in. */
+  private val wallet =
+      WalletServices(
+          repository = walletRepository,
+          connection = walletConnection,
+          start = { walletStarts++ },
+          connectSheet = { Box(modifier = Modifier.testTag(WALLET_SHEET)) },
+      )
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
   private val pendingQueue = FakePendingListingQueue(ownerUid = user.uid)
   // Profile edits kept on the device, sent from any screen once back online.
@@ -275,6 +298,7 @@ class AppNavHostTest {
             safetyRepository = safetyRepository,
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
+            wallet = wallet,
             notificationTap = notificationTap,
             onNotificationTapHandled = { notificationTap = null },
         )
@@ -2505,6 +2529,65 @@ class AppNavHostTest {
   }
 
   @Test
+  fun blockedUsers_openFromSettingsAndUnblock() {
+    safetyRepository.blocked.value = setOf("bob")
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_COUNT, useUnmergedTree = true)
+        .assertTextEquals("1")
+    composeTestRule.onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_ROW).performClick()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.row("bob")).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.unblock("bob")).performClick()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.EMPTY_STATE).assertIsDisplayed()
+    assertTrue(safetyRepository.blocked.value.isEmpty())
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun walletFromSettings_connectsAndSavesTheWallet_andBackReturnsToSettings() {
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+
+    composeTestRule.onNodeWithTag(SettingsScreenTags.WALLET_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(WalletScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(1, walletStarts)
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.CONNECT_BUTTON).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(WALLET_SHEET).assertExists()
+    // What AppKit does once the user approves in their wallet app.
+    composeTestRule.runOnIdle { walletConnection.address.value = WALLET }
+
+    composeTestRule.onNodeWithTag(WALLET_SHEET).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(WalletScreenTags.ADDRESS).assertTextEquals(WALLET)
+    assertEquals(listOf<String?>(WALLET), walletRepository.saved)
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun blockedUsers_aFailedUnblockShowsAMessage() {
+    safetyRepository.blocked.value = setOf("bob")
+    safetyRepository.writeError =
+        FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_ROW).performClick()
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.unblock("bob")).performClick()
+
+    composeTestRule
+        .onNodeWithText(context.getString(AppError.PERMISSION_DENIED.messageRes))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.row("bob")).assertIsDisplayed()
+  }
+
+  @Test
   fun signOutFromSettings_returnsToSignInAndClearsBackStack() {
     val viewModel = setContent(FakeAuthRepository(currentUser = user))
     openSettings()
@@ -2944,7 +3027,7 @@ class AppNavHostTest {
     // One place says where the renter is (#467): Browse measures from the campus picked on the map.
     composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).assertDoesNotExist()
-    composeTestRule.onNodeWithText("Under 2 km", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Under 1 km", substring = true).assertIsDisplayed()
   }
 
   @Test
@@ -3329,7 +3412,10 @@ class AppNavHostTest {
     assertEquals(2, listingRepository.getAllListingsCalls)
 
     openCreateListing()
-    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsEnabled()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
   }
 
@@ -3387,7 +3473,10 @@ class AppNavHostTest {
     assertEquals(Routes.CREATE_LISTING, navController.currentDestination?.route)
     composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
-    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsEnabled()
   }
 
   @Test
@@ -3621,3 +3710,8 @@ class AppNavHostTest {
 }
 
 private const val NETWORK_MESSAGE = "No connection. Check your internet and try again."
+
+/** The stand-in for AppKit's wallet list. */
+private const val WALLET_SHEET = "wallet_sheet_stand_in"
+
+private const val WALLET = "0xB4Fa236625AbF3b98DFe087963593827D16Ec7E7"
