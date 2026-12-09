@@ -35,7 +35,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * @property changesDropped changes forgotten because their listing was deleted elsewhere.
  * @property changesConflicted edits forgotten because their listing was changed elsewhere.
  * @property draftsWithoutPhoto drafts removed because they have no photo.
- * @property editsWithoutPhoto edits forgotten because they removed every photo of their listing.
+ * @property editsWithoutPhoto edits forgotten because they leave their listing without a photo.
  */
 data class ListingSyncNotice(
     val published: Int,
