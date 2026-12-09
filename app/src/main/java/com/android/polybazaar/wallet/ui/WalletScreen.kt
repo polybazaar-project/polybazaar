@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,15 +31,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthCard
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.auth.ui.AuthSecondaryButton
 import com.android.polybazaar.auth.ui.AuthTitleGroup
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.theme.appBody
+import com.android.polybazaar.ui.theme.appIntro
+import com.android.polybazaar.ui.theme.appNote
 import com.android.polybazaar.wallet.viewmodel.WalletUiState
 
 object WalletScreenTags {
@@ -94,7 +97,7 @@ fun WalletContent(
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(AuthColors.Background)
+              .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
               // Scrolls so the buttons stay reachable on a small phone or in landscape.
               .verticalScroll(rememberScrollState())
@@ -116,15 +119,15 @@ fun WalletContent(
     AuthCard {
       Text(
           text = stringResource(R.string.wallet_intro),
-          color = AuthColors.TextSecondary,
-          fontSize = 14.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
       )
       WalletAddress(state)
       state.error?.let { error ->
         WalletError(
             message =
                 if (state.isLocked) stringResource(R.string.wallet_locked) else error.message(),
-            canRetry = canRetry(state),
+            canRetry = state.canRetry,
             actions = actions,
         )
       }
@@ -146,16 +149,16 @@ private fun WalletAddress(state: WalletUiState) {
   val address = state.savedAddress ?: state.connectedAddress
   Text(
       text = address ?: stringResource(R.string.wallet_none),
-      color = AuthColors.TextPrimary,
-      fontSize = 15.sp,
+      color = MaterialTheme.colorScheme.onSurface,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
       fontWeight = FontWeight.SemiBold,
       modifier = Modifier.testTag(WalletScreenTags.ADDRESS),
   )
   if (address != null || state.isSaving) {
     Text(
         text = stringResource(statusRes(state)),
-        color = AuthColors.TextSecondary,
-        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
         modifier = Modifier.testTag(WalletScreenTags.STATUS),
     )
   }
@@ -164,21 +167,31 @@ private fun WalletAddress(state: WalletUiState) {
 @Composable
 private fun WalletError(message: String, canRetry: Boolean, actions: WalletActions) {
   Column(modifier = Modifier.testTag(WalletScreenTags.ERROR)) {
-    Text(text = message, color = AuthColors.Danger, fontSize = 13.sp)
+    Text(
+        text = message,
+        color = MaterialTheme.colorScheme.error,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+    )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       if (canRetry) {
         TextButton(
             onClick = actions.onRetry,
             modifier = Modifier.testTag(WalletScreenTags.RETRY_BUTTON),
         ) {
-          Text(text = stringResource(R.string.wallet_retry), color = AuthColors.Accent)
+          Text(
+              text = stringResource(R.string.wallet_retry),
+              color = MaterialTheme.colorScheme.primary,
+          )
         }
       }
       TextButton(
           onClick = actions.onDismissError,
           modifier = Modifier.testTag(WalletScreenTags.DISMISS_BUTTON),
       ) {
-        Text(text = stringResource(R.string.wallet_dismiss), color = AuthColors.TextSecondary)
+        Text(
+            text = stringResource(R.string.wallet_dismiss),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
     }
   }
@@ -199,8 +212,8 @@ private fun WalletButtons(
     if (!isOnline) {
       Text(
           text = stringResource(R.string.wallet_offline),
-          color = AuthColors.TextSecondary,
-          fontSize = 13.sp,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           modifier = Modifier.testTag(WalletScreenTags.OFFLINE),
       )
     }
@@ -239,15 +252,6 @@ internal fun statusRes(state: WalletUiState): Int {
         R.string.wallet_status_connected
     else -> R.string.wallet_status_saved_only
   }
-}
-
-/**
- * Retry saves the connected wallet again, so it only helps when that wallet isn't the saved one
- * yet. A refusal because of a funded booking won't change by retrying.
- */
-internal fun canRetry(state: WalletUiState): Boolean {
-  val connected = state.connectedAddress ?: return false
-  return !state.isLocked && !connected.equals(state.savedAddress, ignoreCase = true)
 }
 
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)

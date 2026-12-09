@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -33,6 +34,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,7 +53,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -70,7 +71,6 @@ import androidx.navigation.navArgument
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.User
-import com.android.polybazaar.auth.ui.AuthColors
 import com.android.polybazaar.auth.ui.CreateAccountScreen
 import com.android.polybazaar.auth.ui.ForgotPasswordScreen
 import com.android.polybazaar.auth.ui.SignInScreen
@@ -123,6 +123,7 @@ import com.android.polybazaar.notification.model.NotificationTap
 import com.android.polybazaar.notification.ui.NotificationPermissionPrompt
 import com.android.polybazaar.notification.ui.OpenConversationEffect
 import com.android.polybazaar.notification.ui.SignedInUserNotificationsEffect
+import com.android.polybazaar.profile.model.PendingProfileEditStore
 import com.android.polybazaar.profile.model.ProfilePhotoCache
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileActions
@@ -131,14 +132,33 @@ import com.android.polybazaar.profile.ui.LenderProfileScreen
 import com.android.polybazaar.profile.ui.ProfileContent
 import com.android.polybazaar.profile.viewmodel.EditProfileViewModel
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
+import com.android.polybazaar.profile.viewmodel.ProfileEditSyncViewModel
+import com.android.polybazaar.profile.viewmodel.ProfileSyncNotice
 import com.android.polybazaar.profile.viewmodel.ProfileViewModel
 import com.android.polybazaar.review.model.ReviewRepository
+import com.android.polybazaar.review.model.ReviewRole
+import com.android.polybazaar.review.model.TrustSummaryRepository
+import com.android.polybazaar.review.ui.ReviewsScreen
 import com.android.polybazaar.review.ui.WriteReviewScreen
+import com.android.polybazaar.review.viewmodel.ReviewsViewModel
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
+import com.android.polybazaar.safety.model.ReportContext
+import com.android.polybazaar.safety.model.SafetyRepository
+import com.android.polybazaar.safety.ui.BlockUserMenu
+import com.android.polybazaar.safety.ui.BlockedUsersContent
+import com.android.polybazaar.safety.ui.ReportUserDialog
+import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
+import com.android.polybazaar.safety.viewmodel.BlockedCountViewModel
+import com.android.polybazaar.safety.viewmodel.BlockedUsersViewModel
+import com.android.polybazaar.safety.viewmodel.ReportViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
+import com.android.polybazaar.ui.FocusDismissalState
+import com.android.polybazaar.ui.LocalFocusDismissalState
+import com.android.polybazaar.ui.dismissFocusOnOutsideTap
+import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.offlineBanner
 import com.android.polybazaar.wallet.ui.AppKitWallet
 import com.android.polybazaar.wallet.ui.WalletActions
@@ -171,14 +191,15 @@ object AppNavHostTags {
  *   gives a listing's owner the requests on it to accept.
  * @param reviewRepository sends the review of a completed booking, by its renter or its lender, and
  *   tells which bookings the signed-in user reviewed.
+ * @param trustSummaryRepository gives a user's public profile their average rating as a lender and
+ *   as a renter.
  * @param listingsMap draws the Map tab's map: the Google map, or a stand-in in tests, where Google
  *   Maps can't run.
  * @param photoStorage keeps the photos of the listing being created.
  * @param editPhotoStorage keeps the photos added to the listing being edited. It must use another
  *   folder than [photoStorage]: opening a form deletes the photos its folder holds for other forms.
- * @param locationRepository reads the device's approximate location: to centre the Map tab on the
- *   renter, to measure Browse distances from, and to open the listing form's map picker where the
- *   lender is.
+ * @param locationRepository reads the device's location: to centre the Map tab on the renter, to
+ *   measure Browse distances from, and to open the listing form's map picker where the lender is.
  * @param placeNameRepository suggests the neighbourhood and town as the name of a listing location
  *   off campus.
  * @param connectivityRepository tells the listing forms and conversations whether the device is
@@ -187,8 +208,12 @@ object AppNavHostTags {
  * @param photoOutbox keeps the chat photos sent offline, sent from any screen once back online.
  * @param pendingListingQueue keeps the listings created offline, to publish once back online.
  * @param profilePhotoCache keeps the signed-in user's profile photo, shown at once and offline.
+ * @param pendingProfileEdits keeps the profile edits saved offline, shown on the profile and saved
+ *   from any screen once back online.
  * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
  * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
+ * @param safetyRepository blocks and unblocks other users from their profile and from a
+ *   conversation with them.
  * @param notificationTap the tapped notification whose target to open, if any.
  * @param onNotificationTapHandled clears the tap it is given, once opened or dropped.
  * @param wallet the user's USDC wallet (#558): AppKit in the app, fakes in tests.
@@ -204,14 +229,17 @@ fun AppNavHost(
     chatRepository: ChatRepository,
     bookingRepository: BookingRepository,
     reviewRepository: ReviewRepository,
+    trustSummaryRepository: TrustSummaryRepository,
     locationRepository: LocationRepository,
     placeNameRepository: PlaceNameRepository,
     connectivityRepository: ConnectivityRepository,
     photoOutbox: PhotoOutbox,
     pendingListingQueue: PendingListingQueue,
     profilePhotoCache: ProfilePhotoCache,
+    pendingProfileEdits: PendingProfileEditStore,
     toolboxSyncLog: ToolboxSyncLog,
     notificationPermissionStore: NotificationPermissionStore,
+    safetyRepository: SafetyRepository,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
     notificationTap: NotificationTap? = null,
@@ -230,7 +258,8 @@ fun AppNavHost(
     }
   }
 
-  val profileViewModelFactory = profileViewModelFactory(profileRepository, profilePhotoCache)
+  val profileViewModelFactory =
+      profileViewModelFactory(profileRepository, profilePhotoCache, pendingProfileEdits)
 
   LaunchedEffect(Unit) { authViewModel.restoreSession() }
 
@@ -239,6 +268,15 @@ fun AppNavHost(
       user = uiState.user,
       pendingListingQueue = pendingListingQueue,
       listingRepository = listingRepository,
+      connectivityRepository = connectivityRepository,
+      showMessage = showMessage,
+  )
+
+  // Outside the NavHost, so the profile edit saved offline is saved whichever screen is open.
+  SyncProfileEditWhenOnline(
+      user = uiState.user,
+      pendingProfileEdits = pendingProfileEdits,
+      profileRepository = profileRepository,
       connectivityRepository = connectivityRepository,
       showMessage = showMessage,
   )
@@ -303,8 +341,10 @@ fun AppNavHost(
     }
   }
 
+  val focusDismissalState = remember { FocusDismissalState() }
   Scaffold(
-      containerColor = AuthColors.Background,
+      modifier = Modifier.dismissFocusOnOutsideTap(focusDismissalState),
+      containerColor = MaterialTheme.colorScheme.background,
       // The cutout too, for the screens that do not pad for it themselves: Browse and Map.
       contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
       topBar = { if (!isOnline) OfflineBanner() },
@@ -432,10 +472,18 @@ fun AppNavHost(
                   factory =
                       viewModelFactory {
                         initializer {
-                          BrowseViewModel(listingRepository, uid, renterLocationViewModel.centre)
+                          BrowseViewModel(
+                              listingRepository,
+                              uid,
+                              renterLocationViewModel.centre,
+                              safetyRepository.observeBlocked(),
+                          )
                         }
                       },
               )
+          // Coming back to the tab shows listings created or paused meanwhile. On opening, the
+          // ViewModel ignores this call while its first load runs.
+          LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browseViewModel.refreshListings() }
           BrowseScreen(
               viewModel = browseViewModel,
               locationViewModel = renterLocationViewModel,
@@ -449,10 +497,10 @@ fun AppNavHost(
           val queuedMessage = stringResource(R.string.listing_saved_offline)
           CreateListingScreen(
               listingViewModel = createListingViewModel,
-              onListingCreated = { navController.openNewBrowse() },
+              onListingCreated = { navController.backToBrowseAfterPublish() },
               onListingQueued = {
                 showMessage(queuedMessage)
-                navController.openNewBrowse()
+                navController.backToBrowseAfterPublish()
               },
           )
         }
@@ -511,6 +559,8 @@ fun AppNavHost(
                               authRepository = authRepository,
                               pendingListingQueue = pendingListingQueue,
                               connectivityRepository = connectivityRepository,
+                              // Lists the renter's own requests and bookings on it (#401).
+                              bookingRepository = bookingRepository,
                           )
                         }
                       }
@@ -535,6 +585,9 @@ fun AppNavHost(
                         navController.navigate(Routes.receivedRequests(it)) {
                           launchSingleTop = true
                         }
+                      },
+                      onOpenMyBookings = {
+                        navController.navigate(Routes.RENTER_BOOKINGS) { launchSingleTop = true }
                       },
                       onDeleted = {
                         // Deleted offline: the delete is saved once back online.
@@ -571,6 +624,8 @@ fun AppNavHost(
                               listingId = listingId,
                               listingRepository = listingRepository,
                               authRepository = authRepository,
+                              // Marks the renter's own requests and bookings (#401).
+                              bookingRepository = bookingRepository,
                           )
                         }
                       }
@@ -691,7 +746,13 @@ fun AppNavHost(
               viewModel(
                   factory =
                       viewModelFactory {
-                        initializer { LenderProfileViewModel(profileRepository, listingRepository) }
+                        initializer {
+                          LenderProfileViewModel(
+                              profileRepository,
+                              listingRepository,
+                              trustSummaryRepository,
+                          )
+                        }
                       }
               )
           LenderProfileScreen(
@@ -699,6 +760,52 @@ fun AppNavHost(
               lenderUid = lenderUid,
               onBack = { navController.popBackStack() },
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
+              menu = { lender ->
+                OtherUserMenu(
+                    lender,
+                    uiState.user?.uid,
+                    safetyRepository,
+                    bookingRepository,
+                    showMessage,
+                )
+              },
+              // Single top: a double tap on a rating opens the reviews once.
+              onOpenReviews = { uid, role ->
+                navController.navigate(Routes.reviews(uid, role)) { launchSingleTop = true }
+              },
+          )
+        }
+        composable(
+            route = Routes.REVIEWS,
+            arguments =
+                listOf(
+                    navArgument(Routes.REVIEW_UID) { type = NavType.StringType },
+                    navArgument(Routes.REVIEW_ROLE) { type = NavType.StringType },
+                ),
+        ) { entry ->
+          val uid = entry.arguments?.getString(Routes.REVIEW_UID) ?: return@composable
+          // A role the app doesn't know (an old or hand-made route) opens the lender reviews.
+          val roleName = entry.arguments?.getString(Routes.REVIEW_ROLE)
+          val role = ReviewRole.entries.firstOrNull { it.name == roleName } ?: ReviewRole.LENDER
+          val reviewsViewModel: ReviewsViewModel =
+              viewModel(
+                  key = uid,
+                  factory =
+                      viewModelFactory {
+                        initializer {
+                          ReviewsViewModel(
+                              reviewRepository,
+                              trustSummaryRepository,
+                              profileRepository,
+                          )
+                        }
+                      },
+              )
+          ReviewsScreen(
+              viewModel = reviewsViewModel,
+              uid = uid,
+              initialRole = role,
+              onBack = dropUnlessResumed { navController.popBackStack() },
           )
         }
         composable(
@@ -734,24 +841,37 @@ fun AppNavHost(
                               savedStateHandle = createSavedStateHandle(),
                               uploadScope = photoUploadScope,
                               photoOutbox = photoOutbox,
+                              safetyRepository = safetyRepository,
                           )
                         }
                       }
               )
           // The entry is resumed only while it is on top and the app is visible.
           OpenConversationEffect(conversationId(listingId, renterUid))
-          ConversationScreen(
-              viewModel = conversationViewModel,
-              onBack = { navController.popBackStack() },
-              // Both single top, so a double tap opens one screen. Both stay above the
-              // conversation, so its draft and photos are kept for when the user comes back.
-              onOpenProfile = {
-                navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
-              },
-              onOpenListing = {
-                navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
-              },
-          )
+          CompositionLocalProvider(LocalFocusDismissalState provides focusDismissalState) {
+            ConversationScreen(
+                viewModel = conversationViewModel,
+                onBack = { navController.popBackStack() },
+                // Both single top, so a double tap opens one screen. Both stay above the
+                // conversation, so its draft and photos are kept for when the user comes back.
+                onOpenProfile = {
+                  navController.navigate(Routes.lenderProfile(it)) { launchSingleTop = true }
+                },
+                onOpenListing = {
+                  navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
+                },
+                menu = { other ->
+                  OtherUserMenu(
+                      other,
+                      uid,
+                      safetyRepository,
+                      bookingRepository,
+                      showMessage,
+                      ReportContext.Conversation(conversationId(listingId, renterUid)),
+                  )
+                },
+            )
+          }
         }
         composable(Routes.MAP) {
           val uid = uiState.user?.uid ?: return@composable
@@ -768,6 +888,7 @@ fun AppNavHost(
                               listingRepository = listingRepository,
                               currentUid = uid,
                               centre = renterLocationViewModel.centre,
+                              blockedUids = safetyRepository.observeBlocked(),
                           )
                         }
                       },
@@ -843,6 +964,7 @@ fun AppNavHost(
               photo = profileState.photo,
               isLoading = profileState.isLoading,
               error = profileState.error,
+              isWaitingToSync = profileState.isWaitingToSync,
               onEditProfile = {
                 navController.navigate(Routes.EDIT_PROFILE) { launchSingleTop = true }
               },
@@ -868,7 +990,14 @@ fun AppNavHost(
                   key = uid,
                   factory =
                       viewModelFactory {
-                        initializer { EditProfileViewModel(profileRepository, uid) }
+                        initializer {
+                          EditProfileViewModel(
+                              profileRepository,
+                              uid,
+                              connectivityRepository,
+                              pendingProfileEdits,
+                          )
+                        }
                       },
               )
           val editState by editViewModel.uiState.collectAsState()
@@ -920,12 +1049,45 @@ fun AppNavHost(
               authViewModel.clearError()
             }
           }
+          val blockedCountViewModel: BlockedCountViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory { initializer { BlockedCountViewModel(safetyRepository) } }
+              )
+          val blockedCount by blockedCountViewModel.count.collectAsState()
           SettingsContent(
               onBack = { navController.popBackStack() },
               onOpenWallet = { navController.navigate(Routes.WALLET) { launchSingleTop = true } },
               onSignOut = authViewModel::signOut,
               // A signed-in user's only loading state is a sign-out.
               signingOut = uiState.isLoading,
+              onOpenBlockedUsers =
+                  dropUnlessResumed { navController.navigate(Routes.BLOCKED_USERS) },
+              blockedCount = blockedCount,
+          )
+        }
+        composable(Routes.BLOCKED_USERS) {
+          val blockedViewModel: BlockedUsersViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory {
+                        initializer { BlockedUsersViewModel(safetyRepository, profileRepository) }
+                      }
+              )
+          val blockedState by blockedViewModel.uiState.collectAsState()
+          // A failed unblock is shown once, like the other passing errors.
+          val unblockError = blockedState.error?.message()
+          LaunchedEffect(blockedState.error) {
+            unblockError?.let {
+              showMessage(it)
+              blockedViewModel.dismissError()
+            }
+          }
+          BlockedUsersContent(
+              uiState = blockedState,
+              onBack = { navController.popBackStack() },
+              onUnblock = blockedViewModel::unblock,
+              onRetry = blockedViewModel::retry,
           )
         }
         composable(Routes.WALLET) {
@@ -1002,7 +1164,11 @@ private fun OfflineBanner() {
   }
 }
 
-private val signedInRoutes =
+/**
+ * The screens a user is sent from to Sign in when the session ends. Every destination is either in
+ * here or a signed-out screen; `AppNavHostTest` fails on a new screen added to neither.
+ */
+internal val signedInRoutes =
     setOf(
         Routes.VERIFY_EMAIL,
         Routes.BROWSE,
@@ -1011,13 +1177,18 @@ private val signedInRoutes =
         Routes.EDIT_LISTING,
         Routes.LISTING_DETAIL,
         Routes.LENDER_PROFILE,
+        Routes.REVIEWS,
         Routes.INBOX,
         Routes.CONVERSATION,
         Routes.BOOKING_REQUEST,
+        Routes.RENTER_BOOKINGS,
         Routes.RECEIVED_REQUESTS,
+        Routes.WRITE_REVIEW,
         Routes.PROFILE,
         Routes.EDIT_PROFILE,
         Routes.SETTINGS,
+        Routes.BLOCKED_USERS,
+        Routes.WALLET,
     )
 
 /**
@@ -1027,7 +1198,10 @@ private val signedInRoutes =
 private fun profileViewModelFactory(
     profileRepository: ProfileRepository,
     profilePhotoCache: ProfilePhotoCache,
-) = viewModelFactory { initializer { ProfileViewModel(profileRepository, profilePhotoCache) } }
+    pendingProfileEdits: PendingProfileEditStore,
+) = viewModelFactory {
+  initializer { ProfileViewModel(profileRepository, profilePhotoCache, pendingProfileEdits) }
+}
 
 /**
  * Where a signed-in [user] belongs: Browse once their email is verified, the verify screen before.
@@ -1103,12 +1277,13 @@ private fun NavHostController.renterLocationViewModel(
 }
 
 /**
- * Replaces Browse, so its new ViewModel loads the listings again and drops any search or filter
- * left from before. The listing just published does not appear there, since Browse hides the user's
- * own listings.
+ * Goes back to the Browse tab under the form, which reloads on resume and keeps its search, filters
+ * and scroll. The listing just published does not appear there, since Browse hides the user's own
+ * listings. Unlike [navigateToTab], the form's screen state is not saved, so the emptied form opens
+ * at the top next time instead of scrolled down to its Create button.
  */
-private fun NavHostController.openNewBrowse() {
-  navigate(Routes.BROWSE) { popUpTo(Routes.BROWSE) { inclusive = true } }
+private fun NavHostController.backToBrowseAfterPublish() {
+  popBackStack(Routes.BROWSE, inclusive = false)
 }
 
 /** Builds the Create listing form's ViewModel, which lives for the whole activity. */
@@ -1261,6 +1436,93 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
         .joinToString(" ")
 
 /**
+ * The ⋮ menu to block or unblock [otherUser], or report them, once their profile has loaded.
+ * Nothing for the viewer themselves, whom they can't block or report. One [BlockUserViewModel] and
+ * one [ReportViewModel] per user, kept by the screen's entry. A report keeps [reportContext], such
+ * as the conversation it is made from, and its outcome is told with [showMessage].
+ */
+@Composable
+private fun OtherUserMenu(
+    otherUser: User?,
+    viewerUid: String?,
+    safetyRepository: SafetyRepository,
+    bookingRepository: BookingRepository,
+    showMessage: (String) -> Unit,
+    reportContext: ReportContext? = null,
+) {
+  if (otherUser == null || otherUser.uid == viewerUid) return
+  val blockViewModel: BlockUserViewModel =
+      viewModel(
+          key = "block_${otherUser.uid}",
+          factory =
+              viewModelFactory {
+                initializer {
+                  BlockUserViewModel(otherUser.uid, safetyRepository, bookingRepository)
+                }
+              },
+      )
+  val reportViewModel: ReportViewModel =
+      viewModel(
+          key = "report_${otherUser.uid}",
+          factory =
+              viewModelFactory {
+                initializer { ReportViewModel(otherUser.uid, reportContext, safetyRepository) }
+              },
+      )
+  BlockUserMenu(
+      viewModel = blockViewModel,
+      username = otherUser.username,
+      onReport = reportViewModel::open,
+  )
+  ReportUserDialog(
+      viewModel = reportViewModel,
+      username = otherUser.username,
+      onOutcome = showMessage,
+  )
+}
+
+/**
+ * Saves [user]'s profile edit kept offline whenever the device is online, and tells the outcome
+ * with [showMessage]. Only a verified user saves, as for the listing outbox.
+ */
+@Composable
+private fun SyncProfileEditWhenOnline(
+    user: User?,
+    pendingProfileEdits: PendingProfileEditStore,
+    profileRepository: ProfileRepository,
+    connectivityRepository: ConnectivityRepository,
+    showMessage: (String) -> Unit,
+) {
+  val editSync: ProfileEditSyncViewModel =
+      viewModel(
+          factory =
+              viewModelFactory {
+                initializer {
+                  ProfileEditSyncViewModel(
+                      pendingProfileEdits,
+                      profileRepository,
+                      connectivityRepository,
+                  )
+                }
+              }
+      )
+  val syncUid = user?.takeIf { it.isEmailVerified }?.uid
+  LaunchedEffect(syncUid) { editSync.setSignedInUser(syncUid) }
+  val notice by editSync.notice.collectAsState()
+  // Read while composing, so the text follows a configuration change such as the language.
+  val message =
+      when (notice) {
+        ProfileSyncNotice.SAVED -> stringResource(R.string.profile_edit_synced)
+        ProfileSyncNotice.FAILED -> stringResource(R.string.profile_edit_sync_failed)
+        null -> null
+      }
+  LaunchedEffect(notice) {
+    showMessage(message ?: return@LaunchedEffect)
+    editSync.clearNotice()
+  }
+}
+
+/**
  * Sends [user]'s chat photos kept in [photoOutbox] whenever the device is online. Only a verified
  * user sends: the security rules refuse the others' messages.
  */
@@ -1292,15 +1554,15 @@ private fun SessionError(error: AppError, onRetry: () -> Unit) {
   ) {
     Text(
         text = error.message(),
-        color = AuthColors.TextSecondary,
-        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         textAlign = TextAlign.Center,
         modifier = Modifier.testTag(AppNavHostTags.SESSION_ERROR),
     )
     TextButton(onClick = onRetry, modifier = Modifier.testTag(AppNavHostTags.SESSION_RETRY)) {
       Text(
           text = stringResource(R.string.session_retry),
-          color = AuthColors.Accent,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
       )
     }

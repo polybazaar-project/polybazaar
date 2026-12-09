@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -31,11 +32,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
@@ -43,6 +47,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -55,6 +61,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -84,8 +91,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.model.AuthRepository
-import com.android.polybazaar.auth.model.NoSessionException
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.ui.CreateAccountScreenTags
 import com.android.polybazaar.auth.ui.ForgotPasswordScreenTags
@@ -101,6 +107,7 @@ import com.android.polybazaar.booking.ui.BookingListScreenTags
 import com.android.polybazaar.booking.ui.BookingRequestScreenTags
 import com.android.polybazaar.booking.ui.ReceivedRequestsScreenTags
 import com.android.polybazaar.browse.ui.BrowseScreenTags
+import com.android.polybazaar.browse.ui.chooseBrowseCategory
 import com.android.polybazaar.chat.model.ChatMessage
 import com.android.polybazaar.chat.model.Conversation
 import com.android.polybazaar.chat.model.FakeChatRepository
@@ -111,6 +118,7 @@ import com.android.polybazaar.chat.ui.InboxScreenTags
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
+import com.android.polybazaar.error.ui.messageRes
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
@@ -137,7 +145,9 @@ import com.android.polybazaar.notification.model.OpenConversation
 import com.android.polybazaar.notification.model.PushNotification
 import com.android.polybazaar.notification.model.PushNotifier
 import com.android.polybazaar.notification.ui.NotificationPermissionTags
+import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
+import com.android.polybazaar.profile.model.PendingProfileEdit
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.LenderProfileScreenTags
@@ -146,7 +156,15 @@ import com.android.polybazaar.profile.ui.photoPicker
 import com.android.polybazaar.profile.ui.redPhoto
 import com.android.polybazaar.profile.ui.waitForAvatar
 import com.android.polybazaar.review.model.FakeReviewRepository
+import com.android.polybazaar.review.model.FakeTrustSummaryRepository
+import com.android.polybazaar.review.model.Review
+import com.android.polybazaar.review.model.ReviewRole
+import com.android.polybazaar.review.model.RoleRating
+import com.android.polybazaar.review.model.TrustSummary
+import com.android.polybazaar.review.ui.ReviewsScreenTags
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
+import com.android.polybazaar.safety.model.FakeSafetyRepository
+import com.android.polybazaar.safety.ui.BlockedUsersScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
@@ -154,6 +172,8 @@ import com.android.polybazaar.wallet.model.FakeWalletConnection
 import com.android.polybazaar.wallet.model.FakeWalletRepository
 import com.android.polybazaar.wallet.ui.WalletScreenTags
 import com.android.polybazaar.wallet.ui.WalletServices
+import com.google.firebase.firestore.FirebaseFirestoreException
+import java.io.IOException
 import java.net.UnknownHostException
 import java.time.Instant
 import java.time.LocalDate
@@ -199,6 +219,8 @@ class AppNavHostTest {
   private val photoOutbox = FakePhotoOutbox(senderUid = user.uid)
   private val bookingRepository = FakeBookingRepository()
   private val reviewRepository = FakeReviewRepository()
+  private val safetyRepository = FakeSafetyRepository()
+  private val trustSummaryRepository = FakeTrustSummaryRepository()
   private val locationRepository = FakeLocationRepository()
   private val connectivity = FakeConnectivityRepository()
   private val walletRepository = FakeWalletRepository()
@@ -215,6 +237,8 @@ class AppNavHostTest {
       )
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
   private val pendingQueue = FakePendingListingQueue(ownerUid = user.uid)
+  // Profile edits kept on the device, sent from any screen once back online.
+  private val pendingProfileEdits = FakePendingProfileEditStore()
   // Already asked, so the notification permission dialog stays off Browse unless a test wants it.
   private val notificationPermissionStore = FakeNotificationPermissionStore(asked = true)
 
@@ -263,6 +287,7 @@ class AppNavHostTest {
             chatRepository = chatRepository,
             bookingRepository = bookingRepository,
             reviewRepository = reviewRepository,
+            trustSummaryRepository = trustSummaryRepository,
             locationRepository = locationRepository,
             placeNameRepository = FakePlaceNameRepository(),
             listingsMap = mapStandIn,
@@ -270,7 +295,9 @@ class AppNavHostTest {
             photoOutbox = photoOutbox,
             pendingListingQueue = pendingQueue,
             profilePhotoCache = FakeProfilePhotoCache(),
+            pendingProfileEdits = pendingProfileEdits,
             toolboxSyncLog = FakeToolboxSyncLog(),
+            safetyRepository = safetyRepository,
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
             wallet = wallet,
@@ -320,6 +347,7 @@ class AppNavHostTest {
             chatRepository = chatRepository,
             bookingRepository = bookingRepository,
             reviewRepository = reviewRepository,
+            trustSummaryRepository = trustSummaryRepository,
             locationRepository = locationRepository,
             placeNameRepository = FakePlaceNameRepository(),
             listingsMap = mapStandIn,
@@ -327,7 +355,9 @@ class AppNavHostTest {
             photoOutbox = FakePhotoOutbox(),
             pendingListingQueue = FakePendingListingQueue(),
             profilePhotoCache = FakeProfilePhotoCache(),
+            pendingProfileEdits = FakePendingProfileEditStore(),
             toolboxSyncLog = FakeToolboxSyncLog(),
+            safetyRepository = safetyRepository,
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
         )
@@ -518,7 +548,8 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
-    assertEquals(1, listingRepository.getAllListingsCalls)
+    // The fake answers at once, so the first load is over when the resume reload comes.
+    assertEquals(2, listingRepository.getAllListingsCalls)
   }
 
   @Test
@@ -773,6 +804,33 @@ class AppNavHostTest {
   }
 
   @Test
+  fun profileEditKeptOffline_isSavedWhenTheAppStartsOnline_withAMessage() {
+    pendingProfileEdits.edits.value = listOf(PendingProfileEdit(user.uid, "Queued bio"))
+    setContent(FakeAuthRepository(currentUser = user))
+
+    val message = context.getString(R.string.profile_edit_synced)
+    composeTestRule.waitUntil {
+      composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertEquals("Queued bio", profileRepository.savedBio)
+    assertTrue(pendingProfileEdits.edits.value.isEmpty())
+  }
+
+  @Test
+  fun profileEditThatCannotBeSaved_staysOnTheDevice_withAMessage() {
+    val edit = PendingProfileEdit(user.uid, "Queued bio", removePhoto = true)
+    pendingProfileEdits.edits.value = listOf(edit)
+    profileRepository.removeFailure = IOException("Network down")
+    setContent(FakeAuthRepository(currentUser = user))
+
+    val message = context.getString(R.string.profile_edit_sync_failed)
+    composeTestRule.waitUntil {
+      composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertEquals(listOf(edit), pendingProfileEdits.edits.value)
+  }
+
+  @Test
   fun noPersistedUser_startsOnSignIn() {
     setContent(FakeAuthRepository(currentUser = null))
 
@@ -825,6 +883,77 @@ class AppNavHostTest {
         tagline.getUnclippedBoundsInRoot().bottom.value,
         1f,
     )
+  }
+
+  @Test
+  fun signIn_tappingOutsideDismissesFocusWithoutBlockingControls() {
+    setContent(FakeAuthRepository())
+    val email = composeTestRule.onNodeWithTag(SignInScreenTags.EMAIL_FIELD)
+    val password = composeTestRule.onNodeWithTag(SignInScreenTags.PASSWORD_FIELD)
+
+    email.performTouchInput { click() }.assertIsFocused()
+    email.performTouchInput { click() }.assertIsFocused()
+    password.performTouchInput { click() }.assertIsFocused()
+    email.assertIsNotFocused()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).performTouchInput {
+      click(Offset(4f, 4f))
+    }
+    password.assertIsNotFocused()
+
+    email.performTouchInput { click() }.assertIsFocused()
+    composeTestRule.onNodeWithTag(SignInScreenTags.FORGOT_PASSWORD_LINK).performTouchInput {
+      click()
+    }
+    composeTestRule.onNodeWithTag(ForgotPasswordScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun signIn_dragAndLongPressOutsideKeepFocus() {
+    setContent(FakeAuthRepository())
+    val email = composeTestRule.onNodeWithTag(SignInScreenTags.EMAIL_FIELD)
+    val screen = composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN)
+    email.performTouchInput { click() }.assertIsFocused()
+
+    screen.performTouchInput {
+      down(Offset(4f, 4f))
+      moveTo(Offset(100f, 4f))
+      up()
+    }
+    email.assertIsFocused()
+
+    screen.performTouchInput { longClick(Offset(4f, 4f)) }
+    email.assertIsFocused()
+  }
+
+  @Test
+  fun signIn_multiTouchOutsideKeepsFocus() {
+    setContent(FakeAuthRepository())
+    val email = composeTestRule.onNodeWithTag(SignInScreenTags.EMAIL_FIELD)
+    email.performTouchInput { click() }.assertIsFocused()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).performTouchInput {
+      down(0, Offset(4f, 4f))
+      down(1, Offset(24f, 4f))
+      up(1)
+      up(0)
+    }
+    email.assertIsFocused()
+  }
+
+  @Test
+  fun browse_tappingOutsideDismissesFocusAndFilterStillOpens() {
+    setContent(FakeAuthRepository(currentUser = user))
+    val search = composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD)
+
+    search.performTouchInput { click() }.assertIsFocused()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.HEADER).performTouchInput { click() }
+    search.assertIsNotFocused()
+
+    search.performTouchInput { click() }.assertIsFocused()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_BUTTON).performTouchInput { click() }
+    search.assertIsNotFocused()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_SHEET).assertIsDisplayed()
   }
 
   @Test
@@ -1053,13 +1182,16 @@ class AppNavHostTest {
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
           reviewRepository = reviewRepository,
+          trustSummaryRepository = trustSummaryRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          safetyRepository = safetyRepository,
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -1401,6 +1533,107 @@ class AppNavHostTest {
     assertNull(navController.previousBackStackEntry)
   }
 
+  // The reviews about a user, opened from their profile's averages (#620).
+
+  /** Grace rated as a lender and as a renter, with one review about her in each role. */
+  private fun givenGraceIsReviewed() {
+    // The fake gives every uid the same profile: here Grace's.
+    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    trustSummaryRepository.summaryOf("uid-grace").value =
+        TrustSummary(asLender = RoleRating(1, 4.0), asRenter = RoleRating(1, 5.0))
+    reviewRepository.visibleReviews.value =
+        listOf(
+            Review(
+                bookingId = "lent",
+                authorUid = "uid-ada",
+                subjectUid = "uid-grace",
+                rating = 4,
+                createdAt = Instant.ofEpochSecond(1_000),
+                subjectRole = ReviewRole.LENDER,
+            ),
+            Review(
+                bookingId = "rented",
+                authorUid = "uid-ada",
+                subjectUid = "uid-grace",
+                rating = 5,
+                createdAt = Instant.ofEpochSecond(2_000),
+                subjectRole = ReviewRole.RENTER,
+            ),
+        )
+  }
+
+  @Test
+  fun lenderProfile_renterRating_opensTheRenterReviews_andBackReturnsToTheProfile() {
+    givenGraceIsReviewed()
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.runOnUiThread { navController.navigate(Routes.lenderProfile("uid-grace")) }
+
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performScrollTo()
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performClick()
+
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.REVIEWS, Routes.REVIEW_UID, "uid-grace")
+    assertEquals(
+        ReviewRole.RENTER.name,
+        navController.currentBackStackEntry?.arguments?.getString(Routes.REVIEW_ROLE),
+    )
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.ROLE_RENTER).assertIsSelected()
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.row("rented", "uid-ada")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.row("lent", "uid-ada")).assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.LENDER_PROFILE, Routes.LENDER_UID, "uid-grace")
+  }
+
+  @Test
+  fun lenderProfile_renterRating_tappedTwice_opensOneReviewsScreen() {
+    givenGraceIsReviewed()
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.runOnUiThread { navController.navigate(Routes.lenderProfile("uid-grace")) }
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performScrollTo()
+
+    // Both taps before a frame: with doubleTap's 100 ms gap, the second one never lands here.
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performClick()
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.RATING_RENTER).performClick()
+    composeTestRule.mainClock.autoAdvance = true
+
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(
+        1,
+        navController.currentBackStack.value.count { it.destination.route == Routes.REVIEWS },
+    )
+  }
+
+  @Test
+  fun reviewsRoute_withAnUnknownRole_opensTheLenderReviews() {
+    givenGraceIsReviewed()
+    setContent(FakeAuthRepository(currentUser = user))
+
+    composeTestRule.runOnUiThread { navController.navigate("reviews/uid-grace/ADMIN") }
+
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.ROLE_LENDER).assertIsSelected()
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.row("lent", "uid-ada")).assertIsDisplayed()
+  }
+
+  @Test
+  fun signOut_fromTheReviews_returnsToSignIn() {
+    givenGraceIsReviewed()
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.runOnUiThread {
+      navController.navigate(Routes.reviews("uid-grace", ReviewRole.LENDER))
+    }
+    composeTestRule.onNodeWithTag(ReviewsScreenTags.SCREEN).assertIsDisplayed()
+
+    viewModel.signOut()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    assertNull(navController.previousBackStackEntry)
+  }
+
   @Test
   fun listingDetailRoute_keepsAnIdWithReservedCharacters() {
     listingRepository.allListings = listOf(gracesDrill.copy(listingId = "a/b?c"))
@@ -1525,6 +1758,44 @@ class AppNavHostTest {
     // Shown only if the screen observes the conversation with the viewer as the renter.
     composeTestRule.onNodeWithTag(ConversationScreenTags.myMessage("m1")).assertIsDisplayed()
     assertBottomBarHidden()
+  }
+
+  @Test
+  fun conversation_sendKeepsComposerFocusButMessageTapDismissesIt() {
+    listingRepository.allListings = listOf(gracesDrill)
+    giveMessageTo("drill_uid-ada")
+    setContent(FakeAuthRepository(currentUser = user))
+    messageTheLender("Bosch drill set")
+    val field = composeTestRule.onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+    field.performTextInput("Hello")
+    field.assertIsFocused()
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.SEND_BUTTON).performTouchInput { click() }
+    assertEquals(listOf("Hello"), chatRepository.sentMessages.map { it.second })
+    field.assertIsFocused()
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.myMessage("m1")).performTouchInput {
+      click()
+    }
+    field.assertIsNotFocused()
+  }
+
+  @Test
+  fun conversation_photoButtonKeepsComposerFocusAndOpensMenu() {
+    listingRepository.allListings = listOf(gracesDrill)
+    chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
+    giveMessageTo("drill_uid-ada")
+    setContent(FakeAuthRepository(currentUser = user))
+    messageTheLender("Bosch drill set")
+    val field = composeTestRule.onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD)
+    field.performTouchInput { click() }.assertIsFocused()
+
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.PHOTO_BUTTON)
+        .assertIsEnabled()
+        .performTouchInput { click() }
+    composeTestRule.onNodeWithTag(ConversationScreenTags.PHOTO_MENU).assertIsDisplayed()
+    field.assertIsFocused()
   }
 
   @Test
@@ -1864,6 +2135,23 @@ class AppNavHostTest {
   }
 
   @Test
+  fun signOut_fromMyBookings_returnsToSignIn() {
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+
+    viewModel.signOut()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    assertNull(navController.previousBackStackEntry)
+  }
+
+  @Test
   fun myBookingsRateLender_tappedTwice_opensOneReview() {
     openMyBookingsWithACompletedBooking()
     composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_LENDER).performScrollTo()
@@ -1904,6 +2192,20 @@ class AppNavHostTest {
         listOf(FakeReviewRepository.Submitted(completedLentBooking, 5, "")),
         reviewRepository.submitted,
     )
+  }
+
+  @Test
+  fun signOut_fromTheReview_returnsToSignIn() {
+    bookingRepository.lenderBookings = listOf(completedLentBooking)
+    val viewModel = setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.runOnUiThread { navController.navigate(Routes.writeReview("booking-lent")) }
+    composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
+
+    viewModel.signOut()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
+    assertNull(navController.previousBackStackEntry)
   }
 
   /**
@@ -2230,6 +2532,26 @@ class AppNavHostTest {
   }
 
   @Test
+  fun blockedUsers_openFromSettingsAndUnblock() {
+    safetyRepository.blocked.value = setOf("bob")
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_COUNT, useUnmergedTree = true)
+        .assertTextEquals("1")
+    composeTestRule.onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_ROW).performClick()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.row("bob")).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.unblock("bob")).performClick()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.EMPTY_STATE).assertIsDisplayed()
+    assertTrue(safetyRepository.blocked.value.isEmpty())
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
   fun walletFromSettings_connectsAndSavesTheWallet_andBackReturnsToSettings() {
     setContent(FakeAuthRepository(currentUser = user))
     openSettings()
@@ -2249,6 +2571,23 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(WalletScreenTags.BACK_BUTTON).performClick()
     composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun blockedUsers_aFailedUnblockShowsAMessage() {
+    safetyRepository.blocked.value = setOf("bob")
+    safetyRepository.writeError =
+        FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_ROW).performClick()
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.unblock("bob")).performClick()
+
+    composeTestRule
+        .onNodeWithText(context.getString(AppError.PERMISSION_DENIED.messageRes))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.row("bob")).assertIsDisplayed()
   }
 
   @Test
@@ -2420,6 +2759,28 @@ class AppNavHostTest {
   }
 
   @Test
+  fun everyDestination_isEitherSignedInOrSignedOut() {
+    val signedOutRoutes =
+        setOf(Routes.LOADING, Routes.SIGN_IN, Routes.CREATE_ACCOUNT, Routes.FORGOT_PASSWORD)
+    setContent(FakeAuthRepository(currentUser = user))
+
+    val destinations = navController.graph.map { it.route }.toSet()
+    val declared = signedOutRoutes + signedInRoutes
+
+    assertEquals(
+        "Add these screens to signedInRoutes or signedOutRoutes",
+        emptySet<String?>(),
+        destinations - declared,
+    )
+    assertEquals(
+        "These routes are not in the nav graph",
+        emptySet<String>(),
+        declared - destinations,
+    )
+    assertEquals(emptySet<String>(), signedOutRoutes intersect signedInRoutes)
+  }
+
+  @Test
   fun signOut_returnsToSignInAndClearsBackStack() {
     val repository = FakeAuthRepository(currentUser = user)
     val viewModel = AuthViewModel(repository)
@@ -2435,13 +2796,16 @@ class AppNavHostTest {
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
           reviewRepository = reviewRepository,
+          trustSummaryRepository = trustSummaryRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          safetyRepository = safetyRepository,
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -2521,13 +2885,16 @@ class AppNavHostTest {
           chatRepository = chatRepository,
           bookingRepository = bookingRepository,
           reviewRepository = reviewRepository,
+          trustSummaryRepository = trustSummaryRepository,
           locationRepository = locationRepository,
           placeNameRepository = FakePlaceNameRepository(),
           connectivityRepository = FakeConnectivityRepository(),
           photoOutbox = FakePhotoOutbox(),
           pendingListingQueue = FakePendingListingQueue(),
           profilePhotoCache = FakeProfilePhotoCache(),
+          pendingProfileEdits = FakePendingProfileEditStore(),
           toolboxSyncLog = FakeToolboxSyncLog(),
+          safetyRepository = safetyRepository,
           notificationPermissionStore = notificationPermissionStore,
           navController = navController,
           listingsMap = mapStandIn,
@@ -2663,7 +3030,7 @@ class AppNavHostTest {
     // One place says where the renter is (#467): Browse measures from the campus picked on the map.
     composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).assertDoesNotExist()
-    composeTestRule.onNodeWithText("Under 2 km", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Under 1 km", substring = true).assertIsDisplayed()
   }
 
   @Test
@@ -3045,10 +3412,14 @@ class AppNavHostTest {
     assertEquals(user.uid, listingRepository.allListings.single().ownerUid)
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
     assertNull(navController.previousBackStackEntry)
-    assertEquals(2, listingRepository.getAllListingsCalls)
+    // Not rebuilt: two loads on opening (the fake answers before the resume reload), one on return.
+    assertEquals(3, listingRepository.getAllListingsCalls)
 
     openCreateListing()
-    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsEnabled()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
   }
 
@@ -3106,7 +3477,10 @@ class AppNavHostTest {
     assertEquals(Routes.CREATE_LISTING, navController.currentDestination?.route)
     composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
-    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsEnabled()
   }
 
   @Test
@@ -3121,8 +3495,8 @@ class AppNavHostTest {
     composeTestRule.onNodeWithText(publishedMessage).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BottomBarTags.BROWSE_TAB).assertIsSelected()
     composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
-    // Not rebuilt: the listings were loaded once, on the way in.
-    assertEquals(1, listingRepository.getAllListingsCalls)
+    // Not rebuilt: two loads on opening (the fake answers before the resume reload), one on return.
+    assertEquals(3, listingRepository.getAllListingsCalls)
   }
 
   @Test
@@ -3241,7 +3615,229 @@ class AppNavHostTest {
     openBrowse()
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
+    // Not rebuilt: two loads on opening (the fake answers before the resume reload), one on return.
+    assertEquals(3, listingRepository.getAllListingsCalls)
+  }
+
+  // ---- Browse reloads when the user comes back to it (#209) ----
+
+  /** Another user's tent, published while the user was elsewhere in the app. */
+  private val gracesTent = gracesDrill.copy(listingId = "tent", title = "Camping tent")
+
+  /** Puts [listing] first in the repository, as if published while the user was elsewhere. */
+  private fun publishedMeanwhile(listing: ItemListing) {
+    listingRepository.allListings = listOf(listing) + listingRepository.allListings
+  }
+
+  @Test
+  fun openingBrowse_loadsTheListingsOnce() {
+    listingRepository.allListings = listOf(gracesDrill)
+    val firstLoad = CompletableDeferred<Unit>()
+    listingRepository.gate = firstLoad
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+
+    composeTestRule.runOnIdle { firstLoad.complete(Unit) }
+
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    // The resume reload came while the first load was running, so it was ignored.
     assertEquals(1, listingRepository.getAllListingsCalls)
+  }
+
+  @Test
+  fun comingBackToBrowse_showsAListingPublishedMeanwhile() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    openProfile()
+
+    publishedMeanwhile(gracesTent)
+    openBrowse()
+
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+  }
+
+  @Config(qualifiers = "h900dp")
+  @Test
+  fun comingBackToBrowse_keepsTheSearchAndTheCategory() {
+    listingRepository.allListings =
+        listOf(
+            gracesDrill,
+            gracesDrill.copy(
+                listingId = "manual",
+                title = "Drill manual",
+                category = ListingCategory.ITEM_BOOKS,
+            ),
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("drill")
+    composeTestRule.chooseBrowseCategory(ListingCategory.ITEM_TOOLS)
+    openProfile()
+
+    publishedMeanwhile(gracesDrill.copy(listingId = "bits", title = "Drill bits"))
+    openBrowse()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CATEGORY_PILL).assertIsDisplayed()
+    // The new tool shows; the manual matches the search but is a book.
+    composeTestRule.onAllNodesWithTag(BrowseScreenTags.LISTING_CARD).assertCountEquals(2)
+    composeTestRule.onNodeWithText("Drill bits").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    assertEquals(3, listingRepository.getAllListingsCalls)
+  }
+
+  @Config(qualifiers = "h900dp")
+  @Test
+  fun backFromAListingDetail_reloadsBrowse() {
+    listingRepository.allListings = listOf(gracesDrill, gracesTent)
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").performClick()
+    assertOnListingDetail("Bosch drill set")
+
+    // The tent was deleted while the user read the drill's detail.
+    listingRepository.allListings = listOf(gracesDrill)
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Camping tent").assertDoesNotExist()
+  }
+
+  @Test
+  fun appComingBackFromTheBackground_reloadsBrowse() {
+    listingRepository.allListings = listOf(gracesDrill)
+    val lifecycleOwner = ManualLifecycleOwner()
+    setContent(FakeAuthRepository(currentUser = user), lifecycleOwner)
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+
+    composeTestRule.runOnIdle { lifecycleOwner.registry.currentState = Lifecycle.State.CREATED }
+    publishedMeanwhile(gracesTent)
+    composeTestRule.runOnIdle { lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED }
+
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+  }
+
+  @Test
+  fun failedReloadOnComingBack_keepsTheCards_andRetryLoadsThemAgain() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    openProfile()
+
+    listingRepository.failure = UnknownHostException("offline")
+    openBrowse()
+
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.ERROR).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.LOADING_INDICATOR).assertDoesNotExist()
+
+    listingRepository.failure = null
+    publishedMeanwhile(gracesTent)
+    composeTestRule.onNodeWithTag(BrowseScreenTags.RETRY_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+  }
+
+  @Test
+  fun browse_keepsItsScrollPosition_acrossATabSwitchAndTheReload() {
+    listingRepository.allListings = manyListings()
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.SCREEN)
+        .performScrollToNode(hasText("Listing 20"))
+    composeTestRule.onNodeWithText("Listing 20").assertIsDisplayed()
+    openProfile()
+
+    // Added above the cards scrolled past: they are keyed by id, so the same cards stay shown.
+    publishedMeanwhile(gracesTent)
+    openBrowse()
+
+    composeTestRule.onNodeWithText("Listing 20").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Listing 0").assertDoesNotExist()
+    assertEquals(3, listingRepository.getAllListingsCalls)
+  }
+
+  /** Types "drill" in Browse's search and keeps only tools, then opens Create listing. */
+  private fun filterBrowseThenOpenCreateListing() {
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("drill")
+    composeTestRule.chooseBrowseCategory(ListingCategory.ITEM_TOOLS)
+    openCreateListing()
+  }
+
+  /** Checks Browse still has the search and category of [filterBrowseThenOpenCreateListing]. */
+  private fun assertBrowseKeptItsFilters() {
+    composeTestRule.onNodeWithTag(BottomBarTags.BROWSE_TAB).assertIsSelected()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CATEGORY_PILL).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+  }
+
+  /** Checks Create listing opens again with an empty form. */
+  private fun assertCreateListingOpensEmpty(title: String) {
+    openCreateListing()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    composeTestRule.onNodeWithText(title).assertDoesNotExist()
+  }
+
+  @Test
+  fun publishing_returnsToTheSameBrowse_withItsSearchAndCategory_andAnEmptyForm() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+    filterBrowseThenOpenCreateListing()
+
+    publishListing("Cordless drill")
+
+    assertBrowseKeptItsFilters()
+    assertEquals(
+        user.uid,
+        listingRepository.allListings.single { it.listingId != "drill" }.ownerUid,
+    )
+    // The user's own new listing stays hidden from Browse.
+    composeTestRule.onNodeWithText("Cordless drill").assertDoesNotExist()
+    assertNull(navController.previousBackStackEntry)
+    assertCreateListingOpensEmpty("Cordless drill")
+  }
+
+  @Test
+  fun savingADraftOffline_returnsToTheSameBrowse_withItsSearchAndCategory_andAnEmptyForm() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+    filterBrowseThenOpenCreateListing()
+    connectivity.isOnline.value = false
+
+    publishListing("Cordless drill")
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_saved_offline))
+        .assertIsDisplayed()
+    assertBrowseKeptItsFilters()
+    assertEquals("Cordless drill", pendingQueue.pending.value.single().listing.title)
+    assertNull(navController.previousBackStackEntry)
+    assertCreateListingOpensEmpty("Cordless drill")
+  }
+
+  // A short window, so the form scrolls down to its Create button before publishing.
+  @Config(qualifiers = "w640dp-h360dp-land")
+  @Test
+  fun publishing_thenOpeningCreateListingAgain_showsTheFormFromTheTop() {
+    setContent(FakeAuthRepository(currentUser = user))
+    openCreateListing()
+
+    publishListing("Cordless drill")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    openCreateListing()
+
+    val scroll =
+        composeTestRule
+            .onNodeWithTag(CreateListingScreenTags.SCREEN)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+    assertTrue(scroll.maxValue() > 0f)
+    assertEquals(0f, scroll.value())
   }
 
   @Config(qualifiers = "w640dp-h360dp-land")
@@ -3335,53 +3931,6 @@ class AppNavHostTest {
     override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) {
       savedBio = bio
       profile.value = profile.value?.copy(bio = bio)
-    }
-  }
-
-  private class FakeAuthRepository(
-      private val currentUser: User? = null,
-      private val currentUserGate: CompletableDeferred<User?>? = null,
-      private val signInResult: Result<User> = Result.failure(IllegalStateException("Not set")),
-      var refreshUserResult: Result<User> = Result.failure(IllegalStateException("Not set")),
-      private val signOutError: Exception? = null,
-      var currentUserError: Exception? = null,
-      private val signUpResult: Result<User> = Result.failure(IllegalStateException("Not set")),
-      /** When set, sign-in waits for it instead of returning [signInResult]. */
-      private val signInGate: CompletableDeferred<Result<User>>? = null,
-      /** When set, sign-up waits for it instead of returning [signUpResult]. */
-      private val signUpGate: CompletableDeferred<Result<User>>? = null,
-      /** When set, sign-out waits for it. */
-      private val signOutGate: CompletableDeferred<Unit>? = null,
-  ) : AuthRepository {
-    override suspend fun signIn(email: String, password: String): Result<User> =
-        signInGate?.await() ?: signInResult
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        signUpGate?.await() ?: signUpResult
-
-    override suspend fun signOut() {
-      signOutGate?.await()
-      signOutError?.let { throw it }
-    }
-
-    override suspend fun getCurrentUser(): User {
-      currentUserError?.let { throw it }
-      val result = if (currentUserGate != null) currentUserGate.await() else currentUser
-      return result ?: throw NoSessionException()
-    }
-
-    override suspend fun sendVerificationEmail(): Result<Unit> = Result.success(Unit)
-
-    override suspend fun refreshUser(): Result<User> = refreshUserResult
-
-    val resetEmails = mutableListOf<String>()
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
-      resetEmails += email
-      return Result.success(Unit)
     }
   }
 }

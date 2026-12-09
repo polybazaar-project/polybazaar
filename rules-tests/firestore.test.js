@@ -67,6 +67,11 @@ async function seedUser(uid, username) {
   await seed(`users/${uid}`, { username });
 }
 
+/** Seeds [blocker]'s block of [blocked] (#642), as if made earlier. */
+async function block(blocker, blocked) {
+  await seed(`users/${blocker}/blocked/${blocked}`, { blockedAt: new Date(0) });
+}
+
 /** Commits what sign-up writes: the username entry and the profile, in one batch. */
 function signUp(db, uid, username, usernameData = { uid }) {
   const batch = writeBatch(db);
@@ -266,6 +271,17 @@ describe("users", () => {
     }
   });
 
+  test("a user can look for their accepted USDC bookings before changing wallet", async () => {
+    // FirebaseWalletRepository.awaitsDeposit runs this query, as renter then as lender.
+    const db = verified(ALICE);
+    const accepted = (party, uid) =>
+      query(collection(db, "bookings"), where(party, "==", uid), where("paymentMethod", "==", "USDC"), where("status", "==", "CONFIRMED"));
+    for (const party of ["renterUid", "lenderUid"]) {
+      await assertSucceeds(getDocs(accepted(party, ALICE)));
+      await assertFails(getDocs(accepted(party, BOB)));
+    }
+  });
+
   test("a bio is text", async () => {
     await seedUser(ALICE, "alice");
     const profile = doc(verified(ALICE), `users/${ALICE}`);
@@ -371,6 +387,69 @@ describe("devices", () => {
   });
 });
 
+describe("blocked users", () => {
+  const blockDoc = (db, uid = ALICE, blocked = BOB) => doc(db, `users/${uid}/blocked/${blocked}`);
+  const stamp = () => ({ blockedAt: serverTimestamp() });
+
+  beforeEach(async () => {
+    await seedUser(ALICE, "alice");
+    await seedUser(BOB, "bob");
+  });
+
+  test("a verified user can block another user", async () => {
+    await assertSucceeds(setDoc(blockDoc(verified(ALICE)), stamp()));
+  });
+
+  test("an unverified or non-EPFL account cannot block", async () => {
+    await assertFails(setDoc(blockDoc(unverified(ALICE)), stamp()));
+    await assertFails(setDoc(blockDoc(outsider(ALICE)), stamp()));
+  });
+
+  test("a user cannot block on someone else's behalf", async () => {
+    await assertFails(setDoc(blockDoc(verified(EVE)), stamp()));
+    await assertFails(setDoc(blockDoc(verified(BOB), ALICE, BOB), stamp()));
+  });
+
+  test("a user cannot block themselves or a user who doesn't exist", async () => {
+    await assertFails(setDoc(blockDoc(verified(ALICE), ALICE, ALICE), stamp()));
+    await assertFails(setDoc(blockDoc(verified(ALICE), ALICE, EVE), stamp()));
+  });
+
+  test("a block holds only the server time it was made at", async () => {
+    await assertFails(setDoc(blockDoc(verified(ALICE)), { ...stamp(), reason: "spam" }));
+    await assertFails(setDoc(blockDoc(verified(ALICE)), { blockedAt: new Date() }));
+    await assertFails(setDoc(blockDoc(verified(ALICE)), {}));
+  });
+
+  test("blocking again only re-stamps the time", async () => {
+    await block(ALICE, BOB);
+    await assertSucceeds(setDoc(blockDoc(verified(ALICE)), stamp()));
+    await assertFails(setDoc(blockDoc(verified(ALICE)), { ...stamp(), reason: "spam" }));
+    await assertFails(setDoc(blockDoc(verified(ALICE)), { blockedAt: new Date() }));
+    await assertFails(setDoc(blockDoc(unverified(ALICE)), stamp()));
+    await assertFails(setDoc(blockDoc(verified(BOB), ALICE, BOB), stamp()));
+  });
+
+  test("a user can unblock, verified or not, but not for someone else", async () => {
+    await block(ALICE, BOB);
+    await assertFails(deleteDoc(blockDoc(verified(BOB))));
+    await assertFails(deleteDoc(blockDoc(verified(EVE))));
+    await assertSucceeds(deleteDoc(blockDoc(unverified(ALICE))));
+    await block(ALICE, BOB);
+    await assertSucceeds(deleteDoc(blockDoc(verified(ALICE))));
+  });
+
+  test("only the blocker can see their blocks", async () => {
+    await block(ALICE, BOB);
+    await assertSucceeds(getDoc(blockDoc(verified(ALICE))));
+    await assertSucceeds(getDocs(collection(verified(ALICE), `users/${ALICE}/blocked`)));
+    // The blocked user can't find out, and nobody else can either.
+    await assertFails(getDoc(blockDoc(verified(BOB))));
+    await assertFails(getDocs(collection(verified(BOB), `users/${ALICE}/blocked`)));
+    await assertFails(getDoc(blockDoc(verified(EVE))));
+  });
+});
+
 describe("listings", () => {
   test("title, description, price and refund value stay within the app's limits", async () => {
     const create = (id, data) => setDoc(doc(verified(ALICE), `listings/${id}`), data);
@@ -431,6 +510,63 @@ describe("listings", () => {
       await assertFails(setDoc(doc(unverified(BOB), "bookings/b2"), booking()));
       await assertFails(setDoc(doc(outsider(BOB), "bookings/b3"), booking()));
       await assertFails(setDoc(doc(signedOut(), "bookings/b4"), booking()));
+    });
+
+    test("no booking can be requested while either user has blocked the other (#642)", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 2)));
+      // Eve's block of Bob concerns neither party to this booking.
+      await block(EVE, BOB);
+      await assertSucceeds(setDoc(doc(verified(BOB), "bookings/b1"), booking()));
+
+      await block(ALICE, BOB);
+      await refusedBooking("the lender blocked the renter", setDoc(doc(verified(BOB), "bookings/b2"), booking()));
+      await env.withSecurityRulesDisabled((context) =>
+        deleteDoc(doc(context.firestore(), `users/${ALICE}/blocked/${BOB}`)),
+      );
+      await block(BOB, ALICE);
+      await refusedBooking("the renter blocked the lender", setDoc(doc(verified(BOB), "bookings/b3"), booking()));
+    });
+
+    test("a block leaves the bookings already made to carry on (#642)", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 5)));
+      await seed("bookings/requested", booking());
+      await seed("bookings/confirmed", booking({ status: "CONFIRMED" }));
+      await block(ALICE, BOB);
+      await block(BOB, ALICE);
+
+      await assertSucceeds(updateDoc(doc(verified(ALICE), "bookings/requested"), { status: "DECLINED" }));
+      const lender = doc(verified(ALICE), "bookings/confirmed");
+      await assertSucceeds(updateDoc(lender, { lenderHandoverConfirmed: true }));
+      await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/confirmed"), { renterHandoverConfirmed: true }));
+      await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/confirmed"), { renterReturnConfirmed: true }));
+      await assertSucceeds(updateDoc(lender, { lenderReturnConfirmed: true }));
+    });
+
+    test("a waiting request cannot be accepted once either user blocked the other (#642)", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 5)));
+      await seed("bookings/b1", booking({ days: [day0, day0 + 1] }));
+      await seed("bookings/b2", booking({ renterUid: EVE, days: [day0 + 1, day0 + 2] }));
+      const db = verified(ALICE);
+
+      await block(ALICE, BOB);
+      await refusedBooking("the lender blocked the renter", accept(db, "b1", [day0, day0 + 1]));
+      await env.withSecurityRulesDisabled((context) =>
+        deleteDoc(doc(context.firestore(), `users/${ALICE}/blocked/${BOB}`)),
+      );
+      await block(BOB, ALICE);
+      await refusedBooking("the renter blocked the lender", accept(db, "b1", [day0, day0 + 1]));
+
+      // The lender can still accept someone else's request, declining the blocked user's.
+      await assertSucceeds(accept(db, "b2", [day0 + 1, day0 + 2], ["b1"]));
+    });
+
+    test("a block leaves a request to be withdrawn, and a confirmed booking to be cancelled (#642)", async () => {
+      await seed("bookings/requested", booking());
+      await seed("bookings/confirmed", booking({ status: "CONFIRMED" }));
+      await block(ALICE, BOB);
+
+      await assertSucceeds(deleteDoc(doc(verified(BOB), "bookings/requested")));
+      await assertSucceeds(updateDoc(doc(verified(BOB), "bookings/confirmed"), { status: "CANCELLED" }));
     });
 
     test("an item's booking keeps the listing's refund value as the agreed compensation", async () => {
@@ -1349,8 +1485,9 @@ describe("listings", () => {
     await assertSucceeds(updateDoc(listing, { availableDates: deleteField() }));
   });
 
-  // On the app's 0.02° grid, as ListingLocation.approximate() stores it (#23).
-  const epfl = { latitude: 46.52, longitude: 6.56, name: "Rolex Learning Center" };
+  // On the app's 0.005° grid, as ListingLocation.approximate() stores it (#23, #666): the snap of
+  // exactRolex.
+  const epfl = { latitude: 46.52, longitude: 6.565, name: "Rolex Learning Center" };
   // The exact point a lender picked, before snapping.
   const exactRolex = { latitude: 46.5191, longitude: 6.5668, name: "Rolex Learning Center" };
 
@@ -1420,21 +1557,35 @@ describe("listings", () => {
       "exact longitude",
       setDoc(doc(db, "listings/s1"), serviceListing({ location: { ...epfl, longitude: 6.5668 } })),
     );
+    await assertSucceeds(
+      setDoc(doc(db, "listings/l2"), itemListing({ location: { latitude: 46.525, longitude: 6.565, name: "North" } })),
+    );
     // Whole and negative degrees are on the grid too.
     await assertSucceeds(
-      setDoc(doc(db, "listings/l2"), itemListing({ location: { latitude: -33.86, longitude: 151.22, name: "Opera" } })),
+      setDoc(doc(db, "listings/l3"), itemListing({ location: { latitude: -33.855, longitude: 151.215, name: "Opera" } })),
     );
     await assertSucceeds(
-      setDoc(doc(db, "listings/l3"), itemListing({ location: { latitude: 46, longitude: -6, name: "Whole" } })),
+      setDoc(doc(db, "listings/l4"), itemListing({ location: { latitude: 46, longitude: -6, name: "Whole" } })),
     );
+  });
+
+  test("a point on the earlier 0.02° grid is still accepted", async () => {
+    const old = { latitude: 46.52, longitude: 6.56, name: "Rolex Learning Center" };
+    await assertSucceeds(setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ location: old })));
+    await seed("listings/l2", itemListing({ location: epfl }));
+    await assertSucceeds(updateDoc(doc(verified(ALICE), "listings/l2"), { location: old }));
   });
 
   test("an edit cannot move the location to an exact point", async () => {
     await seed("listings/l1", itemListing({ location: epfl }));
     const listing = doc(verified(ALICE), "listings/l1");
     await refused("exact point", updateDoc(listing, { location: exactRolex }));
+    await refused("exact longitude", updateDoc(listing, { location: { ...epfl, longitude: 6.5668 } }));
     await assertSucceeds(
-      updateDoc(listing, { location: { latitude: 46.54, longitude: 6.62, name: "Renens" } }),
+      updateDoc(listing, { location: { latitude: 46.535, longitude: 6.585, name: "Renens" } }),
+    );
+    await assertSucceeds(
+      updateDoc(listing, { location: { latitude: -33.855, longitude: 151.215, name: "Opera" } }),
     );
   });
 
@@ -1669,6 +1820,18 @@ describe("listings", () => {
   });
 });
 
+describe("admins (#561)", () => {
+  test("nobody in the app can read, list or write the admins, not even an admin", async () => {
+    await seed(`admins/${ALICE}`, { addedAt: 1 });
+    for (const db of [verified(ALICE), verified(BOB), signedOut()]) {
+      await assertFails(getDoc(doc(db, `admins/${ALICE}`)));
+      await assertFails(getDocs(collection(db, "admins")));
+      await assertFails(setDoc(doc(db, `admins/${BOB}`), { addedAt: 1 }));
+    }
+    await assertFails(deleteDoc(doc(verified(ALICE), `admins/${ALICE}`)));
+  });
+});
+
 // Alice rented Bob's item in booking b1; each of them may review the other once it is completed.
 describe("reviews", () => {
   /** Booking b1 once the lender confirmed the return. */
@@ -1705,6 +1868,12 @@ describe("reviews", () => {
     });
 
     test("the lender can review the renter of a completed booking", async () => {
+      await assertSucceeds(submit(verified(BOB), BOB, ALICE));
+    });
+
+    test("both parties can still review each other after a block (#642)", async () => {
+      await block(ALICE, BOB);
+      await assertSucceeds(submit(verified(ALICE), ALICE, BOB));
       await assertSucceeds(submit(verified(BOB), BOB, ALICE));
     });
 
@@ -2697,6 +2866,49 @@ describe("conversations", () => {
 });
 
 describe("messages", () => {
+  test("a renter cannot start a conversation with a lender who blocked them (#642)", async () => {
+    await seed("listings/l1", itemListing());
+    await block(ALICE, BOB);
+    await assertFails(sendMessage(verified(BOB), BOB));
+  });
+
+  test("a renter cannot start a conversation with a lender they blocked (#642)", async () => {
+    await seed("listings/l1", itemListing());
+    await block(BOB, ALICE);
+    await assertFails(sendMessage(verified(BOB), BOB));
+  });
+
+  test("someone else's block doesn't stop a conversation (#642)", async () => {
+    await seed("listings/l1", itemListing());
+    await block(EVE, BOB);
+    await assertSucceeds(sendMessage(verified(BOB), BOB));
+  });
+
+  test("neither user can message the other once either blocked (#642)", async () => {
+    await seedConversation();
+    await block(ALICE, BOB);
+    await assertFails(sendMessage(verified(BOB), BOB));
+    await assertFails(sendMessage(verified(ALICE), ALICE));
+    await assertFails(sendMessage(verified(BOB), BOB, { message: photoMessage(BOB) }));
+  });
+
+  test("unblocking lets the two message again (#642)", async () => {
+    await seedConversation();
+    await block(BOB, ALICE);
+    await assertFails(sendMessage(verified(ALICE), ALICE));
+    await assertSucceeds(deleteDoc(doc(verified(BOB), `users/${BOB}/blocked/${ALICE}`)));
+    await assertSucceeds(sendMessage(verified(ALICE), ALICE));
+  });
+
+  test("a blocked conversation can still be read and marked read (#642)", async () => {
+    await seedConversation();
+    await block(ALICE, BOB);
+    await assertSucceeds(getDoc(doc(verified(BOB), CONVERSATION)));
+    await assertSucceeds(getDocs(collection(verified(ALICE), `${CONVERSATION}/messages`)));
+    await assertSucceeds(markRead(verified(BOB), BOB));
+    await assertSucceeds(markRead(verified(ALICE), ALICE));
+  });
+
   test("a message needs the conversation update in the same batch", async () => {
     await seedConversation();
     const db = verified(BOB);
@@ -2928,6 +3140,14 @@ describe("pending photos", () => {
     await assertSucceeds(updateDoc(doc(verified(BOB), PATH), { photoPending: false }));
   });
 
+  test("a photo sent before a block can still be marked uploaded or removed (#642)", async () => {
+    await seedPhotoMessage();
+    await block(ALICE, BOB);
+    await assertSucceeds(updateDoc(doc(verified(BOB), PATH), { photoPending: false }));
+    await seed(PATH, { senderUid: BOB, imagePath: photoPath(CONVERSATION_ID, "m2"), sentAt: new Date(0), photoPending: true });
+    await assertSucceeds(deleteDoc(doc(verified(BOB), PATH)));
+  });
+
   test("a photo with a caption can be marked uploaded", async () => {
     await seedPhotoMessage({ photoPending: true, text: "The drill bits" });
     await assertSucceeds(updateDoc(doc(verified(BOB), PATH), { photoPending: false }));
@@ -2996,5 +3216,135 @@ describe("pending photos", () => {
   test("a missing message cannot be deleted", async () => {
     await seedConversation();
     await assertFails(deleteDoc(doc(verified(BOB), `${CONVERSATION}/messages/m9`)));
+  });
+});
+
+describe("reports (#643)", () => {
+  /** What the app writes when Bob reports Alice, with no details or context. */
+  const report = (overrides = {}) => ({
+    reporterUid: BOB,
+    reportedUid: ALICE,
+    reason: "SPAM",
+    createdAt: serverTimestamp(),
+    status: "OPEN",
+    ...overrides,
+  });
+  /** Files a report as [db]'s user, under a new id. */
+  const file = (db, data) => setDoc(doc(collection(db, "reports")), data);
+  /** assertFails, naming the [label] case when the report was accepted. */
+  const refused = (label, write) =>
+    assertFails(write).catch((error) => {
+      throw new Error(`${label}: ${error.message}`);
+    });
+
+  beforeEach(async () => {
+    await seedUser(ALICE, "alice");
+    await seedUser(BOB, "bob");
+  });
+
+  test("a verified user can report another user, for each reason", async () => {
+    for (const reason of ["SPAM", "HARASSMENT", "SCAM", "INAPPROPRIATE"]) {
+      await assertSucceeds(file(verified(BOB), report({ reason })));
+    }
+    await assertSucceeds(file(verified(BOB), report({ reason: "OTHER", details: "Asked for my password" })));
+  });
+
+  test("an unverified, non-EPFL or signed-out user cannot report", async () => {
+    await assertFails(file(unverified(BOB), report()));
+    await assertFails(file(outsider(BOB), report()));
+    await assertFails(file(signedOut(), report()));
+  });
+
+  test("the same user can be reported again", async () => {
+    await assertSucceeds(file(verified(BOB), report()));
+    await assertSucceeds(file(verified(BOB), report({ reason: "SCAM" })));
+  });
+
+  test("the reporter is the caller, and reports someone else who exists", async () => {
+    await refused("for someone else", file(verified(EVE), report()));
+    await refused("themselves", file(verified(BOB), report({ reportedUid: BOB })));
+    await refused("a user who doesn't exist", file(verified(BOB), report({ reportedUid: EVE })));
+    await refused("a uid that isn't a string", file(verified(BOB), report({ reportedUid: 42 })));
+  });
+
+  test("the reason is one of the app's", async () => {
+    await refused("an unknown reason", file(verified(BOB), report({ reason: "RUDE" })));
+    await refused("a lower-case reason", file(verified(BOB), report({ reason: "spam" })));
+  });
+
+  test("OTHER needs details", async () => {
+    await refused("OTHER without details", file(verified(BOB), report({ reason: "OTHER" })));
+  });
+
+  test("details are optional, and from 1 to 1000 characters once trimmed", async () => {
+    const db = verified(BOB);
+    await assertSucceeds(file(db, report({ details: "x".repeat(1000) })));
+    await assertSucceeds(file(db, report({ details: `  ${"x".repeat(1000)}\n` })));
+    await refused("1001 characters", file(db, report({ details: "x".repeat(1001) })));
+    await refused("only whitespace", file(db, report({ details: "   " })));
+    await refused("empty", file(db, report({ details: "" })));
+    await refused("over 2000 with whitespace", file(db, report({ details: `x${" ".repeat(2000)}` })));
+    await refused("not a string", file(db, report({ details: 5 })));
+  });
+
+  test("a report is filed open, at the server time, with only its fields", async () => {
+    const db = verified(BOB);
+    await refused("a client time", file(db, report({ createdAt: new Date() })));
+    await refused("already closed", file(db, report({ status: "CLOSED" })));
+    await refused("an extra field", file(db, report({ severity: "high" })));
+    const { status, ...withoutStatus } = report();
+    await refused("no status", file(db, withoutStatus));
+    const { reason, ...withoutReason } = report();
+    await refused("no reason", file(db, withoutReason));
+  });
+
+  test("a report can name a conversation between the two users", async () => {
+    await seedConversation();
+    await assertSucceeds(file(verified(BOB), report({ conversationId: CONVERSATION_ID })));
+    await assertSucceeds(
+      file(verified(ALICE), report({ reporterUid: ALICE, reportedUid: BOB, conversationId: CONVERSATION_ID })),
+    );
+  });
+
+  test("a report cannot name a conversation the two users aren't both in", async () => {
+    await seedConversation();
+    await seedUser(EVE, "eve");
+    await refused(
+      "the reporter isn't in it",
+      file(verified(EVE), report({ reporterUid: EVE, conversationId: CONVERSATION_ID })),
+    );
+    await refused(
+      "the reported user isn't in it",
+      file(verified(BOB), report({ reportedUid: EVE, conversationId: CONVERSATION_ID })),
+    );
+    await refused("a missing conversation", file(verified(BOB), report({ conversationId: "l9_x" })));
+  });
+
+  test("a report can name a listing of the reported user, and only theirs", async () => {
+    await seed("listings/l1", itemListing());
+    await seed("listings/bobs", itemListing({ ownerUid: BOB }));
+    await assertSucceeds(file(verified(BOB), report({ listingId: "l1" })));
+    await refused("someone else's listing", file(verified(EVE), report({ reporterUid: EVE, reportedUid: BOB, listingId: "l1" })));
+    await refused("the reporter's own listing", file(verified(BOB), report({ listingId: "bobs" })));
+    await refused("a missing listing", file(verified(BOB), report({ listingId: "l9" })));
+  });
+
+  test("a report names at most one place", async () => {
+    await seedConversation();
+    await refused(
+      "a conversation and a listing",
+      file(verified(BOB), report({ conversationId: CONVERSATION_ID, listingId: "l1" })),
+    );
+  });
+
+  test("no client can read, change or delete a report, its reporter included", async () => {
+    await seed("reports/r1", { ...report(), createdAt: new Date(0) });
+    for (const uid of [BOB, ALICE, EVE]) {
+      const db = verified(uid);
+      await assertFails(getDoc(doc(db, "reports/r1")));
+      await assertFails(getDocs(collection(db, "reports")));
+      await assertFails(updateDoc(doc(db, "reports/r1"), { status: "CLOSED" }));
+      await assertFails(deleteDoc(doc(db, "reports/r1")));
+    }
   });
 });

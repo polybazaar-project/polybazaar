@@ -25,6 +25,7 @@ import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.PhotoStorage
 import com.android.polybazaar.listing.model.TakenPhoto
 import com.android.polybazaar.profile.model.FakeProfileRepository
+import com.android.polybazaar.safety.model.FakeSafetyRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.IOException
 import java.net.UnknownHostException
@@ -69,6 +70,7 @@ class ConversationViewModelTest {
   private lateinit var photoStorage: FakePhotoStorage
   private lateinit var photoOutbox: FakePhotoOutbox
   private lateinit var downloads: CountingDownloads
+  private lateinit var safety: FakeSafetyRepository
 
   private val lender = User(uid = "lender", email = "", username = "Lena")
   private val renter = User(uid = "renter", email = "", username = "Remi")
@@ -104,6 +106,7 @@ class ConversationViewModelTest {
     listings = FakeListingRepository(allListings = listOf(listing))
     photoStorage = FakePhotoStorage()
     photoOutbox = FakePhotoOutbox(senderUid = renter.uid)
+    safety = FakeSafetyRepository()
   }
 
   @After
@@ -134,6 +137,7 @@ class ConversationViewModelTest {
           savedState,
           uploadScope,
           photoOutbox,
+          safety,
       )
 
   /** Creates the ViewModel and lets its loads finish. */
@@ -578,6 +582,220 @@ class ConversationViewModelTest {
     assertEquals("Hello", state.draft)
     assertFalse(state.canSend)
     assertEquals(1, listings.observeListingCalls)
+    // The pause explains the refusal: it isn't taken as a block.
+    assertFalse(state.refusedByBlock)
+    assertEquals(AppError.PERMISSION_DENIED, state.sendError)
+  }
+
+  @Test
+  fun refusedMessage_theListingDoesntExplain_isTakenAsABlock_andKeepsTheDraft() {
+    givenConversation()
+    val viewModel = loadedViewModel()
+    viewModel.onDraftChange("Hello")
+    viewModel.send()
+    advance()
+
+    chat.writeFailureCallbacks.single()(
+        firestoreError(FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    )
+    advance()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.refusedByBlock)
+    assertTrue(state.isBlocked)
+    assertFalse(state.blockedByMe)
+    assertNull(state.sendError)
+    assertEquals("Hello", state.draft)
+    assertFalse(state.canSend)
+    assertFalse(state.canAttachPhoto)
+  }
+
+  @Test
+  fun refusedMessage_forADeletedListing_isntTakenAsABlock() {
+    givenConversation()
+    val viewModel = loadedViewModel()
+    viewModel.onDraftChange("Hello")
+    viewModel.send()
+    advance()
+
+    // Deleted before the refusal reaches the screen.
+    listings.allListings = emptyList()
+    chat.writeFailureCallbacks.single()(
+        firestoreError(FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    )
+    advance()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.refusedByBlock)
+    assertFalse(state.isBlocked)
+    assertEquals(AppError.PERMISSION_DENIED, state.sendError)
+    assertEquals("Hello", state.draft)
+  }
+
+  @Test
+  fun refusedFirstMessage_forAListingPausedBefore_isntTakenAsABlock() {
+    val viewModel = loadedViewModel()
+    viewModel.onDraftChange("Hello")
+    viewModel.send()
+    advance()
+
+    // Paused before the refusal reaches the screen, with no conversation yet.
+    listings.allListings = listOf(listing.copy(isPaused = true))
+    chat.writeFailureCallbacks.single()(
+        firestoreError(FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    )
+    advance()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.refusedByBlock)
+    assertFalse(state.isBlocked)
+    assertEquals(AppError.PERMISSION_DENIED, state.sendError)
+  }
+
+  @Test
+  fun refusedMessage_beforeSendReturns_isTakenAsABlock() {
+    givenConversation()
+    val viewModel = loadedViewModel()
+    chat.sendFailure = firestoreError(FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    viewModel.onDraftChange("Hello")
+
+    viewModel.send()
+    advance()
+
+    assertTrue(viewModel.uiState.value.refusedByBlock)
+    assertEquals("Hello", viewModel.uiState.value.draft)
+  }
+
+  @Test
+  fun otherFailures_arentTakenAsABlock() {
+    givenConversation()
+    val viewModel = loadedViewModel()
+    chat.sendFailure = firestoreError(FirebaseFirestoreException.Code.UNAVAILABLE)
+    viewModel.onDraftChange("Hello")
+
+    viewModel.send()
+    advance()
+
+    assertFalse(viewModel.uiState.value.isBlocked)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.sendError)
+  }
+
+  @Test
+  fun aUserIBlocked_showsTheNotice_andCantBeMessaged() {
+    givenConversation()
+    safety.blocked.value = setOf(lender.uid)
+    val viewModel = loadedViewModel()
+    viewModel.onDraftChange("Hello")
+
+    val state = viewModel.uiState.value
+    assertTrue(state.blockedByMe)
+    assertFalse(state.refusedByBlock)
+    assertFalse(state.canSend)
+    assertFalse(state.canAttachPhoto)
+
+    // From the ⋮ menu or another device.
+    safety.blocked.value = emptySet()
+    advance()
+
+    assertFalse(viewModel.uiState.value.blockedByMe)
+    assertTrue(viewModel.uiState.value.canSend)
+  }
+
+  @Test
+  fun theLender_seesTheRenterTheyBlocked() {
+    givenConversation()
+    safety.blocked.value = setOf(renter.uid)
+
+    val viewModel = loadedViewModel(myUid = lender.uid)
+
+    assertTrue(viewModel.uiState.value.blockedByMe)
+  }
+
+  @Test
+  fun blockingSomeoneElse_changesNothing() {
+    givenConversation()
+    safety.blocked.value = setOf("someone else")
+
+    val viewModel = loadedViewModel()
+
+    assertFalse(viewModel.uiState.value.isBlocked)
+  }
+
+  @Test
+  fun blocksThatCantBeRead_showNobodyBlocked() {
+    givenConversation()
+    safety.observeFailure = firestoreError(FirebaseFirestoreException.Code.UNAVAILABLE)
+
+    val viewModel = loadedViewModel()
+
+    assertFalse(viewModel.uiState.value.isBlocked)
+    assertNull(viewModel.uiState.value.loadError)
+  }
+
+  @Test
+  fun unblock_fromTheNotice_letsThemBeMessagedAgain() {
+    givenConversation()
+    safety.blocked.value = setOf(lender.uid)
+    val viewModel = loadedViewModel()
+    viewModel.onDraftChange("Hello")
+
+    viewModel.unblock()
+    assertTrue(viewModel.uiState.value.isUnblocking)
+    advance()
+
+    val state = viewModel.uiState.value
+    assertEquals(emptySet<String>(), safety.blocked.value)
+    assertFalse(state.isUnblocking)
+    assertFalse(state.isBlocked)
+    assertTrue(state.canSend)
+  }
+
+  @Test
+  fun unblock_clearsARefusalTakenAsABlock() {
+    givenConversation()
+    val viewModel = loadedViewModel()
+    chat.sendFailure = firestoreError(FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    viewModel.onDraftChange("Hello")
+    viewModel.send()
+    advance()
+    assertTrue(viewModel.uiState.value.refusedByBlock)
+
+    viewModel.unblock()
+    advance()
+
+    assertFalse(viewModel.uiState.value.refusedByBlock)
+  }
+
+  @Test
+  fun aFailedUnblock_saysWhy_untilTriedAgain() {
+    givenConversation()
+    safety.blocked.value = setOf(lender.uid)
+    safety.writeError = firestoreError(FirebaseFirestoreException.Code.UNAVAILABLE)
+    val viewModel = loadedViewModel()
+
+    viewModel.unblock()
+    advance()
+
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.unblockError)
+    assertTrue(viewModel.uiState.value.blockedByMe)
+    assertFalse(viewModel.uiState.value.isUnblocking)
+
+    safety.writeError = null
+    viewModel.unblock()
+    assertNull(viewModel.uiState.value.unblockError)
+  }
+
+  @Test
+  fun anUnblockRefusedLater_saysWhy() {
+    givenConversation()
+    safety.blocked.value = setOf(lender.uid)
+    val viewModel = loadedViewModel()
+    viewModel.unblock()
+    advance()
+
+    safety.writeFailure!!(firestoreError(FirebaseFirestoreException.Code.PERMISSION_DENIED))
+
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.unblockError)
   }
 
   @Test
@@ -2181,6 +2399,115 @@ class ConversationViewModelTest {
 
     assertEquals(listOf("m1"), photoOutbox.queued.value.map { it.messageId })
     assertEquals(emptyList<Pair<String, String>>(), chat.deletedPhotoMessages)
+  }
+
+  /** [queuedPhoto], refused by the server with PERMISSION_DENIED. */
+  private fun refusedPhoto(
+      messageId: String,
+      conversationId: String = conversation.id,
+      senderUid: String = renter.uid,
+  ) =
+      queuedPhoto(messageId, conversationId = conversationId, senderUid = senderUid)
+          .copy(error = AppError.PERMISSION_DENIED)
+
+  @Test
+  fun retryQueuedPhoto_onMyRefusedPhoto_clearsIt_andItShowsWaitingAgain() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation()
+
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+
+    assertEquals(listOf(queuedPhoto("m1")), photoOutbox.queued.value)
+    assertEquals(listOf(queuedPhoto("m1")), viewModel.uiState.value.queuedPhotos)
+  }
+
+  @Test
+  fun retryQueuedPhoto_thenClosingTheScreen_stillClearsIt() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation()
+
+    viewModel.retryQueuedPhoto("m1")
+    viewModel.close()
+    advance()
+
+    assertEquals(listOf(queuedPhoto("m1")), photoOutbox.queued.value)
+  }
+
+  @Test
+  fun retryQueuedPhoto_onAPhotoNotRefused_changesNothing() {
+    photoOutbox.add(queuedPhoto("m1"))
+    val viewModel = inConversation()
+
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+
+    assertEquals(listOf(queuedPhoto("m1")), photoOutbox.queued.value)
+    assertEquals(listOf(queuedPhoto("m1")), viewModel.uiState.value.queuedPhotos)
+  }
+
+  @Test
+  fun retryQueuedPhoto_ofAnotherConversationsPhoto_isIgnored() {
+    photoOutbox.add(refusedPhoto("m1", conversationId = "bike_renter"))
+    val viewModel = inConversation()
+
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+
+    assertEquals(AppError.PERMISSION_DENIED, photoOutbox.queued.value.single().error)
+  }
+
+  @Test
+  fun retryQueuedPhoto_ofTheOtherParticipantsPhoto_isIgnored() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation(myUid = lender.uid)
+
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+
+    assertEquals(AppError.PERMISSION_DENIED, photoOutbox.queued.value.single().error)
+  }
+
+  @Test
+  fun retryQueuedPhoto_ofAnUnknownPhoto_changesNothing() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation()
+
+    viewModel.retryQueuedPhoto("unknown")
+    advance()
+
+    assertEquals(listOf(refusedPhoto("m1")), photoOutbox.queued.value)
+    assertEquals(listOf(refusedPhoto("m1")), viewModel.uiState.value.queuedPhotos)
+  }
+
+  @Test
+  fun retryQueuedPhoto_tappedTwice_clearsItOnce() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation()
+    val outboxStates = mutableListOf<List<QueuedPhoto>>()
+    // Unconfined: records every list the outbox holds, not just the latest.
+    val recorder = CoroutineScope(UnconfinedTestDispatcher(testDispatcher.scheduler))
+    recorder.launch { photoOutbox.queued.collect { outboxStates += it } }
+
+    viewModel.retryQueuedPhoto("m1")
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+    recorder.cancel()
+
+    assertEquals(listOf(listOf(refusedPhoto("m1")), listOf(queuedPhoto("m1"))), outboxStates)
+  }
+
+  @Test
+  fun retryQueuedPhoto_whileTheSenderSendsIt_keepsTheFailureUntilItIsDone() {
+    photoOutbox.add(refusedPhoto("m1"))
+    val viewModel = inConversation()
+    photoOutbox.claim("m1")
+    advance()
+
+    viewModel.retryQueuedPhoto("m1")
+    advance()
+
+    assertEquals(AppError.PERMISSION_DENIED, photoOutbox.queued.value.single().error)
   }
 
   @Test

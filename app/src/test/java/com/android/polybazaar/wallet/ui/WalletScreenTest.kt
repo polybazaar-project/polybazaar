@@ -170,7 +170,7 @@ class WalletScreenTest {
 
   @Test
   fun aFailedSave_saysWhy_andCanBeRetriedOrDismissed() {
-    setContent(WalletUiState(connectedAddress = WALLET, error = AppError.NETWORK))
+    setContent(WalletUiState(connectedAddress = WALLET, error = AppError.NETWORK, canRetry = true))
 
     composeTestRule
         .onNodeWithTag(WalletScreenTags.STATUS)
@@ -200,14 +200,29 @@ class WalletScreenTest {
   }
 
   @Test
-  fun aFailedDisconnect_ofTheSavedWallet_offersNoRetry() {
-    // Retry saves the connected wallet again: pointless when it is already the saved one.
+  fun aFailedRemoval_ofTheSavedWallet_canBeRetried() {
+    // The ViewModel says Retry repeats the removal, even though the wallet is the saved one.
     setContent(
-        WalletUiState(savedAddress = WALLET, connectedAddress = WALLET, error = AppError.NETWORK)
+        WalletUiState(
+            savedAddress = WALLET,
+            connectedAddress = WALLET,
+            error = AppError.NETWORK,
+            canRetry = true,
+        )
     )
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.RETRY_BUTTON).performScrollTo().performClick()
+
+    assertEquals(1, retries)
+  }
+
+  @Test
+  fun anErrorWithNothingToRepeat_offersNoRetry() {
+    setContent(WalletUiState(connectedAddress = WALLET, error = AppError.NETWORK))
 
     composeTestRule.onNodeWithTag(WalletScreenTags.ERROR).assertExists()
     composeTestRule.onNodeWithTag(WalletScreenTags.RETRY_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(WalletScreenTags.DISMISS_BUTTON).assertExists()
   }
 
   private companion object {

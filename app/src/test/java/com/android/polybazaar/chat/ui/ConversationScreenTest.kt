@@ -12,15 +12,18 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -94,6 +97,7 @@ import com.android.polybazaar.listing.model.TakenPhoto
 import com.android.polybazaar.listing.ui.CreateListingScreenTags
 import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.profile.ui.redPhoto
+import com.android.polybazaar.safety.model.FakeSafetyRepository
 import com.android.polybazaar.testing.hasClickLabel
 import java.io.File
 import java.net.UnknownHostException
@@ -168,8 +172,10 @@ class ConversationScreenTest {
       onLoadPhoto: (String) -> Unit = {},
       onRetryPhoto: (String) -> Unit = {},
       onDiscardPhoto: (String) -> Unit = {},
+      onRetryQueuedPhoto: (String) -> Unit = {},
       onRemoveQueuedPhoto: (String) -> Unit = {},
       onComposeView: (View) -> Unit = {},
+      onUnblock: () -> Unit = {},
   ) {
     composeTestRule.setContent {
       onComposeView(LocalView.current)
@@ -188,9 +194,11 @@ class ConversationScreenTest {
           onLoadPhoto = onLoadPhoto,
           onRetryPhoto = onRetryPhoto,
           onDiscardPhoto = onDiscardPhoto,
+          onRetryQueuedPhoto = onRetryQueuedPhoto,
           onRemoveQueuedPhoto = onRemoveQueuedPhoto,
           zone = ZoneOffset.UTC,
           now = now,
+          onUnblock = onUnblock,
       )
     }
   }
@@ -336,6 +344,7 @@ class ConversationScreenTest {
             savedStateHandle = SavedStateHandle(),
             uploadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             photoOutbox = FakePhotoOutbox(senderUid = "renter"),
+            safetyRepository = FakeSafetyRepository(),
         )
     val launcherOwner =
         object : ActivityResultRegistryOwner {
@@ -384,6 +393,18 @@ class ConversationScreenTest {
         LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
     override val lifecycle: Lifecycle
       get() = registry
+  }
+
+  @Test
+  fun menuShowsInTheHeader() {
+    composeTestRule.setContent {
+      ConversationContent(
+          uiState = ConversationUiState(myUid = "renter"),
+          menu = { Text("menu", Modifier.testTag("menu")) },
+      )
+    }
+
+    composeTestRule.onNodeWithTag("menu").assertIsDisplayed()
   }
 
   @Test
@@ -956,6 +977,53 @@ class ConversationScreenTest {
 
     node(ConversationScreenTags.theirMessage("m52")).assertIsDisplayed()
     node(ConversationScreenTags.NEW_MESSAGE_HINT).assertDoesNotExist()
+  }
+
+  // ---- Blocked users (#37) ----
+
+  @Test
+  fun aUserIBlocked_replacesTheComposerWithTheNotice_andUnblockIsTapped() {
+    var unblocks = 0
+    setContent(loaded.copy(blockedByMe = true), onUnblock = { unblocks++ })
+
+    node(ConversationScreenTags.BLOCKED_NOTICE).assertIsDisplayed()
+    text(string(R.string.conversation_blocked_title, "james")).assertIsDisplayed()
+    node(ConversationScreenTags.MESSAGE_FIELD).assertDoesNotExist()
+    node(ConversationScreenTags.SEND_BUTTON).assertDoesNotExist()
+    node(ConversationScreenTags.CANT_MESSAGE_NOTICE).assertDoesNotExist()
+
+    node(ConversationScreenTags.UNBLOCK_BUTTON).performClick()
+
+    assertEquals(1, unblocks)
+  }
+
+  @Test
+  fun theBlockedNotice_withoutTheirProfile_saysThisUser() {
+    setContent(loaded.copy(otherUser = null, blockedByMe = true))
+
+    text(string(R.string.conversation_blocked_title_unknown)).assertIsDisplayed()
+  }
+
+  @Test
+  fun whileUnblocking_unblockIsDisabled_andAFailureSaysWhy() {
+    setContent(
+        loaded.copy(blockedByMe = true, isUnblocking = true, unblockError = AppError.NETWORK)
+    )
+
+    node(ConversationScreenTags.UNBLOCK_BUTTON).assertIsNotEnabled()
+    node(ConversationScreenTags.UNBLOCK_ERROR).assertTextEquals(string(R.string.error_network))
+  }
+
+  @Test
+  fun aRefusalTakenAsABlock_showsTheNeutralNotice_withoutUnblock() {
+    setContent(loaded.copy(refusedByBlock = true, draft = "Hello"))
+
+    node(ConversationScreenTags.CANT_MESSAGE_NOTICE).assertIsDisplayed()
+    text(string(R.string.conversation_cant_message_title)).assertIsDisplayed()
+    node(ConversationScreenTags.UNBLOCK_BUTTON).assertDoesNotExist()
+    node(ConversationScreenTags.MESSAGE_FIELD).assertDoesNotExist()
+    // The messages stay readable.
+    node(ConversationScreenTags.MESSAGE_LIST).assertIsDisplayed()
   }
 
   @Test
@@ -2047,6 +2115,7 @@ class ConversationScreenTest {
         .assertIsDisplayed()
         .assert(isPoliteLiveRegion())
     text(string(R.string.conversation_photo_sending)).assertDoesNotExist()
+    node(ConversationScreenTags.retryQueuedPhoto("m6")).assertDoesNotExist()
     node(ConversationScreenTags.removeQueuedPhoto("m6"))
         .assertTextEquals(string(R.string.conversation_photo_remove))
         .performClick()
@@ -2055,30 +2124,103 @@ class ConversationScreenTest {
   }
 
   @Test
-  fun sendingQueuedPhoto_saysSending_withoutRemove() {
-    setContent(loaded.copy(queuedPhotos = listOf(queued(sending = true))))
+  fun sendingQueuedPhoto_saysSending_withoutRetryOrRemove() {
+    setContent(
+        loaded.copy(
+            queuedPhotos = listOf(queued(sending = true, error = AppError.PERMISSION_DENIED))
+        )
+    )
 
     text(string(R.string.conversation_photo_sending)).assertIsDisplayed()
     text(string(R.string.conversation_photo_waiting)).assertDoesNotExist()
+    node(ConversationScreenTags.retryQueuedPhoto("m6")).assertDoesNotExist()
     node(ConversationScreenTags.removeQueuedPhoto("m6")).assertDoesNotExist()
   }
 
+  /** Shows the queued photo "m6", refused by the server, with the given callbacks. */
+  private fun showRefusedQueuedPhoto(
+      onRetryQueuedPhoto: (String) -> Unit = {},
+      onRemoveQueuedPhoto: (String) -> Unit = {},
+  ) =
+      setContent(
+          loaded.copy(queuedPhotos = listOf(queued(error = AppError.PERMISSION_DENIED))),
+          onRetryQueuedPhoto = onRetryQueuedPhoto,
+          onRemoveQueuedPhoto = onRemoveQueuedPhoto,
+      )
+
   @Test
-  fun failedQueuedPhoto_saysWhy_andOffersRemoveButNoRetry() {
-    val removed = mutableListOf<String>()
-    setContent(
-        loaded.copy(queuedPhotos = listOf(queued(error = AppError.PERMISSION_DENIED))),
-        onRemoveQueuedPhoto = { removed += it },
-    )
+  fun refusedQueuedPhoto_saysWhy_insteadOfWaiting() {
+    showRefusedQueuedPhoto()
 
     text(string(R.string.conversation_photo_not_sent, string(R.string.error_permission_denied)))
         .assertIsDisplayed()
         .assert(isPoliteLiveRegion())
     text(string(R.string.conversation_photo_waiting)).assertDoesNotExist()
-    node(ConversationScreenTags.retryPhoto("m6")).assertDoesNotExist()
-    node(ConversationScreenTags.removeQueuedPhoto("m6")).performClick()
+  }
+
+  @Test
+  fun refusedQueuedPhoto_retryCallsTheCallbackWithItsId() {
+    val retried = mutableListOf<String>()
+    val removed = mutableListOf<String>()
+    showRefusedQueuedPhoto(
+        onRetryQueuedPhoto = { retried += it },
+        onRemoveQueuedPhoto = { removed += it },
+    )
+
+    node(ConversationScreenTags.retryQueuedPhoto("m6"))
+        .assertTextEquals(string(R.string.conversation_retry))
+        .performClick()
+
+    assertEquals(listOf("m6"), retried)
+    assertEquals(emptyList<String>(), removed)
+  }
+
+  @Test
+  fun refusedQueuedPhoto_removeCallsTheCallbackWithItsId() {
+    val retried = mutableListOf<String>()
+    val removed = mutableListOf<String>()
+    showRefusedQueuedPhoto(
+        onRetryQueuedPhoto = { retried += it },
+        onRemoveQueuedPhoto = { removed += it },
+    )
+
+    node(ConversationScreenTags.removeQueuedPhoto("m6"))
+        .assertTextEquals(string(R.string.conversation_photo_remove))
+        .performClick()
 
     assertEquals(listOf("m6"), removed)
+    assertEquals(emptyList<String>(), retried)
+  }
+
+  @Test
+  fun refusedQueuedPhoto_showsRetryThenRemoveOnOneRow_likeAFailedPendingPhoto() {
+    setContent(
+        loaded.copy(
+            pendingPhotos = listOf(pending(PendingPhotoStatus.FAILED, AppError.PERMISSION_DENIED)),
+            queuedPhotos = listOf(queued(error = AppError.PERMISSION_DENIED)),
+        )
+    )
+
+    val pendingBubble = node(ConversationScreenTags.pendingPhoto("m5")).getBoundsInRoot()
+    val pendingRetry = node(ConversationScreenTags.retryPhoto("m5")).getBoundsInRoot()
+    val pendingRemove = node(ConversationScreenTags.discardPhoto("m5")).getBoundsInRoot()
+    val queuedBubble = node(ConversationScreenTags.queuedPhoto("m6")).getBoundsInRoot()
+    val queuedRetry = node(ConversationScreenTags.retryQueuedPhoto("m6")).getBoundsInRoot()
+    val queuedRemove = node(ConversationScreenTags.removeQueuedPhoto("m6")).getBoundsInRoot()
+    // Retry, then Remove to its right, on the same row.
+    assertEquals(queuedRetry.top.value, queuedRemove.top.value, 0.5f)
+    assertTrue(queuedRetry.right <= queuedRemove.left)
+    // Placed in the bubble as on the failed pending photo.
+    assertEquals(
+        (pendingRetry.left - pendingBubble.left).value,
+        (queuedRetry.left - queuedBubble.left).value,
+        0.5f,
+    )
+    assertEquals(
+        (pendingRemove.left - pendingBubble.left).value,
+        (queuedRemove.left - queuedBubble.left).value,
+        0.5f,
+    )
   }
 
   @Test
@@ -2130,6 +2272,7 @@ class ConversationScreenTest {
     composeTestRule.setContent { ConversationQueuedPhotosPreview() }
 
     node(ConversationScreenTags.queuedPhoto("4")).assertExists()
+    node(ConversationScreenTags.retryQueuedPhoto("4")).assertExists()
     node(ConversationScreenTags.removeQueuedPhoto("4")).assertExists()
     text(string(R.string.conversation_photo_waiting)).assertExists()
   }

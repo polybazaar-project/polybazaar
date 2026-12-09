@@ -82,6 +82,9 @@ private fun NavHostController.openNotificationTarget(target: NotificationTarget)
       navigate(Routes.receivedRequests(target.listingId))
     }
     NotificationTarget.RenterBookings -> navigate(Routes.RENTER_BOOKINGS) { launchSingleTop = true }
+    // Never read back from an intent (NotificationTap writes no target for it): the app opens as
+    // from its icon, so there is nothing to navigate to.
+    NotificationTarget.Home -> Unit
   }
 }
 

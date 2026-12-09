@@ -127,9 +127,20 @@ object ListingRules {
   /** Same as [PRICE_INPUT] with a sixth integer digit, since 100000.00 is the largest refund. */
   private val REFUND_INPUT = Regex("""\d{0,6}([.,]\d{0,2})?""")
 
+  /** Up to three digits, since [MAX_RENTAL_DAYS] is 180: what the max rental days field accepts. */
+  private val RENTAL_DAYS_INPUT = Regex("""\d{0,3}""")
+
   fun isValidPriceInput(input: String): Boolean = PRICE_INPUT.matches(input)
 
   fun isValidRefundInput(input: String): Boolean = REFUND_INPUT.matches(input)
+
+  fun isValidRentalDaysInput(input: String): Boolean = RENTAL_DAYS_INPUT.matches(input)
+
+  /**
+   * Parses a user-typed max rental duration: the number of days if it is in 1..[MAX_RENTAL_DAYS].
+   */
+  fun parseRentalDays(input: String): Int? =
+      input.trim().toIntOrNull()?.takeIf { it in 1..MAX_RENTAL_DAYS }
 
   /** Parses a user-typed amount, accepting either "." or "," as decimal separator. */
   fun parsePrice(input: String, max: Double = MAX_PRICE): Double? =
@@ -162,7 +173,10 @@ object ListingRules {
               refundValue =
                   if (input.refundValue.isBlank()) parsedPrice
                   else parsePrice(input.refundValue, MAX_REFUND_VALUE) ?: return null,
-              maxRentalDays = input.maxRentalDays,
+              // Left blank, the item has no limit.
+              maxRentalDays =
+                  if (input.maxRentalDays.isBlank()) null
+                  else parseRentalDays(input.maxRentalDays) ?: return null,
               images = input.photos,
               imagePaths = input.imagePaths,
               listingId = input.listingId,
@@ -193,8 +207,8 @@ object ListingRules {
  * @property refundValue the refund value as typed; blank falls back to the price.
  * @property imagePaths when editing, the stored photos to keep.
  * @property listingId when editing, the listing being edited.
- * @property maxRentalDays kept from the edited item, since the form has no input for it. Ignored
- *   for services.
+ * @property maxRentalDays the longest rental, in days, as typed; blank means no limit. Ignored for
+ *   services.
  * @property availableDates the days the owner offers the listing on.
  * @property location where the listing is offered, set in the form. A location with a blank name
  *   leaves the form incomplete; its name is stored trimmed.
@@ -209,7 +223,7 @@ data class ListingFormInput(
     val refundValue: String = "",
     val imagePaths: List<String> = emptyList(),
     val listingId: String? = null,
-    val maxRentalDays: Int? = null,
+    val maxRentalDays: String = "",
     val availableDates: Set<LocalDate> = emptySet(),
     val location: ListingLocation? = null,
 )
