@@ -689,7 +689,14 @@ class AppNavHostTest {
   private suspend fun keepDraft(id: String, title: String) {
     pendingQueue.enqueue(
         id,
-        ServiceListing(ListingCategory.SERVICE_TUTORING, 25.0, title, "One-hour session"),
+        // Every listing needs a photo, or the sync removes the draft instead of publishing it.
+        ServiceListing(
+            ListingCategory.SERVICE_TUTORING,
+            25.0,
+            title,
+            "One-hour session",
+            imagePaths = listOf("listings/uid/$id/images/0"),
+        ),
     )
   }
 
