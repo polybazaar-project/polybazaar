@@ -179,7 +179,7 @@ class EscrowPaymentViewModel(
             PayStep.APPROVING,
             EscrowCalls.approve(EscrowConfig.USDC_ADDRESS, EscrowConfig.ESCROW_ADDRESS, amount),
         ) ?: return
-    awaitMined(approval) ?: return
+    awaitMined(approval, notMined = PayError.APPROVAL_NOT_CONFIRMED) ?: return
     val hash = deposit(booking, lender, amount) ?: return
     _uiState.update { it.copy(depositHash = hash) }
     confirm(booking.id, hash)
@@ -224,13 +224,14 @@ class EscrowPaymentViewModel(
   }
 
   /**
-   * Waits for the `approve` [hash] to be mined, or stops with the reason. Until it is, the escrow
-   * can't take the USDC: the wallet would simulate the deposit, see it revert, and refuse to send
-   * it (review of #639). Arc mines in about a second, so [APPROVAL_ATTEMPTS] reads [confirmDelay]
-   * apart leave plenty of margin.
+   * Waits for the transaction [hash] to be mined, or stops with the reason ([notMined] when it
+   * never is). The `approve` must be mined before the deposit, or the wallet simulates the deposit,
+   * sees it revert, and refuses to send it (review of #639). The deposit must be mined before
+   * `syncEscrow`, which refuses a hash with no receipt yet (`checkReceipt`, review of #704). Arc
+   * mines in about a second, so [MINED_ATTEMPTS] reads [confirmDelay] apart leave plenty of margin.
    */
-  private suspend fun awaitMined(hash: String): Unit? {
-    repeat(APPROVAL_ATTEMPTS) { attempt ->
+  private suspend fun awaitMined(hash: String, notMined: PayError): Unit? {
+    repeat(MINED_ATTEMPTS) { attempt ->
       if (attempt > 0) delay(confirmDelay)
       val status =
           receipts.status(hash).getOrElse {
@@ -238,20 +239,27 @@ class EscrowPaymentViewModel(
           }
       when (status) {
         ReceiptStatus.SUCCEEDED -> return Unit
-        // Reverted: it set no allowance, so the deposit would fail too.
-        ReceiptStatus.REVERTED -> return stop(PayError.WALLET_FAILED)
+        // Reverted: it moved nothing. An approve set no allowance; a deposit paid nothing, so its
+        // hash is forgotten and Retry pays from scratch instead of checking it forever.
+        ReceiptStatus.REVERTED -> {
+          _uiState.update { it.copy(depositHash = null) }
+          return stop(PayError.WALLET_FAILED)
+        }
         ReceiptStatus.PENDING -> Unit
       }
     }
-    return stop(PayError.APPROVAL_NOT_CONFIRMED)
+    return stop(notMined)
   }
 
   /**
-   * Reads the deposit [hash] onchain, a few times since it may not be mined yet: Arc confirms in
-   * about a second, so [CONFIRM_ATTEMPTS] reads [confirmDelay] apart cover it.
+   * Waits for the deposit [hash] to be mined, then has `syncEscrow` read it, a few times in case
+   * the function's RPC node sees the block a little after ours: [CONFIRM_ATTEMPTS] reads
+   * [confirmDelay] apart. A deposit never mined keeps its hash: it may still be, so Retry checks it
+   * again rather than paying twice.
    */
   private suspend fun confirm(bookingId: String, hash: String) {
     _uiState.update { it.copy(step = PayStep.CONFIRMING) }
+    awaitMined(hash, notMined = PayError.NOT_CONFIRMED) ?: return
     repeat(CONFIRM_ATTEMPTS) { attempt ->
       if (attempt > 0) delay(confirmDelay)
       val payment = readEscrow(bookingId, hash) ?: return
@@ -284,8 +292,8 @@ class EscrowPaymentViewModel(
   internal companion object {
     const val CONFIRM_ATTEMPTS = 3
 
-    /** Reads of the `approve`'s receipt before giving up: 10, 2 seconds apart by default. */
-    const val APPROVAL_ATTEMPTS = 10
+    /** Reads of a transaction's receipt before giving up: 10, 2 seconds apart by default. */
+    const val MINED_ATTEMPTS = 10
 
     /** The reason for a failure that didn't come from the wallet. */
     fun errorOf(failure: Throwable): PayError =

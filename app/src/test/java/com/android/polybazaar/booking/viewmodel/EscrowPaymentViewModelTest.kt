@@ -201,14 +201,14 @@ class EscrowPaymentViewModelTest {
     assertEquals(PayStep.APPROVING, viewModel.uiState.value.step)
     advanceUntilIdle()
 
-    assertEquals(listOf("0xhash1", "0xhash1", "0xhash1"), receiptReads)
+    assertEquals(listOf("0xhash1", "0xhash1", "0xhash1"), receiptReads.take(3))
     assertEquals(2, wallet.sent.size)
     assertEquals(PayStep.PAID, viewModel.uiState.value.step)
   }
 
   @Test
   fun anApproveNeverMined_stopsBeforeTheDeposit_andRetryApprovesAgain() = runTest {
-    repeat(EscrowPaymentViewModel.APPROVAL_ATTEMPTS) {
+    repeat(EscrowPaymentViewModel.MINED_ATTEMPTS) {
       receiptAnswers += Result.success(ReceiptStatus.PENDING)
     }
 
@@ -249,6 +249,60 @@ class EscrowPaymentViewModelTest {
 
     assertEquals(PayError.OFFLINE, viewModel.uiState.value.error)
     assertEquals(1, wallet.sent.size)
+  }
+
+  @Test
+  fun syncEscrow_waitsForTheDepositToBeMined() = runTest {
+    // syncEscrow refuses a hash with no receipt yet (checkReceipt), so asking it before the
+    // deposit is mined fails a payment that went through. Fails if confirm doesn't wait.
+    receiptAnswers += Result.success(ReceiptStatus.SUCCEEDED) // the approve
+    receiptAnswers += Result.success(ReceiptStatus.PENDING)
+    receiptAnswers += Result.success(ReceiptStatus.PENDING)
+    escrowAnswers += Result.success(null)
+    escrowAnswers += funded("0xhash2")
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(listOf("0xhash1", "0xhash2", "0xhash2", "0xhash2"), receiptReads)
+    assertEquals(listOf(BOOKING.id to null, BOOKING.id to "0xhash2"), syncCalls)
+    assertEquals(PayStep.PAID, viewModel.uiState.value.step)
+  }
+
+  @Test
+  fun aDepositNeverMined_isNotConfirmed_andKeepsItsHash() = runTest {
+    receiptAnswers += Result.success(ReceiptStatus.SUCCEEDED) // the approve
+    repeat(EscrowPaymentViewModel.MINED_ATTEMPTS) {
+      receiptAnswers += Result.success(ReceiptStatus.PENDING)
+    }
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    // It may still be mined: Retry checks it again instead of paying a second time.
+    assertEquals(PayError.NOT_CONFIRMED, viewModel.uiState.value.error)
+    assertEquals("0xhash2", viewModel.uiState.value.depositHash)
+    assertEquals(listOf(BOOKING.id to null), syncCalls)
+  }
+
+  @Test
+  fun aRevertedDeposit_forgetsItsHash_soRetryPaysFromScratch() = runTest {
+    receiptAnswers += Result.success(ReceiptStatus.SUCCEEDED) // the approve
+    receiptAnswers += Result.success(ReceiptStatus.REVERTED) // the deposit
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+    assertEquals(PayError.WALLET_FAILED, viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.depositHash)
+
+    // Retry approves and deposits again rather than asking syncEscrow about a reverted hash.
+    escrowAnswers += Result.success(null)
+    escrowAnswers += Result.success(null)
+    escrowAnswers += funded("0xhash4")
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+    assertEquals(4, wallet.sent.size)
+    assertEquals(PayStep.PAID, viewModel.uiState.value.step)
   }
 
   @Test
