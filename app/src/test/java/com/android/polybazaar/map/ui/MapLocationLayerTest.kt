@@ -8,21 +8,40 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.SavedStateHandle
@@ -130,6 +149,217 @@ class MapLocationLayerTest {
     node(MapLocationTags.CANCEL_BUTTON).performClick()
 
     assertEquals(1, cancels)
+  }
+
+  // ---- The dim blocks the screen behind the card (#709) ----
+
+  /** Taps that reached the screen behind the card. */
+  private var tapsBehind = 0
+
+  /** How far the screen behind the card was scrolled. */
+  private val scrollBehind = ScrollState(0)
+
+  /** A tall, scrollable, tappable screen, like the listings or the map behind the card. */
+  @Composable
+  private fun ScreenBehind() {
+    Column(Modifier.fillMaxSize().verticalScroll(scrollBehind)) {
+      Box(Modifier.fillMaxWidth().height(3000.dp).clickable { tapsBehind++ })
+    }
+  }
+
+  /** The map's layer over [ScreenBehind]: no way to dismiss the card. */
+  private fun showOnTheMap(centre: MapCentre, actions: MapLocationActions = MapLocationActions()) {
+    composeTestRule.setContent {
+      Box(Modifier.fillMaxSize()) {
+        ScreenBehind()
+        MapLocationContent(centre = centre, actions = actions)
+      }
+    }
+  }
+
+  /** Browse's cards over [ScreenBehind]: a tap on the dim calls [onDismiss]. */
+  private fun showOnBrowse(
+      centre: MapCentre,
+      onDismiss: () -> Unit,
+      actions: MapLocationActions = MapLocationActions(),
+  ) {
+    composeTestRule.setContent {
+      Box(Modifier.fillMaxSize()) {
+        ScreenBehind()
+        LocationCards(centre, actions, onDismiss)
+      }
+    }
+  }
+
+  /** The top of the card tagged [tag], in pixels from the top of the screen. */
+  private fun cardTop(tag: String): Float = node(tag).fetchSemanticsNode().boundsInRoot.top
+
+  /** A tap on the dim, halfway between the top of the screen and the card's top. */
+  private fun tapAboveTheCard(tag: String) {
+    val y = cardTop(tag) / 2
+    composeTestRule.onRoot().performTouchInput { click(Offset(centerX, y)) }
+  }
+
+  /** A swipe up on the dim, from just above the card to the top of the screen. */
+  private fun swipeAboveTheCard(tag: String) {
+    val startY = cardTop(tag) - 1f
+    composeTestRule.onRoot().performTouchInput { swipeUp(startY = startY, endY = 0f) }
+  }
+
+  @Test
+  fun reasonCard_aTapOnTheDim_doesNotReachTheScreenBehind() {
+    showOnTheMap(MapCentre.Undecided)
+
+    tapAboveTheCard(MapLocationTags.REASON_CARD)
+
+    assertEquals(0, tapsBehind)
+  }
+
+  @Test
+  fun chooserCard_aTapOnTheDim_doesNotReachTheScreenBehind() {
+    showOnTheMap(MapCentre.NeedsChoice())
+
+    tapAboveTheCard(MapLocationTags.CHOOSER_CARD)
+
+    assertEquals(0, tapsBehind)
+  }
+
+  @Test
+  fun aSwipeOnTheDim_doesNotScrollTheScreenBehind() {
+    showOnTheMap(MapCentre.Undecided)
+
+    swipeAboveTheCard(MapLocationTags.REASON_CARD)
+    composeTestRule.waitForIdle()
+
+    assertEquals(0, scrollBehind.value)
+  }
+
+  @Test
+  fun onTheMap_aTapOnTheDim_keepsTheCardUp_andCallsNoAction() {
+    val calls = mutableListOf<String>()
+    showOnTheMap(
+        MapCentre.NeedsChoice(current = Campus.EPFL),
+        MapLocationActions(
+            onChooseCampus = { calls += "campus" },
+            onCancelChoice = { calls += "cancel" },
+        ),
+    )
+
+    tapAboveTheCard(MapLocationTags.CHOOSER_CARD)
+
+    node(MapLocationTags.CHOOSER_CARD).assertIsDisplayed()
+    assertEquals(emptyList<String>(), calls)
+    assertEquals(0, tapsBehind)
+  }
+
+  @Test
+  fun onBrowse_aTapOnTheDim_dismissesOnce() {
+    var dismissals = 0
+    showOnBrowse(MapCentre.Undecided, onDismiss = { dismissals++ })
+
+    tapAboveTheCard(MapLocationTags.REASON_CARD)
+
+    assertEquals(1, dismissals)
+    assertEquals(0, tapsBehind)
+  }
+
+  @Test
+  fun onBrowse_aTapOnTheCardsBlankSpace_doesNotDismiss() {
+    var dismissals = 0
+    showOnBrowse(MapCentre.Undecided, onDismiss = { dismissals++ })
+
+    // The header's title, then the card's top padding beside the drag handle.
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.map_location_reason_title))
+        .performClick()
+    val top = cardTop(MapLocationTags.REASON_CARD)
+    composeTestRule.onRoot().performTouchInput { click(Offset(width / 4f, top + 4f)) }
+
+    assertEquals(0, dismissals)
+    assertEquals(0, tapsBehind)
+  }
+
+  @Test
+  fun onBrowse_aDragOnTheDim_doesNotDismiss() {
+    var dismissals = 0
+    showOnBrowse(MapCentre.Undecided, onDismiss = { dismissals++ })
+
+    swipeAboveTheCard(MapLocationTags.REASON_CARD)
+    composeTestRule.waitForIdle()
+
+    assertEquals(0, dismissals)
+    assertEquals(0, scrollBehind.value)
+  }
+
+  @Test
+  fun onBrowse_theReasonCardsButtons_stillWork_withoutDismissing() {
+    val calls = mutableListOf<String>()
+    showOnBrowse(
+        MapCentre.Undecided,
+        onDismiss = { calls += "dismiss" },
+        actions =
+            MapLocationActions(
+                onContinue = { calls += "continue" },
+                onNotNow = { calls += "not now" },
+            ),
+    )
+
+    node(MapLocationTags.CONTINUE_BUTTON).performClick()
+    node(MapLocationTags.NOT_NOW_BUTTON).performClick()
+
+    assertEquals(listOf("continue", "not now"), calls)
+  }
+
+  @Test
+  fun onBrowse_theChoosersButtons_stillWork_withoutDismissing() {
+    val calls = mutableListOf<String>()
+    showOnBrowse(
+        MapCentre.NeedsChoice(current = Campus.EPFL),
+        onDismiss = { calls += "dismiss" },
+        actions =
+            MapLocationActions(
+                onChooseCampus = { calls += "campus ${it.name}" },
+                onCancelChoice = { calls += "cancel" },
+            ),
+    )
+
+    node(MapLocationTags.campusButton(Campus.UNIL)).performClick()
+    node(MapLocationTags.CANCEL_BUTTON).performClick()
+
+    assertEquals(listOf("campus UNIL", "cancel"), calls)
+  }
+
+  @Test
+  fun theDim_addsNothingTalkBackCanFocus() {
+    setContent(MapCentre.Undecided)
+
+    // Only the card's own buttons can be tapped: the dim has no click action.
+    composeTestRule
+        .onAllNodes(
+            hasClickAction() and !hasAnyAncestor(hasTestTag(MapLocationTags.REASON_CARD)),
+            useUnmergedTree = true,
+        )
+        .assertCountEquals(0)
+  }
+
+  @Test
+  fun onceLocated_theCardAndItsDimGo_andTheScreenBehindTakesTapsAgain() {
+    var centre by mutableStateOf<MapCentre>(MapCentre.Undecided)
+    composeTestRule.setContent {
+      Box(Modifier.fillMaxSize()) {
+        ScreenBehind()
+        MapLocationContent(centre = centre, actions = MapLocationActions())
+      }
+    }
+    val y = cardTop(MapLocationTags.REASON_CARD) / 2
+
+    // The location read finishes while the card is up.
+    centre = MapCentre.Located(Coordinates(46.52, 6.57))
+    composeTestRule.waitForIdle()
+    composeTestRule.onRoot().performTouchInput { click(Offset(centerX, y)) }
+
+    node(MapLocationTags.REASON_CARD).assertDoesNotExist()
+    assertEquals(1, tapsBehind)
   }
 
   // ---- With the real ViewModel and Android's permission ----
