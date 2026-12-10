@@ -949,7 +949,8 @@ private fun queuedPhotoKey(queued: QueuedPhoto) = "queued_${queued.messageId}"
 /**
  * The messages, oldest at the top, under the day they were sent on, then the photos being sent,
  * then those waiting for a connection, with the load error and Retry above them when a reload
- * failed, and a hint over the bottom while a message has arrived below the view.
+ * failed, and a hint over the bottom that counts the other participant's messages that arrived
+ * below the view.
  */
 @Composable
 private fun MessageList(
@@ -974,7 +975,8 @@ private fun MessageList(
   val scope = rememberCoroutineScope()
   // Decoded above the list: a bubble that scrolls out of view and back shows its photo at once.
   val decodedPhotos = rememberDecodedPhotos(uiState.messagePhotos)
-  // What the list showed at the last change, and whether a message is waiting below the view.
+  // What the list showed at the last change, and the other participant's messages that arrived
+  // below the view since the user last saw the newest one.
   // Saved across recreation, as the list's position is. The ids are an immutable list, replaced at
   // each change: listSaver stores it as a list Android can save, and gives it back as a List.
   var previousNewestId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -983,7 +985,16 @@ private fun MessageList(
         mutableStateOf(emptyList<String>())
       }
   var previousBottomKey by rememberSaveable { mutableStateOf<String?>(null) }
-  var newestUnseen by rememberSaveable { mutableStateOf(false) }
+  var unseenIds by
+      rememberSaveable(stateSaver = listSaver(save = { it }, restore = { it })) {
+        mutableStateOf(emptyList<String>())
+      }
+  // Counted among the shown messages, so the count drops when the sender deletes one of them.
+  val unseenCount =
+      remember(unseenIds, messages) {
+        val shownIds = messages.mapTo(HashSet()) { it.id }
+        unseenIds.count { it in shownIds }
+      }
   // The list keeps its place by key, so an arrival lands below the view unless this follows it.
   // One from the other participant is followed only when the previous bottom item's bottom edge is
   // on screen: then the user is reading the end of the conversation. Looked up by key, that item is
@@ -1000,6 +1011,7 @@ private fun MessageList(
             firstLoad = previousBottomKey == null,
         )
     val previousBottom = previousBottomKey
+    val previousNewest = previousNewestId
     previousNewestId = newest?.id
     previousPendingIds = pendingIds
     previousBottomKey = bottomKey
@@ -1011,7 +1023,18 @@ private fun MessageList(
             layout.visibleItemsInfo.any {
               it.key == previousBottom && it.offset >= layout.viewportStartOffset
             }
-        if (atTheEnd) listState.requestScrollToItem(0) else newestUnseen = true
+        if (atTheEnd) {
+          listState.requestScrollToItem(0)
+        } else {
+          // Several can arrive in one change, all after the previous newest, which THEIRS_ARRIVED
+          // guarantees is still shown.
+          unseenIds =
+              unseenIds +
+                  messages
+                      .takeLastWhile { it.id != previousNewest }
+                      .filter { it.senderUid != uiState.myUid }
+                      .map { it.id }
+        }
       }
       MessageListChange.NONE -> Unit
     }
@@ -1027,7 +1050,7 @@ private fun MessageList(
       )
   LaunchedEffect(listState) {
     snapshotFlow {
-      if (!newestUnseen) return@snapshotFlow false
+      if (unseenIds.isEmpty()) return@snapshotFlow false
       val layout = listState.layoutInfo
       layout.visibleItemsInfo.any {
         it.key in endKeys &&
@@ -1035,7 +1058,7 @@ private fun MessageList(
             it.offset < layout.viewportEndOffset
       }
     }
-        .collect { seen -> if (seen) newestUnseen = false }
+        .collect { seen -> if (seen) unseenIds = emptyList() }
   }
   Column(modifier = Modifier.fillMaxSize()) {
     uiState.loadError?.let { LoadErrorRow(text = it.message(), onRetry = onRetry) }
@@ -1097,8 +1120,9 @@ private fun MessageList(
           }
         }
       }
-      if (newestUnseen) {
+      if (unseenCount > 0) {
         NewMessageHint(
+            count = unseenCount,
             onClick = { scope.launch { listState.animateScrollToItem(0) } },
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
         )
@@ -1123,9 +1147,9 @@ private fun DayDivider(date: LocalDate, today: LocalDate) {
   )
 }
 
-/** Says a message arrived below the view; tapping it scrolls down to the bottom. */
+/** Says how many messages arrived below the view; tapping it scrolls down to the bottom. */
 @Composable
-private fun NewMessageHint(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun NewMessageHint(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
   OutlinedButton(
       onClick = onClick,
       modifier =
@@ -1139,7 +1163,7 @@ private fun NewMessageHint(onClick: () -> Unit, modifier: Modifier = Modifier) {
           ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface),
   ) {
     Text(
-        text = stringResource(R.string.conversation_new_message),
+        text = pluralStringResource(R.plurals.conversation_new_messages, count, count),
         color = MaterialTheme.colorScheme.primary,
         style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
