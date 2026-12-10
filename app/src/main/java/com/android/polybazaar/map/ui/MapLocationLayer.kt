@@ -12,6 +12,8 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -41,9 +43,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -196,26 +200,47 @@ fun MapLocationContent(
 
 /**
  * The bottom card for [centre], over a dim: why the app asks for the location before asking, or the
- * campus chooser. Nothing for any other centre. Shared by the map and Browse (#467).
+ * campus chooser. Nothing for any other centre. Shared by the map and Browse (#467). The dim blocks
+ * every touch on the screen behind it (#709).
+ *
+ * @param onDismiss called on a tap on the dim. Null keeps the card up, as the map does: it needs an
+ *   answer.
  */
 @Composable
-fun BoxScope.LocationCards(centre: MapCentre, actions: MapLocationActions) {
+fun BoxScope.LocationCards(
+    centre: MapCentre,
+    actions: MapLocationActions,
+    onDismiss: (() -> Unit)? = null,
+) {
   when (centre) {
-    MapCentre.Undecided -> BottomCard(MapLocationTags.REASON_CARD) { ReasonContent(actions) }
+    MapCentre.Undecided ->
+        BottomCard(MapLocationTags.REASON_CARD, onDismiss) { ReasonContent(actions) }
     is MapCentre.NeedsChoice ->
-        BottomCard(MapLocationTags.CHOOSER_CARD) {
+        BottomCard(MapLocationTags.CHOOSER_CARD, onDismiss) {
           ChooserContent(centre.current, centre.locationError, actions)
         }
     else -> Unit
   }
 }
 
-/** A card at the bottom of the screen, with the screen dimmed behind it. */
+/**
+ * A card at the bottom of the screen, with the screen dimmed behind it.
+ *
+ * @param onDismiss called on a tap on the dim; null to only block it.
+ */
 @Composable
-private fun BoxScope.BottomCard(tag: String, content: @Composable ColumnScope.() -> Unit) {
+private fun BoxScope.BottomCard(
+    tag: String,
+    onDismiss: (() -> Unit)?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+  // Read at tap time: a new lambda on a redraw must not restart the gesture under the finger.
+  val currentOnDismiss by rememberUpdatedState(onDismiss)
   Box(
       modifier =
-          Modifier.fillMaxSize().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
+          Modifier.fillMaxSize()
+              .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
+              .blockTouches { currentOnDismiss?.invoke() }
   )
   val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
   Column(
@@ -224,12 +249,14 @@ private fun BoxScope.BottomCard(tag: String, content: @Composable ColumnScope.()
               .fillMaxWidth()
               .background(MaterialTheme.colorScheme.surface, shape)
               .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+              .catchTouches()
               .padding(start = PageMargin, end = PageMargin, top = 12.dp, bottom = PageMargin)
               .testTag(tag),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    // Drag handle, decorative: the card can't be dragged away, an answer is needed.
+    // Drag handle, decorative: the card can't be dragged away. On Browse a tap on the dim or Back
+    // closes it; on the map an answer is needed.
     Box(
         modifier =
             Modifier.size(width = 36.dp, height = 4.dp)
@@ -238,6 +265,37 @@ private fun BoxScope.BottomCard(tag: String, content: @Composable ColumnScope.()
     content()
   }
 }
+
+/**
+ * Takes every touch on this element, so nothing behind it gets a tap, a long press, a scroll or a
+ * map gesture, and calls [onTap] after a tap: one finger, lifted without moving past the touch
+ * slop. A pointer modifier rather than a click, so TalkBack still skips the dim.
+ */
+private fun Modifier.blockTouches(onTap: () -> Unit): Modifier =
+    pointerInput(Unit) {
+      awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        down.consume()
+        var isTap = true
+        do {
+          val event = awaitPointerEvent()
+          event.changes.forEach { change ->
+            val moved =
+                (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+            if (change.id != down.id || moved) isTap = false
+            change.consume()
+          }
+        } while (event.changes.any { it.pressed })
+        if (isTap) onTap()
+      }
+    }
+
+/**
+ * Makes this element the target of the touches on it, so a tap on the card's blank space doesn't
+ * reach the dim beside it in the same box. Consumes nothing: the card's buttons still get theirs.
+ */
+private fun Modifier.catchTouches(): Modifier =
+    pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
 
 /** Why the map asks for the location, then Continue (Android's dialog) or Not now. */
 @Composable
