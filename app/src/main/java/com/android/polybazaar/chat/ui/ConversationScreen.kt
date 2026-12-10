@@ -276,6 +276,12 @@ internal fun messageListChange(
 /** Side margin of the page, the same as on the listing detail. */
 private val PageMargin = 18.dp
 
+/**
+ * The spacing of the body's empty and error states, which a [ScrollingStateColumn] keeps centred
+ * when they fit and scrolls when they don't (#698).
+ */
+private val StateArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+
 /** Widest a bubble gets, so a long message wraps instead of spanning the screen. */
 private val MaxBubbleWidth = 300.dp
 
@@ -842,33 +848,17 @@ private fun LoadingIndicator() {
 }
 
 /**
- * The body's empty and error states: a [ScrollingStateColumn] with the page margins and the 8dp
- * spacing, centred when it fits and scrolling when it doesn't (#698).
- */
-@Composable
-private fun StateColumn(
-    tag: String? = null,
-    scrollState: ScrollState = rememberScrollState(),
-    content: @Composable ColumnScope.() -> Unit,
-) {
-  ScrollingStateColumn(
-      modifier = Modifier.fillMaxSize(),
-      contentModifier =
-          Modifier.padding(horizontal = PageMargin)
-              .then(tag?.let { Modifier.testTag(it) } ?: Modifier),
-      scrollState = scrollState,
-      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-      content = content,
-  )
-}
-
-/**
  * Why no message could be loaded, with Retry. It scrolls in a short window (#698), from
  * [scrollState], which outlives a retry so Retry stays where the user scrolled to.
  */
 @Composable
 private fun LoadError(text: String, onRetry: () -> Unit, scrollState: ScrollState) {
-  StateColumn(scrollState = scrollState) {
+  ScrollingStateColumn(
+      modifier = Modifier.fillMaxSize(),
+      contentModifier = Modifier.padding(horizontal = PageMargin),
+      scrollState = scrollState,
+      verticalArrangement = StateArrangement,
+  ) {
     // Decorative: the title under it says what failed.
     CircledIcon(
         icon = R.drawable.ic_wifi_off,
@@ -909,7 +899,12 @@ private fun EmptyState(
     listingStatus: ConversationListingStatus?,
 ) {
   val invites = listingStatus == null || listingStatus == ConversationListingStatus.ACTIVE
-  StateColumn(tag = ConversationScreenTags.EMPTY_STATE) {
+  ScrollingStateColumn(
+      modifier = Modifier.fillMaxSize(),
+      contentModifier =
+          Modifier.padding(horizontal = PageMargin).testTag(ConversationScreenTags.EMPTY_STATE),
+      verticalArrangement = StateArrangement,
+  ) {
     // Decorative: the text under it says what the empty conversation is for.
     CircledIcon(
         icon = R.drawable.ic_message_circle,
