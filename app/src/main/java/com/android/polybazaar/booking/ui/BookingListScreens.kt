@@ -108,13 +108,15 @@ object BookingListScreenTags {
 /**
  * The renter's own bookings, loaded by [viewModel]. A waiting request can be withdrawn, and a
  * confirmed booking cancelled while still to come. A completed booking not reviewed yet offers
- * "Rate lender", which calls [onRateLender] with its id.
+ * "Rate lender", which calls [onRateLender] with its id. A confirmed USDC booking not paid yet
+ * shows [payCard] under it (#559).
  */
 @Composable
 fun RenterBookingsScreen(
     viewModel: BookingViewModel,
     onBack: () -> Unit,
     onRateLender: (String) -> Unit,
+    payCard: @Composable (Booking) -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsState()
   DisposableEffect(viewModel) {
@@ -131,6 +133,7 @@ fun RenterBookingsScreen(
       onDismissConfirmation = viewModel::dismissConfirmationFailure,
       onRateLender = onRateLender,
       onWithdraw = viewModel::withdrawBooking,
+      payCard = payCard,
   )
 }
 
@@ -142,7 +145,8 @@ fun RenterBookingsScreen(
  * reloading. A booking whose days are all before [today] is history and cannot be cancelled. A
  * booking the renter may review on [utcToday] ([ReviewRules.canReview]: completed, or its return
  * overdue) shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed. A waiting request
- * is withdrawn instead of cancelled (#400): after confirmation, [onWithdraw] deletes it.
+ * is withdrawn instead of cancelled (#400): after confirmation, [onWithdraw] deletes it. A
+ * confirmed booking waiting for its USDC shows [payCard] under it (#559).
  */
 @Composable
 fun BookingListContent(
@@ -157,6 +161,7 @@ fun BookingListContent(
     onRateLender: (String) -> Unit = {},
     utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
     onWithdraw: (String) -> Unit = {},
+    payCard: @Composable (Booking) -> Unit = {},
 ) {
   // The request waiting for the renter to confirm its withdrawal. Saveable, so the dialog survives
   // a rotation.
@@ -209,19 +214,35 @@ fun BookingListContent(
               verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             items(uiState.bookings, key = { it.id }) { booking ->
-              BookingCard(
-                  booking = booking,
-                  uiState = uiState,
-                  party = BookingParty.RENTER,
-                  label = uiState.listingTitles[booking.listingId],
-                  today = today,
-                  onCancel = onCancel,
-                  onConfirm = onConfirm,
-                  onDismissConfirmation = onDismissConfirmation,
-                  onReview = onRateLender,
-                  utcToday = utcToday,
-                  onWithdraw = { withdrawingId = it },
-              )
+              // One column per item, so the Pay card sits 8dp under its booking and scrolls with
+              // it.
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BookingCard(
+                    booking = booking,
+                    uiState = uiState,
+                    party = BookingParty.RENTER,
+                    label = uiState.listingTitles[booking.listingId],
+                    today = today,
+                    onCancel = onCancel,
+                    onConfirm = onConfirm,
+                    onDismissConfirmation = onDismissConfirmation,
+                    onReview = onRateLender,
+                    utcToday = utcToday,
+                    onWithdraw = { withdrawingId = it },
+                )
+                // Only once confirmed, only before any deposit (RentalEscrow.deposit refuses a
+                // settled booking), and only with a day still to come: a past booking no longer
+                // locks the wallets (FirebaseWalletRepository.awaitsDeposit), so it isn't paid.
+                // In UTC, as awaitsDeposit counts, so the card and the wallet lock end together.
+                if (
+                    booking.status == BookingStatus.CONFIRMED &&
+                        booking.payment == null &&
+                        booking.awaitsPayment &&
+                        booking.days.any { !it.isBefore(utcToday) }
+                ) {
+                  payCard(booking)
+                }
+              }
             }
           }
     }

@@ -621,6 +621,26 @@
     <string name="booking_ready_payment">Waiting for your payment</string>
     <string name="booking_payment_lender_wait_help">The renter pays the price in USDC into the escrow before the handover. The money waits there until you both settle.</string>
     <string name="booking_payment_renter_help">Pay the price in USDC into the escrow before the handover. The money waits there until you both settle.</string>
+    <!-- Pay card on the renter's USDC booking (#559) -->
+    <string name="escrow_pay_title">Pay %1$s USDC into the escrow</string>
+    <string name="escrow_pay_idle">Your wallet app asks you to confirm twice: allowing the USDC, then the deposit.</string>
+    <string name="escrow_pay_checking">Checking your wallet and the escrow…</string>
+    <string name="escrow_pay_approving">Step 1 of 2: allow the USDC in your wallet app.</string>
+    <string name="escrow_pay_depositing">Step 2 of 2: confirm the deposit in your wallet app.</string>
+    <string name="escrow_pay_confirming">Deposit sent. Waiting for the escrow to confirm it…</string>
+    <string name="escrow_pay_paid">Paid. The money waits in the escrow until you both settle.</string>
+    <string name="escrow_pay_button">Pay with my wallet</string>
+    <string name="escrow_pay_open_wallet">Open my wallet</string>
+    <string name="escrow_pay_error_offline">You\'re offline. Nothing was sent: try again once you\'re back online.</string>
+    <string name="escrow_pay_error_no_wallet">Connect your wallet first.</string>
+    <string name="escrow_pay_error_wallet_not_saved">This wallet isn\'t the one saved on your profile. Connect the saved one, or save this one, then pay.</string>
+    <string name="escrow_pay_error_lender_no_wallet">The lender has no wallet yet, so the escrow can\'t pay them. Ask them to add one in Settings.</string>
+    <string name="escrow_pay_error_refused">You refused in your wallet. Nothing was paid.</string>
+    <string name="escrow_pay_error_wallet_failed">Your wallet couldn\'t send it, for example for lack of USDC. Nothing was paid.</string>
+    <string name="escrow_pay_error_timed_out">Your wallet didn\'t answer in time. Try again: if you confirmed it meanwhile, the app finds the payment and you won\'t pay twice.</string>
+    <string name="escrow_pay_error_approval_not_confirmed">Your USDC allowance isn\'t confirmed yet, so nothing was paid. Try again in a moment.</string>
+    <string name="escrow_pay_error_not_confirmed">The deposit was sent but isn\'t confirmed yet. Try again to check: you won\'t pay twice.</string>
+    <string name="escrow_pay_error_failed">The payment couldn\'t be checked. Try again.</string>
     <string name="booking_wait_handover">Waiting for handover</string>
     <string name="booking_handover_notified">Handover notified</string>
     <string name="booking_wait_renter">Waiting for renter</string>

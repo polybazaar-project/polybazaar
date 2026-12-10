@@ -100,11 +100,15 @@ import com.android.polybazaar.auth.ui.VerifyEmailScreenTags
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.EscrowPayment
+import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.FakeBookingRepository
+import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
 import com.android.polybazaar.booking.ui.BookingListScreenTags
 import com.android.polybazaar.booking.ui.BookingRequestScreenTags
+import com.android.polybazaar.booking.ui.EscrowPayCardTags
 import com.android.polybazaar.booking.ui.ReceivedRequestsScreenTags
 import com.android.polybazaar.browse.ui.BrowseScreenTags
 import com.android.polybazaar.browse.ui.chooseBrowseCategory
@@ -170,6 +174,7 @@ import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import com.android.polybazaar.wallet.model.FakeWalletConnection
 import com.android.polybazaar.wallet.model.FakeWalletRepository
+import com.android.polybazaar.wallet.model.ReceiptStatus
 import com.android.polybazaar.wallet.ui.WalletScreenTags
 import com.android.polybazaar.wallet.ui.WalletServices
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -232,6 +237,12 @@ class AppNavHostTest {
           connection = walletConnection,
           start = { walletStarts++ },
           connectSheet = { Box(modifier = Modifier.testTag(WALLET_SHEET)) },
+          // syncEscrow finds the deposit as soon as it is sent, and nothing before.
+          escrowSync = { _, hash ->
+            Result.success(hash?.let { EscrowPayment(EscrowState.FUNDED, 8.0, it) })
+          },
+          // Every transaction is mined at once, without reaching Arc's RPC.
+          receipts = { Result.success(ReceiptStatus.SUCCEEDED) },
       )
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
   private val pendingQueue = FakePendingListingQueue(ownerUid = user.uid)
@@ -2184,6 +2195,69 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(WriteReviewScreenTags.SCREEN).assertIsDisplayed()
     assertEquals(Routes.RENTER_BOOKINGS, navController.previousBackStackEntry?.destination?.route)
+  }
+
+  /** Opens Profile → My bookings, with the drill booked in USDC, confirmed and not paid yet. */
+  private fun openMyBookingsWithAUsdcBookingToPay() {
+    listingRepository.allListings = listOf(gracesDrill)
+    bookingRepository.renterBookings =
+        listOf(
+            completedDrillBooking.copy(
+                days = setOf(LocalDate.now().plusDays(3)),
+                handoverNotified = false,
+                renterHandoverConfirmed = false,
+                returnNotified = false,
+                lenderReturnConfirmed = false,
+                paymentMethod = PaymentMethod.USDC,
+                agreedPrice = 8.0,
+            )
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.CARD).performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun myBookingsPayCard_paysFromTheConnectedWallet() {
+    profileRepository.defaultUser = user.copy(walletAddress = WALLET)
+    walletConnection.address.value = WALLET
+    openMyBookingsWithAUsdcBookingToPay()
+    // AppKit starts only once a booking waits for USDC.
+    assertEquals(1, walletStarts)
+
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.PAY_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // approve, then deposit.
+    assertEquals(2, walletConnection.sent.size)
+    composeTestRule
+        .onNodeWithTag(EscrowPayCardTags.STATUS)
+        .assertTextEquals(context.getString(R.string.escrow_pay_paid))
+  }
+
+  @Test
+  fun myBookingsPayCard_withoutAWallet_opensTheWallet_andPaysOnceItIsConnected() {
+    profileRepository.defaultUser = user.copy(walletAddress = WALLET)
+    openMyBookingsWithAUsdcBookingToPay()
+
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.PAY_BUTTON).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.WALLET_BUTTON).performScrollTo().performClick()
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.SCREEN).assertIsDisplayed()
+    assertTrue(walletConnection.sent.isEmpty())
+
+    // The renter connects their wallet there and comes back: the card offers Pay again.
+    composeTestRule.runOnIdle { walletConnection.address.value = WALLET }
+    composeTestRule.onNodeWithTag(WalletScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.WALLET_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.PAY_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(2, walletConnection.sent.size)
   }
 
   /** Grace's booking of Ada's drill, handed over and returned: Ada, its lender, can rate Grace. */
