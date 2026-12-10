@@ -173,12 +173,13 @@ fun BrowseScreen(
   LaunchedEffect(centre) {
     if (centre is MapCentre.Located || centre is MapCentre.OnCampus) askingLocation = false
   }
-  BackHandler(enabled = askingLocation) {
-    // Back leaves the chooser like Cancel. Only hiding it would leave the shared centre waiting for
-    // a campus, and the map would open on the chooser.
+  // Back and a tap on the dim leave the chooser like Cancel. Only hiding it would leave the shared
+  // centre waiting for a campus, and the map would open on the chooser.
+  val closeLocationCards = {
     locationActions.onCancelChoice()
     askingLocation = false
   }
+  BackHandler(enabled = askingLocation, onBack = closeLocationCards)
   Box(modifier = Modifier.fillMaxSize()) {
     BrowseContent(
         uiState = uiState,
@@ -197,7 +198,7 @@ fun BrowseScreen(
         onClearFilters = viewModel::clearFilters,
         onApplyPanel = viewModel::applyPanelFilters,
     )
-    if (askingLocation) LocationCards(centre, locationActions)
+    if (askingLocation) LocationCards(centre, locationActions, onDismiss = closeLocationCards)
   }
 }
 
