@@ -173,6 +173,7 @@ import com.android.polybazaar.wallet.model.FakeWalletRepository
 import com.android.polybazaar.wallet.ui.WalletScreenTags
 import com.android.polybazaar.wallet.ui.WalletServices
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.io.File
 import java.io.IOException
 import java.net.UnknownHostException
 import java.time.Instant
@@ -262,6 +263,13 @@ class AppNavHostTest {
   /** The view hosting the app, for the tests that send it window insets. */
   private lateinit var composeView: View
 
+  /**
+   * Stands in for the system photo picker. A file that does not exist: a listing's thumbnail load
+   * then fails cleanly, where Robolectric throws on a content:// URI.
+   */
+  private fun pickerStandIn() =
+      photoPicker(Uri.fromFile(File(context.cacheDir, "picked_photo.png")))
+
   /** Shows the app, under [lifecycleOwner] when given so a test can pause and resume it. */
   private fun setContent(
       repository: FakeAuthRepository,
@@ -274,8 +282,7 @@ class AppNavHostTest {
       val owner = lifecycleOwner ?: LocalLifecycleOwner.current
       CompositionLocalProvider(
           LocalLifecycleOwner provides owner,
-          LocalActivityResultRegistryOwner provides
-              photoPicker(Uri.parse("content://picked/photo")),
+          LocalActivityResultRegistryOwner provides pickerStandIn(),
       ) {
         AppNavHost(
             authViewModel = viewModel,
@@ -334,7 +341,10 @@ class AppNavHostTest {
     var repository = before
     var storeOwner = ActivityStandIn(savedState = null)
     tester.setContent {
-      CompositionLocalProvider(LocalViewModelStoreOwner provides storeOwner) {
+      CompositionLocalProvider(
+          LocalViewModelStoreOwner provides storeOwner,
+          LocalActivityResultRegistryOwner provides pickerStandIn(),
+      ) {
         val viewModel = keptAuthViewModel ?: remember { AuthViewModel(repository) }
         navController = rememberNavController()
         AppNavHost(
@@ -426,6 +436,11 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(CreateListingScreenTags.CATEGORY_FIELD).performClick()
     composeTestRule
         .onNodeWithTag(CreateListingScreenTags.categoryOption(ListingCategory.ITEM_TOOLS))
+        .performClick()
+    // Every listing needs a photo: the stand-in picker gives one.
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.PHOTO_PICKER)
+        .performScrollTo()
         .performClick()
     composeTestRule
         .onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON)
@@ -700,7 +715,14 @@ class AppNavHostTest {
   private suspend fun keepDraft(id: String, title: String) {
     pendingQueue.enqueue(
         id,
-        ServiceListing(ListingCategory.SERVICE_TUTORING, 25.0, title, "One-hour session"),
+        // Every listing needs a photo, or the sync removes the draft instead of publishing it.
+        ServiceListing(
+            ListingCategory.SERVICE_TUTORING,
+            25.0,
+            title,
+            "One-hour session",
+            imagePaths = listOf("listings/uid/$id/images/0"),
+        ),
     )
   }
 
@@ -1218,6 +1240,7 @@ class AppNavHostTest {
                 price = 12.0,
                 title = "Bosch drill",
                 description = "Cordless",
+                imagePaths = listOf("listings/uid-ada/drill/images/0"),
             )
         )
     setContent(FakeAuthRepository(currentUser = user))
@@ -1276,6 +1299,10 @@ class AppNavHostTest {
           title = "Bosch drill set",
           description = "Cordless",
       )
+
+  /** The signed-in user's drill, with the photo an edit needs to be saved. */
+  private val ownDrillWithAPhoto =
+      gracesDrill.copy(ownerUid = user.uid, imagePaths = listOf("listings/uid-ada/drill/images/0"))
 
   private fun assertOnListingDetail(title: String) {
     composeTestRule.onNodeWithTag(ListingDetailScreenTags.SCREEN).assertIsDisplayed()
@@ -1337,7 +1364,7 @@ class AppNavHostTest {
 
   @Test
   fun listingDetail_showsTheSavedChangesAfterEditingTheListing() {
-    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    listingRepository.myListings = listOf(ownDrillWithAPhoto)
     setContent(FakeAuthRepository(currentUser = user))
     openProfile()
     composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
@@ -1407,7 +1434,7 @@ class AppNavHostTest {
 
   @Test
   fun editListingOffline_isToldItWaits_andAnEditChangedElsewhereIsDroppedOnceOnline() {
-    val drill = gracesDrill.copy(ownerUid = user.uid)
+    val drill = ownDrillWithAPhoto
     listingRepository.myListings = listOf(drill)
     connectivity.isOnline.value = false
     setContent(FakeAuthRepository(currentUser = user))

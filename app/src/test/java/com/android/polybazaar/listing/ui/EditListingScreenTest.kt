@@ -279,6 +279,46 @@ class EditListingScreenTest {
   }
 
   @Test
+  fun loadedListingWithPhotos_showsNoPhotoError() {
+    setContent()
+
+    node(CreateListingScreenTags.TITLE_FIELD).assertTextContains("Bosch drill")
+    node(CreateListingScreenTags.PHOTO_ERROR).assertDoesNotExist()
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().assertIsEnabled()
+  }
+
+  // Saved before every listing needed a photo: it needs one before an edit can be saved.
+  @Test
+  fun loadedListingWithoutAPhoto_saysItNeedsOne_andCannotBeSaved() {
+    val repository = FakeListingRepository(myListings = listOf(tutoring))
+    setContent(repository = repository, listingId = tutoring.listingId!!)
+
+    node(CreateListingScreenTags.PHOTO_ERROR)
+        .assertIsDisplayed()
+        .assertTextContains(string(R.string.listing_photo_required))
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().assertIsEnabled().performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(repository.updatedListings.isEmpty())
+  }
+
+  @Test
+  fun removingTheLastSavedPhoto_saysTheListingNeedsOne_andCannotBeSaved() {
+    val repository =
+        FakeListingRepository(
+            myListings = listOf(drill.copy(imagePaths = drill.imagePaths.take(1)))
+        )
+    setContent(repository = repository)
+    node(CreateListingScreenTags.PHOTO_ERROR).assertDoesNotExist()
+
+    node(CreateListingScreenTags.removeStoredPhoto(0)).performClick()
+
+    node(CreateListingScreenTags.PHOTO_ERROR).assertIsDisplayed()
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().assertIsEnabled().performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(repository.updatedListings.isEmpty())
+  }
+
+  @Test
   fun whileLoading_showsOnlyTheSpinner() {
     val repository = FakeListingRepository(myListings = listOf(drill))
     repository.gate = CompletableDeferred()

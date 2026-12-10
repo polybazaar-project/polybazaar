@@ -74,14 +74,4 @@ interface AuthRepository {
    * formatted.
    */
   suspend fun sendPasswordResetEmail(email: String): Result<Unit>
-
-  /**
-   * Sets [newPassword] for the account that requested the reset link whose one-time code is [code].
-   *
-   * Fails with an exception that [com.android.polybazaar.error.model.toAppError] maps to the
-   * message to show: [com.android.polybazaar.error.model.AppError.INVALID_LINK] if [code] is blank,
-   * malformed, expired or already used, or if its account no longer exists or is disabled,
-   * [com.android.polybazaar.error.model.AppError.WEAK_PASSWORD] if Firebase rejects [newPassword].
-   */
-  suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit>
 }

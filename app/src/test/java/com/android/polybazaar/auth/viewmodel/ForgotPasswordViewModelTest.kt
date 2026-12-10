@@ -268,4 +268,142 @@ class ForgotPasswordViewModelTest {
 
     assertEquals(ForgotPasswordUiState(email = "b@example.com"), viewModel.uiState.value)
   }
+
+  @Test
+  fun sendResetLink_success_startsTheCooldown_thatCountsDownToZero() = runTest {
+    viewModel.onEmailChange("user@example.com")
+
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(RESEND_COOLDOWN_SECONDS, viewModel.uiState.value.resendCooldownSeconds)
+    testDispatcher.scheduler.advanceTimeBy(18_000L)
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(RESEND_COOLDOWN_SECONDS - 18, viewModel.uiState.value.resendCooldownSeconds)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(0, viewModel.uiState.value.resendCooldownSeconds)
+  }
+
+  @Test
+  fun sendResetLink_duringTheCooldown_sendsNothing_untilItEnds() = runTest {
+    viewModel.onEmailChange("user@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+    testDispatcher.scheduler.advanceTimeBy((RESEND_COOLDOWN_SECONDS - 1) * 1_000L)
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(listOf("user@example.com"), repository.resetEmails)
+
+    testDispatcher.scheduler.advanceTimeBy(1_000L)
+    testDispatcher.scheduler.runCurrent()
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(listOf("user@example.com", "user@example.com"), repository.resetEmails)
+  }
+
+  @Test
+  fun sendResetLink_failure_startsNoCooldown() = runTest {
+    repository.resetEmailResult = Result.failure(AppException(AppError.NETWORK))
+    viewModel.onEmailChange("user@example.com")
+
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(0, viewModel.uiState.value.resendCooldownSeconds)
+  }
+
+  @Test
+  fun onEmailChange_toAnotherAddress_endsTheCooldown_soALinkCanGoThere() = runTest {
+    viewModel.onEmailChange("typo@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.onEmailChange("user@example.com")
+    assertEquals(0, viewModel.uiState.value.resendCooldownSeconds)
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(listOf("typo@example.com", "user@example.com"), repository.resetEmails)
+    assertEquals(RESEND_COOLDOWN_SECONDS, viewModel.uiState.value.resendCooldownSeconds)
+    // Each address counts its own seconds: one second takes one off the new one.
+    testDispatcher.scheduler.advanceTimeBy(1_000L)
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(RESEND_COOLDOWN_SECONDS - 1, viewModel.uiState.value.resendCooldownSeconds)
+  }
+
+  @Test
+  fun onEmailChange_deletingACharacterAndTypingItBack_keepsTheCooldown() = runTest {
+    viewModel.onEmailChange("user@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.onEmailChange("user@example.co")
+    assertEquals(0, viewModel.uiState.value.resendCooldownSeconds)
+    viewModel.onEmailChange("user@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(RESEND_COOLDOWN_SECONDS, viewModel.uiState.value.resendCooldownSeconds)
+    assertEquals(listOf("user@example.com"), repository.resetEmails)
+  }
+
+  @Test
+  fun onEmailChange_backToAnAddress_showsItsCooldown_thatKeptCountingMeanwhile() = runTest {
+    viewModel.onEmailChange("a@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.onEmailChange("b@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+    testDispatcher.scheduler.advanceTimeBy(20_000L)
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.onEmailChange("a@example.com")
+    assertEquals(RESEND_COOLDOWN_SECONDS - 20, viewModel.uiState.value.resendCooldownSeconds)
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(listOf("a@example.com", "b@example.com"), repository.resetEmails)
+
+    testDispatcher.scheduler.advanceTimeBy((RESEND_COOLDOWN_SECONDS - 20) * 1_000L)
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(0, viewModel.uiState.value.resendCooldownSeconds)
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(
+        listOf("a@example.com", "b@example.com", "a@example.com"),
+        repository.resetEmails,
+    )
+  }
+
+  @Test
+  fun onEmailChange_onlySpacesAroundTheSameAddress_keepsTheCooldown() = runTest {
+    viewModel.onEmailChange("user@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.onEmailChange(" user@example.com ")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(RESEND_COOLDOWN_SECONDS, viewModel.uiState.value.resendCooldownSeconds)
+    assertEquals(listOf("user@example.com"), repository.resetEmails)
+  }
+
+  @Test
+  fun sendResetLink_successForPreviousEmail_startsNoCooldownForTheNewOne() = runTest {
+    val gate = CompletableDeferred<Result<Unit>>()
+    repository.resetEmailGate = gate
+    viewModel.onEmailChange("a@example.com")
+    viewModel.sendResetLink()
+    testDispatcher.scheduler.runCurrent()
+
+    viewModel.onEmailChange("b@example.com")
+    gate.complete(Result.success(Unit))
+    testDispatcher.scheduler.runCurrent()
+
+    assertEquals(0, viewModel.uiState.value.resendCooldownSeconds)
+  }
 }

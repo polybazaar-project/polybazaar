@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
@@ -37,7 +38,10 @@ internal fun ComposeTestRule.waitForAvatar(isRed: Boolean) {
   }
 }
 
-/** Stands in for the system photo picker: every pick returns [picked]. */
+/**
+ * Stands in for the system photo picker: every pick returns [picked], in a list for a picker of
+ * several photos, like the listing form's.
+ */
 internal fun photoPicker(picked: Uri, onLaunch: () -> Unit = {}): ActivityResultRegistryOwner =
     object : ActivityResultRegistryOwner {
       override val activityResultRegistry =
@@ -49,7 +53,10 @@ internal fun photoPicker(picked: Uri, onLaunch: () -> Unit = {}): ActivityResult
                 options: ActivityOptionsCompat?,
             ) {
               onLaunch()
-              dispatchResult(requestCode, picked)
+              val result =
+                  if (contract is ActivityResultContracts.PickMultipleVisualMedia) listOf(picked)
+                  else picked
+              dispatchResult(requestCode, result)
             }
           }
     }
