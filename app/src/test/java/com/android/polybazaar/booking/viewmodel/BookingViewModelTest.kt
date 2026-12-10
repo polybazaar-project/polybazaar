@@ -958,6 +958,22 @@ class BookingViewModelTest {
   }
 
   @Test
+  fun myBookings_upcoming_areOrderedByTheirNextDay_notTheirFirstPastOne() = runTest {
+    val order =
+        renterOrderOf(
+            // Its first day is past, but its next one comes after the 11th.
+            booking.copy(
+                id = "1st and 20th",
+                status = BookingStatus.CONFIRMED,
+                days = setOf(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 20)),
+            ),
+            december("11th", 11),
+        )
+
+    assertEquals(listOf("11th", "1st and 20th"), order)
+  }
+
+  @Test
   fun myBookings_onTheSameDays_areOrderedByIdInBothGroups() = runTest {
     val order =
         renterOrderOf(

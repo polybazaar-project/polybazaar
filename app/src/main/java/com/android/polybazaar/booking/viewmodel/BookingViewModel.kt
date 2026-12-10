@@ -566,18 +566,24 @@ private val EARLIEST_FIRST: Comparator<Booking> =
     compareBy({ it.days.minOrNull() ?: LocalDate.MAX }, { it.id })
 
 /**
- * The bookings still going on [today] ([isStillGoing]) first, soonest first. Then the others,
- * cancelled, declined or over, most recent first, so the last rental, the one to review, comes
- * right after them. The ID only keeps the order stable within each group.
+ * The bookings still going on [today] ([isStillGoing]) first, by their next day from [today] on:
+ * the days of a booking needn't follow each other, so one whose first day is past may come after
+ * the next rental. Then the others, cancelled, declined or over, most recent first, so the last
+ * rental, the one to review, comes right after them. The ID only keeps the order stable within each
+ * group.
  */
 private fun upcomingFirst(today: LocalDate): Comparator<Booking> =
     compareBy<Booking> { !it.isStillGoing(today) }
         .thenComparator { a, b ->
           // Both are in the same group here.
-          if (a.isStillGoing(today)) compareValues(a.days.minOrNull(), b.days.minOrNull())
+          if (a.isStillGoing(today)) compareValues(a.nextDayFrom(today), b.nextDayFrom(today))
           else compareValues(b.days.maxOrNull(), a.days.maxOrNull())
         }
         .thenBy { it.id }
+
+/** The first day of this booking from [today] on, or null if all of them are past. */
+private fun Booking.nextDayFrom(today: LocalDate): LocalDate? =
+    days.filter { !it.isBefore(today) }.minOrNull()
 
 /**
  * Whether this listing still allows [booking] as `firestore.rules` checks it: not paused, the same
