@@ -12,21 +12,19 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
-import com.android.polybazaar.connectivity.model.Fetched
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
+import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingLocation
-import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingRules.MAX_DESCRIPTION_LENGTH
 import com.android.polybazaar.listing.model.ListingRules.MAX_LOCATION_NAME_LENGTH
 import com.android.polybazaar.listing.model.ListingRules.MAX_PHOTOS
 import com.android.polybazaar.listing.model.ListingRules.MAX_TITLE_LENGTH
 import com.android.polybazaar.listing.model.ListingType
-import com.android.polybazaar.listing.model.ObservedListing
 import com.android.polybazaar.listing.model.PhotoStorage
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.TakenPhoto
@@ -42,7 +40,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -85,7 +82,7 @@ class ListingFormViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
-    repository = FakeListingRepository()
+    repository = FakeListingRepository(strictImages = true)
     photoStorage = FakePhotoStorage()
     savedStateHandle = SavedStateHandle()
     viewModel = newForm(null) { today }
@@ -220,7 +217,7 @@ class ListingFormViewModelTest {
     assertTrue(state.showRentalDaysError)
     assertTrue(state.showLocationNameError)
     assertTrue(state.showPhotoError)
-    assertNull(repository.createdListing)
+    assertTrue(repository.createdListings.isEmpty())
     assertFalse(state.isSaving)
     assertFalse(state.isQueued)
 
@@ -237,7 +234,7 @@ class ListingFormViewModelTest {
     restored.updateLocationName("Flat")
     restored.save()
     testDispatcher.scheduler.advanceUntilIdle()
-    assertTrue(repository.createdListing is ItemListing)
+    assertTrue(repository.createdListings.lastOrNull() is ItemListing)
   }
 
   @Test
@@ -269,7 +266,7 @@ class ListingFormViewModelTest {
     assertTrue(restored.uiState.value.showTitleError)
     assertTrue(restored.uiState.value.showDescriptionError)
     assertTrue(restored.uiState.value.showCategoryError)
-    assertNull(repository.createdListing)
+    assertTrue(repository.createdListings.isEmpty())
 
     restored.updateTitle("Drill")
     restored.updateDescription("Works well")
@@ -285,7 +282,7 @@ class ListingFormViewModelTest {
     assertFalse(restored.uiState.value.showPhotoError)
     restored.save()
     testDispatcher.scheduler.advanceUntilIdle()
-    assertTrue(repository.createdListing is ItemListing)
+    assertTrue(repository.createdListings.lastOrNull() is ItemListing)
   }
 
   @Test
@@ -443,7 +440,7 @@ class ListingFormViewModelTest {
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertNull(repository.createdListing)
+    assertTrue(repository.createdListings.isEmpty())
     assertFalse(viewModel.uiState.value.isSaving)
     assertTrue(viewModel.uiState.value.showPriceError)
     assertFalse(viewModel.uiState.value.showRefundError)
@@ -454,14 +451,14 @@ class ListingFormViewModelTest {
   @Test
   fun create_delegatesListingAndExposesCreatedListing() = runTest {
     val createdListing = listing.copy(listingId = "listing-1")
-    repository.result = createdListing
+    repository.saveResult = createdListing
     fillForm()
 
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
     // The listing is passed to the repository and the returned listing is exposed in the state.
-    assertEquals(listing, repository.createdListing)
+    assertEquals(listing, repository.createdListings.lastOrNull())
     assertEquals(createdListing, viewModel.uiState.value.savedListing)
     assertFalse(viewModel.uiState.value.isSaving)
     assertNull(viewModel.uiState.value.saveError)
@@ -469,7 +466,7 @@ class ListingFormViewModelTest {
 
   @Test
   fun create_deletesUploadedPhotosAndClearsTheForm() = runTest {
-    repository.result = listing
+    repository.saveResult = listing
     fillForm()
     viewModel.addPhotos(uris(2))
 
@@ -484,7 +481,7 @@ class ListingFormViewModelTest {
 
   @Test
   fun photos_cannotBeAddedWhileSaving() = runTest {
-    repository.pendingResult = CompletableDeferred()
+    repository.gate = CompletableDeferred()
     fillForm()
     viewModel.save()
     testDispatcher.scheduler.runCurrent()
@@ -500,7 +497,7 @@ class ListingFormViewModelTest {
 
   @Test
   fun create_retakeFinishingDuringTheUploadKeepsThePhotoBeingUploaded() = runTest {
-    repository.pendingResult = CompletableDeferred()
+    repository.gate = CompletableDeferred()
     fillForm()
     viewModel.addPhotos(uris(1))
     viewModel.startTakingPhoto(retakeIndex = 0)
@@ -515,7 +512,7 @@ class ListingFormViewModelTest {
 
   @Test
   fun create_photoFinishingAfterTheUploadStaysOutOfTheNewForm() = runTest {
-    repository.result = listing
+    repository.saveResult = listing
     fillForm()
     viewModel.startTakingPhoto(retakeIndex = null)
 
@@ -551,8 +548,8 @@ class ListingFormViewModelTest {
 
   @Test
   fun create_showsCreatingWhileRepositoryRequestIsPending() = runTest {
-    val gate = CompletableDeferred<Listing>()
-    repository.pendingResult = gate
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
     fillForm()
     viewModel.addPhotos(uris(1))
 
@@ -569,7 +566,8 @@ class ListingFormViewModelTest {
     assertEquals(uris(1), viewModel.uiState.value.photos)
     assertTrue(photoStorage.deleted.isEmpty())
 
-    gate.complete(listing)
+    repository.saveResult = listing
+    gate.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
   }
 
@@ -661,7 +659,7 @@ class ListingFormViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
     assertTrue(viewModel.uiState.value.isSaveErrorUnseen)
     repository.failure = null
-    repository.result = listing
+    repository.saveResult = listing
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
     assertFalse(viewModel.uiState.value.isSaveErrorUnseen)
@@ -670,15 +668,16 @@ class ListingFormViewModelTest {
 
   @Test
   fun discard_whileSaving_stopsTheSaveAndEmptiesTheForm() = runTest {
-    val gate = CompletableDeferred<Listing>()
-    repository.pendingResult = gate
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
     fillForm()
     viewModel.addPhotos(uris(1))
     viewModel.save()
     testDispatcher.scheduler.runCurrent()
 
     viewModel.discard()
-    gate.complete(listing)
+    repository.saveResult = listing
+    gate.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     val state = viewModel.uiState.value
@@ -707,9 +706,9 @@ class ListingFormViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     val createdListing = listing.copy(listingId = "listing-1")
-    val gate = CompletableDeferred<Listing>()
+    val gate = CompletableDeferred<Unit>()
     repository.failure = null
-    repository.pendingResult = gate
+    repository.gate = gate
     viewModel.save()
     testDispatcher.scheduler.runCurrent()
 
@@ -718,7 +717,8 @@ class ListingFormViewModelTest {
     assertNull(viewModel.uiState.value.savedListing)
     assertNull(viewModel.uiState.value.saveError)
 
-    gate.complete(createdListing)
+    repository.saveResult = createdListing
+    gate.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertFalse(viewModel.uiState.value.isSaving)
@@ -742,8 +742,8 @@ class ListingFormViewModelTest {
 
   @Test
   fun create_ignoresSecondRequestWhileCreating() = runTest {
-    val gate = CompletableDeferred<Listing>()
-    repository.pendingResult = gate
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
     fillForm()
 
     viewModel.save()
@@ -752,16 +752,17 @@ class ListingFormViewModelTest {
     testDispatcher.scheduler.runCurrent()
 
     // Only the first request reaches the repository while it is still in progress.
-    assertEquals(listing, repository.createdListing)
-    assertEquals(1, repository.calls)
+    assertEquals(listing, repository.createdListings.lastOrNull())
+    assertEquals(1, repository.createdListings.size)
 
-    gate.complete(listing)
+    repository.saveResult = listing
+    gate.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
   }
 
   @Test
   fun create_sendsTheRefundValueOfItems() = runTest {
-    repository.result = listing
+    repository.saveResult = listing
     viewModel.updateTitle("Drill")
     viewModel.updateDescription("Works well")
     viewModel.updatePrice("5")
@@ -772,13 +773,13 @@ class ListingFormViewModelTest {
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(120.0, (repository.createdListing as ItemListing).refundValue, 0.0)
+    assertEquals(120.0, (repository.createdListings.last() as ItemListing).refundValue, 0.0)
   }
 
   @Test
   fun clearSavedListing_removesConsumedCreationResult() = runTest {
     val createdListing = listing.copy(listingId = "listing-1")
-    repository.result = createdListing
+    repository.saveResult = createdListing
     fillForm()
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -813,7 +814,7 @@ class ListingFormViewModelTest {
       handle: SavedStateHandle = savedStateHandle,
       stored: Listing = storedItem,
   ): ListingFormViewModel {
-    repository.storedListing = stored
+    repository.allListings = listOf(stored)
     // The same fixed day as the other forms: with the real date, available days chosen in these
     // tests end up in the past and are dropped.
     val editViewModel = newForm("l1", handle) { today }
@@ -833,15 +834,15 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_showsLoadingUntilTheListingArrives() = runTest {
-    repository.storedListing = storedItem
-    repository.pendingLoad = CompletableDeferred()
+    repository.allListings = listOf(storedItem)
+    repository.getListingGate = CompletableDeferred()
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.runCurrent()
 
     assertTrue(editViewModel.uiState.value.isLoading)
     assertFalse(editViewModel.uiState.value.canSave)
 
-    repository.pendingLoad!!.complete(Unit)
+    repository.getListingGate!!.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertFalse(editViewModel.uiState.value.isLoading)
@@ -851,8 +852,8 @@ class ListingFormViewModelTest {
   // The loaded listing replaces the whole form, so nothing the user does before it arrives sticks.
   @Test
   fun edit_formCannotBeChangedWhileLoading() = runTest {
-    repository.storedListing = storedItem
-    repository.pendingLoad = CompletableDeferred()
+    repository.allListings = listOf(storedItem)
+    repository.getListingGate = CompletableDeferred()
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.runCurrent()
 
@@ -866,7 +867,7 @@ class ListingFormViewModelTest {
     assertEquals("", editViewModel.uiState.value.title)
     assertTrue(editViewModel.uiState.value.photos.isEmpty())
 
-    repository.pendingLoad!!.complete(Unit)
+    repository.getListingGate!!.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
     editViewModel.updateTitle("Cordless drill")
 
@@ -878,8 +879,8 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_formCannotBeChangedAfterALoadFailure() = runTest {
-    repository.storedListing = storedItem
-    repository.loadFailure = UnknownHostException("offline")
+    repository.allListings = listOf(storedItem)
+    repository.failure = UnknownHostException("offline")
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -889,7 +890,7 @@ class ListingFormViewModelTest {
     assertEquals("", editViewModel.uiState.value.title)
     assertTrue(editViewModel.uiState.value.photos.isEmpty())
 
-    repository.loadFailure = null
+    repository.failure = null
     editViewModel.loadListing()
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -902,8 +903,8 @@ class ListingFormViewModelTest {
   fun edit_photoFinishingBeforeTheListingLoadedIsDeleted() = runTest {
     val photo = Uri.parse("file:///photos/taken_0.jpg")
     savedStateHandle["pendingPhoto"] = photo
-    repository.storedListing = storedItem
-    repository.pendingLoad = CompletableDeferred()
+    repository.allListings = listOf(storedItem)
+    repository.getListingGate = CompletableDeferred()
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.runCurrent()
 
@@ -930,8 +931,8 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_loadFailureIsShownAndRetryLoadsTheListing() = runTest {
-    repository.storedListing = storedItem
-    repository.loadFailure =
+    repository.allListings = listOf(storedItem)
+    repository.failure =
         FirebaseFirestoreException("missing", FirebaseFirestoreException.Code.NOT_FOUND)
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.advanceUntilIdle()
@@ -939,7 +940,7 @@ class ListingFormViewModelTest {
     assertEquals(AppError.NOT_FOUND, editViewModel.uiState.value.loadError)
     assertFalse(editViewModel.uiState.value.canSave)
 
-    repository.loadFailure = null
+    repository.failure = null
     editViewModel.loadListing()
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -984,7 +985,7 @@ class ListingFormViewModelTest {
 
   /** An edit form for [bookedItem], after its load has finished. */
   private fun bookedEditForm(handle: SavedStateHandle = savedStateHandle): ListingFormViewModel {
-    repository.storedListing = bookedItem()
+    repository.allListings = listOf(bookedItem())
     return newForm("l1", handle) { today }.also { testDispatcher.scheduler.advanceUntilIdle() }
   }
 
@@ -1048,13 +1049,13 @@ class ListingFormViewModelTest {
     editViewModel.updatePrice("15")
     val saved =
         storedItem.copy(price = 15.0, imagePaths = listOf(storedPaths[1], "listings/u/l1/images/0"))
-    repository.result = saved
+    repository.saveResult = saved
 
     editViewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
     val sent = repository.updatedListings.single() as ItemListing
-    assertNull(repository.createdListing)
+    assertTrue(repository.createdListings.isEmpty())
     assertEquals("l1", sent.listingId)
     assertEquals(listOf(storedPaths[1]), sent.imagePaths)
     assertEquals(uris(1), sent.images)
@@ -1074,7 +1075,7 @@ class ListingFormViewModelTest {
     // The repository keeps the days offered since the base, for example given back by a cancel.
     val editViewModel = editForm()
     val saved = storedItem.copy(price = 15.0)
-    repository.result = saved
+    repository.saveResult = saved
     editViewModel.updatePrice("15")
 
     editViewModel.save()
@@ -1089,7 +1090,7 @@ class ListingFormViewModelTest {
   @Test
   fun edit_storedPhotosCannotBeRemovedWhileSaving() = runTest {
     val editViewModel = editForm()
-    repository.pendingResult = CompletableDeferred()
+    repository.gate = CompletableDeferred()
 
     editViewModel.save()
     testDispatcher.scheduler.runCurrent()
@@ -1128,8 +1129,8 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_loadFailureSetsLoadErrorNotSaveError() = runTest {
-    repository.storedListing = storedItem
-    repository.loadFailure = UnknownHostException("offline")
+    repository.allListings = listOf(storedItem)
+    repository.failure = UnknownHostException("offline")
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1141,7 +1142,7 @@ class ListingFormViewModelTest {
   @Test
   fun edit_listingAboveThePhotoLimitAcceptsNoNewPhotos() = runTest {
     val paths = (0..MAX_PHOTOS).map { "listings/u/l1/old/$it" }
-    repository.storedListing = storedItem.copy(imagePaths = paths)
+    repository.allListings = listOf(storedItem.copy(imagePaths = paths))
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1155,8 +1156,8 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_cancelledLoadShowsNoErrorAndCanBeRetried() = runTest {
-    repository.storedListing = storedItem
-    repository.loadFailure = CancellationException()
+    repository.allListings = listOf(storedItem)
+    repository.failure = CancellationException()
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1164,7 +1165,7 @@ class ListingFormViewModelTest {
     assertNull(editViewModel.uiState.value.loadError)
     assertFalse(editViewModel.uiState.value.isLoading)
 
-    repository.loadFailure = null
+    repository.failure = null
     editViewModel.loadListing()
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1173,14 +1174,14 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_loadIsIgnoredWhileOneIsRunning() = runTest {
-    repository.storedListing = storedItem
-    repository.pendingLoad = CompletableDeferred()
+    repository.allListings = listOf(storedItem)
+    repository.getListingGate = CompletableDeferred()
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.runCurrent()
 
     editViewModel.loadListing()
     testDispatcher.scheduler.runCurrent()
-    repository.pendingLoad!!.complete(Unit)
+    repository.getListingGate!!.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(1, repository.getListingCalls)
@@ -1189,7 +1190,7 @@ class ListingFormViewModelTest {
   @Test
   fun edit_serviceListingLoadsWithoutARefundValue() = runTest {
     val service = listing.copy(imagePaths = storedPaths, listingId = "l1", ownerUid = "owner")
-    repository.storedListing = service
+    repository.allListings = listOf(service)
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1200,7 +1201,7 @@ class ListingFormViewModelTest {
 
   @Test
   fun loadStoredPhoto_publishesTheDownloadedBytes() {
-    repository.images = mapOf("listings/l1/0.jpg" to byteArrayOf(1, 2, 3))
+    repository.images["listings/l1/0.jpg"] = byteArrayOf(1, 2, 3)
 
     viewModel.loadStoredPhoto("listings/l1/0.jpg")
     testDispatcher.scheduler.advanceUntilIdle()
@@ -1213,7 +1214,7 @@ class ListingFormViewModelTest {
 
   @Test
   fun loadStoredPhoto_downloadsEachPhotoOnce() {
-    repository.images = mapOf("listings/l1/0.jpg" to byteArrayOf(1))
+    repository.images["listings/l1/0.jpg"] = byteArrayOf(1)
 
     // Asked twice before the download ends, as when a thumbnail recomposes, then once after it.
     viewModel.loadStoredPhoto("listings/l1/0.jpg")
@@ -1222,7 +1223,7 @@ class ListingFormViewModelTest {
     viewModel.loadStoredPhoto("listings/l1/0.jpg")
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(1, repository.imageLoads)
+    assertEquals(1, repository.loadedImagePaths.size)
   }
 
   @Test
@@ -1234,86 +1235,11 @@ class ListingFormViewModelTest {
     assertTrue(viewModel.storedPhotoBytes.value.isEmpty())
 
     repository.imageFailure = null
-    repository.images = mapOf("listings/l1/0.jpg" to byteArrayOf(4))
+    repository.images["listings/l1/0.jpg"] = byteArrayOf(4)
     viewModel.loadStoredPhoto("listings/l1/0.jpg")
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertArrayEquals(byteArrayOf(4), viewModel.storedPhotoBytes.value["listings/l1/0.jpg"])
-  }
-
-  private class FakeListingRepository : ListingRepository {
-    var createdListing: Listing? = null
-    var calls = 0
-    var result: Listing? = null
-    var failure: Exception? = null
-    var pendingResult: CompletableDeferred<Listing>? = null
-
-    override suspend fun createListing(listing: Listing): Listing {
-      createdListing = listing
-      calls++
-      failure?.let { throw it }
-      return pendingResult?.await() ?: requireNotNull(result) { "Set a result before creating" }
-    }
-
-    override fun newListingId(): String = "listing-1"
-
-    override suspend fun publishListing(listingId: String, listing: Listing) =
-        error("Not used here")
-
-    override suspend fun getMyListings(): Result<Fetched<List<Listing>>> =
-        Result.success(Fetched(emptyList(), isFromCache = false))
-
-    override suspend fun getListingsByOwner(ownerUid: String): Result<List<Listing>> =
-        Result.success(emptyList())
-
-    override suspend fun getAllListings(): Result<List<Listing>> = Result.success(emptyList())
-
-    /** What [getListing] answers, for the edit form. */
-    var storedListing: Listing? = null
-    var loadFailure: Exception? = null
-    var pendingLoad: CompletableDeferred<Unit>? = null
-    var getListingCalls = 0
-    val updatedListings = mutableListOf<Listing>()
-    val updateBases = mutableListOf<Listing?>()
-
-    override suspend fun getListing(listingId: String): Result<Listing> {
-      getListingCalls++
-      pendingLoad?.await()
-      loadFailure?.let {
-        return Result.failure(it)
-      }
-      return Result.success(requireNotNull(storedListing) { "Set a stored listing to edit" })
-    }
-
-    override fun observeListing(listingId: String): Flow<ObservedListing> = error("Not used here")
-
-    override suspend fun updateListing(listing: Listing, base: Listing?): Listing {
-      updatedListings += listing
-      updateBases += base
-      calls++
-      failure?.let { throw it }
-      return pendingResult?.await() ?: requireNotNull(result) { "Set a result before saving" }
-    }
-
-    override suspend fun deleteListing(listingId: String): Result<Unit> = error("Not used here")
-
-    override suspend fun setPaused(listingId: String, paused: Boolean): Result<Unit> =
-        error("Not used here")
-
-    override suspend fun applyQueuedEdit(base: Listing, edit: Listing): Result<Unit> =
-        error("Not used here")
-
-    /** The bytes of each image path [loadListingImage] answers; any other path fails. */
-    var images: Map<String, ByteArray> = emptyMap()
-    var imageFailure: Exception? = null
-
-    var imageLoads = 0
-
-    override suspend fun loadListingImage(imagePath: String): ByteArray {
-      imageLoads++
-      imageFailure?.let { throw it }
-      return images[imagePath] ?: throw IllegalStateException("No image at $imagePath")
-    }
   }
 
   private class FakePhotoStorage : PhotoStorage {
@@ -1386,7 +1312,10 @@ class ListingFormViewModelTest {
     form.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(setOf(LocalDate.of(2026, 11, 28)), repository.createdListing?.availableDates)
+    assertEquals(
+        setOf(LocalDate.of(2026, 11, 28)),
+        repository.createdListings.lastOrNull()?.availableDates,
+    )
   }
 
   @Test
@@ -1402,8 +1331,8 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_showsTheStoredAvailableDays_withoutThePastOnes() = runTest {
-    repository.storedListing =
-        storedItem.copy(availableDates = chosenDays + LocalDate.of(2026, 11, 9) + today)
+    repository.allListings =
+        listOf(storedItem.copy(availableDates = chosenDays + LocalDate.of(2026, 11, 9) + today))
     val editViewModel = newForm("l1") { today }
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1446,8 +1375,8 @@ class ListingFormViewModelTest {
   private fun offeredEditForm(
       savedDays: Set<LocalDate> = setOf(day(2), day(4)),
   ): ListingFormViewModel {
-    repository.storedListing = storedItem.copy(availableDates = setOf(day(2), day(3), day(4)))
-    repository.result = storedItem.copy(availableDates = savedDays)
+    repository.allListings = listOf(storedItem.copy(availableDates = setOf(day(2), day(3), day(4))))
+    repository.saveResult = storedItem.copy(availableDates = savedDays)
     return newForm("l1") { today }.also { testDispatcher.scheduler.advanceUntilIdle() }
   }
 
@@ -1548,13 +1477,13 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_aRequestSentDuringTheSave_isDeclinedToo() = runTest {
-    val saved = CompletableDeferred<Listing>()
-    repository.pendingResult = saved
-    val form = saveWithoutTheThirdDay()
+    val saved = CompletableDeferred<Unit>()
+    val form = saveWithoutTheThirdDay(offeredEditForm().also { repository.gate = saved })
     // Sent after the check, while the day was still offered.
     bookings.listingBookings = listOf(request("late", day(3)))
 
-    saved.complete(storedItem.copy(availableDates = setOf(day(2), day(4))))
+    repository.saveResult = storedItem.copy(availableDates = setOf(day(2), day(4)))
+    saved.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(listOf("late"), bookings.declinedIds)
@@ -1601,15 +1530,15 @@ class ListingFormViewModelTest {
   @Test
   fun edit_requestsThatCannotBeReadAfterTheSave_stillSaveTheListingAndSaySo() = runTest {
     bookings.listingBookings = listOf(request("a", day(3)))
-    val saved = CompletableDeferred<Listing>()
-    repository.pendingResult = saved
-    val form = saveWithoutTheThirdDay()
+    val saved = CompletableDeferred<Unit>()
+    val form = saveWithoutTheThirdDay(offeredEditForm().also { repository.gate = saved })
     form.confirmDecline()
     testDispatcher.scheduler.advanceUntilIdle()
     // Read fine before the save, then the connection drops.
     bookings.loadFailure = UnknownHostException()
 
-    saved.complete(storedItem.copy(availableDates = setOf(day(2), day(4))))
+    repository.saveResult = storedItem.copy(availableDates = setOf(day(2), day(4)))
+    saved.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertTrue(form.uiState.value.savedListing != null)
@@ -1667,7 +1596,7 @@ class ListingFormViewModelTest {
   @Test
   fun create_neverReadsRequests() = runTest {
     fillForm()
-    repository.result = listing
+    repository.saveResult = listing
 
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -1692,16 +1621,17 @@ class ListingFormViewModelTest {
   @Test
   fun create_newListingHasNoLocation() = runTest {
     fillForm()
+    assertNull(viewModel.uiState.value.location)
+
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertNull(viewModel.uiState.value.location)
-    assertNull(repository.createdListing?.location)
+    assertNull(repository.createdListings.single().location)
   }
 
   @Test
   fun edit_loadsTheStoredLocationIntoTheForm() = runTest {
-    repository.storedListing = storedItem.copy(location = storedLocation)
+    repository.allListings = listOf(storedItem.copy(location = storedLocation))
     val editViewModel = newForm("l1") { today }
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1712,10 +1642,10 @@ class ListingFormViewModelTest {
   // Unless the lender changes it, saving an edit must send the stored location back.
   @Test
   fun edit_saveKeepsTheStoredLocation() = runTest {
-    repository.storedListing = storedItem.copy(location = storedLocation)
+    repository.allListings = listOf(storedItem.copy(location = storedLocation))
     val editViewModel = newForm("l1") { today }
     testDispatcher.scheduler.advanceUntilIdle()
-    repository.result = storedItem.copy(price = 15.0, location = storedLocation)
+    repository.saveResult = storedItem.copy(price = 15.0, location = storedLocation)
 
     editViewModel.updatePrice("15")
     editViewModel.save()
@@ -1727,7 +1657,7 @@ class ListingFormViewModelTest {
   @Test
   fun edit_ofAListingWithoutLocation_savesNone() = runTest {
     val editViewModel = editForm()
-    repository.result = storedItem
+    repository.saveResult = storedItem
 
     editViewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
@@ -1737,7 +1667,7 @@ class ListingFormViewModelTest {
 
   @Test
   fun location_survivesTheAppBeingKilled() = runTest {
-    repository.storedListing = storedItem.copy(location = storedLocation)
+    repository.allListings = listOf(storedItem.copy(location = storedLocation))
     newForm("l1") { today }
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1753,7 +1683,7 @@ class ListingFormViewModelTest {
     assertEquals(storedLocation, restored.uiState.value.listing?.location)
 
     // editForm stored a listing without location, so only the restored one can be sent back.
-    repository.result = storedItem.copy(location = storedLocation)
+    repository.saveResult = storedItem.copy(location = storedLocation)
     restored.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -2025,7 +1955,7 @@ class ListingFormViewModelTest {
   @Test
   fun townNotFound_leavesTheNameBlankWithoutError_andTheFormStillSaves() = runTest {
     placeNameRepository.town = null
-    repository.result = listing
+    repository.saveResult = listing
     fillForm()
 
     viewModel.setLocationPoint(lausanne)
@@ -2040,7 +1970,7 @@ class ListingFormViewModelTest {
     viewModel.updateLocationName("Flat")
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
-    assertEquals("Flat", repository.createdListing?.location?.name)
+    assertEquals("Flat", repository.createdListings.lastOrNull()?.location?.name)
   }
 
   @Test
@@ -2062,8 +1992,12 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_listingOnACampusMovedOffIt_getsTheTown() = runTest {
-    repository.storedListing =
-        storedItem.copy(location = ListingLocation(epfl.latitude, epfl.longitude, "EPFL campus"))
+    repository.allListings =
+        listOf(
+            storedItem.copy(
+                location = ListingLocation(epfl.latitude, epfl.longitude, "EPFL campus")
+            )
+        )
     val editViewModel = newForm("l1") { today }
     testDispatcher.scheduler.advanceUntilIdle()
     placeNameRepository.town = "Lausanne"
@@ -2093,13 +2027,13 @@ class ListingFormViewModelTest {
   @Test
   fun locateLender_whileTheEditedListingLoads_asksNothing() = runTest {
     locationRepository.location = lausanne
-    repository.storedListing = storedItem.copy(location = storedLocation)
-    repository.pendingLoad = CompletableDeferred()
+    repository.allListings = listOf(storedItem.copy(location = storedLocation))
+    repository.getListingGate = CompletableDeferred()
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.runCurrent()
 
     editViewModel.locateLender()
-    repository.pendingLoad!!.complete(Unit)
+    repository.getListingGate!!.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(0, locationRepository.calls)
@@ -2146,7 +2080,7 @@ class ListingFormViewModelTest {
 
   @Test
   fun create_savesTheLocationWithItsNameTrimmed() = runTest {
-    repository.result = listing
+    repository.saveResult = listing
     fillForm()
     viewModel.setLocationPoint(lausanne)
     viewModel.updateLocationName("Flat  ")
@@ -2156,14 +2090,14 @@ class ListingFormViewModelTest {
 
     assertEquals(
         ListingLocation(lausanne.latitude, lausanne.longitude, "Flat"),
-        repository.createdListing?.location,
+        repository.createdListings.lastOrNull()?.location,
     )
   }
 
   @Test
   fun locationChanges_areIgnoredWhileTheEditedListingLoads() = runTest {
-    repository.storedListing = storedItem.copy(location = storedLocation)
-    repository.pendingLoad = CompletableDeferred()
+    repository.allListings = listOf(storedItem.copy(location = storedLocation))
+    repository.getListingGate = CompletableDeferred()
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.runCurrent()
 
@@ -2173,14 +2107,14 @@ class ListingFormViewModelTest {
     assertNull(editViewModel.uiState.value.location)
     assertEquals(epfl, editViewModel.uiState.value.suggestedPoint)
 
-    repository.pendingLoad!!.complete(Unit)
+    repository.getListingGate!!.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
     assertEquals(storedLocation, editViewModel.uiState.value.location)
   }
 
   @Test
   fun edit_opensThePickerOnTheStoredLocation_orEpflWithoutOne() = runTest {
-    repository.storedListing = storedItem.copy(location = ListingLocation(46.5, 6.6, "Flat"))
+    repository.allListings = listOf(storedItem.copy(location = ListingLocation(46.5, 6.6, "Flat")))
     val withLocation = newForm("l1", SavedStateHandle())
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -2190,10 +2124,10 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_savesTheChangedLocation() = runTest {
-    repository.storedListing = storedItem.copy(location = storedLocation)
+    repository.allListings = listOf(storedItem.copy(location = storedLocation))
     val editViewModel = newForm("l1") { today }
     testDispatcher.scheduler.advanceUntilIdle()
-    repository.result = storedItem
+    repository.saveResult = storedItem
 
     editViewModel.setLocationPoint(Campus.UNIL.centre)
     editViewModel.save()
@@ -2243,14 +2177,14 @@ class ListingFormViewModelTest {
 
   @Test
   fun isOnline_isKeptWhenTheEditedListingLoads() = runTest {
-    repository.storedListing = storedItem
-    repository.pendingLoad = CompletableDeferred()
+    repository.allListings = listOf(storedItem)
+    repository.getListingGate = CompletableDeferred()
     val form = newForm("l1")
     testDispatcher.scheduler.advanceUntilIdle()
     connectivity.isOnline.value = false
     testDispatcher.scheduler.advanceUntilIdle()
 
-    repository.pendingLoad!!.complete(Unit)
+    repository.getListingGate!!.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(storedItem.title, form.uiState.value.title)
@@ -2260,14 +2194,15 @@ class ListingFormViewModelTest {
   @Test
   fun isOnline_isKeptWhenTheFormResetsAfterSaving() = runTest {
     // Created offline, a listing is queued instead: the connection drops during the upload.
-    repository.pendingResult = CompletableDeferred()
+    repository.gate = CompletableDeferred()
     fillForm()
 
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
     connectivity.isOnline.value = false
     testDispatcher.scheduler.advanceUntilIdle()
-    repository.pendingResult!!.complete(listing)
+    repository.saveResult = listing
+    repository.gate!!.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(listing, viewModel.uiState.value.savedListing)
@@ -2291,10 +2226,10 @@ class ListingFormViewModelTest {
     saveOffline()
 
     val draft = pendingQueue.pending.value.single()
-    assertEquals("listing-1", draft.id)
+    assertEquals("new-0", draft.id)
     assertEquals(listing.copy(images = uris(2)), draft.listing)
-    assertEquals(0, repository.calls)
-    assertNull(repository.createdListing)
+    assertTrue(repository.updatedListings.isEmpty())
+    assertTrue(repository.createdListings.isEmpty())
   }
 
   @Test
@@ -2341,13 +2276,13 @@ class ListingFormViewModelTest {
 
   @Test
   fun create_online_isUploadedAndNotQueued() = runTest {
-    repository.result = listing
+    repository.saveResult = listing
 
     fillForm()
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listing, repository.createdListing)
+    assertEquals(listing, repository.createdListings.lastOrNull())
     assertTrue(pendingQueue.pending.value.isEmpty())
     assertFalse(viewModel.uiState.value.isQueued)
   }
@@ -2565,14 +2500,14 @@ class ListingFormViewModelTest {
 
   @Test
   fun create_sendsTheMaxRentalDaysOfItems() = runTest {
-    repository.result = storedItem
+    repository.saveResult = storedItem
     fillItemForm()
     viewModel.updateMaxRentalDays("7")
 
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(7, (repository.createdListing as ItemListing).maxRentalDays)
+    assertEquals(7, (repository.createdListings.last() as ItemListing).maxRentalDays)
   }
 
   @Test
@@ -2591,7 +2526,7 @@ class ListingFormViewModelTest {
   @Test
   fun edit_clearingTheMaxRentalDays_savesNoLimit() = runTest {
     val editViewModel = editForm()
-    repository.result = storedItem.copy(maxRentalDays = null)
+    repository.saveResult = storedItem.copy(maxRentalDays = null)
 
     editViewModel.updateMaxRentalDays("")
     editViewModel.save()
@@ -2603,7 +2538,7 @@ class ListingFormViewModelTest {
   @Test
   fun edit_changingTheMaxRentalDays_savesTheNewLimit() = runTest {
     val editViewModel = editForm()
-    repository.result = storedItem.copy(maxRentalDays = 10)
+    repository.saveResult = storedItem.copy(maxRentalDays = 10)
 
     editViewModel.updateMaxRentalDays("10")
     editViewModel.save()
@@ -2628,14 +2563,14 @@ class ListingFormViewModelTest {
 
   @Test
   fun edit_maxRentalDaysTypedBeforeTheLoad_isReplacedByTheLoadedListing() = runTest {
-    repository.storedListing = storedItem
-    repository.pendingLoad = CompletableDeferred()
+    repository.allListings = listOf(storedItem)
+    repository.getListingGate = CompletableDeferred()
     val editViewModel = newForm("l1")
     testDispatcher.scheduler.runCurrent()
 
     editViewModel.updateMaxRentalDays("30")
     editViewModel.leaveMaxRentalDaysField()
-    repository.pendingLoad!!.complete(Unit)
+    repository.getListingGate!!.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals("7", editViewModel.uiState.value.maxRentalDays)
@@ -2688,7 +2623,7 @@ class ListingFormViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertTrue(viewModel.uiState.value.showPhotoError)
-    assertNull(repository.createdListing)
+    assertTrue(repository.createdListings.isEmpty())
     assertTrue(pendingQueue.pending.value.isEmpty())
   }
 
@@ -2700,7 +2635,7 @@ class ListingFormViewModelTest {
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertNull(repository.createdListing)
+    assertTrue(repository.createdListings.isEmpty())
     assertTrue(pendingQueue.pending.value.isEmpty())
   }
 
@@ -2725,7 +2660,7 @@ class ListingFormViewModelTest {
 
   @Test
   fun removingAPhotoWhileSaving_isIgnored_andFlagsNothing() = runTest {
-    repository.pendingResult = CompletableDeferred()
+    repository.gate = CompletableDeferred()
     fillForm()
     viewModel.save()
     testDispatcher.scheduler.runCurrent()
@@ -2750,7 +2685,7 @@ class ListingFormViewModelTest {
         editViewModel.addPhotos(uris(1))
         assertFalse(editViewModel.uiState.value.showPhotoError)
         assertTrue(editViewModel.uiState.value.canSave)
-        repository.result = storedItem
+        repository.saveResult = storedItem
         editViewModel.save()
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(uris(1), repository.updatedListings.single().images)

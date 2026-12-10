@@ -60,19 +60,17 @@ import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
 import com.android.polybazaar.booking.ui.CalendarDayState
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
-import com.android.polybazaar.connectivity.model.Fetched
+import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingCategory
-import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingRules.MAX_PHOTOS
 import com.android.polybazaar.listing.model.ListingRules.MAX_PRICE
 import com.android.polybazaar.listing.model.ListingRules.MAX_REFUND_VALUE
 import com.android.polybazaar.listing.model.ListingRules.MAX_RENTAL_DAYS
 import com.android.polybazaar.listing.model.ListingType
-import com.android.polybazaar.listing.model.ObservedListing
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.formatAmountLimit
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
@@ -84,8 +82,7 @@ import com.android.polybazaar.photo.PHOTO_PREVIEW_MAX_SIZE
 import java.io.File
 import java.net.UnknownHostException
 import java.time.LocalDate
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -132,7 +129,7 @@ class CreateListingScreenTest {
    * it. The listing it creates can be read from [repository].
    */
   private fun createViewModel(
-      repository: RecordingListingRepository = RecordingListingRepository(),
+      repository: FakeListingRepository = FakeListingRepository(),
       connectivity: FakeConnectivityRepository = FakeConnectivityRepository(),
       queue: FakePendingListingQueue = FakePendingListingQueue(),
       today: () -> LocalDate = LocalDate::now,
@@ -152,7 +149,7 @@ class CreateListingScreenTest {
           .also { formViewModel = it }
 
   private fun setContent(
-      repository: RecordingListingRepository = RecordingListingRepository(),
+      repository: FakeListingRepository = FakeListingRepository(),
       registry: FakePickerRegistry = FakePickerRegistry(),
       onListingCreated: (Listing) -> Unit = {},
       today: () -> LocalDate = LocalDate::now,
@@ -255,7 +252,7 @@ class CreateListingScreenTest {
 
   @Test
   fun submittingWithoutAPhoto_showsThePhotoError_andSavesNothing() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     val viewModel = setContent(repository)
     // Not fillForm, which gives the form a photo.
     composeTestRule.runOnIdle {
@@ -272,7 +269,7 @@ class CreateListingScreenTest {
         .performScrollTo()
         .assertIsDisplayed()
         .assertTextEquals(context.getString(R.string.listing_photo_required))
-    assertNull(repository.received)
+    assertTrue(repository.createdListings.isEmpty())
   }
 
   @Test
@@ -309,7 +306,7 @@ class CreateListingScreenTest {
 
   @Test
   fun submittingItemForm_sendsItemListing() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     setContent(repository)
 
     fillForm("  Bosch drill  ", "Comes with bits", "12,50", "Tools")
@@ -323,20 +320,20 @@ class CreateListingScreenTest {
             description = "Comes with bits",
             images = listOf(formPhoto),
         ),
-        repository.received,
+        repository.createdListings.lastOrNull(),
     )
   }
 
   @Test
   fun submittingServiceForm_sendsServiceListing() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     setContent(repository)
 
     node(CreateListingScreenTags.TYPE_SERVICE).performClick()
     fillForm("Math help", "Analysis I", "20", "Tutoring")
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
-    val sent = repository.received
+    val sent = repository.createdListings.lastOrNull()
     assertTrue(sent is ServiceListing)
     assertEquals(20.0, sent!!.price, 0.0)
     assertEquals(ListingCategory.SERVICE_TUTORING, sent.category)
@@ -344,7 +341,7 @@ class CreateListingScreenTest {
 
   @Test
   fun submittingInvalidForm_revealsEveryErrorWithoutSaving() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     val viewModel = setContent(repository)
     composeTestRule.runOnIdle {
       viewModel.updateTitle("Drill")
@@ -367,12 +364,12 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.REFUND_ERROR).performScrollTo().assertIsDisplayed()
     node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).performScrollTo().assertIsDisplayed()
     node(ListingLocationFieldTags.NAME_ERROR).performScrollTo().assertIsDisplayed()
-    assertNull(repository.received)
+    assertTrue(repository.createdListings.isEmpty())
   }
 
   @Test
   fun submittingMissingRequiredFields_showsErrorsUntilCorrected() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     val viewModel = setContent(repository)
     node(CreateListingScreenTags.PRICE_FIELD).performTextInput("5")
     node(CreateListingScreenTags.TITLE_ERROR).assertDoesNotExist()
@@ -391,7 +388,7 @@ class CreateListingScreenTest {
         .performScrollTo()
         .assertTextEquals(context.getString(R.string.listing_category_required))
     node(CreateListingScreenTags.PHOTO_ERROR).performScrollTo().assertIsDisplayed()
-    assertNull(repository.received)
+    assertTrue(repository.createdListings.isEmpty())
 
     composeTestRule.runOnIdle { viewModel.addPhotos(listOf(formPhoto)) }
     node(CreateListingScreenTags.PHOTO_ERROR).assertDoesNotExist()
@@ -403,13 +400,13 @@ class CreateListingScreenTest {
     selectCategory("Tools")
     node(CreateListingScreenTags.CATEGORY_ERROR).assertDoesNotExist()
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
-    assertTrue(repository.received is ItemListing)
+    assertTrue(repository.createdListings.lastOrNull() is ItemListing)
   }
 
   @Test
   @Config(qualifiers = "w360dp-h600dp")
   fun invalidSave_scrollsToFirstErrorOnEveryAttempt() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     val viewModel = setContent(repository)
     composeTestRule.runOnIdle {
       viewModel.updatePrice("0")
@@ -439,7 +436,7 @@ class CreateListingScreenTest {
     submitAndSee(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD)
     composeTestRule.runOnIdle { viewModel.updateMaxRentalDays("7") }
     submitAndSee(ListingLocationFieldTags.NAME_FIELD)
-    assertNull(repository.received)
+    assertTrue(repository.createdListings.isEmpty())
   }
 
   @Test
@@ -475,14 +472,14 @@ class CreateListingScreenTest {
 
   @Test
   fun priceField_acceptsMaxPrice() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     setContent(repository)
     fillForm("Drill", "Works well", "10000", "Tools")
     node(CreateListingScreenTags.TITLE_FIELD).performClick()
 
     node(CreateListingScreenTags.PRICE_ERROR).assertDoesNotExist()
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
-    assertEquals(10_000.0, repository.received?.price)
+    assertEquals(10_000.0, repository.createdListings.lastOrNull()?.price)
   }
 
   @Test
@@ -520,7 +517,7 @@ class CreateListingScreenTest {
 
   @Test
   fun refundField_acceptsSixDigitsUpToMax() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     setContent(repository)
     fillForm("Drill", "Works well", "5", "Tools")
 
@@ -536,7 +533,7 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TITLE_FIELD).performScrollTo().performClick()
     node(CreateListingScreenTags.REFUND_ERROR).assertDoesNotExist()
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
-    assertEquals(100_000.0, (repository.received as ItemListing).refundValue, 0.0)
+    assertEquals(100_000.0, (repository.createdListings.last() as ItemListing).refundValue, 0.0)
   }
 
   @Test
@@ -690,7 +687,7 @@ class CreateListingScreenTest {
 
   @Test
   fun whileCreating_buttonAndPhotoButtonsAreDisabled() {
-    setContent(RecordingListingRepository(hang = true))
+    setContent(FakeListingRepository().apply { gate = CompletableDeferred() })
     fillForm("Drill", "Works well", "5", "Tools")
 
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
@@ -838,14 +835,14 @@ class CreateListingScreenTest {
 
   @Test
   fun submittingItemForm_includesRefundValue() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     setContent(repository)
 
     fillForm("Drill", "Works well", "5", "Tools")
     node(CreateListingScreenTags.REFUND_FIELD).performScrollTo().performTextInput("120")
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
-    assertEquals(120.0, (repository.received as ItemListing).refundValue, 0.0)
+    assertEquals(120.0, (repository.createdListings.last() as ItemListing).refundValue, 0.0)
   }
 
   @Test
@@ -878,7 +875,7 @@ class CreateListingScreenTest {
 
   @Test
   fun screen_sendsListingToViewModelAndReportsCreation() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     var created: Listing? = null
     setContent(repository, onListingCreated = { created = it })
 
@@ -887,14 +884,14 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
-    val sent = repository.received
+    val sent = repository.createdListings.lastOrNull()
     assertTrue(sent is ServiceListing)
     // With the photo uploaded.
     assertEquals(
         (sent as ServiceListing).copy(
-            listingId = "listing-1",
+            listingId = "created-0",
             images = emptyList(),
-            imagePaths = listOf("listings/owner/listing-1/images/0"),
+            imagePaths = listOf("fake/created-0/new-0"),
         ),
         created,
     )
@@ -903,7 +900,7 @@ class CreateListingScreenTest {
   @Test
   fun screen_showsTheNetworkTextForAnOfflineSave() {
     setContent(
-        RecordingListingRepository(failure = UnknownHostException("firestore.googleapis.com"))
+        FakeListingRepository().apply { failure = UnknownHostException("firestore.googleapis.com") }
     )
 
     fillForm("Drill", "Works well", "5", "Tools")
@@ -917,7 +914,7 @@ class CreateListingScreenTest {
 
   @Test
   fun screen_showsTheUnknownTextAndNotTheExceptionMessage() {
-    setContent(RecordingListingRepository(failure = IllegalStateException("Offline: uid-42")))
+    setContent(FakeListingRepository().apply { failure = IllegalStateException("Offline: uid-42") })
 
     fillForm("Drill", "Works well", "5", "Tools")
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
@@ -982,7 +979,7 @@ class CreateListingScreenTest {
 
   private fun setContentWithPicker(
       registry: FakePickerRegistry,
-      repository: RecordingListingRepository = RecordingListingRepository(),
+      repository: FakeListingRepository = FakeListingRepository(),
   ) = setContent(repository, registry)
 
   @Test
@@ -1065,7 +1062,7 @@ class CreateListingScreenTest {
   fun submittedListing_containsPickedPhotosInOrder() {
     val registry = FakePickerRegistry()
     registry.results.add(pickedPhotos(1..3))
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     setContentWithPicker(registry, repository)
 
     node(CreateListingScreenTags.PHOTO_PICKER).performClick()
@@ -1073,7 +1070,10 @@ class CreateListingScreenTest {
     fillForm("Drill", "Works well", "5", "Tools")
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
-    assertEquals(pickedPhotos(1..3) - pickedPhotos(2..2), repository.received?.images)
+    assertEquals(
+        pickedPhotos(1..3) - pickedPhotos(2..2),
+        repository.createdListings.lastOrNull()?.images,
+    )
   }
 
   // Camera: the fake registry also answers the permission request and stands in for the camera
@@ -1101,7 +1101,7 @@ class CreateListingScreenTest {
     val registry = FakePickerRegistry()
     registry.results.add(true) // The camera app saved a photo.
     // Never answers, so the photo is not deleted as uploaded before it is checked.
-    val repository = RecordingListingRepository(hang = true)
+    val repository = FakeListingRepository().apply { gate = CompletableDeferred() }
     setContentWithPicker(registry, repository)
 
     node(CreateListingScreenTags.TAKE_PHOTO).performClick()
@@ -1112,7 +1112,7 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
     assertTrue(registry.launched.single() is ActivityResultContracts.TakePicture)
-    val photo = repository.received?.images?.single()
+    val photo = repository.createdListings.lastOrNull()?.images?.single()
     assertTrue(photo != null && isTakenPhoto(photo) && File(photo.path!!).exists())
   }
 
@@ -1222,7 +1222,7 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
-    assertEquals(listOf("listings/owner/listing-1/images/0"), created?.imagePaths)
+    assertEquals(listOf("fake/created-0/new-0"), created?.imagePaths)
     assertTrue(takenPhotoFiles().isEmpty())
     node(CreateListingScreenTags.photo(0)).assertDoesNotExist()
   }
@@ -1260,7 +1260,7 @@ class CreateListingScreenTest {
   /** Offline, saving keeps a draft: the screen reports it once and the form is not uploaded. */
   @Test
   fun isQueued_offline_isReportedOnceAndCleared() {
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     val queue = FakePendingListingQueue()
     val viewModel =
         createViewModel(
@@ -1284,7 +1284,7 @@ class CreateListingScreenTest {
 
     assertEquals(1, queuedCount)
     assertEquals(0, createdCount)
-    assertNull(repository.received)
+    assertTrue(repository.createdListings.isEmpty())
     assertFalse(viewModel.uiState.value.isQueued)
     assertEquals("Drill", queue.pending.value.single().listing.title)
   }
@@ -1296,7 +1296,7 @@ class CreateListingScreenTest {
     val registry = FakePickerRegistry()
     registry.results.add(pickedPhotos(1..2))
     registry.results.add(true) // The camera app saved the new photo.
-    val repository = RecordingListingRepository()
+    val repository = FakeListingRepository()
     setContentWithPicker(registry, repository)
 
     node(CreateListingScreenTags.PHOTO_PICKER).performClick()
@@ -1304,7 +1304,7 @@ class CreateListingScreenTest {
     fillForm("Drill", "Works well", "5", "Tools")
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
-    val images = repository.received?.images.orEmpty()
+    val images = repository.createdListings.lastOrNull()?.images.orEmpty()
     assertEquals(2, images.size)
     assertTrue(isTakenPhoto(images[0]))
     assertEquals(pickedPhotos(2..2).single(), images[1])
@@ -1432,61 +1432,6 @@ class CreateListingScreenTest {
     composeTestRule
         .onNodeWithContentDescription(context.getString(R.string.listing_photo_number, 1))
         .assertIsDisplayed()
-  }
-
-  /**
-   * @param failure thrown instead of saving the listing.
-   * @param hang never answers, leaving the screen creating.
-   */
-  private class RecordingListingRepository(
-      private val failure: Exception? = null,
-      private val hang: Boolean = false,
-  ) : ListingRepository {
-    var received: Listing? = null
-
-    override suspend fun createListing(listing: Listing): Listing {
-      received = listing
-      failure?.let { throw it }
-      if (hang) awaitCancellation()
-      // Like the real repository, returns where the photos were uploaded.
-      val uploaded = listing.images.indices.map { "listings/owner/listing-1/images/$it" }
-      return when (listing) {
-        is ItemListing ->
-            listing.copy(listingId = "listing-1", images = emptyList(), imagePaths = uploaded)
-        is ServiceListing ->
-            listing.copy(listingId = "listing-1", images = emptyList(), imagePaths = uploaded)
-      }
-    }
-
-    override fun newListingId(): String = "listing-1"
-
-    override suspend fun publishListing(listingId: String, listing: Listing) =
-        error("Not used here")
-
-    override suspend fun getMyListings(): Result<Fetched<List<Listing>>> =
-        Result.success(Fetched(emptyList(), isFromCache = false))
-
-    override suspend fun getListingsByOwner(ownerUid: String): Result<List<Listing>> =
-        Result.success(emptyList())
-
-    override suspend fun getAllListings(): Result<List<Listing>> = Result.success(emptyList())
-
-    override suspend fun getListing(listingId: String): Result<Listing> = error("Not used here")
-
-    override fun observeListing(listingId: String): Flow<ObservedListing> = error("Not used here")
-
-    override suspend fun updateListing(listing: Listing, base: Listing?): Listing =
-        error("Not used here")
-
-    override suspend fun deleteListing(listingId: String): Result<Unit> = error("Not used here")
-
-    override suspend fun setPaused(listingId: String, paused: Boolean): Result<Unit> =
-        error("Not used here")
-
-    override suspend fun applyQueuedEdit(base: Listing, edit: Listing): Result<Unit> =
-        error("Not used here")
-
-    override suspend fun loadListingImage(imagePath: String) = ByteArray(0)
   }
 
   // Availability
