@@ -36,6 +36,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.User
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
@@ -115,6 +117,46 @@ class ListingDetailScreenTest {
     }
   }
 
+  private fun ownBooking(id: String, days: IntRange, status: BookingStatus) =
+      Booking(
+          listingId = "drill",
+          renterUid = "renter",
+          lenderUid = "lender-1",
+          days = days.mapTo(mutableSetOf()) { java.time.LocalDate.of(2026, 11, it) },
+          status = status,
+          id = id,
+      )
+
+  @Test
+  fun aRenter_seesTheirRequestsAndBookingsHere_andTappingOpensMyBookings() {
+    var opened = 0
+    setContent(
+        ListingDetailUiState(
+            listing = drill,
+            lender = lender,
+            canContactLender = true,
+            ownBookings =
+                listOf(
+                    ownBooking("w", 20..21, BookingStatus.REQUESTED),
+                    ownBooking("c", 25..25, BookingStatus.CONFIRMED),
+                ),
+        ),
+        ListingDetailActions(onOpenMyBookings = { opened++ }),
+    )
+
+    node(ListingDetailScreenTags.OWN_BOOKINGS)
+        .assertTextEquals("Your requests: 20–21 Nov (waiting) · 25 Nov (confirmed)")
+        .performClick()
+    assertEquals(1, opened)
+  }
+
+  @Test
+  fun withoutOwnBookings_thereIsNoLine() {
+    setContent(ListingDetailUiState(listing = drill, lender = lender, canContactLender = true))
+
+    node(ListingDetailScreenTags.OWN_BOOKINGS).assertDoesNotExist()
+  }
+
   /** The drill as its owner, the lender, sees it. */
   private fun ownerState(listing: ItemListing = drill) =
       ListingDetailUiState(listing = listing, lender = lender, isOwner = true)
@@ -189,12 +231,13 @@ class ListingDetailScreenTest {
   }
 
   @Test
-  fun service_hasNoDepositReturnsOrDamageTerms() {
+  fun service_isPricedPerHour_andHasNoDepositReturnsOrDamageTerms() {
     setContent(ListingDetailUiState(listing = tutoring))
 
     text(context.getString(R.string.listing_detail_service_terms_title)).assertExists()
+    // A service isn't rented by the day (#292).
     node(ListingDetailScreenTags.PRICE)
-        .assertTextEquals("CHF 25.50 ${context.getString(R.string.browse_price_per_day)}")
+        .assertTextEquals("CHF 25.50 ${context.getString(R.string.browse_price_per_hour)}")
     node(ListingDetailScreenTags.DEPOSIT).assertDoesNotExist()
     text(returnsPending()).assertDoesNotExist()
   }
@@ -256,6 +299,7 @@ class ListingDetailScreenTest {
         .assertTextEquals(
             context.getString(R.string.listing_detail_location_approximate, "Rolex Learning Center")
         )
+        .assertTextEquals("Rolex Learning Center · area of about 500 m")
   }
 
   @Test

@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.ui.navigation
 
 import androidx.annotation.DrawableRes
@@ -25,6 +26,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,7 +45,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.ui.AuthColors
+import com.android.polybazaar.ui.theme.appFine
 
 object BottomBarTags {
   const val BAR = "bottom_bar"
@@ -119,11 +122,11 @@ internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit
                   shadow =
                       Shadow(
                           radius = 18.dp,
-                          color = AuthColors.TextPrimary.copy(alpha = 0.05f),
+                          color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
                           offset = DpOffset(x = 0.dp, y = (-4).dp),
                       ),
               )
-              .background(AuthColors.CardBackground, barShape)
+              .background(MaterialTheme.colorScheme.surface, barShape)
               // In landscape the cutout sits at a side, where the first or last tab would be.
               .windowInsetsPadding(
                   WindowInsets.navigationBars.union(
@@ -148,7 +151,9 @@ internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit
 
 @Composable
 private fun BottomBarDestination(tab: BottomBarTab, selected: Boolean, onClick: () -> Unit) {
-  val contentColor = if (selected) AuthColors.Accent else AuthColors.TextSecondary
+  val contentColor =
+      if (selected) MaterialTheme.colorScheme.primary
+      else MaterialTheme.colorScheme.onSurfaceVariant
   Column(
       modifier =
           Modifier.widthIn(min = 56.dp)
@@ -162,7 +167,9 @@ private fun BottomBarDestination(tab: BottomBarTab, selected: Boolean, onClick: 
         modifier =
             Modifier.size(width = 44.dp, height = 28.dp)
                 .background(
-                    color = if (selected) AuthColors.AccentContainer else Color.Transparent,
+                    color =
+                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                        else Color.Transparent,
                     shape = CircleShape,
                 ),
         contentAlignment = Alignment.Center,
@@ -178,7 +185,7 @@ private fun BottomBarDestination(tab: BottomBarTab, selected: Boolean, onClick: 
     Text(
         text = stringResource(tab.label),
         color = contentColor,
-        fontSize = 11.sp,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
         lineHeight = 14.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,

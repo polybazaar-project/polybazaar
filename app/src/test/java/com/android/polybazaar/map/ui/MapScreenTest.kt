@@ -38,6 +38,7 @@ import com.android.polybazaar.map.viewmodel.MapViewModel
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
 import java.net.UnknownHostException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -137,6 +138,29 @@ class MapScreenTest {
   }
 
   @Test
+  fun listingAreaCircle_isAboutHalfAKilometreAcross_asTheAppTellsUsers() {
+    // The 0.005° cell (#666) is about 560 m × 380 m at EPFL: the circle hugs it rather than
+    // drawing the earlier 1.4 km area.
+    val step = 1.0 / ListingLocation.APPROXIMATE_STEPS_PER_DEGREE
+    val northSouth = step * 111_320.0
+    val eastWest = step * 111_320.0 * kotlin.math.cos(Math.toRadians(46.52))
+
+    assertEquals(0.005, step, 1e-12)
+    assertTrue("$northSouth m", northSouth in 500.0..600.0)
+    assertTrue("$eastWest m", eastWest in 350.0..420.0)
+    assertTrue(LISTING_AREA_RADIUS_METRES in 300.0..400.0)
+  }
+
+  @Test
+  fun markerPosition_staysInsideTheListingAreaCircle() {
+    // Each marker is drawn inside its own area, so the circle never misses the pin.
+    for (id in (1..500).map { "listing-$it" }) {
+      val distance = metresBetween(Coordinates(46.52, 6.56), markerPosition(atEpflCell(id)))
+      assertTrue("$id is $distance m away", distance < LISTING_AREA_RADIUS_METRES)
+    }
+  }
+
+  @Test
   fun camera_isCloseOnTheRenter() {
     val renter = Coordinates(46.52, 6.57)
 
@@ -159,6 +183,29 @@ class MapScreenTest {
       assertTrue(camera.target.latitude in latitudes.min()..latitudes.max())
       assertTrue(camera.target.longitude in longitudes.min()..longitudes.max())
     }
+  }
+
+  // ---- Renter's location layer (#665) ----
+
+  @Test
+  fun renterLocation_isShown_onceLocatedWithThePermission() {
+    assertTrue(showsRenterLocation(MapCentre.Located(Coordinates(46.52, 6.57)), true))
+  }
+
+  @Test
+  fun renterLocation_isHidden_withoutThePermission_asGoogleMapsWouldThrow() {
+    assertFalse(showsRenterLocation(MapCentre.Located(Coordinates(46.52, 6.57)), false))
+  }
+
+  @Test
+  fun renterLocation_isHidden_untilLocated_evenWithThePermission() {
+    listOf(
+            MapCentre.OnCampus(Campus.EPFL),
+            MapCentre.Undecided,
+            MapCentre.Locating,
+            MapCentre.NeedsChoice(),
+        )
+        .forEach { centre -> assertFalse("$centre", showsRenterLocation(centre, true)) }
   }
 
   // ---- Markers ----
@@ -316,6 +363,7 @@ class MapScreenTest {
     // The marker is the snapped point, not the lender's spot (#23).
     node(MapScreenTags.PREVIEW_AREA)
         .assertTextEquals(context.getString(R.string.map_preview_approximate))
+        .assertTextEquals("Area of about 500 m")
     // The bottom of the map holds one thing at a time: the preview, not the loading pill.
     node(MapScreenTags.LOADING).assertDoesNotExist()
   }
@@ -341,8 +389,13 @@ class MapScreenTest {
   }
 
   @Test
-  fun preview_ofASkill_saysSkill() {
+  fun preview_ofASkill_saysSkill_andItsPricePerHour() {
     setContent(MapUiState(markers = listOf(skill), selectedMarkerId = "tutor"))
+
+    // A skill isn't rented by the day (#292).
+    composeTestRule
+        .onNodeWithText("CHF 25 ${context.getString(R.string.browse_price_per_hour)}")
+        .assertIsDisplayed()
 
     composeTestRule
         .onNodeWithText(context.getString(R.string.map_preview_skill))

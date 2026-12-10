@@ -17,6 +17,7 @@
     <string name="auth_username">Username</string>
     <string name="auth_username_placeholder">Enter your username</string>
     <string name="auth_create_password_placeholder">Create a password</string>
+    <string name="auth_confirm_password">Confirm password</string>
     <string name="auth_repeat_password_placeholder">Repeat your password</string>
     <string name="auth_email_epfl">Use your EPFL email (ending in @%1$s)</string>
     <plurals name="auth_password_rules">
@@ -55,6 +56,8 @@
     <string name="settings_notifications">Notifications</string>
     <string name="settings_notifications_open">Notification settings</string>
     <string name="settings_notifications_unavailable">Couldn\'t open notification settings</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_blocked_users">Blocked users</string>
     <string name="settings_account">Account</string>
     <string name="settings_payments">Payments</string>
     <string name="settings_wallet">USDC wallet</string>
@@ -85,6 +88,9 @@
     <string name="profile_bio_placeholder">Tell your neighbours a bit about yourself</string>
     <string name="profile_photo_remove">Remove</string>
     <string name="profile_photo_change">Change</string>
+    <string name="profile_waiting_to_sync">Waiting to sync</string>
+    <string name="profile_edit_synced">Your profile changes made offline were saved.</string>
+    <string name="profile_edit_sync_failed">Your profile changes made offline couldn’t be saved. They’ll be tried again when you’re back online.</string>
     <string name="profile_photo_help">Use a clear photo that helps neighbours recognise you.</string>
     <string name="listing_create_eyebrow">SHARE WITH FELLOW STUDENTS</string>
     <string name="listing_offer_question">What would you like to offer?</string>
@@ -94,6 +100,8 @@
     <string name="listing_offer_item_help">Lend something</string>
     <string name="listing_title_label">Title</string>
     <string name="listing_description_label">Description</string>
+    <string name="listing_title_required">Enter a title.</string>
+    <string name="listing_description_required">Enter a description.</string>
     <string name="listing_item_title_placeholder">e.g. Bosch drill set</string>
     <string name="listing_service_title_placeholder">e.g. Gardening help</string>
     <string name="listing_item_description_placeholder">Tell fellow students about your item, its condition and what\'s included.</string>
@@ -104,6 +112,7 @@
     <string name="listing_currency">CHF</string>
     <string name="listing_category_label">Category</string>
     <string name="listing_category_choose">Choose category</string>
+    <string name="listing_category_required">Choose a category.</string>
     <string name="category_tools">Tools</string>
     <string name="category_electronics">Electronics</string>
     <string name="category_books">Books</string>
@@ -122,8 +131,12 @@
     <string name="listing_refund_placeholder">Same as the price if left empty</string>
     <string name="listing_price_range_error">Enter a price between CHF 0 and CHF %1$s</string>
     <string name="listing_refund_range_error">Enter a refund value between CHF 0 and CHF %1$s</string>
+    <string name="listing_max_rental_days_label">Max rental days</string>
+    <string name="listing_max_rental_days_placeholder">No limit if left empty</string>
+    <string name="listing_max_rental_days_error">Enter a number of days between 1 and %1$d</string>
     <string name="listing_photos_label">Photos</string>
     <string name="listing_photos_empty_help">A clear photo works best</string>
+    <string name="listing_photo_required">Add at least one photo.</string>
     <string name="listing_photo_take">Take photo</string>
     <string name="listing_photo_take_help">Show its real condition</string>
     <string name="listing_photo_gallery">Gallery</string>
@@ -164,7 +177,7 @@
     <string name="browse_show_distances">Show distances</string>
     <string name="browse_distance_from_you">From your location</string>
     <string name="browse_distance_from_campus">From %1$s</string>
-    <string name="browse_distance_near">Under 2 km</string>
+    <string name="browse_distance_near">Under 1 km</string>
     <string name="browse_distance_about">About %1$d km</string>
     <string name="browse_price_per_day">/ day</string>
     <string name="browse_price_per_hour">/ hour</string>
@@ -199,6 +212,12 @@
     <string name="lender_profile_listings_title">Their listings</string>
     <string name="lender_profile_no_listings">No listings yet.</string>
     <string name="lender_profile_not_found">This profile no longer exists.</string>
+    <string name="lender_profile_as_lender">As a lender</string>
+    <string name="lender_profile_as_renter">As a renter</string>
+    <string name="lender_profile_no_ratings">No ratings yet</string>
+    <string name="lender_profile_rating_loading">—</string>
+    <string name="lender_profile_ratings_error">Couldn\'t load ratings</string>
+    <string name="lender_profile_open_reviews">%1$s, %2$s. Open the reviews</string>
 
     <!-- Create listing screen -->
     <string name="listing_published">Your listing was published.</string>
@@ -229,6 +248,14 @@
         <item quantity="one">A change made offline wasn’t saved because the listing was changed elsewhere.</item>
         <item quantity="other">%d changes made offline weren’t saved because their listings were changed elsewhere.</item>
     </plurals>
+    <plurals name="listing_drafts_without_photo">
+        <item quantity="one">A listing created offline had no photo, so it was removed. Create it again with a photo.</item>
+        <item quantity="other">%d listings created offline had no photo, so they were removed. Create them again with a photo.</item>
+    </plurals>
+    <plurals name="listing_edits_without_photo">
+        <item quantity="one">An edit made offline wasn’t saved because its listing has no photo. Add one and save again.</item>
+        <item quantity="other">%d edits made offline weren’t saved because their listings have no photo. Add one and save again.</item>
+    </plurals>
     <string name="listing_edit_declines_failed">Saved, but some waiting requests could not be declined. Save the listing again to retry.</string>
     <string name="listing_edit_saved_offline">Saved on your phone. Your changes will be saved once they sync.</string>
 
@@ -240,7 +267,7 @@
     <string name="listing_detail_service_terms_title">SERVICE TERMS</string>
     <string name="listing_detail_pickup">Pickup: %1$s</string>
     <string name="listing_detail_pickup_pending">Location and timing to be confirmed.</string>
-    <string name="listing_detail_location_approximate">%1$s · area of about 2 km</string>
+    <string name="listing_detail_location_approximate">%1$s · area of about 500 m</string>
     <string name="listing_detail_returns">Returns: %1$s</string>
     <string name="listing_detail_returns_pending">Return window to be agreed.</string>
     <string name="listing_detail_cancellation">Cancellation: %1$s</string>
@@ -264,6 +291,44 @@
     <string name="listing_detail_edit">Edit listing</string>
     <string name="listing_detail_owner_reassurance">Students can find and book this listing.</string>
     <string name="listing_detail_owner_paused_reassurance">Only you can see this listing.</string>
+    <!-- A user's ⋮ menu on their profile and in a conversation (#645). %1$s is their username. -->
+    <string name="user_menu">More options</string>
+    <string name="user_menu_block">Block</string>
+    <string name="user_menu_unblock">Unblock</string>
+    <string name="user_menu_report">Report</string>
+    <string name="report_dialog_title">Report %1$s</string>
+    <string name="report_someone">this user</string>
+    <string name="report_dialog_text">Why are you reporting this user? Moderators read every report.</string>
+    <string name="report_reason_spam">Spam</string>
+    <string name="report_reason_harassment">Harassment</string>
+    <string name="report_reason_scam">Scam</string>
+    <string name="report_reason_inappropriate">Inappropriate content</string>
+    <string name="report_reason_other">Other</string>
+    <string name="report_details_optional">Details (optional)</string>
+    <string name="report_details_required">Details (required)</string>
+    <string name="report_details_placeholder">Tell us what happened</string>
+    <string name="report_details_missing">Add a few words about what happened.</string>
+    <string name="report_also_block">Also block this user</string>
+    <string name="report_dialog_send">Send</string>
+    <string name="report_dialog_sending">Sending…</string>
+    <string name="report_sent">Report sent. Thanks for letting us know.</string>
+    <string name="report_sent_blocked">Report sent. You blocked %1$s.</string>
+    <string name="report_sent_block_failed">Report sent, but %1$s couldn’t be blocked. Try again from the ⋮ menu.</string>
+    <string name="blocked_users_eyebrow">SETTINGS</string>
+    <string name="blocked_users_intro">People you block can\'t message or book you, and you can\'t message or book them.</string>
+    <string name="blocked_users_unknown">Unknown user</string>
+    <string name="blocked_users_loading_name">Loading…</string>
+    <string name="blocked_users_retry">Retry</string>
+    <string name="blocked_users_unblock_description">Unblock %1$s</string>
+    <string name="blocked_users_empty_title">You haven\'t blocked anyone</string>
+    <string name="blocked_users_empty_text">People you block will show up here.</string>
+    <string name="block_dialog_title">Block %1$s?</string>
+    <string name="block_dialog_text">Neither of you will be able to message or book the other. Open booking requests between you are declined or cancelled. Confirmed bookings go ahead.</string>
+    <string name="block_dialog_booking_title">You have a confirmed booking with %1$s.</string>
+    <string name="block_dialog_booking_text">You won\'t be able to message them about the handover or return. Unblock to message again.</string>
+    <string name="block_dialog_confirm">Block</string>
+    <string name="block_dialog_cancel">Cancel</string>
+    <string name="block_dialog_someone">this user</string>
     <string name="listing_detail_owner_menu">Listing options</string>
     <string name="listing_detail_pause">Pause listing</string>
     <string name="listing_detail_resume">Resume listing</string>
@@ -294,6 +359,11 @@
     <string name="conversation_paused_first_message_body">You can send a message once it’s active again.</string>
     <string name="conversation_deleted_title">This listing has been deleted</string>
     <string name="conversation_deleted_body">You can read past messages, but neither of you can send new ones.</string>
+    <string name="conversation_blocked_title">You blocked %1$s.</string>
+    <string name="conversation_blocked_title_unknown">You blocked this user.</string>
+    <string name="conversation_blocked_body">Neither of you can message or book the other.</string>
+    <string name="conversation_cant_message_title">You can’t message this user.</string>
+    <string name="conversation_cant_message_body">You can still read your past messages.</string>
     <string name="conversation_load_error_title">Couldn’t load this conversation</string>
     <string name="conversation_retry">Retry</string>
     <string name="conversation_empty_title">Say hello to %1$s</string>
@@ -307,7 +377,10 @@
     <string name="conversation_placeholder">Write a message…</string>
     <string name="conversation_placeholder_closed">Conversation closed</string>
     <string name="conversation_send">Send</string>
-    <string name="conversation_new_message">New message</string>
+    <plurals name="conversation_new_messages">
+        <item quantity="one">%d new message</item>
+        <item quantity="other">%d new messages</item>
+    </plurals>
     <string name="conversation_placeholder_caption">Add a caption…</string>
     <string name="conversation_photo_button">Add a photo</string>
     <string name="conversation_take_photo">Take photo</string>
@@ -319,7 +392,7 @@
     <string name="conversation_photo_load_failed_retry">Couldn’t load the photo · Tap to retry</string>
     <string name="conversation_photo_load_failed">Couldn’t load the photo</string>
     <string name="conversation_photo_sending">Sending…</string>
-    <string name="conversation_photo_waiting">Waiting for connection</string>
+    <string name="conversation_photo_waiting">Will send when the connection improves</string>
     <string name="conversation_photo_not_sent">Not sent. %1$s</string>
     <string name="conversation_photo_remove">Remove</string>
     <string name="common_count_format">%1$d/%2$d</string>
@@ -330,7 +403,7 @@
 
     <!-- Map: renter location and campus fallback (#340) -->
     <string name="map_location_reason_title">See what\'s near you</string>
-    <string name="map_location_reason_text">PolyBazaar uses your approximate location only to show how far listings are and to centre the map on you. It\'s never saved or shared with other students.</string>
+    <string name="map_location_reason_text">PolyBazaar uses your location only to show how far listings are and to centre the map on you. It\'s never saved or shared with other students.</string>
     <string name="map_location_continue">Continue</string>
     <string name="map_location_not_now">Not now</string>
     <string name="map_campus_title">Where are you studying?</string>
@@ -349,11 +422,13 @@
     <string name="map_retry">Retry</string>
     <string name="map_marker_item">%1$s, item, %2$s per day</string>
     <string name="map_marker_service">%1$s, skill, %2$s per day</string>
+    <!-- A cluster of map markers holding more listings than it shows in full (#531). -->
+    <string name="map_cluster_count_max">%1$d+</string>
     <string name="map_preview_item">Item</string>
     <string name="map_preview_skill">Skill</string>
     <string name="map_preview_open">Open %1$s</string>
     <string name="map_preview_close">Close preview</string>
-    <string name="map_preview_approximate">Area of about 2 km</string>
+    <string name="map_preview_approximate">Area of about 500 m</string>
 
     <!-- Edit profile screen -->
     <string name="edit_profile_photo_not_removed">Your bio was saved, but the photo couldn’t be removed. Tap Save to try again.</string>
@@ -399,8 +474,9 @@
     <string name="forgot_password_send_button">Send reset link</string>
     <string name="forgot_password_sending_button">Sending…</string>
     <string name="forgot_password_resend_button">Resend link</string>
+    <string name="forgot_password_resend_cooldown">Resend link in %1$ds</string>
     <string name="forgot_password_back_to_sign_in">Back to sign in</string>
-    <string name="forgot_password_sent_message">If an account exists for %1$s, a reset link is on its way. Check your inbox and your spam folder.</string>
+    <string name="forgot_password_sent_message">If an account exists for %1$s, a reset link is on its way. Check your inbox and your spam folder. Once you’ve set a new password, come back here to sign in.</string>
 
     <!-- Verify email screen -->
     <string name="verify_email_not_verified_yet">Your email isn’t verified yet. Open the link we sent you, then try again.</string>
@@ -438,25 +514,6 @@
     <string name="inbox_last_message_photo">Photo</string>
     <string name="inbox_unread">Unread</string>
 
-    <!-- Reset password screen -->
-    <string name="reset_password_title">Reset password</string>
-    <string name="reset_password_heading">Create a new password</string>
-    <string name="reset_password_guidance">Choose a new password for your account. Make it different from your previous password.</string>
-    <string name="reset_password_new_password_label">New password</string>
-    <string name="reset_password_new_password_placeholder">Enter your new password</string>
-    <plurals name="reset_password_rules">
-        <item quantity="one">Use at least %1$d character, including a letter and a number.</item>
-        <item quantity="other">Use at least %1$d characters, including a letter and a number.</item>
-    </plurals>
-    <string name="reset_password_confirm_label">Confirm password</string>
-    <string name="reset_password_confirm_placeholder">Re-enter your new password</string>
-    <string name="reset_password_button">Reset password</string>
-    <string name="reset_password_resetting_button">Resetting…</string>
-    <string name="reset_password_back_to_sign_in">Back to sign in</string>
-    <string name="reset_password_error_empty">Enter a new password.</string>
-    <string name="reset_password_error_too_long">This password is too long. Choose a shorter one.</string>
-    <string name="reset_password_error_mismatch">The two passwords don’t match.</string>
-
     <!-- Listing form -->
     <string name="listing_form_availability_label">Availability</string>
     <string name="listing_form_availability_placeholder">Choose the days it is available</string>
@@ -480,7 +537,7 @@
     <string name="listing_location_name_error">Give the place a name.</string>
     <string name="listing_location_picker_title">Choose the location</string>
     <string name="listing_location_picker_hint">Move the map to place the pin</string>
-    <string name="listing_location_approximate_hint">Renters only see an area of about 2 km, never this exact spot.</string>
+    <string name="listing_location_approximate_hint">Renters only see an area of about 500 m, never this exact spot.</string>
     <string name="listing_location_name_privacy_hint">Name a public place, not your address.</string>
     <string name="listing_location_offline">Connect to the internet to choose a location</string>
     <string name="listing_location_show_mine">Show my location</string>
@@ -496,6 +553,10 @@
     <string name="calendar_day_selected">Selected</string>
     <string name="calendar_day_booked">Booked</string>
     <string name="calendar_legend_booked">Booked by a renter: cannot be offered</string>
+    <string name="calendar_day_requested_by_you">Requested by you</string>
+    <string name="calendar_day_booked_by_you">Booked by you</string>
+    <string name="calendar_legend_requested_by_you">Requested by you: waiting for the lender</string>
+    <string name="calendar_legend_booked_by_you">Booked by you</string>
     <string name="calendar_day_range_start">Start of a range. Tap another day to select the days in between.</string>
     <string name="calendar_day_selected_range_start">Selected, and start of a range. Tap another day to select the days in between.</string>
     <!-- Lower case: TalkBack reads it after "Double-tap and hold to". -->
@@ -577,6 +638,7 @@
     <string name="escrow_pay_error_refused">You refused in your wallet. Nothing was paid.</string>
     <string name="escrow_pay_error_wallet_failed">Your wallet couldn\'t send it, for example for lack of USDC. Nothing was paid.</string>
     <string name="escrow_pay_error_timed_out">Your wallet didn\'t answer in time. Try again: if you confirmed it meanwhile, the app finds the payment and you won\'t pay twice.</string>
+    <string name="escrow_pay_error_approval_not_confirmed">Your USDC allowance isn\'t confirmed yet, so nothing was paid. Try again in a moment.</string>
     <string name="escrow_pay_error_not_confirmed">The deposit was sent but isn\'t confirmed yet. Try again to check: you won\'t pay twice.</string>
     <string name="escrow_pay_error_failed">The payment couldn\'t be checked. Try again.</string>
     <string name="booking_wait_handover">Waiting for handover</string>
@@ -618,6 +680,9 @@
 
     <!-- Booking requests received by a lender -->
     <string name="listing_detail_booking_requests">Booking requests</string>
+    <string name="listing_detail_own_bookings">Your requests: %1$s</string>
+    <string name="listing_detail_own_booking_waiting">waiting</string>
+    <string name="listing_detail_own_booking_confirmed">confirmed</string>
     <string name="received_requests_title">Booking requests</string>
     <string name="received_requests_empty">No one has requested this listing yet.</string>
     <string name="received_requests_waiting">Waiting for your answer</string>
@@ -685,6 +750,30 @@
     <string name="review_sent_snackbar">Review sent. %1$s will see it once they’ve reviewed you, or in 7 days.</string>
     <string name="review_sent_snackbar_unnamed">Review sent. The other person will see it once they’ve reviewed you, or in 7 days.</string>
 
+    <!-- Reviews about a user, opened from their profile's averages (#620). The stars of each row
+         read review_star. -->
+    <string name="reviews_title">Reviews</string>
+    <string name="reviews_as_lender">As a lender</string>
+    <string name="reviews_as_renter">As a renter</string>
+    <string name="reviews_average_description">Average rating %1$s out of 5</string>
+    <plurals name="reviews_average_count">
+        <item quantity="one">Average of %d review</item>
+        <item quantity="other">Average of %d reviews</item>
+    </plurals>
+    <string name="reviews_filter_all">All</string>
+    <string name="reviews_filter_grade">%1$d★</string>
+    <!-- What TalkBack reads for a grade chip instead of "5★". -->
+    <plurals name="reviews_filter_grade_description">
+        <item quantity="one">%d star</item>
+        <item quantity="other">%d stars</item>
+    </plurals>
+    <string name="reviews_empty_lender">No ratings yet as a lender</string>
+    <string name="reviews_empty_renter">No ratings yet as a renter</string>
+    <string name="reviews_no_match">No %1$d-star reviews</string>
+    <string name="reviews_error">Couldn’t load the reviews. Check your connection.</string>
+    <string name="reviews_retry">Try again</string>
+    <string name="reviews_unknown_author">PolyBazaar user</string>
+
     <!-- Push notifications. The channel names show in the system's notification settings. -->
     <string name="notification_channel_messages">Messages</string>
     <string name="notification_channel_bookings">Booking updates</string>
@@ -700,6 +789,10 @@
     <string name="notification_booking_requested_text">%1$s wants to book %2$s.</string>
     <string name="notification_booking_confirmed_title">Booking accepted</string>
     <string name="notification_booking_confirmed_text">Your request for %1$s was accepted.</string>
+    <string name="notification_escrow_dispute_title">A USDC payment needs your decision</string>
+    <string name="notification_escrow_dispute_text">The renter asked for a refund and the lender is satisfied.</string>
+    <string name="notification_escrow_deadline_text">The payment is still in the escrow 3 days after the rental.</string>
+    <string name="notification_escrow_booking">Booking %1$s · %2$s USDC</string>
     <string name="notification_booking_declined_title">Booking declined</string>
     <string name="notification_booking_declined_text">Your request for %1$s was declined.</string>
     <string name="notification_booking_withdrawn_title">Request withdrawn</string>

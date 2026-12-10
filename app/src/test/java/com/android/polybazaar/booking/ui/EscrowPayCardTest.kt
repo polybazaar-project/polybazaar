@@ -149,11 +149,14 @@ class EscrowPayCardTest {
     // Refunded by the lender: the escrow never takes a second deposit for it.
     val refunded =
         BOOKING.copy(id = "refunded", payment = EscrowPayment(EscrowState.REFUNDED, 25.5, "0x2"))
+    // Its days are over: never paid, and no longer paid.
+    val past = BOOKING.copy(id = "past", days = setOf(DAY.minusDays(3)))
     val shown = mutableListOf<String>()
     composeTestRule.setContent {
       BookingListContent(
           title = "Bookings",
-          uiState = BookingUiState(bookings = listOf(BOOKING, cash, request, funded, refunded)),
+          uiState =
+              BookingUiState(bookings = listOf(BOOKING, cash, request, funded, refunded, past)),
           onBack = {},
           onRetry = {},
           onCancel = {},

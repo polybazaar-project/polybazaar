@@ -11,7 +11,9 @@ import com.android.polybazaar.listing.model.ListingRules.canContactLender
 import com.android.polybazaar.listing.model.ListingRules.formatAmountInput
 import com.android.polybazaar.listing.model.ListingRules.isValidPriceInput
 import com.android.polybazaar.listing.model.ListingRules.isValidRefundInput
+import com.android.polybazaar.listing.model.ListingRules.isValidRentalDaysInput
 import com.android.polybazaar.listing.model.ListingRules.parsePrice
+import com.android.polybazaar.listing.model.ListingRules.parseRentalDays
 import java.time.LocalDate
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -38,13 +40,34 @@ class ListingRulesTest {
       price: Double = 5.0,
       refundValue: Double = price,
       maxRentalDays: Int? = null,
-  ) = ItemListing(ListingCategory.ITEM_TOOLS, price, title, description, refundValue, maxRentalDays)
+  ) =
+      ItemListing(
+          ListingCategory.ITEM_TOOLS,
+          price,
+          title,
+          description,
+          refundValue,
+          maxRentalDays,
+          imagePaths = PHOTO_PATHS,
+      )
 
   private fun service(
       title: String = "Tutoring",
       description: String = "One hour",
       price: Double = 25.0,
-  ) = ServiceListing(ListingCategory.SERVICE_TUTORING, price, title, description)
+  ) =
+      ServiceListing(
+          ListingCategory.SERVICE_TUTORING,
+          price,
+          title,
+          description,
+          imagePaths = PHOTO_PATHS,
+      )
+
+  private companion object {
+    // Every listing needs a photo, so the shared listings have one stored.
+    val PHOTO_PATHS = listOf("listings/uid/l1/images/0")
+  }
 
   @Test
   fun errorFor_validListings_returnNull() {
@@ -114,6 +137,40 @@ class ListingRulesTest {
     assertEquals(
         "A listing can have at most 5 photos",
         ListingRules.errorFor(service().copy(imagePaths = paths, images = photos + photos)),
+    )
+  }
+
+  @Test
+  fun errorFor_refusesAListingWithoutAPhoto() {
+    assertEquals("A listing needs at least one photo", ListingRules.PHOTO_REQUIRED_MESSAGE)
+    assertEquals(
+        ListingRules.PHOTO_REQUIRED_MESSAGE,
+        ListingRules.errorFor(item().copy(imagePaths = emptyList())),
+    )
+    assertEquals(
+        ListingRules.PHOTO_REQUIRED_MESSAGE,
+        ListingRules.errorFor(service().copy(imagePaths = emptyList())),
+    )
+  }
+
+  @Test
+  fun errorFor_acceptsOneStoredPhotoOrOneNewPhoto() {
+    assertNull(ListingRules.errorFor(item().copy(imagePaths = listOf("listings/u/l/images/0"))))
+    assertNull(
+        ListingRules.errorFor(service().copy(imagePaths = emptyList(), images = listOf(mock())))
+    )
+  }
+
+  // The title is checked first, so the user is told about the field at the top of the form.
+  @Test
+  fun errorFor_reportsTheTitleBeforeTheMissingPhoto() {
+    assertEquals(
+        "Title is required",
+        ListingRules.errorFor(item(title = "").copy(imagePaths = emptyList())),
+    )
+    assertEquals(
+        ListingRules.PHOTO_REQUIRED_MESSAGE,
+        ListingRules.errorFor(item(description = "").copy(imagePaths = emptyList())),
     )
   }
 
@@ -196,6 +253,21 @@ class ListingRulesTest {
   }
 
   @Test
+  fun isValidRentalDaysInput_allowsUpToThreeDigits() {
+    listOf("", "7", "180", "999").forEach { assertTrue(it, isValidRentalDaysInput(it)) }
+    listOf("1000", "7a", "-1", "7.5", " 7").forEach { assertFalse(it, isValidRentalDaysInput(it)) }
+  }
+
+  @Test
+  fun parseRentalDays_acceptsOneToTheMaximum() {
+    assertEquals(1, parseRentalDays("1"))
+    assertEquals(ListingRules.MAX_RENTAL_DAYS, parseRentalDays("180"))
+    assertNull(parseRentalDays("0"))
+    assertNull(parseRentalDays("181"))
+    assertNull(parseRentalDays(""))
+  }
+
+  @Test
   fun parsePrice_respectsTheGivenMaximum() {
     assertEquals(10_000.0, parsePrice("10000")!!, 0.0)
     assertNull(parsePrice("10000.01"))
@@ -213,10 +285,18 @@ class ListingRulesTest {
     assertEquals(ListingCategory.entries.toSet(), (itemCategories + serviceCategories).toSet())
   }
 
+  // Every listing needs a photo, so the shared forms have one new photo.
   private val itemForm =
-      ListingFormInput(ListingType.ITEM, "t", "d", "5", ListingCategory.ITEM_TOOLS)
+      ListingFormInput(ListingType.ITEM, "t", "d", "5", ListingCategory.ITEM_TOOLS, uris(1))
   private val serviceForm =
-      ListingFormInput(ListingType.SERVICE, "t", "d", "5", ListingCategory.SERVICE_TUTORING)
+      ListingFormInput(
+          ListingType.SERVICE,
+          "t",
+          "d",
+          "5",
+          ListingCategory.SERVICE_TUTORING,
+          uris(1),
+      )
 
   @Test
   fun buildListing_putsPhotosOnBothTypes() {
@@ -230,6 +310,23 @@ class ListingRulesTest {
   }
 
   @Test
+  fun buildListing_returnsNullWithoutAPhoto() {
+    assertNull(buildListing(itemForm.copy(photos = emptyList())))
+    assertNull(buildListing(serviceForm.copy(photos = emptyList())))
+  }
+
+  @Test
+  fun buildListing_acceptsOneNewPhotoOrOneStoredPhoto() {
+    val stored = listOf("listings/u/l/images/0")
+
+    assertNotNull(buildListing(itemForm.copy(photos = uris(1))))
+    val kept = buildListing(serviceForm.copy(photos = emptyList(), imagePaths = stored))
+
+    assertEquals(stored, kept?.imagePaths)
+    assertEquals(emptyList<Uri>(), kept?.images)
+  }
+
+  @Test
   fun buildListing_refundValueDefaultsToPrice() {
     val blank = buildListing(itemForm.copy(refundValue = " "))
     val given = buildListing(itemForm.copy(refundValue = "80,50"))
@@ -237,6 +334,31 @@ class ListingRulesTest {
     assertEquals(5.0, (blank as ItemListing).refundValue, 0.0)
     assertEquals(80.5, (given as ItemListing).refundValue, 0.0)
     assertNull(buildListing(itemForm.copy(refundValue = "0")))
+  }
+
+  @Test
+  fun buildListing_blankMaxRentalDaysMeansNoLimit() {
+    val item = buildListing(itemForm.copy(maxRentalDays = "")) as ItemListing
+
+    assertNull(item.maxRentalDays)
+  }
+
+  @Test
+  fun buildListing_putsTheTypedMaxRentalDaysOnTheItem() {
+    val item = buildListing(itemForm.copy(maxRentalDays = "7")) as ItemListing
+
+    assertEquals(7, item.maxRentalDays)
+  }
+
+  @Test
+  fun buildListing_refusesMaxRentalDaysOutOfRange() {
+    assertNull(buildListing(itemForm.copy(maxRentalDays = "0")))
+    assertNull(buildListing(itemForm.copy(maxRentalDays = "181")))
+  }
+
+  @Test
+  fun buildListing_ignoresMaxRentalDaysForServices() {
+    assertNotNull(buildListing(serviceForm.copy(maxRentalDays = "0")))
   }
 
   @Test
@@ -253,8 +375,8 @@ class ListingRulesTest {
     assertNull(buildListing(serviceForm.copy(price = "10000.01")))
   }
 
-  // Editing a listing must not erase what the form does not show: its id, kept photos and the
-  // item's rental duration.
+  // Editing a listing must not erase what the form does not show: its id and kept photos. The
+  // item's rental duration comes back as typed.
   @Test
   fun buildListing_keepsTheEditedListingsSavedFields() {
     val paths = listOf("listings/u/l/images/0")
@@ -265,12 +387,12 @@ class ListingRulesTest {
                 photos = uris(1),
                 imagePaths = paths,
                 listingId = "l",
-                maxRentalDays = 7,
+                maxRentalDays = "7",
             )
         )
             as ItemListing
     val service =
-        buildListing(serviceForm.copy(imagePaths = paths, listingId = "l", maxRentalDays = 7))
+        buildListing(serviceForm.copy(imagePaths = paths, listingId = "l", maxRentalDays = "7"))
 
     assertEquals(paths, item.imagePaths)
     assertEquals("l", item.listingId)

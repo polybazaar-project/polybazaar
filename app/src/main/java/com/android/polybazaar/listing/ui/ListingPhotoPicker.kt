@@ -67,6 +67,7 @@ import kotlinx.coroutines.withContext
  *
  * @param storedPhotos when editing, the Storage paths of the saved photos, shown before [photos].
  * @param enabled whether photos can be added, retaken or removed.
+ * @param showError whether to say that the listing needs a photo.
  * @param storedPhotoBytes the saved photos downloaded so far, by Storage path. A missing photo is
  *   asked for through [ListingFormActions.onStoredPhotoShown].
  */
@@ -75,6 +76,7 @@ internal fun ListingPhotosField(
     photos: List<Uri>,
     actions: ListingFormActions,
     enabled: Boolean,
+    showError: Boolean,
     storedPhotos: List<String> = emptyList(),
     storedPhotoBytes: Map<String, ByteArray> = emptyMap(),
 ) {
@@ -109,6 +111,12 @@ internal fun ListingPhotosField(
         rememberStoredPhotoPreview(path, storedPhotoBytes[path], actions.onStoredPhotoShown)
       },
   )
+  if (showError) {
+    FieldError(
+        text = stringResource(R.string.listing_photo_required),
+        tag = CreateListingScreenTags.PHOTO_ERROR,
+    )
+  }
   if (camera.showPermissionExplanation) {
     CameraPermissionDialog(onDismiss = camera::dismissPermissionExplanation)
   }

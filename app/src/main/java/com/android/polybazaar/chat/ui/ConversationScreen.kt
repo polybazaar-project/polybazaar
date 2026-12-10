@@ -115,9 +115,11 @@ import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.ui.CameraPermissionDialog
 import com.android.polybazaar.listing.ui.loadPhotoPreview
+import com.android.polybazaar.listing.ui.priceUnit
 import com.android.polybazaar.listing.ui.rememberPhotoCamera
 import com.android.polybazaar.photo.decodePhotoPreview
 import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.ui.preserveFocusOnTap
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appFine
@@ -149,6 +151,10 @@ object ConversationScreenTags {
   const val EMPTY_TAGLINE = "conversation_empty_tagline"
   const val PAUSED_NOTICE = "conversation_paused_notice"
   const val DELETED_NOTICE = "conversation_deleted_notice"
+  const val BLOCKED_NOTICE = "conversation_blocked_notice"
+  const val CANT_MESSAGE_NOTICE = "conversation_cant_message_notice"
+  const val UNBLOCK_BUTTON = "conversation_unblock_button"
+  const val UNBLOCK_ERROR = "conversation_unblock_error"
   const val LOADING_INDICATOR = "conversation_loading_indicator"
   const val ERROR_MESSAGE = "conversation_error_message"
   const val RETRY_BUTTON = "conversation_retry_button"
@@ -192,6 +198,9 @@ object ConversationScreenTags {
 
   /** Tag of the bubble of the photo with message ID [id] kept to be sent once back online. */
   fun queuedPhoto(id: String) = "conversation_queued_photo_$id"
+
+  /** Tag of Retry on the failed queued photo with message ID [id]. */
+  fun retryQueuedPhoto(id: String) = "conversation_retry_queued_photo_$id"
 
   /** Tag of Remove on the queued photo with message ID [id]. */
   fun removeQueuedPhoto(id: String) = "conversation_remove_queued_photo_$id"
@@ -286,6 +295,8 @@ private val TimeFormat = DateTimeFormatter.ofPattern("HH:mm")
  * @param onBack called when the user taps the back button.
  * @param onOpenProfile called with the other participant's uid when the user taps them.
  * @param onOpenListing called with the listing's ID when the user taps its card.
+ * @param menu the ⋮ menu at the end of the header, given the other participant once their profile
+ *   has loaded.
  */
 @Composable
 fun ConversationScreen(
@@ -293,6 +304,7 @@ fun ConversationScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenListing: (String) -> Unit,
+    menu: @Composable (otherUser: User?) -> Unit = {},
 ) {
   // Collected without dispatching, as on the listing forms: a text field that lags behind its input
   // can jump its cursor or drop characters.
@@ -333,7 +345,10 @@ fun ConversationScreen(
       onLoadPhoto = viewModel::loadPhoto,
       onRetryPhoto = viewModel::retryPhoto,
       onDiscardPhoto = viewModel::discardPhoto,
+      onRetryQueuedPhoto = viewModel::retryQueuedPhoto,
       onRemoveQueuedPhoto = viewModel::removeQueuedPhoto,
+      onUnblock = viewModel::unblock,
+      menu = { menu(uiState.otherUser) },
   )
   if (camera.showPermissionExplanation) {
     CameraPermissionDialog(onDismiss = camera::dismissPermissionExplanation)
@@ -365,10 +380,15 @@ fun ConversationScreen(
  *   user taps a photo that failed to load.
  * @param onRetryPhoto called with the message ID of a failed photo when the user taps Retry.
  * @param onDiscardPhoto called with the message ID of a failed photo when the user taps Remove.
+ * @param onRetryQueuedPhoto called with the message ID of a queued photo that failed when the user
+ *   taps Retry.
  * @param onRemoveQueuedPhoto called with the message ID of a queued photo, waiting for a connection
  *   or failed, when the user taps Remove.
  * @param zone time zone of the message times and days.
  * @param now the current time, which the day dividers count "Today" and "Yesterday" from.
+ * @param onUnblock called when the user taps Unblock on the notice shown while they blocked the
+ *   other participant.
+ * @param menu the ⋮ menu at the end of the header, such as Block (#645).
  */
 @Composable
 fun ConversationContent(
@@ -386,9 +406,12 @@ fun ConversationContent(
     onLoadPhoto: (String) -> Unit = {},
     onRetryPhoto: (String) -> Unit = {},
     onDiscardPhoto: (String) -> Unit = {},
+    onRetryQueuedPhoto: (String) -> Unit = {},
     onRemoveQueuedPhoto: (String) -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault(),
     now: Instant = Instant.now(),
+    onUnblock: () -> Unit = {},
+    menu: @Composable () -> Unit = {},
 ) {
   val body = conversationBody(uiState)
   val deleted = uiState.listingStatus == ConversationListingStatus.DELETED
@@ -414,6 +437,7 @@ fun ConversationContent(
         isRenter = uiState.isRenter,
         onBack = onBack,
         onOpenProfile = onOpenProfile,
+        menu = menu,
     )
     val listingPhoto = rememberPhoto(uiState.listingPhoto)
     // A deleted listing is kept in the state, but its detail no longer exists.
@@ -452,9 +476,20 @@ fun ConversationContent(
                 today = now.atZone(zone).toLocalDate(),
                 onRetry = onRetry,
                 photoActions =
-                    PhotoActions(onLoadPhoto, onRetryPhoto, onDiscardPhoto, onRemoveQueuedPhoto),
+                    PhotoActions(
+                        onLoadPhoto,
+                        onRetryPhoto,
+                        onDiscardPhoto,
+                        onRetryQueuedPhoto,
+                        onRemoveQueuedPhoto,
+                    ),
             )
       }
+    }
+    // While either user blocked the other, the composer gives way to a notice saying why (#37).
+    if (uiState.isBlocked) {
+      BlockedNotice(uiState = uiState, onUnblock = onUnblock)
+      return@Column
     }
     Composer(
         draft = uiState.draft,
@@ -480,9 +515,9 @@ fun ConversationContent(
 }
 
 /**
- * Back, the other participant's username with their role under it, then their photo. Everything
- * after Back is one button that opens their profile, once it has loaded. Without the profile (still
- * loading, unreadable or missing), only the role shows.
+ * Back, the other participant's username with their role under it, then their photo, then [menu].
+ * Everything between Back and the menu is one button that opens their profile, once it has loaded.
+ * Without the profile (still loading, unreadable or missing), only the role shows.
  */
 @Composable
 private fun Header(
@@ -491,6 +526,7 @@ private fun Header(
     isRenter: Boolean,
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
+    menu: @Composable () -> Unit,
 ) {
   val openProfileLabel = stringResource(R.string.conversation_open_profile)
   Row(
@@ -532,6 +568,7 @@ private fun Header(
               Modifier.size(38.dp).clip(CircleShape).testTag(ConversationScreenTags.OTHER_AVATAR),
       )
     }
+    menu()
   }
 }
 
@@ -585,11 +622,10 @@ private fun ListingSummary(
 ) {
   val openLabel = stringResource(R.string.open_listing)
   val listing = uiState.listing
-  val perDay = stringResource(R.string.browse_price_per_day)
-  // Only items are rented by the day; a service has a price alone.
+  val unit = listing?.let { priceUnit(it.category.type) }
+  // "/ day" for an item, "/ hour" for a service (#292).
   val details = listing?.let {
-    val price = if (it is ItemListing) "${formatChf(it.price)} $perDay" else formatChf(it.price)
-    listOfNotNull(price, it.location?.name).joinToString(" · ")
+    listOfNotNull("${formatChf(it.price)} $unit", it.location?.name).joinToString(" · ")
   }
   val shape = RoundedCornerShape(14.dp)
   Row(
@@ -891,6 +927,7 @@ private class PhotoActions(
     val load: (path: String) -> Unit,
     val retry: (messageId: String) -> Unit,
     val discard: (messageId: String) -> Unit,
+    val retryQueued: (messageId: String) -> Unit,
     val removeQueued: (messageId: String) -> Unit,
 )
 
@@ -903,7 +940,8 @@ private fun queuedPhotoKey(queued: QueuedPhoto) = "queued_${queued.messageId}"
 /**
  * The messages, oldest at the top, under the day they were sent on, then the photos being sent,
  * then those waiting for a connection, with the load error and Retry above them when a reload
- * failed, and a hint over the bottom while a message has arrived below the view.
+ * failed, and a hint over the bottom that counts the other participant's messages that arrived
+ * below the view.
  */
 @Composable
 private fun MessageList(
@@ -928,7 +966,8 @@ private fun MessageList(
   val scope = rememberCoroutineScope()
   // Decoded above the list: a bubble that scrolls out of view and back shows its photo at once.
   val decodedPhotos = rememberDecodedPhotos(uiState.messagePhotos)
-  // What the list showed at the last change, and whether a message is waiting below the view.
+  // What the list showed at the last change, and the other participant's messages that arrived
+  // below the view since the user last saw the newest one.
   // Saved across recreation, as the list's position is. The ids are an immutable list, replaced at
   // each change: listSaver stores it as a list Android can save, and gives it back as a List.
   var previousNewestId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -937,7 +976,16 @@ private fun MessageList(
         mutableStateOf(emptyList<String>())
       }
   var previousBottomKey by rememberSaveable { mutableStateOf<String?>(null) }
-  var newestUnseen by rememberSaveable { mutableStateOf(false) }
+  var unseenIds by
+      rememberSaveable(stateSaver = listSaver(save = { it }, restore = { it })) {
+        mutableStateOf(emptyList<String>())
+      }
+  // Counted among the shown messages, so the count drops when the sender deletes one of them.
+  val unseenCount =
+      remember(unseenIds, messages) {
+        val shownIds = messages.mapTo(HashSet()) { it.id }
+        unseenIds.count { it in shownIds }
+      }
   // The list keeps its place by key, so an arrival lands below the view unless this follows it.
   // One from the other participant is followed only when the previous bottom item's bottom edge is
   // on screen: then the user is reading the end of the conversation. Looked up by key, that item is
@@ -954,6 +1002,7 @@ private fun MessageList(
             firstLoad = previousBottomKey == null,
         )
     val previousBottom = previousBottomKey
+    val previousNewest = previousNewestId
     previousNewestId = newest?.id
     previousPendingIds = pendingIds
     previousBottomKey = bottomKey
@@ -965,7 +1014,18 @@ private fun MessageList(
             layout.visibleItemsInfo.any {
               it.key == previousBottom && it.offset >= layout.viewportStartOffset
             }
-        if (atTheEnd) listState.requestScrollToItem(0) else newestUnseen = true
+        if (atTheEnd) {
+          listState.requestScrollToItem(0)
+        } else {
+          // Several can arrive in one change, all after the previous newest, which THEIRS_ARRIVED
+          // guarantees is still shown.
+          unseenIds =
+              unseenIds +
+                  messages
+                      .takeLastWhile { it.id != previousNewest }
+                      .filter { it.senderUid != uiState.myUid }
+                      .map { it.id }
+        }
       }
       MessageListChange.NONE -> Unit
     }
@@ -981,7 +1041,7 @@ private fun MessageList(
       )
   LaunchedEffect(listState) {
     snapshotFlow {
-      if (!newestUnseen) return@snapshotFlow false
+      if (unseenIds.isEmpty()) return@snapshotFlow false
       val layout = listState.layoutInfo
       layout.visibleItemsInfo.any {
         it.key in endKeys &&
@@ -989,7 +1049,7 @@ private fun MessageList(
             it.offset < layout.viewportEndOffset
       }
     }
-        .collect { seen -> if (seen) newestUnseen = false }
+        .collect { seen -> if (seen) unseenIds = emptyList() }
   }
   Column(modifier = Modifier.fillMaxSize()) {
     uiState.loadError?.let { LoadErrorRow(text = it.message(), onRetry = onRetry) }
@@ -1006,6 +1066,7 @@ private fun MessageList(
         items(queuedPhotos.asReversed(), key = ::queuedPhotoKey) { queued ->
           QueuedPhotoBubble(
               queued = queued,
+              onRetry = { photoActions.retryQueued(queued.messageId) },
               onRemove = { photoActions.removeQueued(queued.messageId) },
           )
         }
@@ -1050,8 +1111,9 @@ private fun MessageList(
           }
         }
       }
-      if (newestUnseen) {
+      if (unseenCount > 0) {
         NewMessageHint(
+            count = unseenCount,
             onClick = { scope.launch { listState.animateScrollToItem(0) } },
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
         )
@@ -1076,9 +1138,9 @@ private fun DayDivider(date: LocalDate, today: LocalDate) {
   )
 }
 
-/** Says a message arrived below the view; tapping it scrolls down to the bottom. */
+/** Says how many messages arrived below the view; tapping it scrolls down to the bottom. */
 @Composable
-private fun NewMessageHint(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun NewMessageHint(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
   OutlinedButton(
       onClick = onClick,
       modifier =
@@ -1092,7 +1154,7 @@ private fun NewMessageHint(onClick: () -> Unit, modifier: Modifier = Modifier) {
           ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface),
   ) {
     Text(
-        text = stringResource(R.string.conversation_new_message),
+        text = pluralStringResource(R.plurals.conversation_new_messages, count, count),
         color = MaterialTheme.colorScheme.primary,
         style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
@@ -1387,22 +1449,12 @@ private fun PendingPhotoBubble(pending: PendingPhoto, onRetry: () -> Unit, onDis
       BubbleFooter(text = stringResource(R.string.conversation_photo_sending))
     } else {
       NotSent(pending.error)
-      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(
-            onClick = onRetry,
-            modifier = Modifier.testTag(ConversationScreenTags.retryPhoto(pending.messageId)),
-        ) {
-          Text(
-              text = stringResource(R.string.conversation_retry),
-              color = MaterialTheme.colorScheme.primary,
-              fontWeight = FontWeight.SemiBold,
-          )
-        }
-        RemovePhotoButton(
-            onClick = onDiscard,
-            tag = ConversationScreenTags.discardPhoto(pending.messageId),
-        )
-      }
+      RetryAndRemove(
+          onRetry = onRetry,
+          retryTag = ConversationScreenTags.retryPhoto(pending.messageId),
+          onRemove = onDiscard,
+          removeTag = ConversationScreenTags.discardPhoto(pending.messageId),
+      )
     }
   }
 }
@@ -1410,10 +1462,10 @@ private fun PendingPhotoBubble(pending: PendingPhoto, onRetry: () -> Unit, onDis
 /**
  * A photo the user sent offline, kept on the device to be sent once back online, as their own
  * bubble like [PendingPhotoBubble]: waiting for a connection with Remove; with a spinner while it
- * is sent; or with why it failed and Remove only, as a retry would fail again.
+ * is sent; or with why it failed, Retry and Remove.
  */
 @Composable
-private fun QueuedPhotoBubble(queued: QueuedPhoto, onRemove: () -> Unit) {
+private fun QueuedPhotoBubble(queued: QueuedPhoto, onRetry: () -> Unit, onRemove: () -> Unit) {
   FadedPhotoBubble(
       tag = ConversationScreenTags.queuedPhoto(queued.messageId),
       photo = queued.photo,
@@ -1422,21 +1474,28 @@ private fun QueuedPhotoBubble(queued: QueuedPhoto, onRemove: () -> Unit) {
   ) {
     when {
       queued.sending -> BubbleFooter(text = stringResource(R.string.conversation_photo_sending))
-      queued.error != null -> NotSent(queued.error)
-      else ->
-          Text(
-              text = stringResource(R.string.conversation_photo_waiting),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
-              // Announced when it starts waiting: TalkBack's focus is elsewhere, on Send say.
-              modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-          )
-    }
-    if (!queued.sending) {
-      RemovePhotoButton(
-          onClick = onRemove,
-          tag = ConversationScreenTags.removeQueuedPhoto(queued.messageId),
-      )
+      queued.error != null -> {
+        NotSent(queued.error)
+        RetryAndRemove(
+            onRetry = onRetry,
+            retryTag = ConversationScreenTags.retryQueuedPhoto(queued.messageId),
+            onRemove = onRemove,
+            removeTag = ConversationScreenTags.removeQueuedPhoto(queued.messageId),
+        )
+      }
+      else -> {
+        Text(
+            text = stringResource(R.string.conversation_photo_waiting),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+            // Announced when it starts waiting: TalkBack's focus is elsewhere, on Send say.
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        RemovePhotoButton(
+            onClick = onRemove,
+            tag = ConversationScreenTags.removeQueuedPhoto(queued.messageId),
+        )
+      }
     }
   }
 }
@@ -1500,6 +1559,26 @@ private fun NotSent(error: AppError?) {
       // Announced when it fails: TalkBack's focus is elsewhere, on Send or the field.
       modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
   )
+}
+
+/** Retry and Remove side by side, on a photo of mine that failed. */
+@Composable
+private fun RetryAndRemove(
+    onRetry: () -> Unit,
+    retryTag: String,
+    onRemove: () -> Unit,
+    removeTag: String,
+) {
+  Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    TextButton(onClick = onRetry, modifier = Modifier.testTag(retryTag)) {
+      Text(
+          text = stringResource(R.string.conversation_retry),
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.SemiBold,
+      )
+    }
+    RemovePhotoButton(onClick = onRemove, tag = removeTag)
+  }
 }
 
 /** Remove, on a photo of mine that is not sent. */
@@ -1578,7 +1657,10 @@ private fun Composer(
           text = stringResource(R.string.conversation_send),
           onClick = onSend,
           enabled = open && canSend,
-          modifier = Modifier.height(48.dp).testTag(ConversationScreenTags.SEND_BUTTON),
+          modifier =
+              Modifier.preserveFocusOnTap()
+                  .height(48.dp)
+                  .testTag(ConversationScreenTags.SEND_BUTTON),
       )
     }
     if (sendError != null || tooLong) {
@@ -1626,6 +1708,118 @@ private fun Composer(
   }
 }
 
+/**
+ * In place of the composer while the users can't message each other, as in the Figma "Conversation
+ * with a blocked user" frames (#649). If I blocked them, it says so and offers Unblock, with why an
+ * unblock failed under it. Otherwise a message was refused, maybe by their block, which my app
+ * can't see: a neutral notice that doesn't say who blocked whom.
+ */
+@Composable
+private fun BlockedNotice(uiState: ConversationUiState, onUnblock: () -> Unit) {
+  val username = uiState.otherUser?.username
+  HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+  Column(
+      modifier =
+          Modifier.fillMaxWidth()
+              .background(MaterialTheme.colorScheme.surface)
+              .padding(horizontal = PageMargin, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    if (uiState.blockedByMe) {
+      BlockNoticeCard(
+          title =
+              if (username != null) stringResource(R.string.conversation_blocked_title, username)
+              else stringResource(R.string.conversation_blocked_title_unknown),
+          body = stringResource(R.string.conversation_blocked_body),
+          icon = R.drawable.ic_ban,
+          iconTint = MaterialTheme.colorScheme.primary,
+          background = MaterialTheme.colorScheme.primaryContainer,
+          tag = ConversationScreenTags.BLOCKED_NOTICE,
+      ) {
+        TextButton(
+            onClick = onUnblock,
+            enabled = !uiState.isUnblocking,
+            modifier = Modifier.testTag(ConversationScreenTags.UNBLOCK_BUTTON),
+        ) {
+          Text(
+              text = stringResource(R.string.user_menu_unblock),
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+              fontWeight = FontWeight.SemiBold,
+          )
+        }
+      }
+      uiState.unblockError?.let {
+        Text(
+            text = it.message(),
+            color = MaterialTheme.colorScheme.error,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+            modifier =
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag(ConversationScreenTags.UNBLOCK_ERROR),
+        )
+      }
+    } else {
+      BlockNoticeCard(
+          title = stringResource(R.string.conversation_cant_message_title),
+          body = stringResource(R.string.conversation_cant_message_body),
+          icon = R.drawable.ic_message_circle_off,
+          iconTint = MaterialTheme.colorScheme.deletedBadgeText,
+          background = MaterialTheme.colorScheme.deletedBadgeBackground,
+          tag = ConversationScreenTags.CANT_MESSAGE_NOTICE,
+      )
+    }
+  }
+}
+
+/** A rounded card with a decorative [icon], a [title] and its [body], then [action] at the end. */
+@Composable
+private fun BlockNoticeCard(
+    title: String,
+    body: String,
+    @DrawableRes icon: Int,
+    iconTint: Color,
+    background: Color,
+    tag: String,
+    action: @Composable () -> Unit = {},
+) {
+  Row(
+      modifier =
+          Modifier.fillMaxWidth()
+              .background(background, RoundedCornerShape(14.dp))
+              .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+              .testTag(tag),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    // Decorative: the title says why the message box is gone.
+    Icon(
+        painter = painterResource(icon),
+        contentDescription = null,
+        tint = iconTint,
+        modifier = Modifier.size(18.dp),
+    )
+    // One TalkBack announcement for the title and its explanation; the action stays its own.
+    Column(
+        modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(
+          text = title,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+          fontWeight = FontWeight.SemiBold,
+      )
+      Text(
+          text = body,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+          lineHeight = 17.sp,
+      )
+    }
+    action()
+  }
+}
+
 /** The camera button left of the field, opening a menu to take a photo or choose one. */
 @Composable
 private fun PhotoButton(enabled: Boolean, onTake: () -> Unit, onChoose: () -> Unit) {
@@ -1636,7 +1830,8 @@ private fun PhotoButton(enabled: Boolean, onTake: () -> Unit, onChoose: () -> Un
         onClick = { menuOpen = true },
         enabled = enabled,
         modifier =
-            Modifier.size(48.dp)
+            Modifier.preserveFocusOnTap()
+                .size(48.dp)
                 .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 .testTag(ConversationScreenTags.PHOTO_BUTTON),
     ) {
@@ -1928,8 +2123,8 @@ internal fun ConversationPhotosPreview() {
 }
 
 /**
- * Two of my photos sent offline: one that failed once back online, and one waiting for a
- * connection.
+ * Two of my photos sent offline: one that the server refused once back online, with Retry and
+ * Remove, and one waiting for a connection.
  */
 @Preview(showBackground = true, widthDp = 412, heightDp = 917)
 @Composable

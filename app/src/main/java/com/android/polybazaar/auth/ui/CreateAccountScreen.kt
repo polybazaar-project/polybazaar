@@ -231,7 +231,7 @@ fun CreateAccountContent(
           )
         }
         LabeledField(
-            label = stringResource(R.string.reset_password_confirm_label),
+            label = stringResource(R.string.auth_confirm_password),
             value = confirmPassword,
             onValueChange = {
               confirmPassword = AuthRules.limitTo(it, AuthRules.MAX_PASSWORD_INPUT_LENGTH)

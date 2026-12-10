@@ -100,6 +100,19 @@ class AppKitSessionTest {
   }
 
   @Test
+  fun aSessionEndedWhileARequestWaits_failsItAtOnce_asNoWallet() = runTest {
+    connect()
+    val answer = async { session.sendTransaction(CALL) }
+    runCurrent()
+
+    session.onSessionDelete(mock())
+
+    assertTrue(answer.await().exceptionOrNull() is NoWalletException)
+    // A late answer from the wallet finds nobody waiting.
+    session.onSessionRequestResponse(response(JsonRpcResult(1, "0xlate")))
+  }
+
+  @Test
   fun disconnecting_endsTheSessionAndClearsTheAddress() = runTest {
     appKit.account = WALLET
     session.refresh()

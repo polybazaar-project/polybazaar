@@ -52,6 +52,7 @@ object ListingRules {
   val REFUND_RANGE_MESSAGE =
       "Enter a refund value between CHF 0 and CHF ${formatAmountLimit(MAX_REFUND_VALUE, Locale.US)}"
   const val PHOTOS_LIMIT_MESSAGE = "A listing can have at most $MAX_PHOTOS photos"
+  const val PHOTO_REQUIRED_MESSAGE = "A listing needs at least one photo"
   const val RENTAL_DAYS_RANGE_MESSAGE =
       "Enter a rental duration between 1 and $MAX_RENTAL_DAYS days"
   const val AVAILABLE_DAYS_LIMIT_MESSAGE =
@@ -61,6 +62,13 @@ object ListingRules {
 
   /** Whether [amount] is above zero and at most [max]. */
   fun isValidAmount(amount: Double, max: Double = MAX_PRICE): Boolean = amount > 0 && amount <= max
+
+  /**
+   * Whether [listing] has a stored photo kept or a new one. Renters need to see what they would
+   * rent, so every listing has at least one photo.
+   */
+  fun hasPhoto(listing: Listing): Boolean =
+      listing.imagePaths.isNotEmpty() || listing.images.isNotEmpty()
 
   /**
    * Returns why [listing] cannot be stored, or null if it is valid. Lengths are measured on the
@@ -74,6 +82,7 @@ object ListingRules {
       title.length > MAX_TITLE_LENGTH -> "Title must be at most $MAX_TITLE_LENGTH characters"
       // Stored photos kept plus new ones: storage.rules only allow images/0 to images/4.
       listing.imagePaths.size + listing.images.size > MAX_PHOTOS -> PHOTOS_LIMIT_MESSAGE
+      !hasPhoto(listing) -> PHOTO_REQUIRED_MESSAGE
       description.isEmpty() -> "Description is required"
       description.length > MAX_DESCRIPTION_LENGTH ->
           "Description must be at most $MAX_DESCRIPTION_LENGTH characters"
@@ -127,9 +136,20 @@ object ListingRules {
   /** Same as [PRICE_INPUT] with a sixth integer digit, since 100000.00 is the largest refund. */
   private val REFUND_INPUT = Regex("""\d{0,6}([.,]\d{0,2})?""")
 
+  /** Up to three digits, since [MAX_RENTAL_DAYS] is 180: what the max rental days field accepts. */
+  private val RENTAL_DAYS_INPUT = Regex("""\d{0,3}""")
+
   fun isValidPriceInput(input: String): Boolean = PRICE_INPUT.matches(input)
 
   fun isValidRefundInput(input: String): Boolean = REFUND_INPUT.matches(input)
+
+  fun isValidRentalDaysInput(input: String): Boolean = RENTAL_DAYS_INPUT.matches(input)
+
+  /**
+   * Parses a user-typed max rental duration: the number of days if it is in 1..[MAX_RENTAL_DAYS].
+   */
+  fun parseRentalDays(input: String): Int? =
+      input.trim().toIntOrNull()?.takeIf { it in 1..MAX_RENTAL_DAYS }
 
   /** Parses a user-typed amount, accepting either "." or "," as decimal separator. */
   fun parsePrice(input: String, max: Double = MAX_PRICE): Double? =
@@ -148,6 +168,7 @@ object ListingRules {
     val category = input.category
     if (input.title.isBlank() || input.description.isBlank() || category?.type != input.type)
         return null
+    if (input.photos.isEmpty() && input.imagePaths.isEmpty()) return null
     val location = input.location
     if (location != null && location.name.isBlank()) return null
     val trimmedLocation = location?.copy(name = location.name.trim())
@@ -162,7 +183,10 @@ object ListingRules {
               refundValue =
                   if (input.refundValue.isBlank()) parsedPrice
                   else parsePrice(input.refundValue, MAX_REFUND_VALUE) ?: return null,
-              maxRentalDays = input.maxRentalDays,
+              // Left blank, the item has no limit.
+              maxRentalDays =
+                  if (input.maxRentalDays.isBlank()) null
+                  else parseRentalDays(input.maxRentalDays) ?: return null,
               images = input.photos,
               imagePaths = input.imagePaths,
               listingId = input.listingId,
@@ -193,8 +217,8 @@ object ListingRules {
  * @property refundValue the refund value as typed; blank falls back to the price.
  * @property imagePaths when editing, the stored photos to keep.
  * @property listingId when editing, the listing being edited.
- * @property maxRentalDays kept from the edited item, since the form has no input for it. Ignored
- *   for services.
+ * @property maxRentalDays the longest rental, in days, as typed; blank means no limit. Ignored for
+ *   services.
  * @property availableDates the days the owner offers the listing on.
  * @property location where the listing is offered, set in the form. A location with a blank name
  *   leaves the form incomplete; its name is stored trimmed.
@@ -209,7 +233,7 @@ data class ListingFormInput(
     val refundValue: String = "",
     val imagePaths: List<String> = emptyList(),
     val listingId: String? = null,
-    val maxRentalDays: Int? = null,
+    val maxRentalDays: String = "",
     val availableDates: Set<LocalDate> = emptySet(),
     val location: ListingLocation? = null,
 )

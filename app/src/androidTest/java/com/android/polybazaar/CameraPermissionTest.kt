@@ -1,5 +1,6 @@
 // Co-authored-by: Claude Code (Claude Sonnet 5.5, Claude Opus 5.5)
 // Co-authored-by: GitHub Copilot coding agent
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar
 
 import android.Manifest
@@ -17,6 +18,7 @@ import com.android.polybazaar.screens.CreateListingPage
 import com.kaspersky.kaspresso.device.permissions.Permissions
 import io.github.kakaocup.compose.node.element.ComposeScreen.Companion.onComposeScreen
 import java.io.ByteArrayOutputStream
+import java.util.regex.Pattern
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -32,10 +34,17 @@ class CameraPermissionTest : PolyBazaarTestCase() {
     const val CAMERA_TIMEOUT_MS = 15_000L
     const val MAX_BACK_PRESSES = 3
     const val HIERARCHY_DUMP_LIMIT = 3_000
+    const val ANR_DIALOG_TIMEOUT_MS = 5_000L
   }
 
   private val appPackage: String
     get() = ApplicationProvider.getApplicationContext<Context>().packageName
+
+  private val appLabel: String
+    get() =
+        ApplicationProvider.getApplicationContext<Context>().let {
+          it.applicationInfo.loadLabel(it.packageManager).toString()
+        }
 
   private fun cameraGranted() =
       ContextCompat.checkSelfPermission(
@@ -54,10 +63,14 @@ class CameraPermissionTest : PolyBazaarTestCase() {
   private fun tapTakePhotoUntilPermissionDialog(buttonId: String) {
     val button = By.res("com.android.permissioncontroller", buttonId)
     repeat(TAP_ATTEMPTS) { attempt ->
+      waitThroughOtherAppNotResponding()
       if (attempt == 0 || tapWasLost()) {
         onComposeScreen<CreateListingPage>(composeTestRule) { takePhoto.performClick() }
       }
       if (device.uiDevice.wait(Until.hasObject(button), DIALOG_TIMEOUT_MS / TAP_ATTEMPTS)) return
+      if (attempt == TAP_ATTEMPTS - 1 && waitThroughOtherAppNotResponding()) {
+        if (device.uiDevice.wait(Until.hasObject(button), DIALOG_TIMEOUT_MS / TAP_ATTEMPTS)) return
+      }
     }
     fail(
         "No permission dialog after $TAP_ATTEMPTS attempts on Take photo. ${foregroundDiagnostics()}"
@@ -76,6 +89,26 @@ class CameraPermissionTest : PolyBazaarTestCase() {
               .onAllNodesWithTag(CreateListingScreenTags.CAMERA_PERMISSION_DIALOG)
               .fetchSemanticsNodes()
               .isEmpty()
+
+  /**
+   * Lets a slow emulator app recover (System UI, the launcher, ...) without hiding an ANR of
+   * PolyBazaar itself, which stays a failure.
+   */
+  private fun waitThroughOtherAppNotResponding(): Boolean {
+    val title =
+        device.uiDevice.findObject(
+            By.res("android", "alertTitle").text(Pattern.compile(".+ isn.t responding"))
+        ) ?: return false
+    val titleText = runCatching { title.text }.getOrNull() ?: return false
+    if (titleText.startsWith(appLabel)) return false
+    val waitButton = By.res("android", "aerr_wait")
+    val wait = device.uiDevice.findObject(waitButton) ?: return false
+    wait.click()
+    check(device.uiDevice.wait(Until.gone(waitButton), ANR_DIALOG_TIMEOUT_MS)) {
+      "ANR dialog \"$titleText\" did not close. ${foregroundDiagnostics()}"
+    }
+    return true
+  }
 
   private fun foregroundDiagnostics(): String {
     val hierarchy = ByteArrayOutputStream()

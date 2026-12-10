@@ -77,7 +77,7 @@ class CreateAccountContentEdgeCasesTest {
             context.getString(R.string.auth_username).uppercase(),
             context.getString(R.string.common_email_label).uppercase(),
             context.getString(R.string.auth_password).uppercase(),
-            context.getString(R.string.reset_password_confirm_label).uppercase(),
+            context.getString(R.string.auth_confirm_password).uppercase(),
             context.getString(R.string.auth_username_placeholder),
             context.getString(R.string.common_email_placeholder),
             context.getString(R.string.auth_create_password_placeholder),

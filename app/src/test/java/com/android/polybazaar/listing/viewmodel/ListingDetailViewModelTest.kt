@@ -2,8 +2,11 @@
 package com.android.polybazaar.listing.viewmodel
 
 import android.net.Uri
-import com.android.polybazaar.auth.model.AuthRepository
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.User
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
@@ -12,17 +15,15 @@ import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.ListingPendingDetails
 import com.android.polybazaar.listing.model.PendingListingChange
-import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.IOException
 import java.net.UnknownHostException
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -58,7 +59,7 @@ class ListingDetailViewModelTest {
       User(uid = "viewer", email = "viewer@epfl.ch", username = "Vic", isEmailVerified = true)
 
   private val listings = FakeListingRepository(allListings = listOf(listing))
-  private val profiles = FakeProfileRepository(mapOf(lender.uid to lender))
+  private val profiles = FakeProfileRepository(mapOf(lender.uid to lender), strictPhotos = true)
   private val auth = FakeAuthRepository(verifiedViewer)
   private val pendingQueue = FakePendingListingQueue(ownerUid = lender.uid)
   private val connectivity = FakeConnectivityRepository()
@@ -90,7 +91,7 @@ class ListingDetailViewModelTest {
     assertFalse(state.isLoading)
     assertNull(state.error)
     assertNull(state.lenderError)
-    assertEquals(listOf(lender.uid), profiles.observedUids)
+    assertEquals(mapOf(lender.uid to 1), profiles.lookups)
   }
 
   @Test
@@ -151,6 +152,78 @@ class ListingDetailViewModelTest {
     auth.currentUser = null
 
     assertFalse(loadedViewModel().uiState.value.isOwner)
+  }
+
+  // The renter's own requests and bookings (#401)
+
+  private val ownToday = LocalDate.of(2026, 11, 18)
+
+  private fun own(id: String, day: Int, status: BookingStatus, listingId: String = "drill") =
+      Booking(
+          listingId = listingId,
+          renterUid = verifiedViewer.uid,
+          lenderUid = lender.uid,
+          days = setOf(LocalDate.of(2026, 11, day)),
+          status = status,
+          id = id,
+      )
+
+  private fun withBookings(bookings: FakeBookingRepository): ListingDetailViewModel =
+      ListingDetailViewModel(
+              listing.listingId!!,
+              listings,
+              profiles,
+              auth,
+              pendingQueue,
+              connectivity,
+              bookings,
+              ownToday,
+          )
+          .also { testDispatcher.scheduler.advanceUntilIdle() }
+
+  @Test
+  fun aRenter_seesTheirWaitingAndConfirmedBookingsToCome_earliestFirst() {
+    val bookings =
+        FakeBookingRepository().apply {
+          renterBookings =
+              listOf(
+                  own("confirmed", 25, BookingStatus.CONFIRMED),
+                  own("waiting", 20, BookingStatus.REQUESTED),
+                  own("past", 10, BookingStatus.CONFIRMED),
+                  own("declined", 22, BookingStatus.DECLINED),
+                  own("cancelled", 23, BookingStatus.CANCELLED),
+                  own("elsewhere", 21, BookingStatus.REQUESTED, listingId = "other"),
+              )
+        }
+
+    val state = withBookings(bookings).uiState.value
+
+    assertEquals(listOf("waiting", "confirmed"), state.ownBookings.map { it.id })
+  }
+
+  @Test
+  fun theOwner_hasNoOwnBookingsRead() {
+    auth.currentUser = lender.copy(isEmailVerified = true)
+    val bookings =
+        FakeBookingRepository().apply {
+          renterBookings = listOf(own("waiting", 20, BookingStatus.REQUESTED))
+        }
+
+    val state = withBookings(bookings).uiState.value
+
+    assertTrue(state.ownBookings.isEmpty())
+    assertEquals(0, bookings.loadCount)
+  }
+
+  @Test
+  fun ownBookingsThatCannotBeRead_leaveTheListingShown() {
+    val bookings = FakeBookingRepository().apply { loadFailure = IllegalStateException("offline") }
+
+    val state = withBookings(bookings).uiState.value
+
+    assertEquals(listing, state.listing)
+    assertNull(state.error)
+    assertTrue(state.ownBookings.isEmpty())
   }
 
   /** The listing's detail as its owner sees it, loaded. */
@@ -520,7 +593,7 @@ class ListingDetailViewModelTest {
 
     assertFalse(state.canContactLender)
     assertNull(state.lender)
-    assertTrue(profiles.observedUids.isEmpty())
+    assertTrue(profiles.lookups.isEmpty())
   }
 
   @Test
@@ -530,7 +603,7 @@ class ListingDetailViewModelTest {
     assertNull(state.listing)
     assertEquals(AppError.NOT_FOUND, state.error)
     assertFalse(state.isLoading)
-    assertTrue(profiles.observedUids.isEmpty())
+    assertTrue(profiles.lookups.isEmpty())
   }
 
   @Test
@@ -640,7 +713,7 @@ class ListingDetailViewModelTest {
     // Another user's public profile has no email; the lender still shows. The failure itself was in
     // FirebaseProfileRepository.toUser, guarded by FirebaseProfileRepositoryTest.
     val publicLender = lender.copy(email = "", photoPath = "users/lender/profile.jpg")
-    profiles.profile(lender.uid).value = publicLender
+    profiles.users += lender.uid to publicLender
     profiles.photos["users/lender/profile.jpg"] = photoBytes
 
     val state = loadedViewModel().uiState.value
@@ -657,7 +730,7 @@ class ListingDetailViewModelTest {
     val viewModel = loadedViewModel()
 
     val newBio = lender.copy(bio = "Engineering student, drills and tools")
-    profiles.profile(lender.uid).value = newBio
+    profiles.users += lender.uid to newBio
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(newBio, viewModel.uiState.value.lender)
@@ -669,7 +742,7 @@ class ListingDetailViewModelTest {
     assertEquals(lender, viewModel.uiState.value.lender)
 
     // observeProfile emits null once the profile document no longer exists.
-    profiles.profile(lender.uid).value = null
+    profiles.users -= lender.uid
     testDispatcher.scheduler.advanceUntilIdle()
 
     val state = viewModel.uiState.value
@@ -680,7 +753,7 @@ class ListingDetailViewModelTest {
 
   @Test
   fun lenderWithAPhoto_downloadsIt() {
-    profiles.profile(lender.uid).value = lender.copy(photoPath = "users/lender/profile.jpg")
+    profiles.users += lender.uid to lender.copy(photoPath = "users/lender/profile.jpg")
     profiles.photos["users/lender/profile.jpg"] = photoBytes
 
     val state = loadedViewModel().uiState.value
@@ -699,7 +772,7 @@ class ListingDetailViewModelTest {
 
   @Test
   fun lenderPhotoFailure_keepsTheDefaultPhoto_withoutError() {
-    profiles.profile(lender.uid).value = lender.copy(photoPath = "users/lender/profile.jpg")
+    profiles.users += lender.uid to lender.copy(photoPath = "users/lender/profile.jpg")
     profiles.photoFailure = UnknownHostException("offline")
 
     val state = loadedViewModel().uiState.value
@@ -711,12 +784,12 @@ class ListingDetailViewModelTest {
 
   @Test
   fun lenderProfileUpdate_withTheSamePhoto_doesNotDownloadItAgain() {
-    profiles.profile(lender.uid).value = lender.copy(photoPath = "users/lender/profile.jpg")
+    profiles.users += lender.uid to lender.copy(photoPath = "users/lender/profile.jpg")
     profiles.photos["users/lender/profile.jpg"] = photoBytes
     val viewModel = loadedViewModel()
 
-    profiles.profile(lender.uid).value =
-        lender.copy(photoPath = "users/lender/profile.jpg", bio = "New bio")
+    profiles.users +=
+        lender.uid to lender.copy(photoPath = "users/lender/profile.jpg", bio = "New bio")
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals("New bio", viewModel.uiState.value.lender?.bio)
@@ -725,11 +798,11 @@ class ListingDetailViewModelTest {
 
   @Test
   fun lenderRemovesTheirPhoto_goesBackToTheDefault() {
-    profiles.profile(lender.uid).value = lender.copy(photoPath = "users/lender/profile.jpg")
+    profiles.users += lender.uid to lender.copy(photoPath = "users/lender/profile.jpg")
     profiles.photos["users/lender/profile.jpg"] = photoBytes
     val viewModel = loadedViewModel()
 
-    profiles.profile(lender.uid).value = lender.copy(photoPath = null)
+    profiles.users += lender.uid to lender.copy(photoPath = null)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertNull(viewModel.uiState.value.lenderPhoto)
@@ -737,7 +810,7 @@ class ListingDetailViewModelTest {
 
   @Test
   fun lenderFailure_showsALenderError_andKeepsTheListing() {
-    profiles.failure =
+    profiles.observationFailure =
         FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
 
     val state = loadedViewModel().uiState.value
@@ -755,21 +828,21 @@ class ListingDetailViewModelTest {
     viewModel.loadListing()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listOf(lender.uid), profiles.observedUids)
+    assertEquals(mapOf(lender.uid to 1), profiles.lookups)
   }
 
   @Test
   fun reload_afterALenderFailure_observesTheLenderAgain() {
-    profiles.failure = UnknownHostException("firestore.googleapis.com")
+    profiles.observationFailure = UnknownHostException("firestore.googleapis.com")
     val viewModel = loadedViewModel()
 
-    profiles.failure = null
+    profiles.observationFailure = null
     viewModel.loadListing()
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(lender, viewModel.uiState.value.lender)
     assertNull(viewModel.uiState.value.lenderError)
-    assertEquals(2, profiles.observedUids.size)
+    assertEquals(mapOf(lender.uid to 2), profiles.lookups)
   }
 
   /** The listing with two photos, stored at [photoA] and [photoB]. */
@@ -918,71 +991,5 @@ class ListingDetailViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(setOf(photoB), viewModel.uiState.value.listingPhotos.keys)
-  }
-
-  /**
-   * A [ProfileRepository] whose [observeProfile] emits from one [MutableStateFlow] per uid, or
-   * fails with [failure] when it is set. [loadProfilePhoto] answers from [photos], or fails with
-   * [photoFailure], and records each path in [loadedPhotoPaths].
-   */
-  private class FakeProfileRepository(initial: Map<String, User>) : ProfileRepository {
-    private val flows = initial.mapValues { MutableStateFlow<User?>(it.value) }.toMutableMap()
-    var failure: Exception? = null
-    val observedUids = mutableListOf<String>()
-    val photos = mutableMapOf<String, ByteArray>()
-    var photoFailure: Exception? = null
-    val loadedPhotoPaths = mutableListOf<String>()
-
-    fun profile(uid: String): MutableStateFlow<User?> =
-        flows.getOrPut(uid) { MutableStateFlow(null) }
-
-    override fun observeProfile(uid: String): Flow<User?> {
-      observedUids += uid
-      val error = failure ?: return profile(uid)
-      return flow { throw error }
-    }
-
-    override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri): String = error("Not used")
-
-    override suspend fun loadProfilePhoto(photoPath: String): ByteArray {
-      loadedPhotoPaths += photoPath
-      photoFailure?.let { throw it }
-      return photos.getValue(photoPath)
-    }
-
-    override suspend fun removeProfilePhoto(uid: String) = error("Not used")
-
-    override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) =
-        error("Not used")
-  }
-
-  /**
-   * An [AuthRepository] whose [getCurrentUser] answers [currentUser], or throws when it is null,
-   * and counts its calls in [getCurrentUserCalls].
-   */
-  private class FakeAuthRepository(var currentUser: User?) : AuthRepository {
-    var getCurrentUserCalls = 0
-      private set
-
-    override suspend fun getCurrentUser(): User {
-      getCurrentUserCalls++
-      return currentUser ?: throw IllegalStateException("No user is currently logged in")
-    }
-
-    override suspend fun signIn(email: String, password: String): Result<User> = error("Not used")
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        error("Not used")
-
-    override suspend fun signOut() = error("Not used")
-
-    override suspend fun sendVerificationEmail(): Result<Unit> = error("Not used")
-
-    override suspend fun refreshUser(): Result<User> = error("Not used")
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> = error("Not used")
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        error("Not used")
   }
 }

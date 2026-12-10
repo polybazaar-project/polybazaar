@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -53,6 +54,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
@@ -190,7 +192,50 @@ class EditListingScreenTest {
 
     node(CreateListingScreenTags.PRICE_ERROR).assertIsDisplayed()
     node(CreateListingScreenTags.PRICE_HINT).assertDoesNotExist()
-    node(EditListingScreenTags.SAVE_BUTTON).assertIsNotEnabled()
+    node(EditListingScreenTags.SAVE_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun invalidRentalDays_showsErrorOnSaveWithoutUpdatingTheListing() {
+    val repository = FakeListingRepository(myListings = listOf(drill))
+    setContent(repository = repository)
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD).performScrollTo().performTextClearance()
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_FIELD).performTextInput("0")
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).assertDoesNotExist()
+
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.MAX_RENTAL_DAYS_ERROR).performScrollTo().assertIsDisplayed()
+    assertTrue(repository.updatedListings.isEmpty())
+  }
+
+  @Test
+  @Config(qualifiers = "w360dp-h600dp")
+  fun invalidSave_scrollsToFirstErrorWithoutUpdatingTheListing() {
+    val repository = FakeListingRepository(myListings = listOf(drill))
+    setContent(repository = repository)
+    node(CreateListingScreenTags.TITLE_FIELD).performScrollTo().performTextClearance()
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo()
+    node(CreateListingScreenTags.TITLE_FIELD).assertIsNotDisplayed()
+
+    node(EditListingScreenTags.SAVE_BUTTON).performClick()
+
+    node(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
+    node(CreateListingScreenTags.TITLE_ERROR).assertIsDisplayed()
+    assertTrue(repository.updatedListings.isEmpty())
+  }
+
+  @Test
+  fun missingDescription_showsErrorOnSaveWithoutUpdatingTheListing() {
+    val repository = FakeListingRepository(myListings = listOf(drill))
+    setContent(repository = repository)
+    node(CreateListingScreenTags.DESCRIPTION_FIELD).performTextClearance()
+    node(CreateListingScreenTags.DESCRIPTION_ERROR).assertDoesNotExist()
+
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
+
+    node(CreateListingScreenTags.DESCRIPTION_ERROR).performScrollTo().assertIsDisplayed()
+    assertTrue(repository.updatedListings.isEmpty())
   }
 
   @Test
@@ -231,6 +276,46 @@ class EditListingScreenTest {
         .assertIsDisplayed()
     // The empty-form buttons only show when the listing has no photo at all.
     node(CreateListingScreenTags.PHOTO_PICKER).assertDoesNotExist()
+  }
+
+  @Test
+  fun loadedListingWithPhotos_showsNoPhotoError() {
+    setContent()
+
+    node(CreateListingScreenTags.TITLE_FIELD).assertTextContains("Bosch drill")
+    node(CreateListingScreenTags.PHOTO_ERROR).assertDoesNotExist()
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().assertIsEnabled()
+  }
+
+  // Saved before every listing needed a photo: it needs one before an edit can be saved.
+  @Test
+  fun loadedListingWithoutAPhoto_saysItNeedsOne_andCannotBeSaved() {
+    val repository = FakeListingRepository(myListings = listOf(tutoring))
+    setContent(repository = repository, listingId = tutoring.listingId!!)
+
+    node(CreateListingScreenTags.PHOTO_ERROR)
+        .assertIsDisplayed()
+        .assertTextContains(string(R.string.listing_photo_required))
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().assertIsEnabled().performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(repository.updatedListings.isEmpty())
+  }
+
+  @Test
+  fun removingTheLastSavedPhoto_saysTheListingNeedsOne_andCannotBeSaved() {
+    val repository =
+        FakeListingRepository(
+            myListings = listOf(drill.copy(imagePaths = drill.imagePaths.take(1)))
+        )
+    setContent(repository = repository)
+    node(CreateListingScreenTags.PHOTO_ERROR).assertDoesNotExist()
+
+    node(CreateListingScreenTags.removeStoredPhoto(0)).performClick()
+
+    node(CreateListingScreenTags.PHOTO_ERROR).assertIsDisplayed()
+    node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().assertIsEnabled().performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(repository.updatedListings.isEmpty())
   }
 
   @Test
@@ -496,7 +581,9 @@ class EditListingScreenTest {
     repository.gate = CompletableDeferred()
     node(EditListingScreenTags.SAVE_BUTTON).performScrollTo().performClick()
 
-    node(EditListingScreenTags.SAVE_BUTTON).assertTextContains(string(R.string.edit_listing_saving))
+    node(EditListingScreenTags.SAVE_BUTTON)
+        .assertIsNotEnabled()
+        .assertTextContains(string(R.string.edit_listing_saving))
     node(EditListingScreenTags.BACK_BUTTON).assertIsNotEnabled().performClick()
     node(EditListingScreenTags.CANCEL_BUTTON).assertIsNotEnabled().performClick()
     assertEquals(0, backs)

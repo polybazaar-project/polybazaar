@@ -105,6 +105,14 @@ internal fun cameraFor(centre: MapCentre): MapCamera =
       is MapCentre.NeedsChoice -> MapCamera(campusesMidpoint(), OVERVIEW_ZOOM)
     }
 
+/**
+ * Whether the map shows Google's my-location layer, the renter's dot with its real accuracy radius
+ * (#665): only once they are located, and only with the location permission, as Google Maps throws
+ * a SecurityException when the layer is on without it.
+ */
+internal fun showsRenterLocation(centre: MapCentre, hasPermission: Boolean): Boolean =
+    centre is MapCentre.Located && hasPermission
+
 /** Halfway between the campuses, so the overview shows both. */
 private fun campusesMidpoint(): Coordinates =
     Coordinates(
@@ -125,7 +133,10 @@ internal fun markerIcon(type: ListingType): Int =
  */
 private const val MIN_MARKER_SPREAD_METRES = 40.0
 
-/** Furthest a marker is drawn from its listing's stored point: well inside the 1 km area circle. */
+/**
+ * Furthest a marker is drawn from its listing's stored point: inside the area circle
+ * ([LISTING_AREA_RADIUS_METRES]).
+ */
 private const val MAX_MARKER_SPREAD_METRES = 150.0
 
 /** Metres per degree of latitude, everywhere; a degree of longitude shrinks with cos(latitude). */
@@ -336,13 +347,16 @@ private fun BottomPill(tag: String, content: @Composable RowScope.() -> Unit) {
   }
 }
 
+/** Width of a listing or campus pin, in dp. */
+internal const val PIN_SIZE_DP = 32
+
 /** The round accent pin with a white icon, drawn for listing and campus markers. */
 @Composable
 internal fun MarkerPin(@DrawableRes icon: Int, modifier: Modifier = Modifier) {
   Box(
       modifier =
           modifier
-              .size(32.dp)
+              .size(PIN_SIZE_DP.dp)
               .background(MaterialTheme.colorScheme.primary, CircleShape)
               .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
       contentAlignment = Alignment.Center,

@@ -5,12 +5,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
+import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.visibleTo
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -48,18 +52,33 @@ data class MapUiState(
  *
  * @param currentUid the signed-in user, whose own listings are left out, as in Browse.
  * @param centre the renter's centre, copied into [MapUiState.centre] as it changes.
+ * @param blockedUids the users the signed-in user blocked, whose listings are left out too, as in
+ *   Browse (#37). A failure hides nobody's.
  */
 class MapViewModel(
     private val listingRepository: ListingRepository,
     private val currentUid: String,
     centre: StateFlow<MapCentre>,
+    blockedUids: Flow<Set<String>> = emptyFlow(),
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(MapUiState(centre = centre.value))
   val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
 
+  /** The listings last loaded, before the blocked users' are left out; null until loaded. */
+  private var loaded: List<Listing>? = null
+  private var blocked = emptySet<String>()
+
   init {
     viewModelScope.launch { centre.collect { c -> _uiState.update { it.copy(centre = c) } } }
+    viewModelScope.launch {
+      blockedUids
+          .catch { exception -> exception.toAppError() }
+          .collect { uids ->
+            blocked = uids
+            loaded?.let(::show)
+          }
+    }
     loadListings()
   }
 
@@ -78,17 +97,8 @@ class MapViewModel(
         listingRepository
             .getAllListings()
             .onSuccess { listings ->
-              // The same listings as Browse, those with a location.
-              val markers = listings.visibleTo(currentUid).mapNotNull { it.toMapMarker() }
-              _uiState.update {
-                it.copy(
-                    markers = markers,
-                    // A listing deleted or paused since it was selected loses its preview, and it
-                    // doesn't come back by itself if the listing reappears later.
-                    selectedMarkerId =
-                        it.selectedMarkerId?.takeIf { id -> markers.any { m -> m.id == id } },
-                )
-              }
+              loaded = listings
+              show(listings)
             }
             .onFailure { exception ->
               // Cancellation means the map was closed: it is not an error to show.
@@ -99,6 +109,19 @@ class MapViewModel(
         // Also on cancellation, otherwise the guard above would block every later load.
         _uiState.update { it.copy(isLoading = false) }
       }
+    }
+  }
+
+  /** Shows [listings] as markers: the same as Browse, those with a location. */
+  private fun show(listings: List<Listing>) {
+    val markers = listings.visibleTo(currentUid, blocked).mapNotNull { it.toMapMarker() }
+    _uiState.update {
+      it.copy(
+          markers = markers,
+          // A listing deleted, paused or blocked since it was selected loses its preview, and it
+          // doesn't come back by itself if the listing reappears later.
+          selectedMarkerId = it.selectedMarkerId?.takeIf { id -> markers.any { m -> m.id == id } },
+      )
     }
   }
 
