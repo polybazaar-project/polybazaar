@@ -120,7 +120,7 @@ free and use JDK 21. For Functions tests without an emulator, run
 
 - [Architecture diagram](ARCHITECTURE.md#diagram)
 - [Project wiki](https://github.com/polybazaar-project/polybazaar/wiki/Polybazaar)
-- M3 Figma: link to be added.
+- [M3 Figma](https://www.figma.com/design/5WyEFDFshZLuh7it68GgN3/M3)
 - [Latest release APK](https://github.com/polybazaar-project/polybazaar/releases/latest):
   download `polybazaar-v<version>.apk` from the release's assets and open it on an
   Android phone, allowing installs from that source when asked. Uninstall an older
