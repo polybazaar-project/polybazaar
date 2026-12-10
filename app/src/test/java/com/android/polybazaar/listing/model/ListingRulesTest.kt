@@ -40,13 +40,34 @@ class ListingRulesTest {
       price: Double = 5.0,
       refundValue: Double = price,
       maxRentalDays: Int? = null,
-  ) = ItemListing(ListingCategory.ITEM_TOOLS, price, title, description, refundValue, maxRentalDays)
+  ) =
+      ItemListing(
+          ListingCategory.ITEM_TOOLS,
+          price,
+          title,
+          description,
+          refundValue,
+          maxRentalDays,
+          imagePaths = PHOTO_PATHS,
+      )
 
   private fun service(
       title: String = "Tutoring",
       description: String = "One hour",
       price: Double = 25.0,
-  ) = ServiceListing(ListingCategory.SERVICE_TUTORING, price, title, description)
+  ) =
+      ServiceListing(
+          ListingCategory.SERVICE_TUTORING,
+          price,
+          title,
+          description,
+          imagePaths = PHOTO_PATHS,
+      )
+
+  private companion object {
+    // Every listing needs a photo, so the shared listings have one stored.
+    val PHOTO_PATHS = listOf("listings/uid/l1/images/0")
+  }
 
   @Test
   fun errorFor_validListings_returnNull() {
@@ -116,6 +137,40 @@ class ListingRulesTest {
     assertEquals(
         "A listing can have at most 5 photos",
         ListingRules.errorFor(service().copy(imagePaths = paths, images = photos + photos)),
+    )
+  }
+
+  @Test
+  fun errorFor_refusesAListingWithoutAPhoto() {
+    assertEquals("A listing needs at least one photo", ListingRules.PHOTO_REQUIRED_MESSAGE)
+    assertEquals(
+        ListingRules.PHOTO_REQUIRED_MESSAGE,
+        ListingRules.errorFor(item().copy(imagePaths = emptyList())),
+    )
+    assertEquals(
+        ListingRules.PHOTO_REQUIRED_MESSAGE,
+        ListingRules.errorFor(service().copy(imagePaths = emptyList())),
+    )
+  }
+
+  @Test
+  fun errorFor_acceptsOneStoredPhotoOrOneNewPhoto() {
+    assertNull(ListingRules.errorFor(item().copy(imagePaths = listOf("listings/u/l/images/0"))))
+    assertNull(
+        ListingRules.errorFor(service().copy(imagePaths = emptyList(), images = listOf(mock())))
+    )
+  }
+
+  // The title is checked first, so the user is told about the field at the top of the form.
+  @Test
+  fun errorFor_reportsTheTitleBeforeTheMissingPhoto() {
+    assertEquals(
+        "Title is required",
+        ListingRules.errorFor(item(title = "").copy(imagePaths = emptyList())),
+    )
+    assertEquals(
+        ListingRules.PHOTO_REQUIRED_MESSAGE,
+        ListingRules.errorFor(item(description = "").copy(imagePaths = emptyList())),
     )
   }
 
@@ -230,10 +285,18 @@ class ListingRulesTest {
     assertEquals(ListingCategory.entries.toSet(), (itemCategories + serviceCategories).toSet())
   }
 
+  // Every listing needs a photo, so the shared forms have one new photo.
   private val itemForm =
-      ListingFormInput(ListingType.ITEM, "t", "d", "5", ListingCategory.ITEM_TOOLS)
+      ListingFormInput(ListingType.ITEM, "t", "d", "5", ListingCategory.ITEM_TOOLS, uris(1))
   private val serviceForm =
-      ListingFormInput(ListingType.SERVICE, "t", "d", "5", ListingCategory.SERVICE_TUTORING)
+      ListingFormInput(
+          ListingType.SERVICE,
+          "t",
+          "d",
+          "5",
+          ListingCategory.SERVICE_TUTORING,
+          uris(1),
+      )
 
   @Test
   fun buildListing_putsPhotosOnBothTypes() {
@@ -244,6 +307,23 @@ class ListingRulesTest {
 
     assertEquals(photos, item?.images)
     assertEquals(photos, service?.images)
+  }
+
+  @Test
+  fun buildListing_returnsNullWithoutAPhoto() {
+    assertNull(buildListing(itemForm.copy(photos = emptyList())))
+    assertNull(buildListing(serviceForm.copy(photos = emptyList())))
+  }
+
+  @Test
+  fun buildListing_acceptsOneNewPhotoOrOneStoredPhoto() {
+    val stored = listOf("listings/u/l/images/0")
+
+    assertNotNull(buildListing(itemForm.copy(photos = uris(1))))
+    val kept = buildListing(serviceForm.copy(photos = emptyList(), imagePaths = stored))
+
+    assertEquals(stored, kept?.imagePaths)
+    assertEquals(emptyList<Uri>(), kept?.images)
   }
 
   @Test
