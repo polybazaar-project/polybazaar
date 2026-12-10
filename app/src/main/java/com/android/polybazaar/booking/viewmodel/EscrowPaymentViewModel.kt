@@ -12,7 +12,6 @@ import com.android.polybazaar.connectivity.model.ConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.profile.model.ProfileRepository
-import com.android.polybazaar.wallet.model.ArcTransactionReceipts
 import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.EvmCall
 import com.android.polybazaar.wallet.model.NoWalletException
@@ -123,7 +122,8 @@ data class EscrowPaymentUiState(
  * then `RentalEscrow.deposit(bookingId, lender, amount)` (contracts/src/RentalEscrow.sol), then
  * `syncEscrow` so the booking shows it paid.
  *
- * @param receipts reads whether the `approve` was mined, before asking for the deposit.
+ * @param receipts reads whether the `approve` and the deposit were mined; built where the ViewModel
+ *   is (`WalletServices`), since a ViewModel depends only on interfaces.
  * @param walletTimeout how long to wait for the renter in their wallet app, for each transaction.
  * @param confirmDelay the wait between two reads of a transaction not mined yet.
  */
@@ -132,7 +132,7 @@ class EscrowPaymentViewModel(
     private val profileRepository: ProfileRepository,
     private val escrowSync: EscrowSyncRepository,
     private val connectivity: ConnectivityRepository,
-    private val receipts: TransactionReceipts = ArcTransactionReceipts(),
+    private val receipts: TransactionReceipts,
     val walletTimeout: Duration = 3.minutes,
     private val confirmDelay: Duration = 2.seconds,
 ) : ViewModel() {
