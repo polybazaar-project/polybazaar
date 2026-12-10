@@ -8,8 +8,9 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,8 +36,13 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocusable
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -158,14 +164,24 @@ class MapLocationLayerTest {
   /** Taps that reached the screen behind the card. */
   private var tapsBehind = 0
 
+  /** Long presses that reached the screen behind the card. */
+  private var longPressesBehind = 0
+
   /** How far the screen behind the card was scrolled. */
   private val scrollBehind = ScrollState(0)
 
   /** A tall, scrollable, tappable screen, like the listings or the map behind the card. */
+  @OptIn(ExperimentalFoundationApi::class)
   @Composable
   private fun ScreenBehind() {
     Column(Modifier.fillMaxSize().verticalScroll(scrollBehind)) {
-      Box(Modifier.fillMaxWidth().height(3000.dp).clickable { tapsBehind++ })
+      Box(
+          Modifier.fillMaxWidth().height(3000.dp).combinedClickable(
+              onLongClick = { longPressesBehind++ }
+          ) {
+            tapsBehind++
+          }
+      )
     }
   }
 
@@ -223,6 +239,18 @@ class MapLocationLayerTest {
 
     tapAboveTheCard(MapLocationTags.CHOOSER_CARD)
 
+    assertEquals(0, tapsBehind)
+  }
+
+  @Test
+  fun aLongPressOnTheDim_doesNotReachTheScreenBehind() {
+    showOnTheMap(MapCentre.Undecided)
+    val y = cardTop(MapLocationTags.REASON_CARD) / 2
+
+    composeTestRule.onRoot().performTouchInput { longClick(Offset(centerX, y)) }
+    composeTestRule.waitForIdle()
+
+    assertEquals(0, longPressesBehind)
     assertEquals(0, tapsBehind)
   }
 
@@ -354,13 +382,19 @@ class MapLocationLayerTest {
   @Test
   fun theDim_addsNothingTalkBackCanFocus() {
     setContent(MapCentre.Undecided)
+    val outsideTheCard =
+        !isRoot() and
+            !hasTestTag(MapLocationTags.REASON_CARD) and
+            !hasAnyAncestor(hasTestTag(MapLocationTags.REASON_CARD))
+    val talkBackCanReach =
+        hasClickAction() or
+            isFocusable() or
+            hasText("", substring = true) or
+            hasContentDescription("", substring = true)
 
-    // Only the card's own buttons can be tapped: the dim has no click action.
+    // TalkBack only reaches the card: the dim has no click action, focus, text or description.
     composeTestRule
-        .onAllNodes(
-            hasClickAction() and !hasAnyAncestor(hasTestTag(MapLocationTags.REASON_CARD)),
-            useUnmergedTree = true,
-        )
+        .onAllNodes(outsideTheCard and talkBackCanReach, useUnmergedTree = true)
         .assertCountEquals(0)
   }
 
