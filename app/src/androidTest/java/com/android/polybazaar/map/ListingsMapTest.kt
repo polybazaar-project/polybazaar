@@ -29,8 +29,9 @@ import org.junit.runner.RunWith
  * Runs the Google map on a real device (the CI emulator has Google Play services), which unit tests
  * can't: an item and a skill marker around the renter, with Google's my-location layer on, then a
  * campus marker and the overview, which turn it off, and the area circle around a selected listing
- * (#23). It waits for the map to be created (onMapReady) rather than loaded: tiles need a key that
- * accepts this build, which debug builds don't have, so onMapLoaded might never fire.
+ * (#23), and a crowded cell drawn as clusters (#531). It waits for the map to be created
+ * (onMapReady) rather than loaded: tiles need a key that accepts this build, which debug builds
+ * don't have, so onMapLoaded might never fire.
  *
  * The approximate location is granted before each test, since the my-location layer is only turned
  * on with it, and it is the only path that could throw a SecurityException. The grant is left in
@@ -119,6 +120,35 @@ class ListingsMapTest {
     }
 
     composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun crowdedCell_isClustered_andReclusteredAsTheListingsChange() {
+    // The case of #531: 10 listings sharing the EPFL cell's point, seen from the campus.
+    val crowded =
+        (1..10).map {
+          MapMarker("listing-$it", "Listing $it", ListingType.ITEM, Coordinates(46.52, 6.56), "8")
+        }
+    var shown: List<MapMarker> by mutableStateOf(crowded)
+    var ready = false
+    composeTestRule.setContent {
+      ListingsMap(
+          centre = MapCentre.OnCampus(Campus.EPFL),
+          markers = shown,
+          onMapReady = { ready = true },
+      )
+    }
+
+    // The clustering library draws its pins on the real map without crashing.
+    composeTestRule.waitUntil(MAP_READY_MILLIS) { ready }
+    composeTestRule.waitForIdle()
+
+    // A reload that leaves one listing, then none, gives the library new items to cluster.
+    composeTestRule.runOnIdle { shown = crowded.take(1) }
+    composeTestRule.waitForIdle()
+    composeTestRule.runOnIdle { shown = emptyList() }
+    composeTestRule.waitForIdle()
+    assertTrue(ready)
   }
 
   private companion object {
