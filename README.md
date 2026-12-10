@@ -3,6 +3,7 @@
 # PolyBazaar
 
 PolyBazaar is a peer-to-peer marketplace for students to rent items and offer skills.
+It helps students avoid paying full price for things they only need temporarily.
 Verified students can browse listings, message owners, book days and review each other.
 
 ## Architecture
@@ -14,11 +15,11 @@ interfaces and implementations. ViewModels depend on interfaces, not Firebase.
 `MainActivity` constructs the repositories and `AppNavHost` connects the screens.
 
 Key features include `auth/`, `browse/`, `listing/`, `map/`, `chat/`, `booking/`,
-`review/`, `profile/`, `toolbox/` and `notification/`. Firebase Auth handles
-accounts; Firestore stores marketplace data; Cloud Storage holds photos; and
-Cloud Messaging delivers notifications. Cloud Functions send notifications,
-maintain review visibility and trust summaries, and synchronize USDC escrow data.
-Google Maps and location services power the map.
+`review/`, `profile/`, `toolbox/`, `wallet/`, `safety/` and `notification/`.
+Firebase Auth handles accounts; Firestore stores marketplace data; Cloud Storage
+holds photos; and Cloud Messaging delivers notifications. Cloud Functions send
+notifications, maintain review visibility and trust summaries, and synchronize
+USDC escrow data. Google Maps and location services power the map.
 
 Firestore caches reads and queues writes offline. The app also keeps local queues
 for work Firestore cannot hold, including listing drafts, photo messages and profile
@@ -108,10 +109,8 @@ free and use JDK 21. For Functions tests without an emulator, run
   and resolve or justify SonarCloud issues on new code.
 - Follow [AGENTS.md](AGENTS.md) for team and agent rules. Agents must add their
   file-header sign-off and be acknowledged in the PR; contributors remain
-  responsible for the result. The team's
-  [code-review](.github/skills/code-review/SKILL.md) and
-  [open-pull-request](.github/skills/open-pull-request/SKILL.md) skills describe
-  those workflows.
+  responsible for the result. Use the team's
+  [open-pull-request](.github/skills/open-pull-request/SKILL.md) skill for PRs.
 
 ## Links
 
@@ -125,13 +124,7 @@ free and use JDK 21. For Functions tests without an emulator, run
   There is no published GitHub release yet.
 
 ## Cloud Functions
-`functions/` holds the Cloud Functions (Node 22): they send push notifications, tag each new review with its subject's role and whether others may see it, and keep each user's number of visible reviews and average rating as a lender and as a renter in `trustSummaries`. An hourly job (`revealReviewsAfterDelay`) also shows a review 7 days after it was written, even if the other party never reviews back. The `syncEscrow` callable copies a USDC booking's escrow from the chain into the booking's `payment`. Their tests start the Firestore emulator, which needs Java 21 or later:
-
-```sh
-cd functions && npm ci && npm test
-```
-
-`npm run test:unit` runs the unit tests, including payload, booking, escrow, dispute, review, review age and trust summary tests, with no emulator.
+See [Commands](#commands) for Cloud Functions tests.
 
 `syncEscrow` reads the deployed `RentalEscrow` (see `contracts/README.md`). Set its address in `functions/.env`, which Firebase loads at deploy time; it is a public address, not a secret:
 
