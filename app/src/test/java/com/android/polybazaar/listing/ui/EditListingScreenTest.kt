@@ -89,7 +89,7 @@ class EditListingScreenTest {
 
   /**
    * Shows the screen for the listing [listingId], driven by a real [ListingFormViewModel] over
-   * [repository], whose saved changes can be read from [FakeListingRepository.updatedListings].
+   * [repository], whose save requests can be read from [FakeListingRepository.updatedListings].
    */
   private fun setContent(
       repository: FakeListingRepository = FakeListingRepository(myListings = listOf(drill)),
