@@ -82,6 +82,8 @@ class FakeBookingRepository : BookingRepository {
   val dismissedConfirmations = mutableListOf<String>()
   val refundRequests = mutableListOf<String>()
   val satisfiedConfirmations = mutableListOf<String>()
+  /** When set, the server refuses the escrow answers: passed to their onWriteFailure. */
+  var answerWriteFailure: Exception? = null
   var dismissConfirmationError: Exception? = null
 
   val accepted = mutableListOf<Booking>()
@@ -219,12 +221,19 @@ class FakeBookingRepository : BookingRepository {
     recordConfirmationFailure(onWriteFailure)
   }
 
+  /** The failure callbacks of the answers queued, in order, to refuse one later. */
+  val answerFailureCallbacks = mutableListOf<(Exception) -> Unit>()
+
   override suspend fun requestRefund(id: String, onWriteFailure: (Exception) -> Unit) {
     refundRequests += id
+    answerFailureCallbacks += onWriteFailure
+    answerWriteFailure?.let(onWriteFailure)
   }
 
   override suspend fun confirmSatisfied(id: String, onWriteFailure: (Exception) -> Unit) {
     satisfiedConfirmations += id
+    answerFailureCallbacks += onWriteFailure
+    answerWriteFailure?.let(onWriteFailure)
   }
 
   /** The damage reports sent, as (booking id, note), in order. */

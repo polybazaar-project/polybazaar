@@ -26,9 +26,9 @@ object EscrowConfig {
   const val ARC_RPC_URL = "https://rpc.testnet.arc.io"
 
   /**
-   * Whether renters may choose USDC. Not until they can pay into the escrow from the app (#559): a
-   * USDC booking that can't be paid could never be handed over, since the rules wait for the
-   * payment. How the app reaches the user's wallet is still to be decided by the team.
+   * Whether renters may choose USDC. On since they can pay into the escrow (#559) and settle it
+   * (#560) from the app: a USDC booking that couldn't be paid could never be handed over, since the
+   * rules wait for the payment.
    */
-  const val IS_USDC_OFFERED = false
+  const val IS_USDC_OFFERED = true
 }
