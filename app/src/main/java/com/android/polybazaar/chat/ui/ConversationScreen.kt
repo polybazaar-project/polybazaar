@@ -9,12 +9,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,7 +38,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -122,6 +121,7 @@ import com.android.polybazaar.listing.ui.priceUnit
 import com.android.polybazaar.listing.ui.rememberPhotoCamera
 import com.android.polybazaar.photo.decodePhotoPreview
 import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.ui.components.ScrollingStateColumn
 import com.android.polybazaar.ui.preserveFocusOnTap
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
@@ -834,38 +834,30 @@ private fun LoadingIndicator() {
 }
 
 /**
- * The column of the body's empty and error states: centred in the body when it fits, and scrolling
- * when the window is too short for it, such as a phone in landscape (#698).
- *
- * The column is at least as tall as the body, so its centred arrangement still places the content
- * in the middle; only when the content is taller does it grow and scroll.
- *
- * @param modifier applied to the column holding the content, such as its test tag.
+ * The body's empty and error states: a [ScrollingStateColumn] with the page margins and the 8dp
+ * spacing, centred when it fits and scrolling when it doesn't (#698).
  */
 @Composable
-private fun ScrollingStateColumn(
-    modifier: Modifier = Modifier,
+private fun StateColumn(
+    tag: String? = null,
+    scrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = maxHeight)
-                .padding(horizontal = PageMargin)
-                .then(modifier),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        content = content,
-    )
-  }
+  ScrollingStateColumn(
+      modifier = Modifier.fillMaxSize(),
+      contentModifier =
+          Modifier.padding(horizontal = PageMargin)
+              .then(tag?.let { Modifier.testTag(it) } ?: Modifier),
+      scrollState = scrollState,
+      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+      content = content,
+  )
 }
 
 /** Why no message could be loaded, with Retry. It scrolls in a short window (#698). */
 @Composable
 private fun LoadError(text: String, onRetry: () -> Unit) {
-  ScrollingStateColumn {
+  StateColumn {
     // Decorative: the title under it says what failed.
     CircledIcon(
         icon = R.drawable.ic_wifi_off,
@@ -906,7 +898,7 @@ private fun EmptyState(
     listingStatus: ConversationListingStatus?,
 ) {
   val invites = listingStatus == null || listingStatus == ConversationListingStatus.ACTIVE
-  ScrollingStateColumn(modifier = Modifier.testTag(ConversationScreenTags.EMPTY_STATE)) {
+  StateColumn(tag = ConversationScreenTags.EMPTY_STATE) {
     // Decorative: the text under it says what the empty conversation is for.
     CircledIcon(icon = R.drawable.ic_message_circle)
     if (invites) {
