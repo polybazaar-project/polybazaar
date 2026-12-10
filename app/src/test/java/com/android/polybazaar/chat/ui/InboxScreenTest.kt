@@ -428,10 +428,11 @@ class InboxScreenTest {
     setContent(loaded())
 
     // The empty state's top is the header's bottom: before #504 the title was drawn under it.
+    // Checked before any scroll, so the state starts at its top with the title below the header.
     val bodyTop = node(InboxScreenTags.EMPTY_STATE).top()
     val title = textNode(R.string.inbox_empty_title)
-    title.performScrollTo().assertIsDisplayed()
     assertTrue("title top ${title.top()} above $bodyTop", title.top() >= bodyTop)
+    title.performScrollTo().assertIsDisplayed()
     textNode(R.string.inbox_empty_message).performScrollTo().assertIsDisplayed()
   }
 
