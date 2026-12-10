@@ -14,6 +14,8 @@ import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.FakeWalletConnection
+import com.android.polybazaar.wallet.model.ReceiptStatus
+import com.android.polybazaar.wallet.model.TransactionReceipts
 import com.android.polybazaar.wallet.model.WalletRequestException
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
@@ -55,12 +57,21 @@ class EscrowSettleViewModelTest {
     escrowAnswers.removeFirstOrNull() ?: Result.success(payment(EscrowState.FUNDED))
   }
 
+  /** What the sent transaction's receipt says, in order; mined once they run out. */
+  private val receiptAnswers = ArrayDeque<Result<ReceiptStatus>>()
+  private val receiptReads = mutableListOf<String>()
+  private val receipts = TransactionReceipts { hash ->
+    receiptReads += hash
+    receiptAnswers.removeFirstOrNull() ?: Result.success(ReceiptStatus.SUCCEEDED)
+  }
+
   private lateinit var viewModel: EscrowSettleViewModel
 
   @Before
   fun setUp() {
     Dispatchers.setMain(dispatcher)
-    viewModel = EscrowSettleViewModel(wallet, profiles, escrowSync, bookings, connectivity)
+    viewModel =
+        EscrowSettleViewModel(wallet, profiles, escrowSync, bookings, connectivity, receipts)
   }
 
   @After
@@ -87,6 +98,40 @@ class EscrowSettleViewModelTest {
     assertEquals(listOf(FUNDED.id to null, FUNDED.id to "0xhash1"), syncCalls)
     assertEquals(SettleStep.DONE, viewModel.uiState.value.step)
     assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun syncEscrow_waitsForTheReleaseToBeMined() = runTest {
+    // syncEscrow refuses a hash with no receipt yet (review of #704). Fails if confirm doesn't
+    // wait.
+    receiptAnswers += Result.success(ReceiptStatus.PENDING)
+    escrowAnswers += Result.success(payment(EscrowState.FUNDED))
+    escrowAnswers += Result.success(payment(EscrowState.RELEASED))
+
+    viewModel.answer(FUNDED, EscrowAnswer.RENTER_SATISFIED)
+    advanceUntilIdle()
+
+    assertEquals(listOf("0xhash1", "0xhash1"), receiptReads)
+    assertEquals(listOf(FUNDED.id to null, FUNDED.id to "0xhash1"), syncCalls)
+    assertEquals(SettleStep.DONE, viewModel.uiState.value.step)
+  }
+
+  @Test
+  fun aRevertedRelease_forgetsItsHash_soRetrySendsItAgain() = runTest {
+    receiptAnswers += Result.success(ReceiptStatus.REVERTED)
+
+    viewModel.answer(FUNDED, EscrowAnswer.RENTER_SATISFIED)
+    advanceUntilIdle()
+    assertEquals(PayError.WALLET_FAILED, viewModel.uiState.value.error)
+    assertNull(viewModel.uiState.value.txHash)
+    assertEquals(listOf(FUNDED.id to null), syncCalls)
+
+    escrowAnswers += Result.success(payment(EscrowState.FUNDED))
+    escrowAnswers += Result.success(payment(EscrowState.RELEASED))
+    viewModel.answer(FUNDED, EscrowAnswer.RENTER_SATISFIED)
+    advanceUntilIdle()
+    assertEquals(2, wallet.sent.size)
+    assertEquals(SettleStep.DONE, viewModel.uiState.value.step)
   }
 
   @Test
