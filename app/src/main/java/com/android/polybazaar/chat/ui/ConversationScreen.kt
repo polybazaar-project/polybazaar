@@ -115,6 +115,7 @@ import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.ui.CameraPermissionDialog
 import com.android.polybazaar.listing.ui.loadPhotoPreview
+import com.android.polybazaar.listing.ui.priceUnit
 import com.android.polybazaar.listing.ui.rememberPhotoCamera
 import com.android.polybazaar.photo.decodePhotoPreview
 import com.android.polybazaar.photo.rememberPhoto
@@ -621,11 +622,10 @@ private fun ListingSummary(
 ) {
   val openLabel = stringResource(R.string.open_listing)
   val listing = uiState.listing
-  val perDay = stringResource(R.string.browse_price_per_day)
-  // Only items are rented by the day; a service has a price alone.
+  val unit = listing?.let { priceUnit(it.category.type) }
+  // "/ day" for an item, "/ hour" for a service (#292).
   val details = listing?.let {
-    val price = if (it is ItemListing) "${formatChf(it.price)} $perDay" else formatChf(it.price)
-    listOfNotNull(price, it.location?.name).joinToString(" · ")
+    listOfNotNull("${formatChf(it.price)} $unit", it.location?.name).joinToString(" · ")
   }
   val shape = RoundedCornerShape(14.dp)
   Row(

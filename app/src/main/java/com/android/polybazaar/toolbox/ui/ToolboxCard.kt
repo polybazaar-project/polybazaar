@@ -50,6 +50,7 @@ import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.ui.ListingStatusBadge
+import com.android.polybazaar.listing.ui.priceUnit
 import com.android.polybazaar.toolbox.model.ToolboxListingStatus
 import com.android.polybazaar.toolbox.viewmodel.ToolboxUiState
 import com.android.polybazaar.toolbox.viewmodel.ToolboxViewModel
@@ -388,7 +389,7 @@ private fun ToolboxListingRow(
       )
       Spacer(modifier = Modifier.width(4.dp))
       Text(
-          text = stringResource(R.string.browse_price_per_day),
+          text = priceUnit(listing.category.type),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
       )

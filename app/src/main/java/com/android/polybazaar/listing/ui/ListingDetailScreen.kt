@@ -747,7 +747,7 @@ private fun PriceBlock(listing: Listing, modifier: Modifier = Modifier) {
                   )
               ) {
                 append(" ")
-                append(stringResource(R.string.browse_price_per_day))
+                append(priceUnit(listing.category.type))
               }
             },
         color = MaterialTheme.colorScheme.onSurface,
