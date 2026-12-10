@@ -42,6 +42,7 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
+      # release.yml decodes the same secrets: keep the two in step.
       - name: Decode secrets
         env:
           GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES }}
