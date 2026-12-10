@@ -2223,7 +2223,7 @@ class AppNavHostTest {
 
   @Test
   fun myBookingsPayCard_paysFromTheConnectedWallet() {
-    profileRepository.profile.value = user.copy(walletAddress = WALLET)
+    profileRepository.defaultUser = user.copy(walletAddress = WALLET)
     walletConnection.address.value = WALLET
     openMyBookingsWithAUsdcBookingToPay()
     // AppKit starts only once a booking waits for USDC.
