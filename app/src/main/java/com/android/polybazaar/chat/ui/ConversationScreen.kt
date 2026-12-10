@@ -461,11 +461,18 @@ fun ConversationContent(
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     uiState.listingStatus?.let { ListingNotice(it, uiState.firstMessageBlockedByPause) }
+    // Above the body, so a retry that fails again (ERROR, LOADING, ERROR) keeps Retry where the
+    // user scrolled to in a short window.
+    val loadErrorScroll = rememberScrollState()
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
       when (body) {
         ConversationBody.LOADING -> LoadingIndicator()
         ConversationBody.ERROR ->
-            LoadError(text = uiState.loadError?.message().orEmpty(), onRetry = onRetry)
+            LoadError(
+                text = uiState.loadError?.message().orEmpty(),
+                onRetry = onRetry,
+                scrollState = loadErrorScroll,
+            )
         ConversationBody.EMPTY ->
             EmptyState(
                 otherUser = uiState.otherUser,
@@ -854,10 +861,13 @@ private fun StateColumn(
   )
 }
 
-/** Why no message could be loaded, with Retry. It scrolls in a short window (#698). */
+/**
+ * Why no message could be loaded, with Retry. It scrolls in a short window (#698), from
+ * [scrollState], which outlives a retry so Retry stays where the user scrolled to.
+ */
 @Composable
-private fun LoadError(text: String, onRetry: () -> Unit) {
-  StateColumn {
+private fun LoadError(text: String, onRetry: () -> Unit, scrollState: ScrollState) {
+  StateColumn(scrollState = scrollState) {
     // Decorative: the title under it says what failed.
     CircledIcon(
         icon = R.drawable.ic_wifi_off,

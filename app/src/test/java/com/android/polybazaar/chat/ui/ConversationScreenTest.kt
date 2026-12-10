@@ -1276,6 +1276,23 @@ class ConversationScreenTest {
     assertShownWhole(unmerged(ConversationScreenTags.EMPTY_TAGLINE))
   }
 
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun landscape_retryThatFailsAgain_keepsRetryWhereTheUserScrolled() {
+    val change = showChanging(loadFailedWithTheListing)
+    node(ConversationScreenTags.RETRY_BUTTON).performScrollTo()
+
+    // Retry clears the error while it reloads, then the reload fails again.
+    change { it.copy(loadError = null, isLoading = true) }
+    node(ConversationScreenTags.RETRY_BUTTON).assertDoesNotExist()
+    change { it.copy(loadError = AppError.NETWORK, isLoading = false) }
+
+    // No scroll this time: Retry is still on screen, whole.
+    node(ConversationScreenTags.RETRY_BUTTON).assertIsDisplayed()
+    assertShownWhole(node(ConversationScreenTags.RETRY_BUTTON))
+  }
+
   // A window short enough that both states scroll, so a stale offset would show.
   @Test
   @GraphicsMode(GraphicsMode.Mode.NATIVE)
