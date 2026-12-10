@@ -8,6 +8,7 @@ import com.android.polybazaar.booking.model.EscrowConfig
 import com.android.polybazaar.booking.model.EscrowPayment
 import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.EscrowSyncRepository
+import com.android.polybazaar.booking.model.escrowTotal
 import com.android.polybazaar.connectivity.model.ConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
@@ -169,11 +170,19 @@ class EscrowPaymentViewModel(
   }
 
   private suspend fun payFromScratch(booking: Booking) {
+    // No USDC price (or not a USDC booking): syncEscrow would refuse any deposit, so stop before
+    // the wallet is asked for anything.
+    if (booking.escrowTotal == null) {
+      stop<Unit>(PayError.FAILED)
+      return
+    }
     val lender = checkWallets(booking) ?: return
     // Already paid, for example from before the app was closed: never pay twice.
     val onchain = readEscrow(booking.id, txHash = null) ?: return
     if (onchain.isPaid) return _uiState.update { it.copy(step = PayStep.PAID) }
-    val amount = EscrowCalls.usdcUnits(booking.agreedPrice ?: 0.0, booking.days.size)
+    // From the price per day, not escrowTotal: rounding each day to cents first is how
+    // `expectedAmount` in functions/src/escrow.js counts, so the amounts always match.
+    val amount = EscrowCalls.usdcUnits(booking.agreedPrice ?: return, booking.days.size)
     val approval =
         send(
             PayStep.APPROVING,

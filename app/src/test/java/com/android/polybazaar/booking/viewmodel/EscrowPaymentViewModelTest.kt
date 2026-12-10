@@ -306,6 +306,23 @@ class EscrowPaymentViewModelTest {
   }
 
   @Test
+  fun aBookingWithoutAUsdcPrice_failsBeforeTheWallet() = runTest {
+    // syncEscrow would refuse it ("no USDC price to pay"): don't approve or deposit 0 USDC.
+    for (booking in
+        listOf(
+            BOOKING.copy(agreedPrice = null),
+            BOOKING.copy(paymentMethod = PaymentMethod.CASH),
+        )) {
+      viewModel.pay(booking)
+      advanceUntilIdle()
+
+      assertEquals(PayError.FAILED, viewModel.uiState.value.error)
+    }
+    assertTrue(wallet.sent.isEmpty())
+    assertTrue(syncCalls.isEmpty())
+  }
+
+  @Test
   fun offline_sendsNothing() = runTest {
     connectivity.isOnline.value = false
 
