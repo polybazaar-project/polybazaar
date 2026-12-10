@@ -116,7 +116,7 @@ free and use JDK 21. For Functions tests without an emulator, run
 
 - [Architecture diagram](ARCHITECTURE.md#diagram)
 - [Project wiki](https://github.com/polybazaar-project/polybazaar/wiki/Polybazaar)
-- M3 Figma: link to be added.
+- [M3 Figma](https://www.figma.com/design/5WyEFDFshZLuh7it68GgN3/M3)
 - [Main-branch debug APK artifact](https://github.com/polybazaar-project/polybazaar/actions/runs/48356230041/artifacts/16310881476):
   sign in to GitHub to download the ZIP and extract the APK. This artifact expires
   on March 9, 2027; afterward, download `polybazaar-debug-apk` from a successful
