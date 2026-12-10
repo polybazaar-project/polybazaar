@@ -5,6 +5,7 @@ package com.android.polybazaar.listing.ui
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -67,6 +68,7 @@ import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.model.FakePlaceNameRepository
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import java.io.File
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -450,6 +452,10 @@ class ListingLocationFieldTest {
     node(CreateListingScreenTags.PRICE_FIELD).performTextInput("5")
     node(CreateListingScreenTags.CATEGORY_FIELD).performClick()
     node(CreateListingScreenTags.categoryOption(ListingCategory.ITEM_TOOLS)).performClick()
+    // Every listing needs a photo. A file that does not exist, so its thumbnail load fails cleanly.
+    composeTestRule.runOnIdle {
+      viewModel.addPhotos(listOf(Uri.fromFile(File(context.cacheDir, "photo.png"))))
+    }
 
     openPicker()
     composeTestRule.waitForIdle()
@@ -479,6 +485,7 @@ class ListingLocationFieldTest {
             price = 12.0,
             title = "Bosch drill",
             description = "Cordless",
+            imagePaths = listOf("listings/drill/0.jpg"),
         )
     val repository = FakeListingRepository(myListings = listOf(drill))
     val viewModel = viewModel(repository, listingId = "drill")

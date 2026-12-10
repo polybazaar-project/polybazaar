@@ -17,6 +17,7 @@
     <string name="auth_username">Username</string>
     <string name="auth_username_placeholder">Enter your username</string>
     <string name="auth_create_password_placeholder">Create a password</string>
+    <string name="auth_confirm_password">Confirm password</string>
     <string name="auth_repeat_password_placeholder">Repeat your password</string>
     <string name="auth_email_epfl">Use your EPFL email (ending in @%1$s)</string>
     <plurals name="auth_password_rules">
@@ -135,6 +136,7 @@
     <string name="listing_max_rental_days_error">Enter a number of days between 1 and %1$d</string>
     <string name="listing_photos_label">Photos</string>
     <string name="listing_photos_empty_help">A clear photo works best</string>
+    <string name="listing_photo_required">Add at least one photo.</string>
     <string name="listing_photo_take">Take photo</string>
     <string name="listing_photo_take_help">Show its real condition</string>
     <string name="listing_photo_gallery">Gallery</string>
@@ -245,6 +247,14 @@
     <plurals name="listing_changes_conflicted">
         <item quantity="one">A change made offline wasn’t saved because the listing was changed elsewhere.</item>
         <item quantity="other">%d changes made offline weren’t saved because their listings were changed elsewhere.</item>
+    </plurals>
+    <plurals name="listing_drafts_without_photo">
+        <item quantity="one">A listing created offline had no photo, so it was removed. Create it again with a photo.</item>
+        <item quantity="other">%d listings created offline had no photo, so they were removed. Create them again with a photo.</item>
+    </plurals>
+    <plurals name="listing_edits_without_photo">
+        <item quantity="one">An edit made offline wasn’t saved because its listing has no photo. Add one and save again.</item>
+        <item quantity="other">%d edits made offline weren’t saved because their listings have no photo. Add one and save again.</item>
     </plurals>
     <string name="listing_edit_declines_failed">Saved, but some waiting requests could not be declined. Save the listing again to retry.</string>
     <string name="listing_edit_saved_offline">Saved on your phone. Your changes will be saved once they sync.</string>
@@ -459,8 +469,9 @@
     <string name="forgot_password_send_button">Send reset link</string>
     <string name="forgot_password_sending_button">Sending…</string>
     <string name="forgot_password_resend_button">Resend link</string>
+    <string name="forgot_password_resend_cooldown">Resend link in %1$ds</string>
     <string name="forgot_password_back_to_sign_in">Back to sign in</string>
-    <string name="forgot_password_sent_message">If an account exists for %1$s, a reset link is on its way. Check your inbox and your spam folder.</string>
+    <string name="forgot_password_sent_message">If an account exists for %1$s, a reset link is on its way. Check your inbox and your spam folder. Once you’ve set a new password, come back here to sign in.</string>
 
     <!-- Verify email screen -->
     <string name="verify_email_not_verified_yet">Your email isn’t verified yet. Open the link we sent you, then try again.</string>
@@ -497,25 +508,6 @@
     <string name="inbox_last_message_mine">You: %1$s</string>
     <string name="inbox_last_message_photo">Photo</string>
     <string name="inbox_unread">Unread</string>
-
-    <!-- Reset password screen -->
-    <string name="reset_password_title">Reset password</string>
-    <string name="reset_password_heading">Create a new password</string>
-    <string name="reset_password_guidance">Choose a new password for your account. Make it different from your previous password.</string>
-    <string name="reset_password_new_password_label">New password</string>
-    <string name="reset_password_new_password_placeholder">Enter your new password</string>
-    <plurals name="reset_password_rules">
-        <item quantity="one">Use at least %1$d character, including a letter and a number.</item>
-        <item quantity="other">Use at least %1$d characters, including a letter and a number.</item>
-    </plurals>
-    <string name="reset_password_confirm_label">Confirm password</string>
-    <string name="reset_password_confirm_placeholder">Re-enter your new password</string>
-    <string name="reset_password_button">Reset password</string>
-    <string name="reset_password_resetting_button">Resetting…</string>
-    <string name="reset_password_back_to_sign_in">Back to sign in</string>
-    <string name="reset_password_error_empty">Enter a new password.</string>
-    <string name="reset_password_error_too_long">This password is too long. Choose a shorter one.</string>
-    <string name="reset_password_error_mismatch">The two passwords don’t match.</string>
 
     <!-- Listing form -->
     <string name="listing_form_availability_label">Availability</string>
