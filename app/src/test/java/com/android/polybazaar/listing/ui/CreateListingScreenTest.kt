@@ -320,7 +320,7 @@ class CreateListingScreenTest {
             description = "Comes with bits",
             images = listOf(formPhoto),
         ),
-        repository.createdListings.lastOrNull(),
+        repository.createdListings.single(),
     )
   }
 
@@ -333,7 +333,7 @@ class CreateListingScreenTest {
     fillForm("Math help", "Analysis I", "20", "Tutoring")
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
-    val sent = repository.createdListings.lastOrNull()
+    val sent = repository.createdListings.single()
     assertTrue(sent is ServiceListing)
     assertEquals(20.0, sent!!.price, 0.0)
     assertEquals(ListingCategory.SERVICE_TUTORING, sent.category)
@@ -400,7 +400,7 @@ class CreateListingScreenTest {
     selectCategory("Tools")
     node(CreateListingScreenTags.CATEGORY_ERROR).assertDoesNotExist()
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
-    assertTrue(repository.createdListings.lastOrNull() is ItemListing)
+    assertTrue(repository.createdListings.single() is ItemListing)
   }
 
   @Test
@@ -479,7 +479,7 @@ class CreateListingScreenTest {
 
     node(CreateListingScreenTags.PRICE_ERROR).assertDoesNotExist()
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
-    assertEquals(10_000.0, repository.createdListings.lastOrNull()?.price)
+    assertEquals(10_000.0, repository.createdListings.single().price, 0.0)
   }
 
   @Test
@@ -533,7 +533,7 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.TITLE_FIELD).performScrollTo().performClick()
     node(CreateListingScreenTags.REFUND_ERROR).assertDoesNotExist()
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
-    assertEquals(100_000.0, (repository.createdListings.last() as ItemListing).refundValue, 0.0)
+    assertEquals(100_000.0, (repository.createdListings.single() as ItemListing).refundValue, 0.0)
   }
 
   @Test
@@ -842,7 +842,7 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.REFUND_FIELD).performScrollTo().performTextInput("120")
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
-    assertEquals(120.0, (repository.createdListings.last() as ItemListing).refundValue, 0.0)
+    assertEquals(120.0, (repository.createdListings.single() as ItemListing).refundValue, 0.0)
   }
 
   @Test
@@ -884,7 +884,7 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
-    val sent = repository.createdListings.lastOrNull()
+    val sent = repository.createdListings.single()
     assertTrue(sent is ServiceListing)
     // With the photo uploaded.
     assertEquals(
@@ -1072,7 +1072,7 @@ class CreateListingScreenTest {
 
     assertEquals(
         pickedPhotos(1..3) - pickedPhotos(2..2),
-        repository.createdListings.lastOrNull()?.images,
+        repository.createdListings.single().images,
     )
   }
 
@@ -1112,7 +1112,7 @@ class CreateListingScreenTest {
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
     assertTrue(registry.launched.single() is ActivityResultContracts.TakePicture)
-    val photo = repository.createdListings.lastOrNull()?.images?.single()
+    val photo = repository.createdListings.single().images.single()
     assertTrue(photo != null && isTakenPhoto(photo) && File(photo.path!!).exists())
   }
 
@@ -1304,7 +1304,7 @@ class CreateListingScreenTest {
     fillForm("Drill", "Works well", "5", "Tools")
     node(CreateListingScreenTags.CREATE_BUTTON).performScrollTo().performClick()
 
-    val images = repository.createdListings.lastOrNull()?.images.orEmpty()
+    val images = repository.createdListings.single().images
     assertEquals(2, images.size)
     assertTrue(isTakenPhoto(images[0]))
     assertEquals(pickedPhotos(2..2).single(), images[1])

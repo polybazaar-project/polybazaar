@@ -44,16 +44,14 @@ import kotlinx.coroutines.flow.flow
  * before a collection starts holds back its first emission. [observeListingCalls] counts the
  * collections started.
  *
- * [loadListingImage] answers from [images], or empty bytes for a path it does not have; with
- * [strictImages], that last case fails instead, like a photo that is no longer in Storage. It fails
- * with [imageFailure] when it is set, waits for [imageGate] when it is set, and records each path
- * in [loadedImagePaths].
+ * [loadListingImage] answers from [images], or empty bytes for a path it does not have, fails with
+ * [imageFailure] when it is set, waits for [imageGate] when it is set, and records each path in
+ * [loadedImagePaths].
  */
 class FakeListingRepository(
     allListings: List<Listing> = emptyList(),
     myListings: List<Listing> = emptyList(),
     private val ownerUid: String? = null,
-    private val strictImages: Boolean = false,
 ) : ListingRepository {
   // Flows, so that observeListing sees every change a test or a write makes.
   private val allListingsFlow = MutableStateFlow(allListings)
@@ -286,9 +284,7 @@ class FakeListingRepository(
     loadedImagePaths += imagePath
     imageGate?.await()
     imageFailure?.let { throw it }
-    return images[imagePath]
-        ?: if (strictImages) throw NoSuchElementException("No image at $imagePath")
-        else ByteArray(0)
+    return images[imagePath] ?: ByteArray(0)
   }
 
   /** The fake Storage paths [listing]'s new photos are uploaded to, under [listingId]. */

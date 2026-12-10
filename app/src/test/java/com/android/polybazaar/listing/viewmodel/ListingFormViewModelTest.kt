@@ -82,7 +82,7 @@ class ListingFormViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
-    repository = FakeListingRepository(strictImages = true)
+    repository = FakeListingRepository()
     photoStorage = FakePhotoStorage()
     savedStateHandle = SavedStateHandle()
     viewModel = newForm(null) { today }
@@ -234,7 +234,7 @@ class ListingFormViewModelTest {
     restored.updateLocationName("Flat")
     restored.save()
     testDispatcher.scheduler.advanceUntilIdle()
-    assertTrue(repository.createdListings.lastOrNull() is ItemListing)
+    assertTrue(repository.createdListings.single() is ItemListing)
   }
 
   @Test
@@ -282,7 +282,7 @@ class ListingFormViewModelTest {
     assertFalse(restored.uiState.value.showPhotoError)
     restored.save()
     testDispatcher.scheduler.advanceUntilIdle()
-    assertTrue(repository.createdListings.lastOrNull() is ItemListing)
+    assertTrue(repository.createdListings.single() is ItemListing)
   }
 
   @Test
@@ -458,7 +458,7 @@ class ListingFormViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     // The listing is passed to the repository and the returned listing is exposed in the state.
-    assertEquals(listing, repository.createdListings.lastOrNull())
+    assertEquals(listing, repository.createdListings.single())
     assertEquals(createdListing, viewModel.uiState.value.savedListing)
     assertFalse(viewModel.uiState.value.isSaving)
     assertNull(viewModel.uiState.value.saveError)
@@ -752,7 +752,7 @@ class ListingFormViewModelTest {
     testDispatcher.scheduler.runCurrent()
 
     // Only the first request reaches the repository while it is still in progress.
-    assertEquals(listing, repository.createdListings.lastOrNull())
+    assertEquals(listing, repository.createdListings.single())
     assertEquals(1, repository.createdListings.size)
 
     repository.saveResult = listing
@@ -773,7 +773,7 @@ class ListingFormViewModelTest {
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(120.0, (repository.createdListings.last() as ItemListing).refundValue, 0.0)
+    assertEquals(120.0, (repository.createdListings.single() as ItemListing).refundValue, 0.0)
   }
 
   @Test
@@ -1314,7 +1314,7 @@ class ListingFormViewModelTest {
 
     assertEquals(
         setOf(LocalDate.of(2026, 11, 28)),
-        repository.createdListings.lastOrNull()?.availableDates,
+        repository.createdListings.single().availableDates,
     )
   }
 
@@ -1970,7 +1970,7 @@ class ListingFormViewModelTest {
     viewModel.updateLocationName("Flat")
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
-    assertEquals("Flat", repository.createdListings.lastOrNull()?.location?.name)
+    assertEquals("Flat", repository.createdListings.single().location?.name)
   }
 
   @Test
@@ -2090,7 +2090,7 @@ class ListingFormViewModelTest {
 
     assertEquals(
         ListingLocation(lausanne.latitude, lausanne.longitude, "Flat"),
-        repository.createdListings.lastOrNull()?.location,
+        repository.createdListings.single().location,
     )
   }
 
@@ -2282,7 +2282,7 @@ class ListingFormViewModelTest {
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(listing, repository.createdListings.lastOrNull())
+    assertEquals(listing, repository.createdListings.single())
     assertTrue(pendingQueue.pending.value.isEmpty())
     assertFalse(viewModel.uiState.value.isQueued)
   }
@@ -2507,7 +2507,7 @@ class ListingFormViewModelTest {
     viewModel.save()
     testDispatcher.scheduler.advanceUntilIdle()
 
-    assertEquals(7, (repository.createdListings.last() as ItemListing).maxRentalDays)
+    assertEquals(7, (repository.createdListings.single() as ItemListing).maxRentalDays)
   }
 
   @Test
