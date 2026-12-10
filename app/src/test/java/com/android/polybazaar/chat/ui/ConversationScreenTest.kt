@@ -222,6 +222,13 @@ class ConversationScreenTest {
           ChatRules.MAX_MESSAGE_LENGTH,
       )
 
+  /** A photo message from James whose upload has not finished, sent with [manyMessages]. */
+  private fun theirPendingPhoto(id: String) =
+      photoMessage(id, james.uid).copy(sentAt = manyStart, photoPending = true)
+
+  private fun newMessages(count: Int): String =
+      context.resources.getQuantityString(R.plurals.conversation_new_messages, count, count)
+
   private fun isPoliteLiveRegion() =
       SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
@@ -684,8 +691,7 @@ class ConversationScreenTest {
     scrollToTheOldest()
 
     arrive(ChatMessage("m50", james.uid, "See you", manyStart))
-    composeTestRule.waitForIdle()
-    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertIsDisplayed()
+    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertTextEquals(newMessages(1))
     arrive(ChatMessage("m51", james.uid, "At ten", manyStart))
 
     node(ConversationScreenTags.myMessage("m0")).assertIsDisplayed()
@@ -693,9 +699,85 @@ class ConversationScreenTest {
     node(ConversationScreenTags.theirMessage("m51")).assertIsNotDisplayed()
     node(ConversationScreenTags.NEW_MESSAGE_HINT)
         .assertIsDisplayed()
-        .assertTextEquals(string(R.string.conversation_new_message))
+        .assertTextEquals(newMessages(2))
         .assertHasClickAction()
         .assert(isPoliteLiveRegion())
+  }
+
+  @Test
+  fun theirNewMessagesArrivingTogetherWhileReadingOlderOnes_areAllCounted() {
+    val change = showChanging(loaded.copy(messages = manyMessages))
+    scrollToTheOldest()
+
+    change {
+      it.copy(
+          messages =
+              manyMessages +
+                  ChatMessage("m50", james.uid, "See you", manyStart) +
+                  ChatMessage("m51", james.uid, "At ten", manyStart)
+      )
+    }
+
+    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertTextEquals(newMessages(2))
+  }
+
+  @Test
+  fun myMessageArrivingWithTheirsWhileReadingOlderOnes_isNotCounted() {
+    val change = showChanging(loaded.copy(messages = manyMessages))
+    scrollToTheOldest()
+
+    change {
+      it.copy(
+          messages =
+              manyMessages +
+                  ChatMessage("m50", "renter", "On my way", manyStart) +
+                  ChatMessage("m51", james.uid, "See you", manyStart)
+      )
+    }
+
+    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertTextEquals(newMessages(1))
+  }
+
+  @Test
+  fun theirUnseenMessageDeleted_lowersTheCount() {
+    val theirPhoto = theirPendingPhoto("m50")
+    val theirText = ChatMessage("m51", james.uid, "See you", manyStart)
+    val change = showChanging(loaded.copy(messages = manyMessages))
+    scrollToTheOldest()
+    change { it.copy(messages = manyMessages + theirPhoto + theirText) }
+    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertTextEquals(newMessages(2))
+
+    // They discarded the photo they failed to send.
+    change { it.copy(messages = manyMessages + theirText) }
+
+    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertTextEquals(newMessages(1))
+  }
+
+  @Test
+  fun theirOnlyUnseenMessageDeleted_hidesTheHint() {
+    val change = showChanging(loaded.copy(messages = manyMessages))
+    scrollToTheOldest()
+    change { it.copy(messages = manyMessages + theirPendingPhoto("m50")) }
+    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertIsDisplayed()
+
+    change { it.copy(messages = manyMessages) }
+
+    node(ConversationScreenTags.myMessage("m0")).assertIsDisplayed()
+    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertDoesNotExist()
+  }
+
+  @Test
+  fun theirNewMessageAfterTheHintWasSeen_countsFromOne() {
+    val arrive = showManyMessages()
+    scrollToTheOldest()
+    arrive(ChatMessage("m50", james.uid, "See you", manyStart))
+    node(ConversationScreenTags.MESSAGE_LIST).performScrollToIndex(0)
+    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertDoesNotExist()
+    scrollToTheOldest()
+
+    arrive(ChatMessage("m51", james.uid, "At ten", manyStart))
+
+    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertTextEquals(newMessages(1))
   }
 
   @Test
@@ -756,11 +838,12 @@ class ConversationScreenTest {
     val arrive = showManyMessages(restoration = restoration)
     scrollToTheOldest()
     arrive(ChatMessage("m50", james.uid, "See you", manyStart))
+    arrive(ChatMessage("m51", james.uid, "At ten", manyStart))
     node(ConversationScreenTags.NEW_MESSAGE_HINT).assertIsDisplayed()
 
     restoration.emulateSavedInstanceStateRestore()
 
-    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertIsDisplayed()
+    node(ConversationScreenTags.NEW_MESSAGE_HINT).assertTextEquals(newMessages(2))
     node(ConversationScreenTags.myMessage("m0")).assertIsDisplayed()
   }
 

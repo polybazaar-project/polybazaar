@@ -2,7 +2,6 @@
 package com.android.polybazaar.profile.ui
 
 import android.content.Context
-import android.net.Uri
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,15 +42,13 @@ import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
-import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.profile.viewmodel.LenderProfileUiState
 import com.android.polybazaar.profile.viewmodel.LenderProfileViewModel
 import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import com.android.polybazaar.review.model.ReviewRole
 import com.android.polybazaar.review.model.RoleRating
 import com.android.polybazaar.review.model.TrustSummary
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -534,7 +531,7 @@ class LenderProfileScreenTest {
         )
     val viewModel =
         LenderProfileViewModel(
-            FakeProfileRepository(listOf(lender, other)),
+            FakeProfileRepository(listOf(lender, other).associateBy { it.uid }),
             listings,
             FakeTrustSummaryRepository(),
         )
@@ -560,7 +557,7 @@ class LenderProfileScreenTest {
     trustSummaries.summaryOf(lender.uid).value = ratedInBothRoles
     val viewModel =
         LenderProfileViewModel(
-            FakeProfileRepository(listOf(lender)),
+            FakeProfileRepository(listOf(lender).associateBy { it.uid }),
             FakeListingRepository(allListings = emptyList()),
             trustSummaries,
         )
@@ -666,10 +663,8 @@ class LenderProfileScreenTest {
     listings.images["listings/drill/0"] = redPhoto()
     val viewModel =
         LenderProfileViewModel(
-            FakeProfileRepository(
-                listOf(lender.copy(photoPath = photoPath)),
-                photos = mapOf(photoPath to redPhoto()),
-            ),
+            FakeProfileRepository(listOf(lender.copy(photoPath = photoPath)).associateBy { it.uid })
+                .apply { photos[photoPath] = redPhoto() },
             listings,
             FakeTrustSummaryRepository(),
         )
@@ -685,26 +680,5 @@ class LenderProfileScreenTest {
     composeTestRule.waitForAvatar(isRed = true)
     waitForListingPhoto("drill")
     composeTestRule.onNode(listingPhoto("drill"), useUnmergedTree = true).assertIsDisplayed()
-  }
-
-  /**
-   * Answers [observeProfile] with the matching user and [loadProfilePhoto] from [photos], or empty
-   * bytes for a path it does not have; the other calls are not used here.
-   */
-  private class FakeProfileRepository(
-      users: List<User>,
-      private val photos: Map<String, ByteArray> = emptyMap(),
-  ) : ProfileRepository {
-    private val usersByUid = users.associateBy { it.uid }
-
-    override fun observeProfile(uid: String): Flow<User?> = flowOf(usersByUid[uid])
-
-    override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri) = ""
-
-    override suspend fun loadProfilePhoto(photoPath: String) = photos[photoPath] ?: ByteArray(0)
-
-    override suspend fun removeProfilePhoto(uid: String) = Unit
-
-    override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) = Unit
   }
 }
