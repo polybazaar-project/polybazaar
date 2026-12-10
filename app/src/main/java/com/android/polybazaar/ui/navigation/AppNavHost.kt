@@ -673,6 +673,7 @@ fun AppNavHost(
                               profileRepository,
                               wallet.escrowSync,
                               connectivityRepository,
+                              wallet.receipts,
                           )
                         }
                       },

@@ -636,6 +636,7 @@
     <string name="escrow_pay_error_refused">You refused in your wallet. Nothing was paid.</string>
     <string name="escrow_pay_error_wallet_failed">Your wallet couldn\'t send it, for example for lack of USDC. Nothing was paid.</string>
     <string name="escrow_pay_error_timed_out">Your wallet didn\'t answer in time. Try again: if you confirmed it meanwhile, the app finds the payment and you won\'t pay twice.</string>
+    <string name="escrow_pay_error_approval_not_confirmed">Your USDC allowance isn\'t confirmed yet, so nothing was paid. Try again in a moment.</string>
     <string name="escrow_pay_error_not_confirmed">The deposit was sent but isn\'t confirmed yet. Try again to check: you won\'t pay twice.</string>
     <string name="escrow_pay_error_failed">The payment couldn\'t be checked. Try again.</string>
     <string name="booking_wait_handover">Waiting for handover</string>

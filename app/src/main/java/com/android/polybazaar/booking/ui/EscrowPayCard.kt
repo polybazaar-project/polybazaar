@@ -158,6 +158,7 @@ internal fun errorRes(error: PayError): Int =
       PayError.REFUSED -> R.string.escrow_pay_error_refused
       PayError.WALLET_FAILED -> R.string.escrow_pay_error_wallet_failed
       PayError.TIMED_OUT -> R.string.escrow_pay_error_timed_out
+      PayError.APPROVAL_NOT_CONFIRMED -> R.string.escrow_pay_error_approval_not_confirmed
       PayError.NOT_CONFIRMED -> R.string.escrow_pay_error_not_confirmed
       PayError.FAILED -> R.string.escrow_pay_error_failed
     }

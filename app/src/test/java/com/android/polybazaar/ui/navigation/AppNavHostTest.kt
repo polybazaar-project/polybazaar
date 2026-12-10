@@ -174,6 +174,7 @@ import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import com.android.polybazaar.wallet.model.FakeWalletConnection
 import com.android.polybazaar.wallet.model.FakeWalletRepository
+import com.android.polybazaar.wallet.model.ReceiptStatus
 import com.android.polybazaar.wallet.ui.WalletScreenTags
 import com.android.polybazaar.wallet.ui.WalletServices
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -243,6 +244,8 @@ class AppNavHostTest {
           escrowSync = { _, hash ->
             Result.success(hash?.let { EscrowPayment(EscrowState.FUNDED, 8.0, it) })
           },
+          // Every transaction is mined at once, without reaching Arc's RPC.
+          receipts = { Result.success(ReceiptStatus.SUCCEEDED) },
       )
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
   private val pendingQueue = FakePendingListingQueue(ownerUid = user.uid)
