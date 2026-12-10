@@ -20,6 +20,12 @@ object EscrowConfig {
   const val USDC_ADDRESS = "0x3600000000000000000000000000000000000000"
 
   /**
+   * Arc testnet's public JSON-RPC: the wallet connection's chain, and where the app reads the
+   * receipts of the transactions the wallet sent.
+   */
+  const val ARC_RPC_URL = "https://rpc.testnet.arc.io"
+
+  /**
    * Whether renters may choose USDC. Not until they can pay into the escrow from the app (#559): a
    * USDC booking that can't be paid could never be handed over, since the rules wait for the
    * payment. How the app reaches the user's wallet is still to be decided by the team.

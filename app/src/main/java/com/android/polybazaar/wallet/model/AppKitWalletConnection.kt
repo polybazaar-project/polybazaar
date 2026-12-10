@@ -7,6 +7,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.net.toUri
 import com.android.polybazaar.BuildConfig
+import com.android.polybazaar.booking.model.EscrowConfig
 import com.reown.android.Core
 import com.reown.android.CoreClient
 import com.reown.android.relay.ConnectionType
@@ -90,7 +91,7 @@ object AppKitWalletConnection : WalletConnection by session {
           optionalMethods = listOf("personal_sign"),
           events = listOf("chainChanged", "accountsChanged"),
           token = Modal.Model.Token(name = "USDC", symbol = "USDC", decimal = 18),
-          rpcUrl = "https://rpc.testnet.arc.io",
+          rpcUrl = EscrowConfig.ARC_RPC_URL,
           blockExplorerUrl = "https://explorer.testnet.arc.io",
       )
 
