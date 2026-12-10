@@ -46,6 +46,7 @@ import com.android.polybazaar.auth.ui.VerifyEmailScreenTags
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.EscrowConfig
 import com.android.polybazaar.booking.model.EscrowPayment
 import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.FakeBookingRepository
@@ -93,6 +94,7 @@ import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.testing.InMemoryBackend
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
+import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.FakeWalletConnection
 import com.android.polybazaar.wallet.model.ReceiptStatus
 import com.android.polybazaar.wallet.ui.WalletScreenTags
@@ -710,8 +712,19 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(EscrowPayCardTags.PAY_BUTTON).performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
-    // approve, then deposit, from the renter's wallet.
-    assertEquals(2, walletConnection.sent.size)
+    // approve, then deposit, from the renter's wallet: the drill's one day, paid to the lender.
+    val amount = EscrowCalls.usdcUnits(PRICE, 1)
+    val payment =
+        listOf(
+            EscrowCalls.approve(EscrowConfig.USDC_ADDRESS, EscrowConfig.ESCROW_ADDRESS, amount),
+            EscrowCalls.deposit(
+                EscrowConfig.ESCROW_ADDRESS,
+                "booking-drill",
+                LENDER_WALLET,
+                amount,
+            ),
+        )
+    assertEquals(payment, walletConnection.sent)
     composeTestRule
         .onNodeWithTag(EscrowPayCardTags.STATUS)
         .assertTextEquals(string(R.string.escrow_pay_paid))
@@ -738,7 +751,10 @@ class EndToEndFlowTest {
         .performClick()
     composeTestRule.onNodeWithTag(EscrowSettleCardTags.DIALOG_CONFIRM).performClick()
     composeTestRule.waitForIdle()
-    assertEquals(3, walletConnection.sent.size)
+    assertEquals(
+        payment + EscrowCalls.release(EscrowConfig.ESCROW_ADDRESS, "booking-drill"),
+        walletConnection.sent,
+    )
 
     // syncEscrow wrote the release: the card says where the money went, with nothing left to do.
     pushBookings(returned.copy(payment = EscrowPayment(EscrowState.RELEASED, PRICE, "0xhash3")))
