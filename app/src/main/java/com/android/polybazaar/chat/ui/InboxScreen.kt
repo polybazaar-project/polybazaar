@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -260,55 +261,62 @@ private fun EmptyInbox(onBrowse: () -> Unit, modifier: Modifier) {
   // At least as tall as the body: centred when it fits, scrolling only when it doesn't.
   BoxWithConstraints(modifier = modifier) {
     Column(
-        // 100dp at the bottom, as in the Figma, so the content sits a little above the centre.
         modifier =
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = maxHeight)
-                .padding(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 100.dp)
+                .padding(start = 28.dp, end = 28.dp, top = 24.dp)
                 .testTag(InboxScreenTags.EMPTY_STATE),
-        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Box(
-          modifier =
-              Modifier.size(width = 64.dp, height = 52.dp)
-                  .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-          contentAlignment = Alignment.Center,
+      Column(
+          verticalArrangement = Arrangement.spacedBy(20.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        // Decorative: the title below says what the screen is about.
-        Icon(
-            painter = painterResource(R.drawable.ic_message_circle),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(21.dp),
+        Box(
+            modifier =
+                Modifier.size(width = 64.dp, height = 52.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+          // Decorative: the title below says what the screen is about.
+          Icon(
+              painter = painterResource(R.drawable.ic_message_circle),
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(21.dp),
+          )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+              text = stringResource(R.string.inbox_empty_title),
+              color = MaterialTheme.colorScheme.onSurface,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appChatTitle),
+              lineHeight = 32.sp,
+              fontWeight = FontWeight.Bold,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth(),
+          )
+          Text(
+              text = stringResource(R.string.inbox_empty_message),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+              lineHeight = 21.sp,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth(),
+          )
+        }
+        AuthPrimaryButton(
+            text = stringResource(R.string.inbox_browse_listings),
+            onClick = onBrowse,
+            enabled = true,
+            modifier = Modifier.width(240.dp).height(48.dp).testTag(InboxScreenTags.BROWSE_BUTTON),
         )
       }
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = stringResource(R.string.inbox_empty_title),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appChatTitle),
-            lineHeight = 32.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            text = stringResource(R.string.inbox_empty_message),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
-            lineHeight = 21.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-      }
-      AuthPrimaryButton(
-          text = stringResource(R.string.inbox_browse_listings),
-          onClick = onBrowse,
-          enabled = true,
-          modifier = Modifier.width(240.dp).height(48.dp).testTag(InboxScreenTags.BROWSE_BUTTON),
-      )
+      // 100dp under the content, as in the Figma, so it sits a little above the centre. Weighted,
+      // so it only takes the room left: a short window drops it before it has to scroll (#504).
+      Spacer(Modifier.weight(1f, fill = false).height(100.dp))
     }
   }
 }
