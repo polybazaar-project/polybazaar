@@ -52,7 +52,11 @@ class LenderProfileViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
-    profiles = FakeProfileRepository(mapOf(lender.uid to lender, otherLender.uid to otherLender))
+    profiles =
+        FakeProfileRepository(
+            mapOf(lender.uid to lender, otherLender.uid to otherLender),
+            strictPhotos = true,
+        )
     listings =
         FakeListingRepository(
             allListings =

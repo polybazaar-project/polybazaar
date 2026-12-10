@@ -27,10 +27,12 @@ data class ProfileUpdate(val uid: String, val photoPath: String?, val bio: Strin
  * it, to look at one in progress.
  *
  * [loadProfilePhoto] answers from [photos], or for a path [photos] does not have with [photo] when
- * it is set, and with new empty bytes otherwise, so each download is a different array. It records
- * each path in [loadedPhotoPaths], waits for [photoGate] when it is set and for the gate in
- * [photoGates] for that path if any, then fails with [photoFailure] when that is set, and with
- * [failure] for a path in [failingPhotoPaths].
+ * it is set, and with new empty bytes otherwise, so each download is a different array. With
+ * [strictPhotos], that last case fails instead, so a download of a path the test never set leaves
+ * the view model without a photo rather than with an empty one. It records each path in
+ * [loadedPhotoPaths], waits for [photoGate] when it is set and for the gate in [photoGates] for
+ * that path if any, then fails with [photoFailure] when that is set, and with [failure] for a path
+ * in [failingPhotoPaths].
  *
  * The writes are recorded in [uploads], [photoRemovals] and [profileUpdates], and their order in
  * [operations]. [uploadProfilePhoto] answers with [uploadedPhotoPath]. Each write fails with its
@@ -42,6 +44,7 @@ data class ProfileUpdate(val uid: String, val photoPath: String?, val bio: Strin
 class FakeProfileRepository(
     users: Map<String, User> = emptyMap(),
     defaultUser: User? = null,
+    private val strictPhotos: Boolean = false,
 ) : ProfileRepository {
   // Flows, so that observeProfile sees every change a test or a write makes.
   private val usersFlow = MutableStateFlow(users)
@@ -135,7 +138,10 @@ class FakeProfileRepository(
     photoGates[photoPath]?.await()
     photoFailure?.let { throw it }
     if (photoPath in failingPhotoPaths) throw failure
-    return photos[photoPath] ?: photo ?: ByteArray(0)
+    return photos[photoPath]
+        ?: photo
+        ?: if (strictPhotos) throw NoSuchElementException("No photo at $photoPath")
+        else ByteArray(0)
   }
 
   override suspend fun removeProfilePhoto(uid: String) {

@@ -59,7 +59,7 @@ class ListingDetailViewModelTest {
       User(uid = "viewer", email = "viewer@epfl.ch", username = "Vic", isEmailVerified = true)
 
   private val listings = FakeListingRepository(allListings = listOf(listing))
-  private val profiles = FakeProfileRepository(mapOf(lender.uid to lender))
+  private val profiles = FakeProfileRepository(mapOf(lender.uid to lender), strictPhotos = true)
   private val auth = FakeAuthRepository(verifiedViewer)
   private val pendingQueue = FakePendingListingQueue(ownerUid = lender.uid)
   private val connectivity = FakeConnectivityRepository()

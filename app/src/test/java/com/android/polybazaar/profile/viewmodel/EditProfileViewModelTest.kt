@@ -16,6 +16,7 @@ import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -54,7 +55,8 @@ class EditProfileViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
-    repository = newRepository()
+    profiles = MutableSharedFlow(replay = 1)
+    repository = newRepository(profiles)
     connectivity = FakeConnectivityRepository()
     pendingEdits = FakePendingProfileEditStore()
     viewModel = EditProfileViewModel(repository, uid, connectivity, pendingEdits)
@@ -749,20 +751,17 @@ class EditProfileViewModelTest {
   }
 
   /**
-   * A repository that emits only what the test sends to [profiles], which it replaces, so the form
-   * loads until then.
+   * A repository that emits only what the test sends to [profiles], so the form loads until then.
    */
-  private fun newRepository(): FakeProfileRepository {
-    val sent = MutableSharedFlow<User?>(replay = 1)
-    profiles = sent
-    return FakeProfileRepository().apply {
-      observations = { sent }
-      uploadedPhotoPath = "users/user-123/uploaded.jpg"
-    }
-  }
+  private fun newRepository(profiles: Flow<User?>): FakeProfileRepository =
+      FakeProfileRepository().apply {
+        observations = { profiles }
+        uploadedPhotoPath = "users/user-123/uploaded.jpg"
+      }
 
   private fun restartViewModel() {
-    repository = newRepository()
+    profiles = MutableSharedFlow(replay = 1)
+    repository = newRepository(profiles)
     viewModel = EditProfileViewModel(repository, uid, connectivity, pendingEdits)
   }
 
