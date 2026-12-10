@@ -111,17 +111,20 @@ free and use JDK 21. For Functions tests without an emulator, run
   file-header sign-off and be acknowledged in the PR; contributors remain
   responsible for the result. Use the team's
   [open-pull-request](.github/skills/open-pull-request/SKILL.md) skill for PRs.
+- To release, tag a commit of `main` whose CI run is green, for example
+  `git tag v1.0 origin/main && git push origin v1.0`. The
+  [Release APK workflow](.github/workflows/release.yml) builds the release APK and
+  publishes it as a GitHub Release.
 
 ## Links
 
 - [Architecture diagram](ARCHITECTURE.md#diagram)
 - [Project wiki](https://github.com/polybazaar-project/polybazaar/wiki/Polybazaar)
 - [M3 Figma](https://www.figma.com/design/5WyEFDFshZLuh7it68GgN3/M3)
-- [Main-branch debug APK artifact](https://github.com/polybazaar-project/polybazaar/actions/runs/48356230041/artifacts/16310881476):
-  sign in to GitHub to download the ZIP and extract the APK. This artifact expires
-  on March 9, 2027; afterward, download `polybazaar-debug-apk` from a successful
-  `main` run of the [CI workflow](https://github.com/polybazaar-project/polybazaar/actions/workflows/ci.yml).
-  There is no published GitHub release yet.
+- [Latest release APK](https://github.com/polybazaar-project/polybazaar/releases/latest):
+  download `polybazaar-v<version>.apk` from the release's assets and open it on an
+  Android phone, allowing installs from that source when asked. Uninstall an older
+  release first: each release is signed with a different key.
 
 ## Cloud Functions
 See [Commands](#commands) for Cloud Functions tests.

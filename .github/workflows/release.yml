@@ -1,0 +1,93 @@
+# Co-authored-by: Claude Code (Claude Opus 5.5)
+name: Release APK
+
+# Pushing a tag such as v1.0 publishes a GitHub Release with the app's release APK attached.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          # The token can publish releases; keep it out of .git/config, where the build could read it.
+          persist-credentials: false
+
+      # Only a commit of main whose CI run passed: reviewed, tested and covered.
+      - name: Check the tag is on main with a green CI run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main. Tag a commit of main whose CI run is green."
+            exit 1
+          fi
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --workflow ci.yml \
+            --status success --json databaseId --jq length)
+          if [ "$passed" -lt 1 ]; then
+            echo "::error::CI has not passed on $GITHUB_SHA yet. Delete the tag, wait for CI, and push it again."
+            exit 1
+          fi
+
+      - name: Setup JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      # Same as in ci.yml: keep the two in step.
+      - name: Decode secrets
+        env:
+          GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES }}
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          GEOCODING_API_KEY: ${{ secrets.GEOCODING_API_KEY }}
+        run: |
+          echo "$GOOGLE_SERVICES" | base64 --decode > ./app/google-services.json
+          if [ -n "$MAPS_API_KEY" ]; then
+            DECODED_MAPS_API_KEY=$(echo "$MAPS_API_KEY" | base64 --decode \
+              | sed 's/^\xEF\xBB\xBF//' | tr -d '\r' \
+              | sed -n 's/^[[:space:]]*MAPS_API_KEY[[:space:]]*=[[:space:]]*//p' \
+              | sed 's/[[:space:]]*$//' | head -n 1)
+            if [ -n "$DECODED_MAPS_API_KEY" ]; then
+              echo "::add-mask::$DECODED_MAPS_API_KEY"
+              echo "MAPS_API_KEY=$DECODED_MAPS_API_KEY" >> local.properties
+            else
+              echo "::warning::The MAPS_API_KEY secret has no MAPS_API_KEY line; using the placeholder key."
+            fi
+          fi
+          if [ -n "$GEOCODING_API_KEY" ]; then
+            echo "GEOCODING_API_KEY=$GEOCODING_API_KEY" >> local.properties
+          fi
+
+      - name: Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      # The release build is not debuggable and is optimized by R8, so it runs much faster than the
+      # debug build. It is signed with the runner's debug key (app/build.gradle.kts), so it installs
+      # as is, but a newer release only installs over an older one after uninstalling it.
+      - name: Build the release APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="polybazaar-$GITHUB_REF_NAME.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" \
+            --title "PolyBazaar $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

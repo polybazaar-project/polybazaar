@@ -42,6 +42,7 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
+      # release.yml decodes the same secrets: keep the two in step.
       - name: Decode secrets
         env:
           GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES }}
@@ -116,7 +117,7 @@ jobs:
           # To run the CI with debug information, add --info
           ./gradlew assemble lint --parallel --build-cache
 
-      # The debug APK is signed with the debug keystore and installs as is; the release variant needs a signing config and minification rules.
+      # Each run's debug APK, to try a build before releasing it. release.yml publishes the release APK on a v* tag.
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
