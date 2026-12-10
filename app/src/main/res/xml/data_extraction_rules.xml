@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Co-authored-by: Claude Code (Claude Opus 5.5) -->
 <!--
-   Data extraction rules: none yet, so Android's default cloud backup applies.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+   Data extraction rules (Android 12+). Everything uses Android's default backup except
+   WalletConnect's storage (#558): it is encrypted with keys in the Android Keystore, which are
+   not backed up, so a restored copy could not be read and WalletConnect would fail to start.
+   Same exclusions as Reown's own backup_config.xml, plus the files android-core adds.
+   Keep in sync with backup_rules.xml.
 -->
 <data-extraction-rules>
-    <cloud-backup />
+    <cloud-backup>
+        <exclude domain="database" path="WalletConnectV2.db" />
+        <exclude domain="database" path="WalletConnectAndroidCore.db" />
+        <exclude domain="sharedpref" path="db_key_store.xml" />
+        <exclude domain="sharedpref" path="wc_key_store.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="WalletConnectV2.db" />
+        <exclude domain="database" path="WalletConnectAndroidCore.db" />
+        <exclude domain="sharedpref" path="db_key_store.xml" />
+        <exclude domain="sharedpref" path="wc_key_store.xml" />
+    </device-transfer>
 </data-extraction-rules>

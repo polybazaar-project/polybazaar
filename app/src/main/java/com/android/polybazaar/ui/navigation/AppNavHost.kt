@@ -6,6 +6,7 @@
 // Co-authored-by: Copilot (GPT-6 Luna)
 package com.android.polybazaar.ui.navigation
 
+import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -141,6 +142,15 @@ import com.android.polybazaar.review.ui.ReviewsScreen
 import com.android.polybazaar.review.ui.WriteReviewScreen
 import com.android.polybazaar.review.viewmodel.ReviewsViewModel
 import com.android.polybazaar.review.viewmodel.WriteReviewViewModel
+import com.android.polybazaar.safety.model.ReportContext
+import com.android.polybazaar.safety.model.SafetyRepository
+import com.android.polybazaar.safety.ui.BlockUserMenu
+import com.android.polybazaar.safety.ui.BlockedUsersContent
+import com.android.polybazaar.safety.ui.ReportUserDialog
+import com.android.polybazaar.safety.viewmodel.BlockUserViewModel
+import com.android.polybazaar.safety.viewmodel.BlockedCountViewModel
+import com.android.polybazaar.safety.viewmodel.BlockedUsersViewModel
+import com.android.polybazaar.safety.viewmodel.ReportViewModel
 import com.android.polybazaar.settings.ui.SettingsContent
 import com.android.polybazaar.toolbox.model.ToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCard
@@ -150,6 +160,11 @@ import com.android.polybazaar.ui.LocalFocusDismissalState
 import com.android.polybazaar.ui.dismissFocusOnOutsideTap
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.offlineBanner
+import com.android.polybazaar.wallet.ui.AppKitWallet
+import com.android.polybazaar.wallet.ui.WalletActions
+import com.android.polybazaar.wallet.ui.WalletContent
+import com.android.polybazaar.wallet.ui.WalletServices
+import com.android.polybazaar.wallet.viewmodel.WalletViewModel
 import kotlinx.coroutines.launch
 
 object AppNavHostTags {
@@ -183,9 +198,8 @@ object AppNavHostTags {
  * @param photoStorage keeps the photos of the listing being created.
  * @param editPhotoStorage keeps the photos added to the listing being edited. It must use another
  *   folder than [photoStorage]: opening a form deletes the photos its folder holds for other forms.
- * @param locationRepository reads the device's approximate location: to centre the Map tab on the
- *   renter, to measure Browse distances from, and to open the listing form's map picker where the
- *   lender is.
+ * @param locationRepository reads the device's location: to centre the Map tab on the renter, to
+ *   measure Browse distances from, and to open the listing form's map picker where the lender is.
  * @param placeNameRepository suggests the neighbourhood and town as the name of a listing location
  *   off campus.
  * @param connectivityRepository tells the listing forms and conversations whether the device is
@@ -198,8 +212,11 @@ object AppNavHostTags {
  *   from any screen once back online.
  * @param toolboxSyncLog records when the Toolbox last loaded from the server, to show offline.
  * @param notificationPermissionStore remembers whether Browse already asked to allow notifications.
+ * @param safetyRepository blocks and unblocks other users from their profile and from a
+ *   conversation with them.
  * @param notificationTap the tapped notification whose target to open, if any.
  * @param onNotificationTapHandled clears the tap it is given, once opened or dropped.
+ * @param wallet the user's USDC wallet (#558): AppKit in the app, fakes in tests.
  */
 @Composable
 fun AppNavHost(
@@ -222,10 +239,12 @@ fun AppNavHost(
     pendingProfileEdits: PendingProfileEditStore,
     toolboxSyncLog: ToolboxSyncLog,
     notificationPermissionStore: NotificationPermissionStore,
+    safetyRepository: SafetyRepository,
     navController: NavHostController = rememberNavController(),
     listingsMap: MapSlot = GoogleListingsMap,
     notificationTap: NotificationTap? = null,
     onNotificationTapHandled: (NotificationTap) -> Unit = {},
+    wallet: WalletServices = AppKitWallet,
 ) {
   val uiState by authViewModel.uiState.collectAsState()
   val isOnline by connectivityRepository.isOnline.collectAsState()
@@ -453,10 +472,18 @@ fun AppNavHost(
                   factory =
                       viewModelFactory {
                         initializer {
-                          BrowseViewModel(listingRepository, uid, renterLocationViewModel.centre)
+                          BrowseViewModel(
+                              listingRepository,
+                              uid,
+                              renterLocationViewModel.centre,
+                              safetyRepository.observeBlocked(),
+                          )
                         }
                       },
               )
+          // Coming back to the tab shows listings created or paused meanwhile. On opening, the
+          // ViewModel ignores this call while its first load runs.
+          LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browseViewModel.refreshListings() }
           BrowseScreen(
               viewModel = browseViewModel,
               locationViewModel = renterLocationViewModel,
@@ -470,10 +497,10 @@ fun AppNavHost(
           val queuedMessage = stringResource(R.string.listing_saved_offline)
           CreateListingScreen(
               listingViewModel = createListingViewModel,
-              onListingCreated = { navController.openNewBrowse() },
+              onListingCreated = { navController.backToBrowseAfterPublish() },
               onListingQueued = {
                 showMessage(queuedMessage)
-                navController.openNewBrowse()
+                navController.backToBrowseAfterPublish()
               },
           )
         }
@@ -733,6 +760,15 @@ fun AppNavHost(
               lenderUid = lenderUid,
               onBack = { navController.popBackStack() },
               onOpenListing = { navController.navigate(Routes.listingDetail(it)) },
+              menu = { lender ->
+                OtherUserMenu(
+                    lender,
+                    uiState.user?.uid,
+                    safetyRepository,
+                    bookingRepository,
+                    showMessage,
+                )
+              },
               // Single top: a double tap on a rating opens the reviews once.
               onOpenReviews = { uid, role ->
                 navController.navigate(Routes.reviews(uid, role)) { launchSingleTop = true }
@@ -805,6 +841,7 @@ fun AppNavHost(
                               savedStateHandle = createSavedStateHandle(),
                               uploadScope = photoUploadScope,
                               photoOutbox = photoOutbox,
+                              safetyRepository = safetyRepository,
                           )
                         }
                       }
@@ -822,6 +859,16 @@ fun AppNavHost(
                 },
                 onOpenListing = {
                   navController.navigate(Routes.listingDetail(it)) { launchSingleTop = true }
+                },
+                menu = { other ->
+                  OtherUserMenu(
+                      other,
+                      uid,
+                      safetyRepository,
+                      bookingRepository,
+                      showMessage,
+                      ReportContext.Conversation(conversationId(listingId, renterUid)),
+                  )
                 },
             )
           }
@@ -841,6 +888,7 @@ fun AppNavHost(
                               listingRepository = listingRepository,
                               currentUid = uid,
                               centre = renterLocationViewModel.centre,
+                              blockedUids = safetyRepository.observeBlocked(),
                           )
                         }
                       },
@@ -1001,11 +1049,81 @@ fun AppNavHost(
               authViewModel.clearError()
             }
           }
+          val blockedCountViewModel: BlockedCountViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory { initializer { BlockedCountViewModel(safetyRepository) } }
+              )
+          val blockedCount by blockedCountViewModel.count.collectAsState()
           SettingsContent(
               onBack = { navController.popBackStack() },
+              onOpenWallet = { navController.navigate(Routes.WALLET) { launchSingleTop = true } },
               onSignOut = authViewModel::signOut,
               // A signed-in user's only loading state is a sign-out.
               signingOut = uiState.isLoading,
+              onOpenBlockedUsers =
+                  dropUnlessResumed { navController.navigate(Routes.BLOCKED_USERS) },
+              blockedCount = blockedCount,
+          )
+        }
+        composable(Routes.BLOCKED_USERS) {
+          val blockedViewModel: BlockedUsersViewModel =
+              viewModel(
+                  factory =
+                      viewModelFactory {
+                        initializer { BlockedUsersViewModel(safetyRepository, profileRepository) }
+                      }
+              )
+          val blockedState by blockedViewModel.uiState.collectAsState()
+          // A failed unblock is shown once, like the other passing errors.
+          val unblockError = blockedState.error?.message()
+          LaunchedEffect(blockedState.error) {
+            unblockError?.let {
+              showMessage(it)
+              blockedViewModel.dismissError()
+            }
+          }
+          BlockedUsersContent(
+              uiState = blockedState,
+              onBack = { navController.popBackStack() },
+              onUnblock = blockedViewModel::unblock,
+              onRetry = blockedViewModel::retry,
+          )
+        }
+        composable(Routes.WALLET) {
+          // Renders nothing for the frame between sign-out and the redirect to sign-in.
+          val uid = uiState.user?.uid ?: return@composable
+          val application = LocalContext.current.applicationContext as Application
+          // Started here rather than at app start, so only users who open their wallet reach the
+          // WalletConnect relay. start() does nothing after the first time.
+          LaunchedEffect(Unit) { wallet.start(application) }
+          val walletViewModel: WalletViewModel =
+              viewModel(
+                  key = uid,
+                  factory =
+                      viewModelFactory {
+                        initializer {
+                          WalletViewModel(
+                              uid,
+                              profileRepository,
+                              wallet.repository,
+                              wallet.connection,
+                          )
+                        }
+                      },
+              )
+          val walletState by walletViewModel.uiState.collectAsState()
+          WalletContent(
+              state = walletState,
+              isOnline = isOnline,
+              actions =
+                  WalletActions(
+                      onBack = { navController.popBackStack() },
+                      onRetry = walletViewModel::retry,
+                      onRemove = walletViewModel::disconnect,
+                      onDismissError = walletViewModel::dismissError,
+                  ),
+              connectSheet = wallet.connectSheet,
           )
         }
       }
@@ -1069,6 +1187,8 @@ internal val signedInRoutes =
         Routes.PROFILE,
         Routes.EDIT_PROFILE,
         Routes.SETTINGS,
+        Routes.BLOCKED_USERS,
+        Routes.WALLET,
     )
 
 /**
@@ -1157,12 +1277,13 @@ private fun NavHostController.renterLocationViewModel(
 }
 
 /**
- * Replaces Browse, so its new ViewModel loads the listings again and drops any search or filter
- * left from before. The listing just published does not appear there, since Browse hides the user's
- * own listings.
+ * Goes back to the Browse tab under the form, which reloads on resume and keeps its search, filters
+ * and scroll. The listing just published does not appear there, since Browse hides the user's own
+ * listings. Unlike [navigateToTab], the form's screen state is not saved, so the emptied form opens
+ * at the top next time instead of scrolled down to its Create button.
  */
-private fun NavHostController.openNewBrowse() {
-  navigate(Routes.BROWSE) { popUpTo(Routes.BROWSE) { inclusive = true } }
+private fun NavHostController.backToBrowseAfterPublish() {
+  popBackStack(Routes.BROWSE, inclusive = false)
 }
 
 /** Builds the Create listing form's ViewModel, which lives for the whole activity. */
@@ -1299,7 +1420,7 @@ private fun SyncListingOutboxWhenOnline(
   }
 }
 
-/** How many drafts and changes [notice] saved, failed or dropped, in one message. */
+/** How many drafts and changes [notice] saved, failed, dropped or removed, in one message. */
 @Composable
 private fun syncNoticeMessage(notice: ListingSyncNotice): String =
     listOf(
@@ -1309,10 +1430,58 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
             R.plurals.listing_changes_failed to notice.changesFailed,
             R.plurals.listing_changes_dropped to notice.changesDropped,
             R.plurals.listing_changes_conflicted to notice.changesConflicted,
+            R.plurals.listing_drafts_without_photo to notice.draftsWithoutPhoto,
+            R.plurals.listing_edits_without_photo to notice.editsWithoutPhoto,
         )
         .filter { (_, count) -> count > 0 }
         .map { (plural, count) -> pluralStringResource(plural, count, count) }
         .joinToString(" ")
+
+/**
+ * The ⋮ menu to block or unblock [otherUser], or report them, once their profile has loaded.
+ * Nothing for the viewer themselves, whom they can't block or report. One [BlockUserViewModel] and
+ * one [ReportViewModel] per user, kept by the screen's entry. A report keeps [reportContext], such
+ * as the conversation it is made from, and its outcome is told with [showMessage].
+ */
+@Composable
+private fun OtherUserMenu(
+    otherUser: User?,
+    viewerUid: String?,
+    safetyRepository: SafetyRepository,
+    bookingRepository: BookingRepository,
+    showMessage: (String) -> Unit,
+    reportContext: ReportContext? = null,
+) {
+  if (otherUser == null || otherUser.uid == viewerUid) return
+  val blockViewModel: BlockUserViewModel =
+      viewModel(
+          key = "block_${otherUser.uid}",
+          factory =
+              viewModelFactory {
+                initializer {
+                  BlockUserViewModel(otherUser.uid, safetyRepository, bookingRepository)
+                }
+              },
+      )
+  val reportViewModel: ReportViewModel =
+      viewModel(
+          key = "report_${otherUser.uid}",
+          factory =
+              viewModelFactory {
+                initializer { ReportViewModel(otherUser.uid, reportContext, safetyRepository) }
+              },
+      )
+  BlockUserMenu(
+      viewModel = blockViewModel,
+      username = otherUser.username,
+      onReport = reportViewModel::open,
+  )
+  ReportUserDialog(
+      viewModel = reportViewModel,
+      username = otherUser.username,
+      onOutcome = showMessage,
+  )
+}
 
 /**
  * Saves [user]'s profile edit kept offline whenever the device is online, and tells the outcome

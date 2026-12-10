@@ -11,6 +11,7 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.functions.FirebaseFunctionsException
 import com.google.firebase.storage.StorageException
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -61,6 +62,13 @@ enum class AppError {
 
   /** A change made offline was not saved: someone changed the same document meanwhile. */
   CHANGED_ELSEWHERE,
+
+  /**
+   * The rules refused a message, a new conversation or a booking request, and nothing but a block
+   * between the two users explains it (#37). Either may have blocked the other: the user is never
+   * told which, as their app can't read the other's blocks.
+   */
+  BLOCKED,
 
   /** The device's location can't be read: turned off, no fix, refused, or too slow (#377). */
   LOCATION_UNAVAILABLE,
@@ -117,6 +125,7 @@ private fun knownError(e: Throwable): AppError? =
       is FirebaseAuthActionCodeException -> AppError.INVALID_LINK
       is FirebaseFirestoreException -> firestoreError(e.code)
       is StorageException -> storageError(e.errorCode)
+      is FirebaseFunctionsException -> functionsError(e.code)
       // Only network failures: other IOExceptions, such as a FileNotFoundException from an upload
       // whose local file cannot be read, are not a connection problem.
       // SocketException covers ConnectException, NoRouteToHostException and "Network is
@@ -154,6 +163,21 @@ private fun firestoreError(code: FirebaseFirestoreException.Code): AppError? =
       FirebaseFirestoreException.Code.NOT_FOUND -> AppError.NOT_FOUND
       FirebaseFirestoreException.Code.UNAUTHENTICATED -> AppError.UNAUTHENTICATED
       FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED -> AppError.TOO_MANY_REQUESTS
+      else -> null
+    }
+
+// The codes a callable Cloud Function (syncEscrow, #559) answers with. FAILED_PRECONDITION and
+// INVALID_ARGUMENT say what is wrong with the booking or the transaction; the caller handles them,
+// since no shared message fits.
+private fun functionsError(code: FirebaseFunctionsException.Code): AppError? =
+    when (code) {
+      // Offline, or the function didn't answer in time.
+      FirebaseFunctionsException.Code.UNAVAILABLE,
+      FirebaseFunctionsException.Code.DEADLINE_EXCEEDED -> AppError.NETWORK
+      FirebaseFunctionsException.Code.PERMISSION_DENIED -> AppError.PERMISSION_DENIED
+      FirebaseFunctionsException.Code.NOT_FOUND -> AppError.NOT_FOUND
+      FirebaseFunctionsException.Code.UNAUTHENTICATED -> AppError.UNAUTHENTICATED
+      FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED -> AppError.TOO_MANY_REQUESTS
       else -> null
     }
 

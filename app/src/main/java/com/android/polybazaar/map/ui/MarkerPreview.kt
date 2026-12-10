@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.android.polybazaar.R
 import com.android.polybazaar.listing.model.ListingType
+import com.android.polybazaar.listing.ui.priceUnit
 import com.android.polybazaar.map.viewmodel.MapMarker
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
@@ -76,7 +77,7 @@ internal fun MarkerPreview(marker: MapMarker, onOpen: () -> Unit, onClose: () ->
           overflow = TextOverflow.Ellipsis,
       )
       Text(
-          text = "${marker.price} ${stringResource(R.string.browse_price_per_day)}",
+          text = "${marker.price} ${priceUnit(marker.type)}",
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
       )

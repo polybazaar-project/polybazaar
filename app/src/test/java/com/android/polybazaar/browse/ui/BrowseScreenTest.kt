@@ -5,20 +5,29 @@ package com.android.polybazaar.browse.ui
 
 import android.Manifest
 import android.app.Application
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -26,6 +35,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -61,14 +71,18 @@ import com.android.polybazaar.map.model.FakeLocationRepository
 import com.android.polybazaar.map.ui.MapLocationTags
 import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
+import com.android.polybazaar.photo.DecodedPhotoCache
+import com.android.polybazaar.photo.FakePhotoDecoder
+import com.android.polybazaar.photo.jpeg
+import com.android.polybazaar.photo.solidImage
 import com.android.polybazaar.testing.hasClickLabel
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.android.polybazaar.ui.theme.TextPrimary
 import com.android.polybazaar.ui.theme.Wordmark
-import java.io.ByteArrayOutputStream
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -637,14 +651,6 @@ class BrowseScreenTest {
     composeTestRule.waitForIdle()
   }
 
-  private fun jpeg(): ByteArray {
-    val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
-    return ByteArrayOutputStream().use {
-      bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)
-      it.toByteArray()
-    }
-  }
-
   // Decoding a real photo needs Robolectric's native graphics. The photo is decoded on
   // Dispatchers.IO, which the test clock does not wait for, so the tests poll for it.
 
@@ -716,6 +722,148 @@ class BrowseScreenTest {
     composeTestRule
         .onNodeWithTag(BrowseScreenTags.LISTING_PHOTO, useUnmergedTree = true)
         .assertIsDisplayed()
+  }
+
+  // The card photo tests below decode through a FakePhotoDecoder, on the composition's own
+  // coroutines, so the test clock controls them and each decode is counted.
+
+  /** A Browse card's listing, with its photo at `listings/<id>/0`. */
+  private fun cardListing(id: String) =
+      BrowseListing(id, "Listing $id", ListingCategory.ITEM_TOOLS, 5.0, "listings/$id/0")
+
+  /** Cards in a short [LazyColumn], as in Browse, each in a box tagged `card-<id>`. */
+  @Composable
+  private fun CardColumn(
+      listings: List<BrowseListing>,
+      photos: Map<String, ByteArray>,
+      cache: DecodedPhotoCache,
+      state: LazyListState = LazyListState(),
+  ) {
+    LazyColumn(state = state, modifier = Modifier.height(300.dp)) {
+      items(listings, key = { it.id }) {
+        Box(Modifier.testTag("card-${it.id}")) {
+          ListingCard(it, photo = it.photoPath?.let(photos::get), photoCache = cache)
+        }
+      }
+    }
+  }
+
+  /** The photo on the card of listing [id]. */
+  private fun photoOn(id: String) =
+      composeTestRule.onNode(
+          hasTestTag(BrowseScreenTags.LISTING_PHOTO) and hasAnyAncestor(hasTestTag("card-$id")),
+          useUnmergedTree = true,
+      )
+
+  /** The colour in the middle of the photo on the card of listing [id]. */
+  private fun colourOfPhotoOn(id: String): Int {
+    val pixels = photoOn(id).captureToImage().toPixelMap()
+    return pixels[pixels.width / 2, pixels.height / 2].toArgb()
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real bitmaps.
+  fun listingCard_scrolledOffAndBack_showsItsPhotoAtOnceWithoutDecodingAgain() {
+    val listings = (0 until 20).map { cardListing("$it") }
+    val photos = listings.associate { it.photoPath!! to byteArrayOf(it.id.toByte()) }
+    val decoder = FakePhotoDecoder()
+    val cache = decoder.cache()
+    val state = LazyListState()
+    composeTestRule.setContent { CardColumn(listings, photos, cache, state) }
+    photoOn("0").assertExists()
+
+    composeTestRule.runOnIdle { state.requestScrollToItem(19) }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("card-0").assertDoesNotExist()
+
+    // Back on the first frame after scrolling: the photo shows, no placeholder in between.
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.runOnIdle { state.requestScrollToItem(0) }
+    composeTestRule.mainClock.advanceTimeByFrame()
+    photoOn("0").assertExists()
+
+    assertEquals(1, decoder.decodesOf(photos.getValue("listings/0/0")))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real bitmaps.
+  fun listingCard_photoReplacedAtTheSamePath_showsTheNewPhoto() {
+    val listing = cardListing("drill")
+    val old = byteArrayOf(1)
+    val edited = old.copyOf()
+    val editedDecoding = CompletableDeferred<ImageBitmap>()
+    val decoder = FakePhotoDecoder {
+      if (it === old) solidImage(Color.Red.toArgb()) else editedDecoding.await()
+    }
+    val cache = decoder.cache()
+    val photos = mutableStateOf(mapOf(listing.photoPath!! to old))
+    composeTestRule.setContent { CardColumn(listOf(listing), photos.value, cache) }
+    assertEquals(Color.Red.toArgb(), colourOfPhotoOn("drill"))
+
+    // An edit put new bytes at the same Storage path, and Browse downloaded them again.
+    photos.value = mapOf(listing.photoPath to edited)
+    composeTestRule.waitForIdle()
+
+    // While the new photo decodes, the old one is not shown.
+    photoOn("drill").assertDoesNotExist()
+    editedDecoding.complete(solidImage(Color.Blue.toArgb()))
+    composeTestRule.waitForIdle()
+    assertEquals(Color.Blue.toArgb(), colourOfPhotoOn("drill"))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real bitmaps.
+  fun listingCard_removedWhileItsPhotoDecodes_leavesTheOtherCardsAlone() {
+    val kept = cardListing("kept")
+    val removed = cardListing("removed")
+    val removedPhoto = byteArrayOf(2)
+    val removedDecoding = CompletableDeferred<ImageBitmap>()
+    val decoder = FakePhotoDecoder {
+      if (it === removedPhoto) removedDecoding.await() else solidImage(Color.Red.toArgb())
+    }
+    val cache = decoder.cache()
+    val photos = mapOf(kept.photoPath!! to byteArrayOf(1), removed.photoPath!! to removedPhoto)
+    val listings = mutableStateOf(listOf(kept, removed))
+    composeTestRule.setContent { CardColumn(listings.value, photos, cache) }
+
+    // Deleted or hidden while its photo is still decoding.
+    listings.value = listOf(kept)
+    composeTestRule.waitForIdle()
+    removedDecoding.complete(solidImage(Color.Blue.toArgb()))
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("card-removed").assertDoesNotExist()
+    composeTestRule
+        .onAllNodes(hasTestTag(BrowseScreenTags.LISTING_PHOTO), useUnmergedTree = true)
+        .assertCountEquals(1)
+    assertEquals(Color.Red.toArgb(), colourOfPhotoOn("kept"))
+    // Its decode was cut short, so nothing was cached for it.
+    assertNull(cache.cached(removedPhoto))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real bitmaps.
+  fun listingCard_photosArrivingOneByOne_leaveTheCardsAlreadyShownAsTheyAre() {
+    val listings = (0 until 3).map { cardListing("$it") }
+    val decoder = FakePhotoDecoder()
+    val cache = decoder.cache()
+    val photos = mutableStateOf(emptyMap<String, ByteArray>())
+    composeTestRule.setContent { CardColumn(listings, photos.value, cache) }
+
+    // Each download produces a new map, as BrowseViewModel does with each photo it adds.
+    listings.forEach { listing ->
+      composeTestRule.mainClock.autoAdvance = false
+      photos.value = photos.value + (listing.photoPath!! to byteArrayOf(listing.id.toByte()))
+      composeTestRule.mainClock.advanceTimeByFrame()
+      // On the frame the new photo arrives, every card already shown keeps its photo.
+      listings.takeWhile { it != listing }.forEach { shown -> photoOn(shown.id).assertExists() }
+      composeTestRule.mainClock.autoAdvance = true
+      composeTestRule.waitForIdle()
+      photoOn(listing.id).assertExists()
+    }
+
+    photos.value.values.forEach { assertEquals(1, decoder.decodesOf(it)) }
+    listings.forEach { photoOn(it.id).assertExists() }
   }
 
   /** One listing per category, items and services, titled after the category id. */
@@ -1247,7 +1395,7 @@ class BrowseScreenTest {
         .onNode(originText(R.string.browse_distance_from_campus, "EPFL"))
         .assertIsDisplayed()
     composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).assertIsDisplayed()
-    cardWith("Campus kettle", "Under 2 km").assertIsDisplayed()
+    cardWith("Campus kettle", "Under 1 km").assertIsDisplayed()
     cardWith("Renens bike", "About 3 km").assertIsDisplayed()
     cardWith("Lausanne lamp", "About 5 km").assertIsDisplayed()
   }
@@ -1279,7 +1427,7 @@ class BrowseScreenTest {
     composeTestRule.onNodeWithTag(MapLocationTags.REASON_CARD).assertDoesNotExist()
     composeTestRule.onNode(originText(R.string.browse_distance_from_you)).assertIsDisplayed()
     // The fake location is the EPFL campus centre.
-    cardWith("Campus kettle", "Under 2 km").assertIsDisplayed()
+    cardWith("Campus kettle", "Under 1 km").assertIsDisplayed()
   }
 
   @Test
@@ -1293,7 +1441,7 @@ class BrowseScreenTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(MapLocationTags.CHOOSER_CARD).assertDoesNotExist()
-    cardWith("Campus kettle", "Under 2 km").assertIsDisplayed()
+    cardWith("Campus kettle", "Under 1 km").assertIsDisplayed()
   }
 
   @Test
@@ -1312,22 +1460,32 @@ class BrowseScreenTest {
     composeTestRule
         .onNode(originText(R.string.browse_distance_from_campus, "EPFL"))
         .assertIsDisplayed()
-    cardWith("Campus kettle", "Under 2 km").assertIsDisplayed()
+    cardWith("Campus kettle", "Under 1 km").assertIsDisplayed()
   }
 
   @Test
   fun distanceLabel_isRoundedToWhatTheGridAllows() {
     val labels = mutableListOf<String>()
     composeTestRule.setContent {
-      listOf(0.0, 1_999.0, 2_000.0, 2_534.0, 4_837.0, 12_400.0).forEach {
+      listOf(0.0, 999.0, 1_000.0, 1_499.0, 1_500.0, 2_534.0, 4_837.0, 12_400.0).forEach {
         labels += distanceLabel(it)
       }
     }
     composeTestRule.waitForIdle()
 
+    // Listings sit on a grid of about 500 m (#666): anything closer than 1 km reads "Under 1 km".
     assertEquals(
-        listOf("Under 2 km", "Under 2 km", "About 2 km", "About 3 km", "About 5 km", "About 12 km"),
-        labels.take(6),
+        listOf(
+            "Under 1 km",
+            "Under 1 km",
+            "About 1 km",
+            "About 1 km",
+            "About 2 km",
+            "About 3 km",
+            "About 5 km",
+            "About 12 km",
+        ),
+        labels.take(8),
     )
   }
 }
