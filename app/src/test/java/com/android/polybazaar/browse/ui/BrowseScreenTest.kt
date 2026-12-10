@@ -16,6 +16,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -36,6 +37,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -44,11 +46,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
@@ -1336,10 +1341,16 @@ class BrowseScreenTest {
           location = location,
       )
 
-  private fun showSpreadListings() {
+  private fun showSpreadListings(onOpenListing: (String) -> Unit = {}) {
     val viewModel =
         BrowseViewModel(FakeListingRepository(spreadListings), currentUid, location.centre)
-    composeTestRule.setContent { BrowseScreen(viewModel = viewModel, locationViewModel = location) }
+    composeTestRule.setContent {
+      BrowseScreen(
+          viewModel = viewModel,
+          locationViewModel = location,
+          onOpenListing = onOpenListing,
+      )
+    }
     composeTestRule.waitForIdle()
   }
 
@@ -1461,6 +1472,113 @@ class BrowseScreenTest {
         .onNode(originText(R.string.browse_distance_from_campus, "EPFL"))
         .assertIsDisplayed()
     cardWith("Campus kettle", "Under 1 km").assertIsDisplayed()
+  }
+
+  // ---- The dim behind the location card (#709) ----
+
+  /** The top of the location card tagged [cardTag], in pixels from the top of the screen. */
+  private fun cardTop(cardTag: String): Float =
+      composeTestRule.onNodeWithTag(cardTag).fetchSemanticsNode().boundsInRoot.top
+
+  /** The listing shown first, top to bottom. */
+  private fun firstListing() =
+      composeTestRule.onNode(
+          hasTestTag(BrowseScreenTags.LISTING_CARD) and hasText(shownTitles().first())
+      )
+
+  /**
+   * A tap on the first listing, where it shows above the location card tagged [cardTag], so the tap
+   * lands on the dim and not on the card.
+   */
+  private fun tapTheFirstListingAbove(cardTag: String) {
+    val top = cardTop(cardTag)
+    val listing = firstListing().fetchSemanticsNode().boundsInRoot
+    assertTrue("The first listing must show above the card", listing.top < top)
+    val y = (minOf(listing.bottom, top) - listing.top) / 2
+    firstListing().performTouchInput { click(Offset(centerX, y)) }
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun showDistances_thenTapAListingBehindTheCard_opensNothing_andClosesIt() {
+    val opened = mutableListOf<String>()
+    showSpreadListings(onOpenListing = { opened += it })
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).performClick()
+    tapTheFirstListingAbove(MapLocationTags.REASON_CARD)
+
+    assertEquals(emptyList<String>(), opened)
+    composeTestRule.onNodeWithTag(MapLocationTags.REASON_CARD).assertDoesNotExist()
+    // Closed like Back: the renter still hasn't said where they are, and can ask again.
+    assertEquals(MapCentre.Undecided, location.centre.value)
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(MapLocationTags.REASON_CARD).assertIsDisplayed()
+  }
+
+  @Test
+  fun change_thenTapTheDim_closesTheChooser_andKeepsTheCampus() {
+    val opened = mutableListOf<String>()
+    location.chooseCampus(Campus.EPFL)
+    showSpreadListings(onOpenListing = { opened += it })
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).performClick()
+    tapTheFirstListingAbove(MapLocationTags.CHOOSER_CARD)
+
+    composeTestRule.onNodeWithTag(MapLocationTags.CHOOSER_CARD).assertDoesNotExist()
+    // The shared centre is back on the campus too, as with Back.
+    assertEquals(MapCentre.OnCampus(Campus.EPFL), location.centre.value)
+    assertEquals(emptyList<String>(), opened)
+  }
+
+  @Test
+  fun notNow_thenTapTheDim_closesTheChooser_andOpensNothing() {
+    val opened = mutableListOf<String>()
+    showSpreadListings(onOpenListing = { opened += it })
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(MapLocationTags.NOT_NOW_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(MapLocationTags.CHOOSER_CARD).assertIsDisplayed()
+    tapTheFirstListingAbove(MapLocationTags.CHOOSER_CARD)
+
+    composeTestRule.onNodeWithTag(MapLocationTags.CHOOSER_CARD).assertDoesNotExist()
+    assertEquals(emptyList<String>(), opened)
+  }
+
+  @Test
+  fun aSwipeOnTheDimmedList_doesNotScrollIt() {
+    showSpreadListings()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).performClick()
+    val firstTop = firstListing().fetchSemanticsNode().boundsInRoot.top
+
+    val startY = cardTop(MapLocationTags.REASON_CARD) - 1f
+    composeTestRule.onRoot().performTouchInput { swipeUp(startY = startY, endY = 0f) }
+    composeTestRule.waitForIdle()
+
+    assertEquals(firstTop, firstListing().fetchSemanticsNode().boundsInRoot.top)
+    composeTestRule.onNodeWithTag(MapLocationTags.REASON_CARD).assertIsDisplayed()
+  }
+
+  @Test
+  fun aTapOnTheCardsBlankSpace_keepsItUp() {
+    showSpreadListings()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).performClick()
+
+    composeTestRule.onNodeWithText(string(R.string.map_location_reason_title)).performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag(MapLocationTags.REASON_CARD).assertIsDisplayed()
+  }
+
+  @Test
+  fun afterTheCardCloses_tappingAListing_opensIt() {
+    val opened = mutableListOf<String>()
+    showSpreadListings(onOpenListing = { opened += it })
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).performClick()
+    tapTheFirstListingAbove(MapLocationTags.REASON_CARD)
+
+    firstListing().performClick()
+
+    assertEquals(listOf(shownTitles().first()), opened)
   }
 
   @Test
