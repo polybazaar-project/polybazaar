@@ -147,8 +147,8 @@ import com.android.polybazaar.notification.model.PushNotifier
 import com.android.polybazaar.notification.ui.NotificationPermissionTags
 import com.android.polybazaar.profile.model.FakePendingProfileEditStore
 import com.android.polybazaar.profile.model.FakeProfilePhotoCache
+import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.profile.model.PendingProfileEdit
-import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.profile.ui.EditProfileScreenTags
 import com.android.polybazaar.profile.ui.LenderProfileScreenTags
 import com.android.polybazaar.profile.ui.ProfileScreenTags
@@ -179,9 +179,6 @@ import java.net.UnknownHostException
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -212,7 +209,7 @@ class AppNavHostTest {
       )
   private val unverifiedUser = user.copy(isEmailVerified = false)
 
-  private val profileRepository = FakeProfileRepository(user)
+  private val profileRepository = FakeProfileRepository(defaultUser = user)
 
   // Listings published in these tests belong to the signed-in user, as with the real repository.
   private val listingRepository = FakeListingRepository(ownerUid = user.uid)
@@ -834,7 +831,7 @@ class AppNavHostTest {
     composeTestRule.waitUntil {
       composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
     }
-    assertEquals("Queued bio", profileRepository.savedBio)
+    assertEquals("Queued bio", profileRepository.profileUpdates.last().bio)
     assertTrue(pendingProfileEdits.edits.value.isEmpty())
   }
 
@@ -1565,7 +1562,7 @@ class AppNavHostTest {
   /** Grace rated as a lender and as a renter, with one review about her in each role. */
   private fun givenGraceIsReviewed() {
     // The fake gives every uid the same profile: here Grace's.
-    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    profileRepository.defaultUser = User(uid = "uid-grace", email = "", username = "grace")
     trustSummaryRepository.summaryOf("uid-grace").value =
         TrustSummary(asLender = RoleRating(1, 4.0), asRenter = RoleRating(1, 5.0))
     reviewRepository.visibleReviews.value =
@@ -1910,7 +1907,7 @@ class AppNavHostTest {
   fun conversationHeader_opensTheOtherUsersProfile_andBackReturnsToTheConversation() {
     listingRepository.allListings = listOf(gracesDrill)
     // The fake gives every uid the same profile: here Grace's, who lends the drill.
-    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    profileRepository.defaultUser = User(uid = "uid-grace", email = "", username = "grace")
     setContent(FakeAuthRepository(currentUser = user))
     messageTheLender("Bosch drill set")
 
@@ -1970,7 +1967,7 @@ class AppNavHostTest {
   @Test
   fun listingDetailMessage_reachedThroughTheLendersProfile_returnsToTheConversation() {
     listingRepository.allListings = listOf(gracesDrill)
-    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    profileRepository.defaultUser = User(uid = "uid-grace", email = "", username = "grace")
     chatRepository.myConversations.value = Result.success(listOf(gracesDrillRentedByAda))
     setContent(FakeAuthRepository(currentUser = user))
     openFromInbox(gracesDrillRentedByAda)
@@ -2197,7 +2194,7 @@ class AppNavHostTest {
   fun writeReview_asTheLender_ratesTheRenter_andSendsTheReviewOfThatBooking() {
     bookingRepository.lenderBookings = listOf(completedLentBooking)
     // The fake gives every uid the same profile: here Grace's, who rented the drill.
-    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    profileRepository.defaultUser = User(uid = "uid-grace", email = "", username = "grace")
     setContent(FakeAuthRepository(currentUser = user))
 
     // Opened directly, to check the screen alone.
@@ -2244,7 +2241,7 @@ class AppNavHostTest {
     listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
     bookingRepository.listingBookings = listOf(completedLentBooking)
     bookingRepository.lenderBookings = listOf(completedLentBooking)
-    profileRepository.profile.value = User(uid = "uid-grace", email = "", username = "grace")
+    profileRepository.defaultUser = User(uid = "uid-grace", email = "", username = "grace")
     setContent(FakeAuthRepository(currentUser = user))
     openProfile()
     composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
@@ -2458,7 +2455,7 @@ class AppNavHostTest {
   @GraphicsMode(GraphicsMode.Mode.NATIVE) // Decoding and drawing the photo need real bitmaps.
   fun savedPhoto_showsOnEditProfile_andSavingOnlyTheBioDoesNotDownloadItAgain() {
     profileRepository.photo = redPhoto()
-    profileRepository.profile.value = user.copy(photoPath = "photo-path")
+    profileRepository.defaultUser = user.copy(photoPath = "photo-path")
     setContent(FakeAuthRepository(currentUser = user))
     openProfile()
     composeTestRule.waitForAvatar(isRed = true)
@@ -2469,13 +2466,13 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(EditProfileScreenTags.SAVE_BUTTON).performClick()
 
     composeTestRule.onNodeWithTag(ProfileScreenTags.BIO).assertTextEquals("Hello")
-    assertEquals(1, profileRepository.photoLoads)
+    assertEquals(1, profileRepository.loadedPhotoPaths.size)
   }
 
   @Test
   @GraphicsMode(GraphicsMode.Mode.NATIVE)
   fun savingANewPhoto_downloadsAndShowsIt() {
-    profileRepository.profile.value = user.copy(photoPath = "photo-path")
+    profileRepository.defaultUser = user.copy(photoPath = "photo-path")
     setContent(FakeAuthRepository(currentUser = user))
     openProfile()
     composeTestRule.onNodeWithTag(ProfileScreenTags.EDIT_PROFILE_BUTTON).performClick()
@@ -2501,7 +2498,7 @@ class AppNavHostTest {
 
   @Test
   fun photoRemovalFailure_staysOnEditProfileWithThePartialText_andSaveRetriesTheRemoval() {
-    profileRepository.profile.value = user.copy(photoPath = "photo-path")
+    profileRepository.defaultUser = user.copy(photoPath = "photo-path")
     profileRepository.removeFailure = UnknownHostException("firebasestorage.googleapis.com")
     setContent(FakeAuthRepository(currentUser = user))
     openProfile()
@@ -2520,7 +2517,7 @@ class AppNavHostTest {
         .performScrollTo()
         .assertTextEquals(context.getString(R.string.edit_profile_photo_not_removed))
     composeTestRule.onNodeWithTag(EditProfileScreenTags.BIO_FIELD).assertTextEquals("Hello")
-    assertEquals("Hello", profileRepository.savedBio)
+    assertEquals("Hello", profileRepository.profileUpdates.last().bio)
 
     profileRepository.removeFailure = null
     composeTestRule
@@ -2529,7 +2526,7 @@ class AppNavHostTest {
         .performClick()
 
     composeTestRule.onNodeWithTag(ProfileScreenTags.SCREEN).assertIsDisplayed()
-    assertEquals(2, profileRepository.photoRemovals)
+    assertEquals(2, profileRepository.photoRemovals.size)
   }
 
   @Test
@@ -2543,7 +2540,7 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(ProfileScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ProfileScreenTags.BIO).assertTextEquals("Hello")
-    assertEquals("Hello", profileRepository.savedBio)
+    assertEquals("Hello", profileRepository.profileUpdates.last().bio)
   }
 
   @Test
@@ -3921,44 +3918,6 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
     assertBottomBarHidden()
     assertNull(navController.previousBackStackEntry)
-  }
-
-  private class FakeProfileRepository(initial: User) : ProfileRepository {
-    val profile = MutableStateFlow<User?>(initial)
-    var photo = ByteArray(0)
-    var photoLoads = 0
-      private set
-
-    var savedBio: String? = null
-      private set
-
-    /** When set, observing the profile fails with it. */
-    var observationFailure: Exception? = null
-    /** When set, removing the photo fails with it. */
-    var removeFailure: Exception? = null
-    var photoRemovals = 0
-      private set
-
-    override fun observeProfile(uid: String): Flow<User?> =
-        observationFailure?.let { failure -> flow { throw failure } } ?: profile
-
-    override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri): String = "photo-path"
-
-    override suspend fun loadProfilePhoto(photoPath: String): ByteArray {
-      photoLoads++
-      return photo
-    }
-
-    override suspend fun removeProfilePhoto(uid: String) {
-      photoRemovals++
-      removeFailure?.let { throw it }
-      profile.value = profile.value?.copy(photoPath = null)
-    }
-
-    override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) {
-      savedBio = bio
-      profile.value = profile.value?.copy(bio = bio)
-    }
   }
 }
 
