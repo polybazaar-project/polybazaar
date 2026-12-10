@@ -1,4 +1,5 @@
 // Co-authored-by: Claude Code (Claude Sonnet 5.5)
+// Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.testing
 
 import android.net.Uri
@@ -21,7 +22,10 @@ class InMemoryBackend : AuthRepository, ProfileRepository {
 
   private val accounts = mutableMapOf<String, Account>()
   private val verifiedUids = mutableSetOf<String>()
-  private var signedInUid: String? = null
+  /** The uid of the user signed in, or null when signed out. */
+  var signedInUid: String? = null
+    private set
+
   val profiles = MutableStateFlow<Map<String, User>>(emptyMap())
 
   /** Accounts registered by a test are verified unless [verified] says otherwise. */

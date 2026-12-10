@@ -2,7 +2,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.profile.viewmodel
 
-import android.net.Uri
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.error.model.AppError
@@ -10,7 +9,7 @@ import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
-import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import com.android.polybazaar.review.model.RoleRating
 import com.android.polybazaar.review.model.TrustSummary
@@ -18,10 +17,6 @@ import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -57,7 +52,11 @@ class LenderProfileViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
-    profiles = FakeProfileRepository(mapOf(lender.uid to lender, otherLender.uid to otherLender))
+    profiles =
+        FakeProfileRepository(
+            mapOf(lender.uid to lender, otherLender.uid to otherLender),
+            strictPhotos = true,
+        )
     listings =
         FakeListingRepository(
             allListings =
@@ -352,7 +351,7 @@ class LenderProfileViewModelTest {
 
   /** Gives [lender] a profile photo at [lenderPhotoPath] holding [lenderPhoto]. */
   private fun giveTheLenderAPhoto() {
-    profiles.users.value += lender.uid to lender.copy(photoPath = lenderPhotoPath)
+    profiles.users += lender.uid to lender.copy(photoPath = lenderPhotoPath)
     profiles.photos[lenderPhotoPath] = lenderPhoto
   }
 
@@ -415,7 +414,7 @@ class LenderProfileViewModelTest {
     val newPath = "profile_photos/${lender.uid}-2"
     val newPhoto = byteArrayOf(4, 5)
     profiles.photos[newPath] = newPhoto
-    profiles.users.value += lender.uid to lender.copy(photoPath = newPath)
+    profiles.users += lender.uid to lender.copy(photoPath = newPath)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertSame(newPhoto, viewModel.uiState.value.photo)
@@ -428,7 +427,7 @@ class LenderProfileViewModelTest {
     viewModel.loadLender(lender.uid)
     testDispatcher.scheduler.advanceUntilIdle()
 
-    profiles.users.value += lender.uid to lender.copy(photoPath = lenderPhotoPath, bio = "New bio")
+    profiles.users += lender.uid to lender.copy(photoPath = lenderPhotoPath, bio = "New bio")
     testDispatcher.scheduler.advanceUntilIdle()
 
     val state = viewModel.uiState.value
@@ -444,7 +443,7 @@ class LenderProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
     assertNotNull(viewModel.uiState.value.photo)
 
-    profiles.users.value += lender.uid to lender.copy(photoPath = null)
+    profiles.users += lender.uid to lender.copy(photoPath = null)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertNull(viewModel.uiState.value.photo)
@@ -462,7 +461,7 @@ class LenderProfileViewModelTest {
     val newPath = "profile_photos/${lender.uid}-2"
     val newPhoto = byteArrayOf(4, 5)
     profiles.photos[newPath] = newPhoto
-    profiles.users.value += lender.uid to lender.copy(photoPath = newPath)
+    profiles.users += lender.uid to lender.copy(photoPath = newPath)
     testDispatcher.scheduler.advanceUntilIdle()
     // The old download, cancelled while it waited, must not overwrite the new photo.
     firstDownload.complete(Unit)
@@ -482,7 +481,7 @@ class LenderProfileViewModelTest {
     profiles.photos[newPath] = newPhoto
     val download = CompletableDeferred<Unit>()
     profiles.photoGates[newPath] = download
-    profiles.users.value += lender.uid to lender.copy(photoPath = newPath)
+    profiles.users += lender.uid to lender.copy(photoPath = newPath)
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertNull(viewModel.uiState.value.photo)
@@ -499,7 +498,7 @@ class LenderProfileViewModelTest {
     assertSame(lenderPhoto, viewModel.uiState.value.photo)
 
     profiles.photoFailure = UnknownHostException("offline")
-    profiles.users.value += lender.uid to lender.copy(photoPath = "profile_photos/${lender.uid}-2")
+    profiles.users += lender.uid to lender.copy(photoPath = "profile_photos/${lender.uid}-2")
     testDispatcher.scheduler.advanceUntilIdle()
 
     val state = viewModel.uiState.value
@@ -630,44 +629,5 @@ class LenderProfileViewModelTest {
     val state = viewModel.uiState.value
     assertEquals(listOf("projector"), state.listings.map { it.id })
     assertEquals(setOf("listings/projector/0"), state.photos.keys)
-  }
-
-  /**
-   * Answers [observeProfile] from [users], which tests can change while it is followed, and
-   * [loadProfilePhoto] from [photos]. A photo download fails with [photoFailure] when it is set and
-   * waits for the gate in [photoGates] for its path, if any; each path is recorded in
-   * [loadedPhotoPaths].
-   */
-  private class FakeProfileRepository(users: Map<String, User>) : ProfileRepository {
-    val users = MutableStateFlow(users)
-    val failingUids = mutableSetOf<String>()
-    var gate: CompletableDeferred<Unit>? = null
-    val photos = mutableMapOf<String, ByteArray>()
-    var photoFailure: Exception? = null
-    val photoGates = mutableMapOf<String, CompletableDeferred<Unit>>()
-    val loadedPhotoPaths = mutableListOf<String>()
-
-    override fun observeProfile(uid: String): Flow<User?> =
-        if (uid in failingUids) {
-          flow { throw UnknownHostException("offline") }
-        } else {
-          flow {
-            gate?.await()
-            emitAll(users.map { it[uid] })
-          }
-        }
-
-    override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri) = ""
-
-    override suspend fun loadProfilePhoto(photoPath: String): ByteArray {
-      loadedPhotoPaths += photoPath
-      photoGates[photoPath]?.await()
-      photoFailure?.let { throw it }
-      return photos.getValue(photoPath)
-    }
-
-    override suspend fun removeProfilePhoto(uid: String) = Unit
-
-    override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) = Unit
   }
 }
