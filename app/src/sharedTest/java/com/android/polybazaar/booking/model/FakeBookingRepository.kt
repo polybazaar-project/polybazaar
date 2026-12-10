@@ -221,13 +221,18 @@ class FakeBookingRepository : BookingRepository {
     recordConfirmationFailure(onWriteFailure)
   }
 
+  /** The failure callbacks of the answers queued, in order, to refuse one later. */
+  val answerFailureCallbacks = mutableListOf<(Exception) -> Unit>()
+
   override suspend fun requestRefund(id: String, onWriteFailure: (Exception) -> Unit) {
     refundRequests += id
+    answerFailureCallbacks += onWriteFailure
     answerWriteFailure?.let(onWriteFailure)
   }
 
   override suspend fun confirmSatisfied(id: String, onWriteFailure: (Exception) -> Unit) {
     satisfiedConfirmations += id
+    answerFailureCallbacks += onWriteFailure
     answerWriteFailure?.let(onWriteFailure)
   }
 

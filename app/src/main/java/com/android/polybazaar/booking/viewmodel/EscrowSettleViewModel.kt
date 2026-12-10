@@ -139,10 +139,15 @@ class EscrowSettleViewModel(
 
   /** Queues a Firestore answer; a later refusal from the server ends it with the reason. */
   private suspend fun save(id: String, answer: EscrowAnswer) {
-    // The server may refuse long after: only the booking it was for shows the error.
+    // The server may refuse long after: only the answer it was for shows the error. Another answer
+    // started since, on this booking or another, keeps running with its own state.
     fun failed(e: Exception) {
       _uiState.update {
-        if (it.bookingId == id) it.copy(step = SettleStep.IDLE, error = errorOf(e)) else it
+        if (it.bookingId == id && it.answer == answer) {
+          it.copy(step = SettleStep.IDLE, error = errorOf(e))
+        } else {
+          it
+        }
       }
     }
     try {
@@ -164,9 +169,17 @@ class EscrowSettleViewModel(
           stop<Unit>(errorOf(it))
           return
         }
-    if (onchain?.state != EscrowState.FUNDED) {
-      _uiState.update { it.copy(step = SettleStep.DONE) }
-      return
+    when (onchain?.state) {
+      EscrowState.FUNDED -> Unit
+      // The booking says funded, but the escrow holds nothing for it: no money can move.
+      null -> {
+        stop<Unit>(PayError.FAILED)
+        return
+      }
+      else -> {
+        _uiState.update { it.copy(step = SettleStep.DONE) }
+        return
+      }
     }
     _uiState.update { it.copy(step = SettleStep.SENDING) }
     val hash =
