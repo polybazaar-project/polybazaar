@@ -88,6 +88,7 @@ object CreateListingScreenTags {
   const val PHOTO_PICKER = "create_listing_photo_picker"
   const val ADD_PHOTO = "create_listing_add_photo"
   const val TAKE_PHOTO = "create_listing_take_photo"
+  const val PHOTO_ERROR = "create_listing_photo_error"
   const val CAMERA_PERMISSION_DIALOG = "create_listing_camera_permission_dialog"
   const val CAMERA_PERMISSION_CANCEL = "create_listing_camera_permission_cancel"
   const val CAMERA_PERMISSION_SETTINGS = "create_listing_camera_permission_settings"
@@ -281,6 +282,7 @@ fun CreateListingContent(
           actions = actions,
           // The repository is still reading these photos, so none may be removed or replaced.
           enabled = !uiState.isSaving,
+          showError = uiState.showPhotoError,
       )
       ListingDetailsFields(
           uiState = uiState,
