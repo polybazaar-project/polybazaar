@@ -98,7 +98,16 @@ fun EscrowPayCard(
             modifier = Modifier.testTag(EscrowPayCardTags.ERROR),
         )
       }
-      PayCardButton(error = error, busy = state.isBusy, onPay = onPay, onOpenWallet = onOpenWallet)
+      // Once paid there is nothing left to press: the card stays only until syncEscrow's write
+      // marks the booking paid, and then My bookings hides it.
+      if (step != PayStep.PAID) {
+        PayCardButton(
+            error = error,
+            busy = state.isBusy,
+            onPay = onPay,
+            onOpenWallet = onOpenWallet,
+        )
+      }
     }
   }
 }

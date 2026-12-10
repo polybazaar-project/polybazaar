@@ -101,6 +101,15 @@ class EscrowPayCardTest {
   }
 
   @Test
+  fun paid_saysSo_withoutAPayButton() {
+    setCard(EscrowPaymentUiState(BOOKING.id, PayStep.PAID))
+
+    status().assertTextEquals(context.getString(R.string.escrow_pay_paid))
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.PAY_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.WALLET_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
   fun noWallet_opensTheWalletInsteadOfPaying() {
     setCard(EscrowPaymentUiState(BOOKING.id, error = PayError.NO_WALLET))
 
