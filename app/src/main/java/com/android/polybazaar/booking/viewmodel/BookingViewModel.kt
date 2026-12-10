@@ -14,8 +14,12 @@ import com.android.polybazaar.booking.model.awaitsPayment
 import com.android.polybazaar.booking.model.canReportDamage
 import com.android.polybazaar.booking.model.isEnded
 import com.android.polybazaar.booking.model.isRecorded
+import com.android.polybazaar.booking.model.isStillGoing
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.model.attempt
 import com.android.polybazaar.error.model.toAppError
+import com.android.polybazaar.listing.model.ItemListing
+import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.review.model.ReviewRepository
@@ -112,12 +116,16 @@ data class BookingUiState(
  * lender); when a name cannot be read, the booking is listed without it. [reviewRepository] tells
  * which of the listed bookings the signed-in user, renter or lender, has reviewed; without it, that
  * is never known.
+ *
+ * @param today the device's day, read at each update of the list: on the renter's "My bookings",
+ *   the bookings still going on it come first (#674).
  */
 class BookingViewModel(
     private val bookingRepository: BookingRepository,
     private val listingRepository: ListingRepository? = null,
     private val profileRepository: ProfileRepository? = null,
     private val reviewRepository: ReviewRepository? = null,
+    private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BookingUiState())
@@ -129,17 +137,17 @@ class BookingViewModel(
   /**
    * Queues [booking] once. A queued request is not yet confirmed by the server or accepted by the
    * lender. A later Firestore write failure moves the state to an error and allows retry.
+   *
+   * A refusal is [AppError.BLOCKED] when the listing still allows [booking] as it was sent: the
+   * renter's app can't read a block the lender made, so a block is all that is left to refuse it
+   * (see [showFailure]).
    */
   fun requestBooking(booking: Booking) {
     if (_uiState.value.isSubmitting || _uiState.value.isQueued) return
     _uiState.update { it.copy(isSubmitting = true, error = null) }
     viewModelScope.launch {
       try {
-        bookingRepository.requestBooking(booking) { exception ->
-          _uiState.update {
-            it.copy(isSubmitting = false, isQueued = false, error = exception.toAppError())
-          }
-        }
+        bookingRepository.requestBooking(booking) { exception -> showFailure(booking, exception) }
         _uiState.update {
           if (it.isSubmitting) it.copy(isSubmitting = false, isQueued = true) else it
         }
@@ -148,8 +156,30 @@ class BookingViewModel(
           _uiState.update { it.copy(isSubmitting = false) }
           throw exception
         }
-        _uiState.update { it.copy(isSubmitting = false, error = exception.toAppError()) }
+        showFailure(booking, exception)
       }
+    }
+  }
+
+  /**
+   * Shows why [booking] failed, on any thread: a queued write the server refuses later may be
+   * reported from a background thread.
+   *
+   * Every rule on a request but the block is about the listing (paused, days no longer offered, a
+   * new refund value or price). So a refusal turns into [AppError.BLOCKED] once the listing, read
+   * again, still allows the request. When it changed or can't be read, it stays
+   * [AppError.PERMISSION_DENIED], and the screen reloads the listing to show what changed.
+   */
+  private fun showFailure(booking: Booking, exception: Exception) {
+    val error = exception.toAppError()
+    _uiState.update { it.copy(isSubmitting = false, isQueued = false, error = error) }
+    val listings = listingRepository ?: return
+    if (error != AppError.PERMISSION_DENIED) return
+    viewModelScope.launch {
+      val listing = attempt { listings.getListing(booking.listingId).getOrThrow() }.getOrNull()
+      if (listing?.stillAllows(booking) != true) return@launch
+      // Unless a new request was sent meanwhile.
+      _uiState.update { if (it.error == error) it.copy(error = AppError.BLOCKED) else it }
     }
   }
 
@@ -202,7 +232,7 @@ class BookingViewModel(
           val reviewedJob = observeReviewedIds?.let { launch { collectReviewedIds(it) } }
           try {
             observe().collect { observed ->
-              val bookings = observed.bookings.sortedWith(BOOKING_ORDER)
+              val bookings = observed.bookings.sortedWith(bookingOrder())
               _uiState.update { it.withObservedBookings(observed, bookings) }
               ids.value = bookings.mapTo(mutableSetOf(), nameId)
             }
@@ -513,17 +543,57 @@ class BookingViewModel(
         listed != null -> it.copy(error = exception.toAppError())
         else ->
             it.copy(
-                bookings = (it.bookings + request).sortedWith(BOOKING_ORDER),
+                bookings = (it.bookings + request).sortedWith(bookingOrder()),
                 error = exception.toAppError(),
             )
       }
     }
   }
 
+  /**
+   * The order of the listed bookings: [upcomingFirst] on the renter's "My bookings" (#674), and
+   * [EARLIEST_FIRST] on a lender's listing, whose screen shows its accepted bookings by date.
+   */
+  private fun bookingOrder(): Comparator<Booking> =
+      if (party == BookingParty.RENTER) upcomingFirst(today()) else EARLIEST_FIRST
+
   private fun List<Booking>.withStatus(id: String, status: BookingStatus?): List<Booking> =
       if (status == null) this else map { if (it.id == id) it.copy(status = status) else it }
 }
 
 /** Earliest first; the ID only keeps the order stable between bookings of the same day. */
-private val BOOKING_ORDER: Comparator<Booking> =
+private val EARLIEST_FIRST: Comparator<Booking> =
     compareBy({ it.days.minOrNull() ?: LocalDate.MAX }, { it.id })
+
+/**
+ * The bookings still going on [today] ([isStillGoing]) first, by their next day from [today] on:
+ * the days of a booking needn't follow each other, so one whose first day is past may come after
+ * the next rental. Then the others, cancelled, declined or over, most recent first, so the last
+ * rental, the one to review, comes right after them. The ID only keeps the order stable within each
+ * group.
+ */
+private fun upcomingFirst(today: LocalDate): Comparator<Booking> =
+    compareBy<Booking> { !it.isStillGoing(today) }
+        .thenComparator { a, b ->
+          // Both are in the same group here.
+          if (a.isStillGoing(today)) compareValues(a.nextDayFrom(today), b.nextDayFrom(today))
+          else compareValues(b.days.maxOrNull(), a.days.maxOrNull())
+        }
+        .thenBy { it.id }
+
+/** The first day of this booking from [today] on, or null if all of them are past. */
+private fun Booking.nextDayFrom(today: LocalDate): LocalDate? =
+    days.filter { !it.isBefore(today) }.minOrNull()
+
+/**
+ * Whether this listing still allows [booking] as `firestore.rules` checks it: not paused, the same
+ * owner, every day still offered and within the longest rental, and the refund value and USDC price
+ * the renter agreed to. Past days aren't checked: the request screen never offers them.
+ */
+internal fun Listing.stillAllows(booking: Booking): Boolean =
+    !isPaused &&
+        ownerUid == booking.lenderUid &&
+        availableDates.containsAll(booking.days) &&
+        (this as? ItemListing)?.maxRentalDays.let { it == null || booking.days.size <= it } &&
+        (this as? ItemListing)?.refundValue == booking.agreedCompensation &&
+        (booking.agreedPrice == null || booking.agreedPrice == price)

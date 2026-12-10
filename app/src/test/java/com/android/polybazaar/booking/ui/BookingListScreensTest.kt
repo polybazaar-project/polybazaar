@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -39,6 +40,9 @@ import com.android.polybazaar.booking.viewmodel.ConfirmationFailure
 import com.android.polybazaar.booking.viewmodel.ReceivedRequestsUiState
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
+import com.android.polybazaar.listing.model.FakeListingRepository
+import com.android.polybazaar.listing.model.ItemListing
+import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.model.formatChf
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
@@ -727,6 +731,47 @@ class BookingListScreensTest {
 
     composeTestRule.onNodeWithTag(BookingListScreenTags.WITHDRAW_DIALOG).assertDoesNotExist()
     assertEquals(emptyList<String>(), withdrawn)
+  }
+
+  @Test
+  fun myBookings_showTheUpcomingFirst_thenThePastMostRecentFirst() {
+    val today = LocalDate.of(2026, 12, 10)
+    fun listing(id: String) =
+        ItemListing(
+            category = ListingCategory.ITEM_TOOLS,
+            price = 8.0,
+            title = id,
+            description = "",
+            refundValue = 100.0,
+            listingId = id,
+            ownerUid = "lender",
+        )
+    fun on(listingId: String, day: Int, status: BookingStatus) =
+        booking(listingId, status)
+            .copy(listingId = listingId, days = setOf(LocalDate.of(2026, 12, day)))
+    val repository = FakeBookingRepository()
+    repository.renterBookings =
+        listOf(
+            on("Last week's drill", 3, BookingStatus.CONFIRMED),
+            on("Declined tent", 20, BookingStatus.DECLINED),
+            on("Next week's suit", 17, BookingStatus.REQUESTED),
+            on("Tomorrow's bike", 11, BookingStatus.CONFIRMED),
+        )
+    val listings = FakeListingRepository(repository.renterBookings.map { listing(it.listingId) })
+    val viewModel = BookingViewModel(repository, listingRepository = listings, today = { today })
+    composeTestRule.setContent {
+      RenterBookingsScreen(viewModel = viewModel, onBack = {}, onRateLender = {})
+    }
+    composeTestRule.waitUntil { viewModel.uiState.value.listingTitles.size == 4 }
+
+    val labels =
+        composeTestRule.onAllNodesWithTag(BookingListScreenTags.LABEL).fetchSemanticsNodes().map {
+          it.config[SemanticsProperties.Text].joinToString()
+        }
+    assertEquals(
+        listOf("Tomorrow's bike", "Next week's suit", "Declined tent", "Last week's drill"),
+        labels,
+    )
   }
 
   @Test

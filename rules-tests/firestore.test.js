@@ -103,6 +103,12 @@ function serviceListing(overrides = {}) {
   return { ...service, ...overrides };
 }
 
+/**
+ * The photo every new listing needs (#675), as the first image of listing [id]. The listings above
+ * have none, like a listing saved before that: the tests that create one give it this photo.
+ */
+const photo = (id, owner = ALICE) => [`listings/${owner}/${id}/images/0`];
+
 describe("usernames", () => {
   test("anyone can check whether a username is taken", async () => {
     await seedUser(ALICE, "alice");
@@ -452,7 +458,8 @@ describe("blocked users", () => {
 
 describe("listings", () => {
   test("title, description, price and refund value stay within the app's limits", async () => {
-    const create = (id, data) => setDoc(doc(verified(ALICE), `listings/${id}`), data);
+    const create = (id, data) =>
+      setDoc(doc(verified(ALICE), `listings/${id}`), { ...data, imagePaths: photo(id) });
     await assertSucceeds(
       create(
         "max",
@@ -479,7 +486,7 @@ describe("listings", () => {
   });
 
   test("a verified user can create an item listing", async () => {
-    await assertSucceeds(setDoc(doc(verified(ALICE), "listings/l1"), itemListing()));
+    await assertSucceeds(setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ imagePaths: photo("l1") })));
   });
 
   describe("bookings", () => {
@@ -1081,6 +1088,19 @@ describe("listings", () => {
       return batch.commit();
     }
 
+    // Saved before every listing needed a photo (#675): its bookings still go through.
+    test("a request on a listing without a photo can be accepted, and the booking cancelled", async () => {
+      await seed("listings/l1", offering(days(day0, day0 + 5), { imagePaths: [] }));
+      await seed("bookings/b1", booking({ days: [day0, day0 + 1] }));
+
+      await assertSucceeds(accept(verified(ALICE), "b1", [day0, day0 + 1]));
+      await assertSucceeds(cancelConfirmed(verified(BOB), "b1", [day0, day0 + 1]));
+
+      const listing = (await getDoc(doc(verified(ALICE), "listings/l1"))).data();
+      assert.deepEqual(listing.imagePaths, []);
+      assert.deepEqual(listing.bookedDates, []);
+    });
+
     test("the lender accepts a request and declines the requests that share its days", async () => {
       await seed("listings/l1", offering(days(day0, day0 + 5)));
       await seed("bookings/b1", booking({ days: [day0, day0 + 1] }));
@@ -1191,8 +1211,8 @@ describe("listings", () => {
 
       test("a new listing has no booked day", async () => {
         const db = verified(ALICE);
-        await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ bookedDates: [day0] })));
-        await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ bookingId: "b1" })));
+        await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), bookedDates: [day0] })));
+        await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ imagePaths: photo("l3"), bookingId: "b1" })));
       });
 
       test("the renter cancels a confirmed booking and its days are offered again", async () => {
@@ -1375,55 +1395,55 @@ describe("listings", () => {
   });
 
   test("a verified user can create a service listing", async () => {
-    await assertSucceeds(setDoc(doc(verified(ALICE), "listings/l1"), serviceListing()));
+    await assertSucceeds(setDoc(doc(verified(ALICE), "listings/l1"), serviceListing({ imagePaths: photo("l1") })));
   });
 
   test("an unverified user or non-EPFL account cannot create a listing", async () => {
-    await assertFails(setDoc(doc(unverified(ALICE), "listings/l1"), itemListing()));
-    await assertFails(setDoc(doc(outsider(ALICE), "listings/l2"), itemListing()));
+    await assertFails(setDoc(doc(unverified(ALICE), "listings/l1"), itemListing({ imagePaths: photo("l1") })));
+    await assertFails(setDoc(doc(outsider(ALICE), "listings/l2"), itemListing({ imagePaths: photo("l2") })));
   });
 
   test("a user cannot create a listing owned by someone else", async () => {
     await assertFails(
-      setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ ownerUid: BOB })),
+      setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ imagePaths: photo("l1"), ownerUid: BOB })),
     );
   });
 
   test("a title is non-empty text", async () => {
     const db = verified(ALICE);
-    await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ title: "" })));
-    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ title: 42 })));
+    await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: photo("l1"), title: "" })));
+    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), title: 42 })));
   });
 
   test("a title or description cannot be blank when creating", async () => {
     const db = verified(ALICE);
-    await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ title: "   " })));
-    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ description: "" })));
-    await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ description: " \n\t " })));
+    await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: photo("l1"), title: "   " })));
+    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), description: "" })));
+    await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ imagePaths: photo("l3"), description: " \n\t " })));
   });
 
   test("a description is text", async () => {
     await assertFails(
-      setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ description: 42 })),
+      setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ imagePaths: photo("l1"), description: 42 })),
     );
   });
 
   test("a price is a number above 0", async () => {
     const db = verified(ALICE);
-    await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ price: 0 })));
-    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ price: "12" })));
+    await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: photo("l1"), price: 0 })));
+    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), price: "12" })));
   });
 
   test("an item needs a refund value above 0", async () => {
     const db = verified(ALICE);
-    const { refundValue, ...withoutRefund } = itemListing();
+    const { refundValue, ...withoutRefund } = itemListing({ imagePaths: photo("l1") });
     await assertFails(setDoc(doc(db, "listings/l1"), withoutRefund));
-    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ refundValue: 0 })));
+    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), refundValue: 0 })));
   });
 
   test("a service cannot have a refund value", async () => {
     await assertFails(
-      setDoc(doc(verified(ALICE), "listings/l1"), serviceListing({ refundValue: 10 })),
+      setDoc(doc(verified(ALICE), "listings/l1"), serviceListing({ imagePaths: photo("l1"), refundValue: 10 })),
     );
   });
 
@@ -1431,21 +1451,21 @@ describe("listings", () => {
   // still valid: see "a verified user can create an item listing".
   test("an item can have a rental duration of 1 to 180 days", async () => {
     const db = verified(ALICE);
-    await assertSucceeds(setDoc(doc(db, "listings/l1"), itemListing({ maxRentalDays: 1 })));
-    await assertSucceeds(setDoc(doc(db, "listings/l2"), itemListing({ maxRentalDays: 180 })));
+    await assertSucceeds(setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: photo("l1"), maxRentalDays: 1 })));
+    await assertSucceeds(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), maxRentalDays: 180 })));
   });
 
   test("a rental duration is a whole number of days from 1 to 180", async () => {
     const db = verified(ALICE);
-    await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ maxRentalDays: 0 })));
-    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ maxRentalDays: 181 })));
-    await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ maxRentalDays: 1.5 })));
-    await assertFails(setDoc(doc(db, "listings/l4"), itemListing({ maxRentalDays: "7" })));
+    await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: photo("l1"), maxRentalDays: 0 })));
+    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), maxRentalDays: 181 })));
+    await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ imagePaths: photo("l3"), maxRentalDays: 1.5 })));
+    await assertFails(setDoc(doc(db, "listings/l4"), itemListing({ imagePaths: photo("l4"), maxRentalDays: "7" })));
   });
 
   test("a service cannot have a rental duration", async () => {
     await assertFails(
-      setDoc(doc(verified(ALICE), "listings/l1"), serviceListing({ maxRentalDays: 7 })),
+      setDoc(doc(verified(ALICE), "listings/l1"), serviceListing({ imagePaths: photo("l1"), maxRentalDays: 7 })),
     );
   });
 
@@ -1462,19 +1482,19 @@ describe("listings", () => {
   test("a listing can store up to 366 available days", async () => {
     const db = verified(ALICE);
     const year = Array.from({ length: 366 }, (_, day) => 20770 + day);
-    await assertSucceeds(setDoc(doc(db, "listings/l1"), itemListing({ availableDates: [20770, 20771] })));
-    await assertSucceeds(setDoc(doc(db, "listings/l2"), itemListing({ availableDates: year })));
-    await assertSucceeds(setDoc(doc(db, "listings/l3"), itemListing({ availableDates: [] })));
-    await assertSucceeds(setDoc(doc(db, "listings/s1"), serviceListing({ availableDates: [20770] })));
+    await assertSucceeds(setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: photo("l1"), availableDates: [20770, 20771] })));
+    await assertSucceeds(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), availableDates: year })));
+    await assertSucceeds(setDoc(doc(db, "listings/l3"), itemListing({ imagePaths: photo("l3"), availableDates: [] })));
+    await assertSucceeds(setDoc(doc(db, "listings/s1"), serviceListing({ imagePaths: photo("s1"), availableDates: [20770] })));
   });
 
   test("available days are a list of at most 366 different days", async () => {
     const db = verified(ALICE);
     const tooMany = Array.from({ length: 367 }, (_, day) => 20770 + day);
-    await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ availableDates: tooMany })));
-    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ availableDates: [20770, 20770] })));
-    await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ availableDates: "tomorrow" })));
-    await assertFails(setDoc(doc(db, "listings/l4"), itemListing({ availableDates: 20770 })));
+    await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: photo("l1"), availableDates: tooMany })));
+    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), availableDates: [20770, 20770] })));
+    await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ imagePaths: photo("l3"), availableDates: "tomorrow" })));
+    await assertFails(setDoc(doc(db, "listings/l4"), itemListing({ imagePaths: photo("l4"), availableDates: 20770 })));
   });
 
   test("an edit keeps the available days checks, and can remove them", async () => {
@@ -1485,8 +1505,9 @@ describe("listings", () => {
     await assertSucceeds(updateDoc(listing, { availableDates: deleteField() }));
   });
 
-  // On the app's 0.02° grid, as ListingLocation.approximate() stores it (#23).
-  const epfl = { latitude: 46.52, longitude: 6.56, name: "Rolex Learning Center" };
+  // On the app's 0.005° grid, as ListingLocation.approximate() stores it (#23, #666): the snap of
+  // exactRolex.
+  const epfl = { latitude: 46.52, longitude: 6.565, name: "Rolex Learning Center" };
   // The exact point a lender picked, before snapping.
   const exactRolex = { latitude: 46.5191, longitude: 6.5668, name: "Rolex Learning Center" };
 
@@ -1520,21 +1541,21 @@ describe("listings", () => {
 
   test("a listing can have no location or a valid one, up to the bounds", async () => {
     const db = verified(ALICE);
-    await assertSucceeds(setDoc(doc(db, "listings/none"), itemListing()));
-    await assertSucceeds(setDoc(doc(db, "listings/epfl"), itemListing({ location: epfl })));
+    await assertSucceeds(setDoc(doc(db, "listings/none"), itemListing({ imagePaths: photo("none") })));
+    await assertSucceeds(setDoc(doc(db, "listings/epfl"), itemListing({ imagePaths: photo("epfl"), location: epfl })));
     await assertSucceeds(
-      setDoc(doc(db, "listings/max"), serviceListing({ location: { latitude: 90, longitude: 180, name: "a".repeat(80) } })),
+      setDoc(doc(db, "listings/max"), serviceListing({ imagePaths: photo("max"), location: { latitude: 90, longitude: 180, name: "a".repeat(80) } })),
     );
     await assertSucceeds(
-      setDoc(doc(db, "listings/min"), itemListing({ location: { latitude: -90, longitude: -180, name: "South" } })),
+      setDoc(doc(db, "listings/min"), itemListing({ imagePaths: photo("min"), location: { latitude: -90, longitude: -180, name: "South" } })),
     );
   });
 
   test("a listing cannot be created with an invalid location", async () => {
     const db = verified(ALICE);
     for (const [label, location] of Object.entries(invalidLocations)) {
-      await refused(label, setDoc(doc(db, "listings/l1"), itemListing({ location })));
-      await refused(label, setDoc(doc(db, "listings/s1"), serviceListing({ location })));
+      await refused(label, setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: photo("l1"), location })));
+      await refused(label, setDoc(doc(db, "listings/s1"), serviceListing({ imagePaths: photo("s1"), location })));
     }
   });
 
@@ -1551,26 +1572,40 @@ describe("listings", () => {
 
   test("a new listing can only store the approximate point", async () => {
     const db = verified(ALICE);
-    await refused("exact point", setDoc(doc(db, "listings/l1"), itemListing({ location: exactRolex })));
+    await refused("exact point", setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: photo("l1"), location: exactRolex })));
     await refused(
       "exact longitude",
-      setDoc(doc(db, "listings/s1"), serviceListing({ location: { ...epfl, longitude: 6.5668 } })),
+      setDoc(doc(db, "listings/s1"), serviceListing({ imagePaths: photo("s1"), location: { ...epfl, longitude: 6.5668 } })),
+    );
+    await assertSucceeds(
+      setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), location: { latitude: 46.525, longitude: 6.565, name: "North" } })),
     );
     // Whole and negative degrees are on the grid too.
     await assertSucceeds(
-      setDoc(doc(db, "listings/l2"), itemListing({ location: { latitude: -33.86, longitude: 151.22, name: "Opera" } })),
+      setDoc(doc(db, "listings/l3"), itemListing({ imagePaths: photo("l3"), location: { latitude: -33.855, longitude: 151.215, name: "Opera" } })),
     );
     await assertSucceeds(
-      setDoc(doc(db, "listings/l3"), itemListing({ location: { latitude: 46, longitude: -6, name: "Whole" } })),
+      setDoc(doc(db, "listings/l4"), itemListing({ imagePaths: photo("l4"), location: { latitude: 46, longitude: -6, name: "Whole" } })),
     );
+  });
+
+  test("a point on the earlier 0.02° grid is still accepted", async () => {
+    const old = { latitude: 46.52, longitude: 6.56, name: "Rolex Learning Center" };
+    await assertSucceeds(setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ imagePaths: photo("l1"), location: old })));
+    await seed("listings/l2", itemListing({ location: epfl }));
+    await assertSucceeds(updateDoc(doc(verified(ALICE), "listings/l2"), { location: old }));
   });
 
   test("an edit cannot move the location to an exact point", async () => {
     await seed("listings/l1", itemListing({ location: epfl }));
     const listing = doc(verified(ALICE), "listings/l1");
     await refused("exact point", updateDoc(listing, { location: exactRolex }));
+    await refused("exact longitude", updateDoc(listing, { location: { ...epfl, longitude: 6.5668 } }));
     await assertSucceeds(
-      updateDoc(listing, { location: { latitude: 46.54, longitude: 6.62, name: "Renens" } }),
+      updateDoc(listing, { location: { latitude: 46.535, longitude: 6.585, name: "Renens" } }),
+    );
+    await assertSucceeds(
+      updateDoc(listing, { location: { latitude: -33.855, longitude: 151.215, name: "Opera" } }),
     );
   });
 
@@ -1586,7 +1621,7 @@ describe("listings", () => {
   });
 
   test("a listing is an ITEM or a SERVICE", async () => {
-    await assertFails(setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ type: "CAR" })));
+    await assertFails(setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ imagePaths: photo("l1"), type: "CAR" })));
   });
 
   test("every supported category can be used for its listing type", async () => {
@@ -1608,7 +1643,7 @@ describe("listings", () => {
 
     for (const [index, [category, listing]] of validCategories.entries()) {
       await assertSucceeds(
-        setDoc(doc(db, `listings/category-${index}`), listing({ category })),
+        setDoc(doc(db, `listings/category-${index}`), listing({ category, imagePaths: photo(`category-${index}`) })),
       );
     }
   });
@@ -1616,12 +1651,12 @@ describe("listings", () => {
   test("a listing category must belong to its type", async () => {
     const db = verified(ALICE);
     await assertFails(
-      setDoc(doc(db, "listings/l1"), itemListing({ category: "service_tutoring" })),
+      setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: photo("l1"), category: "service_tutoring" })),
     );
     await assertFails(
-      setDoc(doc(db, "listings/l2"), serviceListing({ category: "item_tools" })),
+      setDoc(doc(db, "listings/l2"), serviceListing({ imagePaths: photo("l2"), category: "item_tools" })),
     );
-    await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ category: "unknown" })));
+    await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ imagePaths: photo("l3"), category: "unknown" })));
   });
 
   test("a listing has at most 5 images", async () => {
@@ -1634,6 +1669,44 @@ describe("listings", () => {
     // Nor can the five allowed paths be padded with a repeat.
     const repeated = [...paths("l3", 5), `listings/${ALICE}/l3/images/0`];
     await assertFails(setDoc(doc(db, "listings/l3"), itemListing({ imagePaths: repeated })));
+  });
+
+  describe("photos (#675)", () => {
+    test("a new item or service needs at least one photo", async () => {
+      const db = verified(ALICE);
+      await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ imagePaths: [] })));
+      await assertFails(setDoc(doc(db, "listings/s1"), serviceListing({ imagePaths: [] })));
+      await assertSucceeds(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2") })));
+      await assertSucceeds(setDoc(doc(db, "listings/s2"), serviceListing({ imagePaths: photo("s2") })));
+    });
+
+    test("an edit cannot remove the last photo", async () => {
+      await seed("listings/l1", itemListing({ imagePaths: photo("l1") }));
+      await seed("listings/s1", serviceListing({ imagePaths: photo("s1") }));
+      const db = verified(ALICE);
+      await assertFails(updateDoc(doc(db, "listings/l1"), { imagePaths: [] }));
+      await assertFails(setDoc(doc(db, "listings/l1"), itemListing({ title: "Hammer drill", imagePaths: [] })));
+      await assertFails(updateDoc(doc(db, "listings/s1"), { imagePaths: [] }));
+      // Replacing it is fine.
+      await assertSucceeds(updateDoc(doc(db, "listings/l1"), { imagePaths: [`listings/${ALICE}/l1/images/1`] }));
+    });
+
+    // Saved before every listing needed a photo: what leaves its photos as they are still works.
+    test("a listing saved without a photo can still be paused, resumed and edited", async () => {
+      await seed("listings/l1", itemListing({ imagePaths: [] }));
+      const listing = doc(verified(ALICE), "listings/l1");
+      await assertSucceeds(updateDoc(listing, { paused: true }));
+      await assertSucceeds(updateDoc(listing, { paused: false }));
+      await assertSucceeds(updateDoc(listing, { title: "Hammer drill" }));
+      await assertSucceeds(setDoc(listing, itemListing({ title: "Hammer drill", price: 15, imagePaths: [] })));
+    });
+
+    test("a listing saved without a photo can get one, and then keeps it", async () => {
+      await seed("listings/l1", itemListing({ imagePaths: [] }));
+      const listing = doc(verified(ALICE), "listings/l1");
+      await assertSucceeds(updateDoc(listing, { imagePaths: photo("l1") }));
+      await assertFails(updateDoc(listing, { imagePaths: [] }));
+    });
   });
 
   test("a listing names each image once", async () => {
@@ -1663,7 +1736,7 @@ describe("listings", () => {
 
   test("a listing cannot hold unknown fields", async () => {
     await assertFails(
-      setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ featured: true })),
+      setDoc(doc(verified(ALICE), "listings/l1"), itemListing({ imagePaths: photo("l1"), featured: true })),
     );
   });
 
@@ -1737,7 +1810,7 @@ describe("listings", () => {
 
   test("the owner cannot turn an item into a service", async () => {
     await seed("listings/l1", itemListing());
-    await assertFails(setDoc(doc(verified(ALICE), "listings/l1"), serviceListing()));
+    await assertFails(setDoc(doc(verified(ALICE), "listings/l1"), serviceListing({ imagePaths: photo("l1") })));
   });
 
   test("an unverified owner cannot edit or delete their listing", async () => {
@@ -1765,10 +1838,10 @@ describe("listings", () => {
   // Browse queries paused == false, so a listing without the field would never show.
   test("a listing must say whether it is paused", async () => {
     const db = verified(ALICE);
-    const { paused, ...withoutPaused } = itemListing();
+    const { paused, ...withoutPaused } = itemListing({ imagePaths: photo("l1") });
     await assertFails(setDoc(doc(db, "listings/l1"), withoutPaused));
-    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ paused: "false" })));
-    await assertSucceeds(setDoc(doc(db, "listings/l3"), itemListing({ paused: true })));
+    await assertFails(setDoc(doc(db, "listings/l2"), itemListing({ imagePaths: photo("l2"), paused: "false" })));
+    await assertSucceeds(setDoc(doc(db, "listings/l3"), itemListing({ imagePaths: photo("l3"), paused: true })));
   });
 
   test("the owner can pause and resume their listing", async () => {
