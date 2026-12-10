@@ -176,8 +176,8 @@ class EndToEndFlowTest {
         else -> EscrowPayment(EscrowState.RELEASED, PRICE, hash)
       }
 
-  /** Saves [address] as [uid]'s wallet, as connecting it from Settings does. */
-  private fun saveWallet(uid: String, address: String) {
+  /** Saves [address] as [uid]'s wallet, as connecting it from Settings does; null removes it. */
+  private fun saveWallet(uid: String, address: String?) {
     backend.profiles.update { users ->
       users + (uid to users.getValue(uid).copy(walletAddress = address))
     }
