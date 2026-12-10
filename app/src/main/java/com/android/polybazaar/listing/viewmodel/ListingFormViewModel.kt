@@ -1,5 +1,6 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 // Co-authored-by: Claude Code (Claude Opus 5.5, Claude Fable 5.2)
+// Co-authored-by: Copilot (Auto)
 package com.android.polybazaar.listing.viewmodel
 
 import android.net.Uri
@@ -58,16 +59,19 @@ import kotlinx.coroutines.launch
  *
  * @property listingId the listing being edited, or null when creating one.
  * @property price the price as typed, so that "12," stays on screen while the user types "12,50".
- * @property priceTouched whether the user has left the price field; errors only show after that.
+ * @property priceTouched whether the user has left the price field.
+ * @property saveAttempted whether an invalid form has been submitted, revealing its field errors.
  * @property storedPhotos when editing, the Storage paths of the saved photos the user keeps. They
  *   come before [photos] in the listing, which is the order the repository stores them in.
  * @property photos photos on this device, to upload when the form is saved.
+ * @property photosTouched whether the user has removed a photo, like [priceTouched]: a create form
+ *   left without a photo is only flagged after that.
  * @property maxRentalDays the item's longest rental, in days, as typed; empty means no limit.
  * @property maxRentalDaysTouched whether the user has left the max rental days field, like
- *   [refundTouched]: a value out of range is only flagged after that.
+ *   [refundTouched]: a value out of range is flagged after that or an invalid save attempt.
  * @property location where the listing is offered, picked on the map, or null for none.
  * @property locationNameTouched whether the user has left the location's name field, like
- *   [priceTouched]: a missing name is only flagged after that.
+ *   [priceTouched]: a missing name is flagged after that or an invalid save attempt.
  * @property locationNameSuggested whether the location's name was suggested for its point (a
  *   campus, or the place found off campus) rather than typed by the lender, so that moving the
  *   point suggests a new one instead of keeping it.
@@ -108,9 +112,11 @@ data class ListingFormUiState(
     val refundValue: String = "",
     val priceTouched: Boolean = false,
     val refundTouched: Boolean = false,
+    val saveAttempted: Boolean = false,
     val category: ListingCategory? = null,
     val storedPhotos: List<String> = emptyList(),
     val photos: List<Uri> = emptyList(),
+    val photosTouched: Boolean = false,
     val maxRentalDays: String = "",
     val maxRentalDaysTouched: Boolean = false,
     val location: ListingLocation? = null,
@@ -171,34 +177,54 @@ data class ListingFormUiState(
     get() = !isLoading && loadError == null
 
   val canSave: Boolean
-    get() = listing != null && !isSaving && canEdit
+    get() = listing != null && canAttemptSave
+
+  val canAttemptSave: Boolean
+    get() = !isSaving && canEdit
 
   val categories: List<ListingCategory>
     get() = categoriesFor(type)
 
+  val showTitleError: Boolean
+    get() = saveAttempted && title.isBlank()
+
+  val showDescriptionError: Boolean
+    get() = saveAttempted && description.isBlank()
+
+  val showCategoryError: Boolean
+    get() = saveAttempted && category?.type != type
+
   val showPriceError: Boolean
-    get() = showAmountError(priceTouched, price)
+    get() =
+        showAmountError(priceTouched || saveAttempted, price) || (saveAttempted && price.isEmpty())
 
   val showRefundError: Boolean
     get() =
-        type == ListingType.ITEM && showAmountError(refundTouched, refundValue, MAX_REFUND_VALUE)
+        type == ListingType.ITEM &&
+            showAmountError(refundTouched || saveAttempted, refundValue, MAX_REFUND_VALUE)
 
-  /**
-   * Like [showRefundError]: an item's max rental days out of range, once the user left the field.
-   */
+  /** Like [showRefundError]: an item's max rental days out of range. */
   val showRentalDaysError: Boolean
     get() =
         type == ListingType.ITEM &&
-            maxRentalDaysTouched &&
+            (maxRentalDaysTouched || saveAttempted) &&
             maxRentalDays.isNotEmpty() &&
             parseRentalDays(maxRentalDays) == null
 
   /**
    * A chosen location needs a name: until it has one, the form cannot be saved. Like the price, the
-   * missing name is only flagged once the user has left its field.
+   * missing name is flagged once the user has left its field or attempted an invalid save.
    */
   val showLocationNameError: Boolean
-    get() = locationNameTouched && location != null && location.name.isBlank()
+    get() = (locationNameTouched || saveAttempted) && location != null && location.name.isBlank()
+
+  /**
+   * A listing needs at least one photo: until it has one, the form cannot be saved. Flagged once
+   * the user has removed a photo or tried to save, and right away on an edit, since an old listing
+   * may have none.
+   */
+  val showPhotoError: Boolean
+    get() = photoCount == 0 && (isEditing || photosTouched || saveAttempted)
 }
 
 /** Whether to flag [input] as an invalid amount: only once the user has left a non-empty field. */
@@ -532,7 +558,7 @@ class ListingFormViewModel(
   fun removePhoto(photo: Uri) {
     // The repository is still reading the photos, so none may be deleted.
     if (_uiState.value.isSaving || !_uiState.value.canEdit) return
-    updateState { it.copy(photos = it.photos - photo) }
+    updateState { it.copy(photos = it.photos - photo, photosTouched = true) }
     photoStorage.delete(photo)
   }
 
@@ -542,7 +568,7 @@ class ListingFormViewModel(
    */
   fun removeStoredPhoto(path: String) {
     if (_uiState.value.isSaving) return
-    changeForm { it.copy(storedPhotos = it.storedPhotos - path) }
+    changeForm { it.copy(storedPhotos = it.storedPhotos - path, photosTouched = true) }
   }
 
   /**
@@ -609,7 +635,11 @@ class ListingFormViewModel(
 
   /** See [save]. [declineConfirmed] skips asking whether to decline the requests. */
   private fun startSave(declineConfirmed: Boolean) {
-    if (!_uiState.value.canSave) return
+    if (!_uiState.value.canAttemptSave) return
+    if (!_uiState.value.canSave) {
+      updateState { it.copy(saveAttempted = true) }
+      return
+    }
     // The form may have been open since an earlier day: the days now past are not saved.
     val now = today()
     updateState { it.copy(availableDates = upcomingDays(it.availableDates, now), today = now) }
@@ -818,9 +848,11 @@ class ListingFormViewModel(
     const val REFUND_VALUE = "refundValue"
     const val PRICE_TOUCHED = "priceTouched"
     const val REFUND_TOUCHED = "refundTouched"
+    const val SAVE_ATTEMPTED = "saveAttempted"
     const val CATEGORY = "category"
     const val STORED_PHOTOS = "storedPhotos"
     const val PHOTOS = "photos"
+    const val PHOTOS_TOUCHED = "photosTouched"
     // A new key for the text: the old "maxRentalDays" held a number.
     const val MAX_RENTAL_DAYS = "maxRentalDaysInput"
     const val MAX_RENTAL_DAYS_TOUCHED = "maxRentalDaysTouched"
@@ -850,9 +882,11 @@ class ListingFormViewModel(
       set(REFUND_VALUE, state.refundValue)
       set(PRICE_TOUCHED, state.priceTouched)
       set(REFUND_TOUCHED, state.refundTouched)
+      set(SAVE_ATTEMPTED, state.saveAttempted)
       set(CATEGORY, state.category?.id)
       set(STORED_PHOTOS, ArrayList(state.storedPhotos))
       set(PHOTOS, ArrayList(state.photos))
+      set(PHOTOS_TOUCHED, state.photosTouched)
       set(MAX_RENTAL_DAYS, state.maxRentalDays)
       set(MAX_RENTAL_DAYS_TOUCHED, state.maxRentalDaysTouched)
       set(LOCATION_LATITUDE, state.location?.latitude)
@@ -896,9 +930,11 @@ class ListingFormViewModel(
             refundValue = get(REFUND_VALUE) ?: "",
             priceTouched = get(PRICE_TOUCHED) ?: false,
             refundTouched = get(REFUND_TOUCHED) ?: false,
+            saveAttempted = get(SAVE_ATTEMPTED) ?: false,
             category = get<String>(CATEGORY)?.let(ListingCategory::fromId),
             storedPhotos = get<List<String>>(STORED_PHOTOS).orEmpty(),
             photos = get<List<Uri>>(PHOTOS).orEmpty(),
+            photosTouched = get(PHOTOS_TOUCHED) ?: false,
             maxRentalDays = get(MAX_RENTAL_DAYS) ?: "",
             maxRentalDaysTouched = get(MAX_RENTAL_DAYS_TOUCHED) ?: false,
             location = restoreLocation(),

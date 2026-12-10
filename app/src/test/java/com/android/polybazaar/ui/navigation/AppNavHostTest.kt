@@ -13,13 +13,16 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -45,6 +48,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -57,6 +61,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -102,6 +107,7 @@ import com.android.polybazaar.booking.ui.BookingListScreenTags
 import com.android.polybazaar.booking.ui.BookingRequestScreenTags
 import com.android.polybazaar.booking.ui.ReceivedRequestsScreenTags
 import com.android.polybazaar.browse.ui.BrowseScreenTags
+import com.android.polybazaar.browse.ui.chooseBrowseCategory
 import com.android.polybazaar.chat.model.ChatMessage
 import com.android.polybazaar.chat.model.Conversation
 import com.android.polybazaar.chat.model.FakeChatRepository
@@ -112,6 +118,7 @@ import com.android.polybazaar.chat.ui.InboxScreenTags
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.AppException
+import com.android.polybazaar.error.ui.messageRes
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
@@ -157,9 +164,16 @@ import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.ui.ReviewsScreenTags
 import com.android.polybazaar.review.ui.WriteReviewScreenTags
 import com.android.polybazaar.safety.model.FakeSafetyRepository
+import com.android.polybazaar.safety.ui.BlockedUsersScreenTags
 import com.android.polybazaar.settings.ui.SettingsScreenTags
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
+import com.android.polybazaar.wallet.model.FakeWalletConnection
+import com.android.polybazaar.wallet.model.FakeWalletRepository
+import com.android.polybazaar.wallet.ui.WalletScreenTags
+import com.android.polybazaar.wallet.ui.WalletServices
+import com.google.firebase.firestore.FirebaseFirestoreException
+import java.io.File
 import java.io.IOException
 import java.net.UnknownHostException
 import java.time.Instant
@@ -207,6 +221,18 @@ class AppNavHostTest {
   private val trustSummaryRepository = FakeTrustSummaryRepository()
   private val locationRepository = FakeLocationRepository()
   private val connectivity = FakeConnectivityRepository()
+  private val walletRepository = FakeWalletRepository()
+  private val walletConnection = FakeWalletConnection()
+  private var walletStarts = 0
+
+  /** Fakes for AppKit, which can't run in Robolectric; the sheet is an empty stand-in. */
+  private val wallet =
+      WalletServices(
+          repository = walletRepository,
+          connection = walletConnection,
+          start = { walletStarts++ },
+          connectSheet = { Box(modifier = Modifier.testTag(WALLET_SHEET)) },
+      )
   // Drafts kept on the device belong to the signed-in user, as with the real queue.
   private val pendingQueue = FakePendingListingQueue(ownerUid = user.uid)
   // Profile edits kept on the device, sent from any screen once back online.
@@ -234,6 +260,13 @@ class AppNavHostTest {
   /** The view hosting the app, for the tests that send it window insets. */
   private lateinit var composeView: View
 
+  /**
+   * Stands in for the system photo picker. A file that does not exist: a listing's thumbnail load
+   * then fails cleanly, where Robolectric throws on a content:// URI.
+   */
+  private fun pickerStandIn() =
+      photoPicker(Uri.fromFile(File(context.cacheDir, "picked_photo.png")))
+
   /** Shows the app, under [lifecycleOwner] when given so a test can pause and resume it. */
   private fun setContent(
       repository: FakeAuthRepository,
@@ -246,8 +279,7 @@ class AppNavHostTest {
       val owner = lifecycleOwner ?: LocalLifecycleOwner.current
       CompositionLocalProvider(
           LocalLifecycleOwner provides owner,
-          LocalActivityResultRegistryOwner provides
-              photoPicker(Uri.parse("content://picked/photo")),
+          LocalActivityResultRegistryOwner provides pickerStandIn(),
       ) {
         AppNavHost(
             authViewModel = viewModel,
@@ -272,6 +304,7 @@ class AppNavHostTest {
             safetyRepository = safetyRepository,
             notificationPermissionStore = notificationPermissionStore,
             navController = navController,
+            wallet = wallet,
             notificationTap = notificationTap,
             onNotificationTapHandled = { notificationTap = null },
         )
@@ -305,7 +338,10 @@ class AppNavHostTest {
     var repository = before
     var storeOwner = ActivityStandIn(savedState = null)
     tester.setContent {
-      CompositionLocalProvider(LocalViewModelStoreOwner provides storeOwner) {
+      CompositionLocalProvider(
+          LocalViewModelStoreOwner provides storeOwner,
+          LocalActivityResultRegistryOwner provides pickerStandIn(),
+      ) {
         val viewModel = keptAuthViewModel ?: remember { AuthViewModel(repository) }
         navController = rememberNavController()
         AppNavHost(
@@ -397,6 +433,11 @@ class AppNavHostTest {
     composeTestRule.onNodeWithTag(CreateListingScreenTags.CATEGORY_FIELD).performClick()
     composeTestRule
         .onNodeWithTag(CreateListingScreenTags.categoryOption(ListingCategory.ITEM_TOOLS))
+        .performClick()
+    // Every listing needs a photo: the stand-in picker gives one.
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.PHOTO_PICKER)
+        .performScrollTo()
         .performClick()
     composeTestRule
         .onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON)
@@ -519,7 +560,8 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
     composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
-    assertEquals(1, listingRepository.getAllListingsCalls)
+    // The fake answers at once, so the first load is over when the resume reload comes.
+    assertEquals(2, listingRepository.getAllListingsCalls)
   }
 
   @Test
@@ -670,7 +712,14 @@ class AppNavHostTest {
   private suspend fun keepDraft(id: String, title: String) {
     pendingQueue.enqueue(
         id,
-        ServiceListing(ListingCategory.SERVICE_TUTORING, 25.0, title, "One-hour session"),
+        // Every listing needs a photo, or the sync removes the draft instead of publishing it.
+        ServiceListing(
+            ListingCategory.SERVICE_TUTORING,
+            25.0,
+            title,
+            "One-hour session",
+            imagePaths = listOf("listings/uid/$id/images/0"),
+        ),
     )
   }
 
@@ -1188,6 +1237,7 @@ class AppNavHostTest {
                 price = 12.0,
                 title = "Bosch drill",
                 description = "Cordless",
+                imagePaths = listOf("listings/uid-ada/drill/images/0"),
             )
         )
     setContent(FakeAuthRepository(currentUser = user))
@@ -1246,6 +1296,10 @@ class AppNavHostTest {
           title = "Bosch drill set",
           description = "Cordless",
       )
+
+  /** The signed-in user's drill, with the photo an edit needs to be saved. */
+  private val ownDrillWithAPhoto =
+      gracesDrill.copy(ownerUid = user.uid, imagePaths = listOf("listings/uid-ada/drill/images/0"))
 
   private fun assertOnListingDetail(title: String) {
     composeTestRule.onNodeWithTag(ListingDetailScreenTags.SCREEN).assertIsDisplayed()
@@ -1307,7 +1361,7 @@ class AppNavHostTest {
 
   @Test
   fun listingDetail_showsTheSavedChangesAfterEditingTheListing() {
-    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    listingRepository.myListings = listOf(ownDrillWithAPhoto)
     setContent(FakeAuthRepository(currentUser = user))
     openProfile()
     composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
@@ -1377,7 +1431,7 @@ class AppNavHostTest {
 
   @Test
   fun editListingOffline_isToldItWaits_andAnEditChangedElsewhereIsDroppedOnceOnline() {
-    val drill = gracesDrill.copy(ownerUid = user.uid)
+    val drill = ownDrillWithAPhoto
     listingRepository.myListings = listOf(drill)
     connectivity.isOnline.value = false
     setContent(FakeAuthRepository(currentUser = user))
@@ -2502,6 +2556,65 @@ class AppNavHostTest {
   }
 
   @Test
+  fun blockedUsers_openFromSettingsAndUnblock() {
+    safetyRepository.blocked.value = setOf("bob")
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+
+    composeTestRule
+        .onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_COUNT, useUnmergedTree = true)
+        .assertTextEquals("1")
+    composeTestRule.onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_ROW).performClick()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.row("bob")).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.unblock("bob")).performClick()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.EMPTY_STATE).assertIsDisplayed()
+    assertTrue(safetyRepository.blocked.value.isEmpty())
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun walletFromSettings_connectsAndSavesTheWallet_andBackReturnsToSettings() {
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+
+    composeTestRule.onNodeWithTag(SettingsScreenTags.WALLET_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(WalletScreenTags.SCREEN).assertIsDisplayed()
+    assertEquals(1, walletStarts)
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.CONNECT_BUTTON).performScrollTo().performClick()
+    composeTestRule.onNodeWithTag(WALLET_SHEET).assertExists()
+    // What AppKit does once the user approves in their wallet app.
+    composeTestRule.runOnIdle { walletConnection.address.value = WALLET }
+
+    composeTestRule.onNodeWithTag(WALLET_SHEET).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(WalletScreenTags.ADDRESS).assertTextEquals(WALLET)
+    assertEquals(listOf<String?>(WALLET), walletRepository.saved)
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun blockedUsers_aFailedUnblockShowsAMessage() {
+    safetyRepository.blocked.value = setOf("bob")
+    safetyRepository.writeError =
+        FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    setContent(FakeAuthRepository(currentUser = user))
+    openSettings()
+    composeTestRule.onNodeWithTag(SettingsScreenTags.BLOCKED_USERS_ROW).performClick()
+
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.unblock("bob")).performClick()
+
+    composeTestRule
+        .onNodeWithText(context.getString(AppError.PERMISSION_DENIED.messageRes))
+        .assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BlockedUsersScreenTags.row("bob")).assertIsDisplayed()
+  }
+
+  @Test
   fun signOutFromSettings_returnsToSignInAndClearsBackStack() {
     val viewModel = setContent(FakeAuthRepository(currentUser = user))
     openSettings()
@@ -2941,7 +3054,7 @@ class AppNavHostTest {
     // One place says where the renter is (#467): Browse measures from the campus picked on the map.
     composeTestRule.onNodeWithTag(BrowseScreenTags.CHANGE_CAMPUS_BUTTON).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).assertDoesNotExist()
-    composeTestRule.onNodeWithText("Under 2 km", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Under 1 km", substring = true).assertIsDisplayed()
   }
 
   @Test
@@ -3323,10 +3436,14 @@ class AppNavHostTest {
     assertEquals(user.uid, listingRepository.allListings.single().ownerUid)
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
     assertNull(navController.previousBackStackEntry)
-    assertEquals(2, listingRepository.getAllListingsCalls)
+    // Not rebuilt: two loads on opening (the fake answers before the resume reload), one on return.
+    assertEquals(3, listingRepository.getAllListingsCalls)
 
     openCreateListing()
-    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsEnabled()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
   }
 
@@ -3384,7 +3501,10 @@ class AppNavHostTest {
     assertEquals(Routes.CREATE_LISTING, navController.currentDestination?.route)
     composeTestRule.onNodeWithTag(CreateListingScreenTags.TITLE_FIELD).assertIsDisplayed()
     composeTestRule.onNodeWithText("Bosch drill set").assertDoesNotExist()
-    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsNotEnabled()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    composeTestRule.onNodeWithTag(CreateListingScreenTags.CREATE_BUTTON).assertIsEnabled()
   }
 
   @Test
@@ -3399,8 +3519,8 @@ class AppNavHostTest {
     composeTestRule.onNodeWithText(publishedMessage).assertIsDisplayed()
     composeTestRule.onNodeWithTag(BottomBarTags.BROWSE_TAB).assertIsSelected()
     composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
-    // Not rebuilt: the listings were loaded once, on the way in.
-    assertEquals(1, listingRepository.getAllListingsCalls)
+    // Not rebuilt: two loads on opening (the fake answers before the resume reload), one on return.
+    assertEquals(3, listingRepository.getAllListingsCalls)
   }
 
   @Test
@@ -3519,7 +3639,229 @@ class AppNavHostTest {
     openBrowse()
 
     composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
+    // Not rebuilt: two loads on opening (the fake answers before the resume reload), one on return.
+    assertEquals(3, listingRepository.getAllListingsCalls)
+  }
+
+  // ---- Browse reloads when the user comes back to it (#209) ----
+
+  /** Another user's tent, published while the user was elsewhere in the app. */
+  private val gracesTent = gracesDrill.copy(listingId = "tent", title = "Camping tent")
+
+  /** Puts [listing] first in the repository, as if published while the user was elsewhere. */
+  private fun publishedMeanwhile(listing: ItemListing) {
+    listingRepository.allListings = listOf(listing) + listingRepository.allListings
+  }
+
+  @Test
+  fun openingBrowse_loadsTheListingsOnce() {
+    listingRepository.allListings = listOf(gracesDrill)
+    val firstLoad = CompletableDeferred<Unit>()
+    listingRepository.gate = firstLoad
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+
+    composeTestRule.runOnIdle { firstLoad.complete(Unit) }
+
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    // The resume reload came while the first load was running, so it was ignored.
     assertEquals(1, listingRepository.getAllListingsCalls)
+  }
+
+  @Test
+  fun comingBackToBrowse_showsAListingPublishedMeanwhile() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    openProfile()
+
+    publishedMeanwhile(gracesTent)
+    openBrowse()
+
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+  }
+
+  @Config(qualifiers = "h900dp")
+  @Test
+  fun comingBackToBrowse_keepsTheSearchAndTheCategory() {
+    listingRepository.allListings =
+        listOf(
+            gracesDrill,
+            gracesDrill.copy(
+                listingId = "manual",
+                title = "Drill manual",
+                category = ListingCategory.ITEM_BOOKS,
+            ),
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("drill")
+    composeTestRule.chooseBrowseCategory(ListingCategory.ITEM_TOOLS)
+    openProfile()
+
+    publishedMeanwhile(gracesDrill.copy(listingId = "bits", title = "Drill bits"))
+    openBrowse()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CATEGORY_PILL).assertIsDisplayed()
+    // The new tool shows; the manual matches the search but is a book.
+    composeTestRule.onAllNodesWithTag(BrowseScreenTags.LISTING_CARD).assertCountEquals(2)
+    composeTestRule.onNodeWithText("Drill bits").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    assertEquals(3, listingRepository.getAllListingsCalls)
+  }
+
+  @Config(qualifiers = "h900dp")
+  @Test
+  fun backFromAListingDetail_reloadsBrowse() {
+    listingRepository.allListings = listOf(gracesDrill, gracesTent)
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").performClick()
+    assertOnListingDetail("Bosch drill set")
+
+    // The tent was deleted while the user read the drill's detail.
+    listingRepository.allListings = listOf(gracesDrill)
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Camping tent").assertDoesNotExist()
+  }
+
+  @Test
+  fun appComingBackFromTheBackground_reloadsBrowse() {
+    listingRepository.allListings = listOf(gracesDrill)
+    val lifecycleOwner = ManualLifecycleOwner()
+    setContent(FakeAuthRepository(currentUser = user), lifecycleOwner)
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+
+    composeTestRule.runOnIdle { lifecycleOwner.registry.currentState = Lifecycle.State.CREATED }
+    publishedMeanwhile(gracesTent)
+    composeTestRule.runOnIdle { lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED }
+
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+  }
+
+  @Test
+  fun failedReloadOnComingBack_keepsTheCards_andRetryLoadsThemAgain() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    openProfile()
+
+    listingRepository.failure = UnknownHostException("offline")
+    openBrowse()
+
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.ERROR).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.LOADING_INDICATOR).assertDoesNotExist()
+
+    listingRepository.failure = null
+    publishedMeanwhile(gracesTent)
+    composeTestRule.onNodeWithTag(BrowseScreenTags.RETRY_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(BrowseScreenTags.ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+  }
+
+  @Test
+  fun browse_keepsItsScrollPosition_acrossATabSwitchAndTheReload() {
+    listingRepository.allListings = manyListings()
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule
+        .onNodeWithTag(BrowseScreenTags.SCREEN)
+        .performScrollToNode(hasText("Listing 20"))
+    composeTestRule.onNodeWithText("Listing 20").assertIsDisplayed()
+    openProfile()
+
+    // Added above the cards scrolled past: they are keyed by id, so the same cards stay shown.
+    publishedMeanwhile(gracesTent)
+    openBrowse()
+
+    composeTestRule.onNodeWithText("Listing 20").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Listing 0").assertDoesNotExist()
+    assertEquals(3, listingRepository.getAllListingsCalls)
+  }
+
+  /** Types "drill" in Browse's search and keeps only tools, then opens Create listing. */
+  private fun filterBrowseThenOpenCreateListing() {
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("drill")
+    composeTestRule.chooseBrowseCategory(ListingCategory.ITEM_TOOLS)
+    openCreateListing()
+  }
+
+  /** Checks Browse still has the search and category of [filterBrowseThenOpenCreateListing]. */
+  private fun assertBrowseKeptItsFilters() {
+    composeTestRule.onNodeWithTag(BottomBarTags.BROWSE_TAB).assertIsSelected()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).assertTextEquals("drill")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.CATEGORY_PILL).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+  }
+
+  /** Checks Create listing opens again with an empty form. */
+  private fun assertCreateListingOpensEmpty(title: String) {
+    openCreateListing()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.TITLE_FIELD)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    composeTestRule.onNodeWithText(title).assertDoesNotExist()
+  }
+
+  @Test
+  fun publishing_returnsToTheSameBrowse_withItsSearchAndCategory_andAnEmptyForm() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+    filterBrowseThenOpenCreateListing()
+
+    publishListing("Cordless drill")
+
+    assertBrowseKeptItsFilters()
+    assertEquals(
+        user.uid,
+        listingRepository.allListings.single { it.listingId != "drill" }.ownerUid,
+    )
+    // The user's own new listing stays hidden from Browse.
+    composeTestRule.onNodeWithText("Cordless drill").assertDoesNotExist()
+    assertNull(navController.previousBackStackEntry)
+    assertCreateListingOpensEmpty("Cordless drill")
+  }
+
+  @Test
+  fun savingADraftOffline_returnsToTheSameBrowse_withItsSearchAndCategory_andAnEmptyForm() {
+    listingRepository.allListings = listOf(gracesDrill)
+    setContent(FakeAuthRepository(currentUser = user))
+    filterBrowseThenOpenCreateListing()
+    connectivity.isOnline.value = false
+
+    publishListing("Cordless drill")
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.listing_saved_offline))
+        .assertIsDisplayed()
+    assertBrowseKeptItsFilters()
+    assertEquals("Cordless drill", pendingQueue.pending.value.single().listing.title)
+    assertNull(navController.previousBackStackEntry)
+    assertCreateListingOpensEmpty("Cordless drill")
+  }
+
+  // A short window, so the form scrolls down to its Create button before publishing.
+  @Config(qualifiers = "w640dp-h360dp-land")
+  @Test
+  fun publishing_thenOpeningCreateListingAgain_showsTheFormFromTheTop() {
+    setContent(FakeAuthRepository(currentUser = user))
+    openCreateListing()
+
+    publishListing("Cordless drill")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    openCreateListing()
+
+    val scroll =
+        composeTestRule
+            .onNodeWithTag(CreateListingScreenTags.SCREEN)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+    assertTrue(scroll.maxValue() > 0f)
+    assertEquals(0f, scroll.value())
   }
 
   @Config(qualifiers = "w640dp-h360dp-land")
@@ -3580,3 +3922,8 @@ class AppNavHostTest {
 }
 
 private const val NETWORK_MESSAGE = "No connection. Check your internet and try again."
+
+/** The stand-in for AppKit's wallet list. */
+private const val WALLET_SHEET = "wallet_sheet_stand_in"
+
+private const val WALLET = "0xB4Fa236625AbF3b98DFe087963593827D16Ec7E7"

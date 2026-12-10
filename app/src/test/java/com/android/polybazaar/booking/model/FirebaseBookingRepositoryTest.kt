@@ -290,11 +290,21 @@ class FirebaseBookingRepositoryTest {
   @Test
   fun getBookings_withAnUnreadableMirror_showsItUnpaidInsteadOfFailing() = runTest {
     val unknownState = mapOf("state" to "LOST", "amount" to 45.0, "txHash" to "0xabc")
-    val noHash = mapOf("state" to "FUNDED", "amount" to 45.0)
+    val noAmount = mapOf("state" to "FUNDED", "txHash" to "0xabc")
 
-    for (payment in listOf(unknownState, noHash, "FUNDED")) {
+    for (payment in listOf(unknownState, noAmount, "FUNDED")) {
       assertNull(readStoredBooking(mapOf("paymentMethod" to "USDC", "payment" to payment)).payment)
     }
+  }
+
+  @Test
+  fun getBookings_aFundedMirrorWithoutAHash_isStillPaid() = runTest {
+    // syncEscrow stores txHash null when a refresh found the escrow funded (escrowSync.js).
+    val noHash = mapOf("state" to "FUNDED", "amount" to 45L, "txHash" to null)
+
+    val read = readStoredBooking(mapOf("paymentMethod" to "USDC", "payment" to noHash))
+
+    assertEquals(EscrowPayment(EscrowState.FUNDED, 45.0, null), read.payment)
   }
 
   @Test

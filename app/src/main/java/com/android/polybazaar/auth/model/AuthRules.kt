@@ -9,9 +9,7 @@ enum class UsernameValidationError {
   TOO_LONG,
 }
 
-/**
- * Validation rules for the sign-up and reset password fields, shared by the UI and the repository.
- */
+/** Validation rules for the sign-up fields, shared by the UI and the repository. */
 object AuthRules {
   const val MIN_USERNAME_LENGTH = 3
 
@@ -21,10 +19,7 @@ object AuthRules {
   /** Maximum email address length defined by RFC 5321. */
   const val MAX_EMAIL_LENGTH = 254
 
-  /**
-   * Shortest password accepted at sign-up and on reset, as the reset password Figma states. Above
-   * Firebase Auth's own minimum of 6.
-   */
+  /** Shortest password accepted at sign-up. Above Firebase Auth's own minimum of 6. */
   const val MIN_PASSWORD_LENGTH = 8
 
   /** Product cap on password length. */

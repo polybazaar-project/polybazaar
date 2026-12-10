@@ -22,6 +22,7 @@ import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ObservedListing
 import com.android.polybazaar.listing.model.PhotoStorage
 import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.safety.model.SafetyRepository
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -107,6 +108,14 @@ data class PendingPhoto(
  * @property loadError why the conversation could not be loaded; the screen offers Retry. What is
  *   already shown is kept.
  * @property sendError why the last message could not be sent; its text is back in the draft.
+ * @property blockedByMe whether I blocked the other participant (#37): the message box gives way to
+ *   a notice with Unblock, as neither of us can message the other.
+ * @property refusedByBlock whether a message was refused for no reason the screen can see: not the
+ *   listing, which would show its own notice. My app can't read the other participant's blocks, so
+ *   they may have blocked me; the message box gives way to a neutral notice until the screen opens
+ *   again. The text sent is back in the draft.
+ * @property isUnblocking true while Unblock, on the [blockedByMe] notice, is being saved.
+ * @property unblockError why Unblock failed, shown on the notice until Unblock is tapped again.
  */
 data class ConversationUiState(
     val myUid: String,
@@ -131,7 +140,15 @@ data class ConversationUiState(
     val isLoading: Boolean = true,
     val loadError: AppError? = null,
     val sendError: AppError? = null,
+    val blockedByMe: Boolean = false,
+    val refusedByBlock: Boolean = false,
+    val isUnblocking: Boolean = false,
+    val unblockError: AppError? = null,
 ) {
+  /** Whether the message box gives way to a notice that neither user can message the other. */
+  val isBlocked: Boolean
+    get() = blockedByMe || refusedByBlock
+
   /**
    * The [messages] to show: those of [pendingPhotos] and [queuedPhotos] are left out, as their
    * bubble already shows them, so a photo shows once while it uploads, waits or after it failed.
@@ -179,6 +196,8 @@ private enum class LoadState {
  *
  * The lender must only be routed here for a conversation that already exists: until then the
  * security rules refuse them the conversation and its messages, which shows as a load error.
+ *
+ * [safetyRepository] tells whether I blocked the other participant, and unblocks them (#37).
  */
 class ConversationViewModel(
     private val listingId: String,
@@ -191,6 +210,7 @@ class ConversationViewModel(
     private val savedStateHandle: SavedStateHandle,
     private val uploadScope: CoroutineScope,
     private val photoOutbox: PhotoOutbox,
+    private val safetyRepository: SafetyRepository,
 ) : ViewModel() {
 
   private val _uiState =
@@ -207,7 +227,9 @@ class ConversationViewModel(
   private var listingJob: Job? = null
   private var listingLoad = LoadState.LOADING
   private var messagesLoad = LoadState.LOADING
-  private var otherUserUid: String? = null
+  // Also read by derived(), so volatile like the two above.
+  @Volatile private var otherUserUid: String? = null
+  @Volatile private var blockedUids: Set<String> = emptySet()
   private var sendInFlight = false
   private var lastMarkedReadAt: Instant? = null
   private var isVisible = false
@@ -240,6 +262,46 @@ class ConversationViewModel(
     observeMessages()
     observeOtherUser()
     observeQueuedPhotos()
+    observeBlocked()
+  }
+
+  /**
+   * Follows the users I blocked, so that blocking or unblocking the other participant, from the ⋮
+   * menu or another device, updates the screen. A failure leaves them shown as not blocked, and the
+   * rules still refuse what the block forbids.
+   */
+  private fun observeBlocked() {
+    viewModelScope.launch {
+      safetyRepository
+          .observeBlocked()
+          .catch { exception -> exception.toAppError() }
+          .collect { blocked ->
+            blockedUids = blocked
+            _uiState.update { it.derived() }
+          }
+    }
+  }
+
+  /**
+   * Unblocks the other participant, from the notice shown while I blocked them. Ignored while an
+   * unblock is being saved. The notice goes once [SafetyRepository.observeBlocked] sees it.
+   */
+  fun unblock() {
+    val uid = otherUserUid ?: return
+    if (_uiState.value.isUnblocking) return
+    _uiState.update { it.copy(isUnblocking = true, unblockError = null) }
+    viewModelScope.launch {
+      attempt { safetyRepository.unblock(uid, onWriteFailure = ::onUnblockFailure) }
+          // A message refused before may have been my own block, so sending is tried again.
+          .onSuccess { _uiState.update { it.copy(refusedByBlock = false).derived() } }
+          .onFailure { exception -> onUnblockFailure(exception) }
+      _uiState.update { it.copy(isUnblocking = false) }
+    }
+  }
+
+  /** Runs on any thread: Firestore may report a refused unblock from a background thread. */
+  private fun onUnblockFailure(exception: Throwable) {
+    _uiState.update { it.copy(unblockError = exception.toAppError()) }
   }
 
   /** Keeps [ConversationUiState.queuedPhotos] up to date as photos are queued, sent or removed. */
@@ -354,7 +416,7 @@ class ConversationViewModel(
         }
       } catch (exception: Exception) {
         if (exception is CancellationException) throw exception
-        _uiState.update { it.copy(sendError = exception.toAppError()) }
+        showSendError(exception.toAppError())
       } finally {
         sendInFlight = false
       }
@@ -630,7 +692,28 @@ class ConversationViewModel(
    */
   private fun onWriteFailure(text: String, exception: Exception) {
     val error = exception.toAppError()
-    _uiState.update { it.copy(sendError = error, draft = restoredDraft(text, it.draft)).derived() }
+    _uiState.update { it.copy(draft = restoredDraft(text, it.draft)).derived() }
+    showSendError(error)
+  }
+
+  /**
+   * Shows [error] for a message that failed, on any thread. The rules refuse a message for a
+   * deleted listing, a first one for a paused listing, and otherwise only between blocked users. So
+   * a refusal is taken as a block ([ConversationUiState.refusedByBlock]) once the listing, read
+   * again, explains none of it. It is read again rather than taken as observed, since a pause or
+   * deletion can reach the server before its snapshot reaches the screen.
+   */
+  private fun showSendError(error: AppError) {
+    _uiState.update { it.copy(sendError = error) }
+    if (error != AppError.PERMISSION_DENIED) return
+    viewModelScope.launch {
+      val listing = attempt { listingRepository.getListing(listingId).getOrThrow() }.getOrNull()
+      _uiState.update {
+        // Deleted, unreadable, or paused before the first message: the listing's notice says why.
+        val listingExplains = listing == null || (listing.isPaused && it.conversation == null)
+        if (listingExplains) it else it.copy(sendError = null, refusedByBlock = true).derived()
+      }
+    }
   }
 
   private fun restoredDraft(text: String, draft: String): String =
@@ -760,6 +843,8 @@ class ConversationViewModel(
         else _uiState.value.conversation?.lenderUid ?: loaded.listing?.ownerUid
     if (uid == null || otherUserUid != null) return
     otherUserUid = uid
+    // Whether they are blocked can only be told once they are known.
+    _uiState.update { it.derived() }
     viewModelScope.launch {
       profileRepository
           .observeProfile(uid)
@@ -787,15 +872,20 @@ class ConversationViewModel(
    */
   private fun ConversationUiState.derived(): ConversationUiState {
     val (listing, status) = loaded
-    val listingOpen = status != null && status != ConversationListingStatus.DELETED
-    val canAttach = listingOpen && conversation != null
+    val blockedByMe = otherUserUid?.let { it in blockedUids } == true
+    val open =
+        status != null &&
+            status != ConversationListingStatus.DELETED &&
+            !blockedByMe &&
+            !refusedByBlock
+    val canAttach = open && conversation != null
     val sendable =
         if (attachedPhoto != null) {
           // A photo can be sent alone: a blank caption is no caption.
           canAttach && (draft.isBlank() || ChatRules.isSendable(draft))
         } else {
           ChatRules.isSendable(draft) &&
-              listingOpen &&
+              open &&
               (conversation != null ||
                   (status == ConversationListingStatus.ACTIVE &&
                       firstConversation(listing) != null))
@@ -806,6 +896,7 @@ class ConversationViewModel(
         listing = listing,
         canAttachPhoto = canAttach,
         canSend = sendable,
+        blockedByMe = blockedByMe,
         firstMessageBlockedByPause =
             status == ConversationListingStatus.PAUSED &&
                 myUid == renterUid &&
