@@ -46,13 +46,19 @@ import com.android.polybazaar.auth.ui.VerifyEmailScreenTags
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.EscrowPayment
+import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.booking.model.ObservedBookings
+import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
 import com.android.polybazaar.booking.ui.BookingListScreenTags
 import com.android.polybazaar.booking.ui.BookingRequestScreenTags
+import com.android.polybazaar.booking.ui.EscrowPayCardTags
+import com.android.polybazaar.booking.ui.EscrowSettleCardTags
 import com.android.polybazaar.booking.ui.ReceivedRequestsScreenTags
+import com.android.polybazaar.booking.viewmodel.EscrowAnswer
 import com.android.polybazaar.browse.ui.BrowseScreenTags
 import com.android.polybazaar.browse.ui.chooseBrowseCategory
 import com.android.polybazaar.chat.model.Conversation
@@ -88,6 +94,7 @@ import com.android.polybazaar.testing.InMemoryBackend
 import com.android.polybazaar.toolbox.model.FakeToolboxSyncLog
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import com.android.polybazaar.wallet.model.FakeWalletConnection
+import com.android.polybazaar.wallet.model.ReceiptStatus
 import com.android.polybazaar.wallet.ui.WalletScreenTags
 import com.android.polybazaar.wallet.ui.WalletServices
 import java.io.File
@@ -154,7 +161,27 @@ class EndToEndFlowTest {
           connection = walletConnection,
           start = {},
           connectSheet = { Box(modifier = Modifier.testTag(WALLET_SHEET)) },
+          // Stands in for the escrow on Arc: what it holds follows the transactions the wallet sent
+          // (approve, deposit, then release), so each read sees what the last one did.
+          escrowSync = { _, hash -> Result.success(escrowAfter(walletConnection.sent.size, hash)) },
+          // Every transaction is mined at once, without reaching Arc's RPC.
+          receipts = { Result.success(ReceiptStatus.SUCCEEDED) },
       )
+
+  /** The escrow after [sent] transactions: nothing before the deposit, released after a third. */
+  private fun escrowAfter(sent: Int, hash: String?): EscrowPayment? =
+      when {
+        sent < 2 -> null
+        sent == 2 -> EscrowPayment(EscrowState.FUNDED, PRICE, hash)
+        else -> EscrowPayment(EscrowState.RELEASED, PRICE, hash)
+      }
+
+  /** Saves [address] as [uid]'s wallet, as connecting it from Settings does. */
+  private fun saveWallet(uid: String, address: String) {
+    backend.profiles.update { users ->
+      users + (uid to users.getValue(uid).copy(walletAddress = address))
+    }
+  }
 
   private fun launchApp() {
     authViewModel = AuthViewModel(backend)
@@ -637,6 +664,94 @@ class EndToEndFlowTest {
   }
 
   @Test
+  fun renterBooksInUsdc_paysIntoTheEscrow_andReleasesItToTheLenderAfterTheReturn() {
+    val lender =
+        backend.register(email = "lender@epfl.ch", password = "secret123", username = "ada")
+    val renter =
+        backend.register(email = "renter@epfl.ch", password = "secret456", username = "renter")
+    // Both have saved a wallet: the escrow pays the lender's and takes the renter's.
+    saveWallet(lender.uid, LENDER_WALLET)
+    saveWallet(renter.uid, WALLET)
+    val availableDay = LocalDate.now()
+    backend.setSignedIn(lender.uid)
+    launchApp()
+    publishDrillSet(availableDay)
+
+    // The renter asks for the drill and chooses USDC instead of cash.
+    signOutFromSettings()
+    signIn("renter@epfl.ch", "secret456")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.LISTING_CARD).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.CHOOSE_DATES_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BookingRequestScreenTags.DATES_FIELD).performClick()
+    composeTestRule.onNodeWithTag(AvailabilityCalendarTags.day(availableDay)).performClick()
+    composeTestRule.onNodeWithTag(AvailabilityCalendarSheetTags.DONE_BUTTON).performClick()
+    composeTestRule
+        .onNodeWithTag(BookingRequestScreenTags.PAY_USDC)
+        .performScrollTo()
+        .performClick()
+    composeTestRule
+        .onNodeWithTag(BookingRequestScreenTags.SUBMIT_BUTTON)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(BookingRequestScreenTags.DONE_BUTTON).performClick()
+    val sentRequest = requireNotNull(bookingRepository.requestedBooking)
+    assertEquals(PaymentMethod.USDC, sentRequest.paymentMethod)
+
+    // The lender accepted it (as in the handover flow above), so My bookings asks to pay.
+    val confirmed = sentRequest.copy(id = "booking-drill", status = BookingStatus.CONFIRMED)
+    pushBookings(confirmed)
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+    openProfileFromBrowse()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.runOnIdle { walletConnection.address.value = WALLET }
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.PAY_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // approve, then deposit, from the renter's wallet.
+    assertEquals(2, walletConnection.sent.size)
+    composeTestRule
+        .onNodeWithTag(EscrowPayCardTags.STATUS)
+        .assertTextEquals(string(R.string.escrow_pay_paid))
+
+    // syncEscrow wrote the deposit on the booking; the drill was handed over and given back.
+    val returned =
+        confirmed.copy(
+            payment = EscrowPayment(EscrowState.FUNDED, PRICE, "0xhash2"),
+            handoverNotified = true,
+            renterHandoverConfirmed = true,
+            returnNotified = true,
+        )
+    pushBookings(returned)
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.CARD).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.TITLE)
+        .performScrollTo()
+        .assertTextEquals(string(R.string.escrow_settle_title_funded, "8.00"))
+
+    // Satisfied: confirmed first, since it pays the lender for good.
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.answer(EscrowAnswer.RENTER_SATISFIED))
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(EscrowSettleCardTags.DIALOG_CONFIRM).performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(3, walletConnection.sent.size)
+
+    // syncEscrow wrote the release: the card says where the money went, with nothing left to do.
+    pushBookings(returned.copy(payment = EscrowPayment(EscrowState.RELEASED, PRICE, "0xhash3")))
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.TITLE)
+        .performScrollTo()
+        .assertTextEquals(string(R.string.escrow_settle_title_released, "8.00"))
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.answer(EscrowAnswer.RENTER_SATISFIED))
+        .assertDoesNotExist()
+  }
+
+  @Test
   fun lenderDeclinesSeededRequest_renterSeesItAsDeclined() {
     val lender =
         backend.register(email = "lender@epfl.ch", password = "secret123", username = "lender")
@@ -988,6 +1103,9 @@ class EndToEndFlowTest {
   private companion object {
     const val WALLET_SHEET = "wallet_sheet_stand_in"
     const val WALLET = "0xB4Fa236625AbF3b98DFe087963593827D16Ec7E7"
+    const val LENDER_WALLET = "0x8ba1f109551bD432803012645Ac136ddd64DBA72"
+    // The drill's price for its one day: 8 CHF, so 8 USDC in the escrow.
+    const val PRICE = 8.0
     const val DRILL = "Bosch drill set"
     const val TEXTBOOK = "Calculus textbook"
     const val QUESTION = "Is it free on Saturday?"
