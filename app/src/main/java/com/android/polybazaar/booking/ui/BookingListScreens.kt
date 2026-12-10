@@ -234,12 +234,14 @@ fun BookingListContent(
                     utcToday = utcToday,
                     onWithdraw = { withdrawingId = it },
                 )
-                // Only once confirmed, and only before any deposit: a refunded escrow is never paid
-                // again (RentalEscrow.deposit refuses a settled booking).
+                // Only once confirmed, only before any deposit (RentalEscrow.deposit refuses a
+                // settled booking), and only with a day still to come: a past booking no longer
+                // locks the wallets (FirebaseWalletRepository.awaitsDeposit), so it isn't paid.
                 if (
                     booking.status == BookingStatus.CONFIRMED &&
                         booking.payment == null &&
-                        booking.awaitsPayment
+                        booking.awaitsPayment &&
+                        booking.days.any { !it.isBefore(today) }
                 ) {
                   payCard(booking)
                 }

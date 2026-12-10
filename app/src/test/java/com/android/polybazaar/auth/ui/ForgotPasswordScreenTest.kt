@@ -25,11 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
-import com.android.polybazaar.auth.model.AuthRepository
+import com.android.polybazaar.auth.model.FakeAuthRepository
 import com.android.polybazaar.auth.model.FirebaseAuthRepository
-import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordUiState
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordViewModel
+import com.android.polybazaar.auth.viewmodel.RESEND_COOLDOWN_SECONDS
 import com.android.polybazaar.error.model.AppError
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseNetworkException
@@ -140,6 +140,22 @@ class ForgotPasswordScreenTest {
   }
 
   @Test
+  fun duringTheResendCooldown_disablesTheButtonAndCountsTheSecondsLeft() {
+    setContent(
+        uiState =
+            ForgotPasswordUiState(
+                email = "ada@epfl.ch",
+                emailSent = true,
+                resendCooldownSeconds = 42,
+            )
+    )
+
+    node(ForgotPasswordScreenTags.SEND_BUTTON)
+        .assertIsNotEnabled()
+        .assert(hasText(string(R.string.forgot_password_resend_cooldown, 42)))
+  }
+
+  @Test
   fun eachError_showsTheSameTextAsBeforeAppError() {
     var uiState by mutableStateOf(ForgotPasswordUiState(email = "ada@epfl.ch"))
     composeTestRule.setContent {
@@ -195,7 +211,7 @@ class ForgotPasswordScreenTest {
 
   @Test
   fun withTheViewModel_sendingShowsTheConfirmation() {
-    val repository = FakeAuthRepository(Result.success(Unit))
+    val repository = FakeAuthRepository(resetEmailResult = Result.success(Unit))
     val viewModel = ForgotPasswordViewModel(repository)
     composeTestRule.setContent { ForgotPasswordScreen(forgotPasswordViewModel = viewModel) {} }
 
@@ -205,6 +221,9 @@ class ForgotPasswordScreenTest {
     node(ForgotPasswordScreenTags.SENT_MESSAGE)
         .assertTextEquals(string(R.string.forgot_password_sent_message, "ada@epfl.ch"))
     assertEquals(listOf("ada@epfl.ch"), repository.resetEmails)
+    node(ForgotPasswordScreenTags.SEND_BUTTON)
+        .assertIsNotEnabled()
+        .assert(hasText(string(R.string.forgot_password_resend_cooldown, RESEND_COOLDOWN_SECONDS)))
   }
 
   @Test
@@ -263,34 +282,6 @@ class ForgotPasswordScreenTest {
 
     node(ForgotPasswordScreenTags.ERROR_MESSAGE).assertTextEquals(INVALID_EMAIL_TEXT)
     verify(auth, never()).sendPasswordResetEmail(any<String>())
-  }
-
-  private class FakeAuthRepository(private val resetResult: Result<Unit>) : AuthRepository {
-    val resetEmails = mutableListOf<String>()
-
-    override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
-      resetEmails += email
-      return resetResult
-    }
-
-    override suspend fun signIn(email: String, password: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signUp(email: String, password: String, username: String): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun signOut() = Unit
-
-    override suspend fun getCurrentUser(): User = throw IllegalStateException("Not used")
-
-    override suspend fun sendVerificationEmail(): Result<Unit> =
-        Result.failure(IllegalStateException("Not used"))
-
-    override suspend fun refreshUser(): Result<User> =
-        Result.failure(IllegalStateException("Not used"))
   }
 
   private companion object {

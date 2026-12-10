@@ -243,4 +243,35 @@ class MapViewModelTest {
 
     assertEquals("drill", viewModel.uiState.value.selectedMarker?.id)
   }
+
+  // ---- Blocked users' listings (#37) ----
+
+  @Test
+  fun listingsOfUsersIBlocked_areLeftOut_andComeBackOnceUnblocked() {
+    listings.allListings = listOf(item("drill", "lender"), item("hammer", "blocked"))
+    val blocked = MutableStateFlow(setOf("blocked"))
+    val viewModel = MapViewModel(listings, "renter", centre, blocked)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("drill"), viewModel.uiState.value.markers.map { it.id })
+
+    blocked.value = emptySet()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("drill", "hammer"), viewModel.uiState.value.markers.map { it.id })
+  }
+
+  @Test
+  fun blockingTheOwnerOfThePreviewedListing_closesThePreview() {
+    listings.allListings = listOf(item("drill", "lender"))
+    val blocked = MutableStateFlow(emptySet<String>())
+    val viewModel = MapViewModel(listings, "renter", centre, blocked)
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.selectMarker("drill")
+
+    blocked.value = setOf("lender")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.selectedMarker)
+  }
 }

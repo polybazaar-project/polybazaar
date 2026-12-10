@@ -62,6 +62,10 @@ import com.android.polybazaar.R
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
+import com.android.polybazaar.booking.model.Booking
+import com.android.polybazaar.booking.model.BookingStatus
+import com.android.polybazaar.booking.model.formatRuns
+import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
@@ -76,6 +80,7 @@ import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appFine
 import com.android.polybazaar.ui.theme.appHeading
 import com.android.polybazaar.ui.theme.appNote
+import com.android.polybazaar.ui.theme.appNoteMultiline
 import com.android.polybazaar.ui.theme.listingPhotoPlaceholder
 
 object ListingDetailScreenTags {
@@ -99,6 +104,7 @@ object ListingDetailScreenTags {
   const val DEPOSIT = "listing_detail_deposit"
   const val CHOOSE_DATES_BUTTON = "listing_detail_choose_dates_button"
   const val BOOKING_NOTE = "listing_detail_booking_note"
+  const val OWN_BOOKINGS = "listing_detail_own_bookings"
   const val EDIT_BUTTON = "listing_detail_edit_button"
   const val BOOKING_REQUESTS_BUTTON = "listing_detail_booking_requests_button"
   const val OWNER_MENU_BUTTON = "listing_detail_owner_menu_button"
@@ -135,6 +141,8 @@ class ListingDetailActions(
     val onEdit: (String) -> Unit = {},
     val onOpenRequests: (String) -> Unit = {},
     val onDeleted: () -> Unit = {},
+    /** Opens the renter's "My bookings", from the line listing their requests here (#401). */
+    val onOpenMyBookings: () -> Unit = {},
 )
 
 /** What the screen shows, decided by [listingDetailBody]. */
@@ -615,6 +623,9 @@ private fun BookingBar(
     if (uiState.isOwner && ownedListingId != null) {
       BookingRequestsButton(onClick = { actions.onOpenRequests(ownedListingId) })
     }
+    if (!uiState.isOwner && uiState.ownBookings.isNotEmpty()) {
+      OwnBookingsLine(bookings = uiState.ownBookings, onClick = actions.onOpenMyBookings)
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -657,6 +668,31 @@ private fun BookingBar(
         modifier = Modifier.fillMaxWidth().testTag(ListingDetailScreenTags.BOOKING_NOTE),
     )
   }
+}
+
+/**
+ * The renter's own requests and bookings on this listing, such as "Your requests: 20–21 Nov
+ * (waiting) · 25 Nov (confirmed)" (#401). Tapping it opens "My bookings".
+ */
+@Composable
+private fun OwnBookingsLine(bookings: List<Booking>, onClick: () -> Unit) {
+  val waiting = stringResource(R.string.listing_detail_own_booking_waiting)
+  val confirmed = stringResource(R.string.listing_detail_own_booking_confirmed)
+  val parts =
+      bookings.joinToString(" · ") {
+        val days = formatRuns(groupIntoRuns(it.days))
+        "$days (${if (it.status == BookingStatus.CONFIRMED) confirmed else waiting})"
+      }
+  Text(
+      text = stringResource(R.string.listing_detail_own_bookings, parts),
+      color = MaterialTheme.colorScheme.primary,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appNoteMultiline),
+      fontWeight = FontWeight.SemiBold,
+      modifier =
+          Modifier.fillMaxWidth()
+              .clickable(role = Role.Button, onClick = onClick)
+              .testTag(ListingDetailScreenTags.OWN_BOOKINGS),
+  )
 }
 
 /**
@@ -711,7 +747,7 @@ private fun PriceBlock(listing: Listing, modifier: Modifier = Modifier) {
                   )
               ) {
                 append(" ")
-                append(stringResource(R.string.browse_price_per_day))
+                append(priceUnit(listing.category.type))
               }
             },
         color = MaterialTheme.colorScheme.onSurface,

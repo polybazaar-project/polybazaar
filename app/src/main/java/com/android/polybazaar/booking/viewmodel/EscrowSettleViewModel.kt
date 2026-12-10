@@ -15,6 +15,7 @@ import com.android.polybazaar.connectivity.model.ConnectivityRepository
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.EvmCall
+import com.android.polybazaar.wallet.model.TransactionReceipts
 import com.android.polybazaar.wallet.model.WalletConnection
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -93,6 +94,8 @@ data class EscrowSettleUiState(
  * the escrow as RELEASED or REFUNDED on the booking. The other two answers move nothing: they are
  * queued on the booking through [BookingRepository], offline too, and a later refusal shows as an
  * error.
+ *
+ * @param receipts reads whether the sent transaction was mined, before `syncEscrow` is asked.
  */
 class EscrowSettleViewModel(
     private val walletConnection: WalletConnection,
@@ -100,6 +103,7 @@ class EscrowSettleViewModel(
     private val escrowSync: EscrowSyncRepository,
     private val bookingRepository: BookingRepository,
     private val connectivity: ConnectivityRepository,
+    private val receipts: TransactionReceipts,
     private val walletTimeout: Duration = 3.minutes,
     private val confirmDelay: Duration = 2.seconds,
 ) : ViewModel() {
@@ -200,9 +204,20 @@ class EscrowSettleViewModel(
     return EscrowCalls.refund(EscrowConfig.ESCROW_ADDRESS, booking.id, renterWallet)
   }
 
-  /** Reads the escrow after [hash] until it shows the money paid out as [answer] says. */
+  /**
+   * Waits for [hash] to be mined, then reads the escrow until it shows the money paid out as
+   * [answer] says. A reverted transaction moved nothing: its hash is forgotten so Retry sends it
+   * again.
+   */
   private suspend fun confirm(bookingId: String, answer: EscrowAnswer, hash: String) {
     _uiState.update { it.copy(step = SettleStep.CONFIRMING) }
+    val unmined =
+        receipts.awaitMined(hash, MINED_ATTEMPTS, confirmDelay, notMined = PayError.NOT_CONFIRMED)
+    if (unmined != null) {
+      if (unmined == PayError.WALLET_FAILED) _uiState.update { it.copy(txHash = null) }
+      stop<Unit>(unmined)
+      return
+    }
     val expected =
         if (answer == EscrowAnswer.RENTER_SATISFIED) EscrowState.RELEASED else EscrowState.REFUNDED
     val error =
@@ -221,6 +236,9 @@ class EscrowSettleViewModel(
   internal companion object {
     /** Reads of a sent transaction before saying it isn't confirmed yet (see awaitEscrow). */
     const val CONFIRM_ATTEMPTS = 3
+
+    /** Reads of a sent transaction's receipt before giving up (see awaitMined). */
+    const val MINED_ATTEMPTS = 10
 
     /**
      * Whether [answer] can be given on this booking now, as the booking card offers it: the

@@ -16,9 +16,9 @@ fun interface EscrowSyncRepository {
    * Has [bookingId]'s escrow read onchain and stored on the booking, after the transaction [txHash]
    * the user's wallet just sent (deposit, release or refund), or as a refresh when null.
    *
-   * Returns the payment now stored, or null when nothing was deposited yet (also the case while the
-   * deposit isn't mined). Fails with the function's error: offline or a refusal, such as a
-   * transaction that isn't about this booking.
+   * Returns the payment now stored, or null when nothing was deposited yet. Fails with the
+   * function's error: offline or a refusal, such as a transaction that isn't about this booking or
+   * one with no receipt yet, so wait for [txHash] to be mined before calling it.
    */
   suspend fun sync(bookingId: String, txHash: String?): Result<EscrowPayment?>
 }

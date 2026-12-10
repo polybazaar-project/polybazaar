@@ -2,27 +2,31 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.profile.viewmodel
 
-import android.net.Uri
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.error.model.AppError
+import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
-import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.profile.model.FakeProfileRepository
+import com.android.polybazaar.review.model.FakeTrustSummaryRepository
+import com.android.polybazaar.review.model.RoleRating
+import com.android.polybazaar.review.model.TrustSummary
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -33,15 +37,26 @@ class LenderProfileViewModelTest {
   private val testDispatcher = StandardTestDispatcher()
   private lateinit var profiles: FakeProfileRepository
   private lateinit var listings: FakeListingRepository
+  private lateinit var trustSummaries: FakeTrustSummaryRepository
   private lateinit var viewModel: LenderProfileViewModel
 
   private val lender = User(uid = "lender-1", email = "", username = "Lender", bio = "Tools")
   private val otherLender = User(uid = "lender-2", email = "", username = "Other")
 
+  private val rated =
+      TrustSummary(
+          asLender = RoleRating(count = 12, average = 4.6),
+          asRenter = RoleRating(count = 3, average = 4.8),
+      )
+
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
-    profiles = FakeProfileRepository(mapOf(lender.uid to lender, otherLender.uid to otherLender))
+    profiles =
+        FakeProfileRepository(
+            mapOf(lender.uid to lender, otherLender.uid to otherLender),
+            strictPhotos = true,
+        )
     listings =
         FakeListingRepository(
             allListings =
@@ -64,7 +79,8 @@ class LenderProfileViewModelTest {
                     ),
                 )
         )
-    viewModel = LenderProfileViewModel(profiles, listings)
+    trustSummaries = FakeTrustSummaryRepository()
+    viewModel = LenderProfileViewModel(profiles, listings, trustSummaries)
   }
 
   @After
@@ -198,26 +214,420 @@ class LenderProfileViewModelTest {
     assertTrue(viewModel.uiState.value.error is AppError)
   }
 
-  private class FakeProfileRepository(private val users: Map<String, User>) : ProfileRepository {
-    val failingUids = mutableSetOf<String>()
-    var gate: CompletableDeferred<Unit>? = null
+  // Offline, a summary missing from the cache may never arrive: the profile must not wait for it.
+  @Test
+  fun loadLender_summaryNotYetArrived_showsProfileWhileRatingsLoad() {
+    trustSummaries.pendingFirstValue = CompletableDeferred()
 
-    override fun observeProfile(uid: String): Flow<User?> =
-        if (uid in failingUids) {
-          flow { throw UnknownHostException("offline") }
-        } else {
-          flow {
-            gate?.await()
-            emit(users[uid])
-          }
-        }
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
 
-    override suspend fun uploadProfilePhoto(uid: String, photoUri: Uri) = ""
+    val state = viewModel.uiState.value
+    assertFalse(state.trustSummaryLoaded)
+    assertNull(state.trustSummary)
+    assertNull(state.trustSummaryError)
+    assertEquals(lender, state.profile)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertFalse(state.isLoading)
+  }
 
-    override suspend fun loadProfilePhoto(photoPath: String) = ByteArray(0)
+  @Test
+  fun loadLender_nobodyRatedThem_loadsAnEmptySummary() {
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
 
-    override suspend fun removeProfilePhoto(uid: String) = Unit
+    val state = viewModel.uiState.value
+    assertTrue(state.trustSummaryLoaded)
+    assertEquals(TrustSummary.NONE, state.trustSummary)
+    assertEquals(0, state.trustSummary?.asLender?.count)
+    assertEquals(0, state.trustSummary?.asRenter?.count)
+    assertNull(state.trustSummaryError)
+  }
 
-    override suspend fun updateProfile(uid: String, photoPath: String?, bio: String) = Unit
+  @Test
+  fun loadLender_ratedInBothRoles_showsBothAverages() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.trustSummaryLoaded)
+    assertEquals(rated, state.trustSummary)
+  }
+
+  @Test
+  fun loadLender_summaryChangesWhileOpen_followsIt() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val newReview = rated.copy(asLender = RoleRating(count = 13, average = 4.5))
+    trustSummaries.summaryOf(lender.uid).value = newReview
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(newReview, viewModel.uiState.value.trustSummary)
+  }
+
+  @Test
+  fun loadLender_whenSummaryFails_hidesOnlyTheRatings() {
+    trustSummaries.observeFailure = AppException(AppError.PERMISSION_DENIED)
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(AppError.PERMISSION_DENIED, state.trustSummaryError)
+    assertTrue(state.trustSummaryLoaded)
+    assertNull(state.trustSummary)
+    assertNull(state.error)
+    assertEquals(lender, state.profile)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun loadLender_whenProfileFails_stillLoadsTheSummary() {
+    profiles.failingUids += lender.uid
+    trustSummaries.summaryOf(lender.uid).value = rated
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(AppError.NETWORK, state.error)
+    assertEquals(rated, state.trustSummary)
+    assertTrue(state.trustSummaryLoaded)
+    assertNull(state.trustSummaryError)
+  }
+
+  @Test
+  fun loadLender_forAnotherLender_followsOnlyTheirSummary() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+    val otherRated =
+        TrustSummary(asLender = RoleRating(count = 1, average = 3.0), asRenter = RoleRating.NONE)
+    trustSummaries.summaryOf(otherLender.uid).value = otherRated
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    // A late change for the first lender must not replace the second one's ratings.
+    trustSummaries.summaryOf(lender.uid).value = TrustSummary.NONE
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(otherRated, viewModel.uiState.value.trustSummary)
+    assertEquals(listOf(lender.uid, otherLender.uid), trustSummaries.observedUids)
+  }
+
+  @Test
+  fun loadLender_forAnotherLender_dropsThePreviousRatingsAtOnce() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    trustSummaries.pendingFirstValue = CompletableDeferred()
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The second lender has not answered yet: the first one's ratings must not flash under them.
+    val state = viewModel.uiState.value
+    assertNull(state.trustSummary)
+    assertFalse(state.trustSummaryLoaded)
+  }
+
+  @Test
+  fun loadLender_asksForTheLoadedUsersSummary() {
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(lender.uid), trustSummaries.observedUids)
+  }
+
+  // --- Photos (#239) ---
+
+  private val lenderPhotoPath = "profile_photos/${lender.uid}"
+  private val lenderPhoto = byteArrayOf(1, 2, 3)
+
+  /** Gives [lender] a profile photo at [lenderPhotoPath] holding [lenderPhoto]. */
+  private fun giveTheLenderAPhoto() {
+    profiles.users += lender.uid to lender.copy(photoPath = lenderPhotoPath)
+    profiles.photos[lenderPhotoPath] = lenderPhoto
+  }
+
+  /** A tool listing of [owner] per item, titled and identified by its id, with its photo paths. */
+  private fun listingsWithPhotos(owner: String, vararg items: Pair<String, List<String>>) =
+      items.map { (id, paths) ->
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            id,
+            "",
+            listingId = id,
+            ownerUid = owner,
+            imagePaths = paths,
+        )
+      }
+
+  @Test
+  fun loadLender_withAProfilePhoto_showsIt() {
+    giveTheLenderAPhoto()
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertSame(lenderPhoto, viewModel.uiState.value.photo)
+    assertEquals(listOf(lenderPhotoPath), profiles.loadedPhotoPaths)
+  }
+
+  @Test
+  fun loadLender_withoutAProfilePhoto_downloadsNothingAndKeepsTheDefault() {
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.photo)
+    assertTrue(profiles.loadedPhotoPaths.isEmpty())
+  }
+
+  @Test
+  fun loadLender_whenTheProfilePhotoFails_keepsTheDefaultWithNoError() {
+    giveTheLenderAPhoto()
+    profiles.photoFailure = UnknownHostException("offline")
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.photo)
+    assertNull(state.error)
+    assertEquals(lender.uid, state.profile?.uid)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun profilePhotoChangedWhileOpen_downloadsTheNewOne() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val newPath = "profile_photos/${lender.uid}-2"
+    val newPhoto = byteArrayOf(4, 5)
+    profiles.photos[newPath] = newPhoto
+    profiles.users += lender.uid to lender.copy(photoPath = newPath)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertSame(newPhoto, viewModel.uiState.value.photo)
+    assertEquals(listOf(lenderPhotoPath, newPath), profiles.loadedPhotoPaths)
+  }
+
+  @Test
+  fun profileChangedWhileOpen_withTheSamePhoto_doesNotDownloadItAgain() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    profiles.users += lender.uid to lender.copy(photoPath = lenderPhotoPath, bio = "New bio")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals("New bio", state.profile?.bio)
+    assertSame(lenderPhoto, state.photo)
+    assertEquals(listOf(lenderPhotoPath), profiles.loadedPhotoPaths)
+  }
+
+  @Test
+  fun profilePhotoRemovedWhileOpen_showsTheDefaultAgain() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertNotNull(viewModel.uiState.value.photo)
+
+    profiles.users += lender.uid to lender.copy(photoPath = null)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.photo)
+    assertEquals(listOf(lenderPhotoPath), profiles.loadedPhotoPaths)
+  }
+
+  @Test
+  fun profilePhotoChangedDuringItsDownload_showsOnlyTheNewOne() {
+    giveTheLenderAPhoto()
+    val firstDownload = CompletableDeferred<Unit>()
+    profiles.photoGates[lenderPhotoPath] = firstDownload
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val newPath = "profile_photos/${lender.uid}-2"
+    val newPhoto = byteArrayOf(4, 5)
+    profiles.photos[newPath] = newPhoto
+    profiles.users += lender.uid to lender.copy(photoPath = newPath)
+    testDispatcher.scheduler.advanceUntilIdle()
+    // The old download, cancelled while it waited, must not overwrite the new photo.
+    firstDownload.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertSame(newPhoto, viewModel.uiState.value.photo)
+  }
+
+  @Test
+  fun profilePhotoChangedWhileOpen_dropsTheOldOneWhileTheNewOneDownloads() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val newPath = "profile_photos/${lender.uid}-2"
+    val newPhoto = byteArrayOf(4, 5)
+    profiles.photos[newPath] = newPhoto
+    val download = CompletableDeferred<Unit>()
+    profiles.photoGates[newPath] = download
+    profiles.users += lender.uid to lender.copy(photoPath = newPath)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.photo)
+    download.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertSame(newPhoto, viewModel.uiState.value.photo)
+  }
+
+  @Test
+  fun profilePhotoChangedWhileOpen_whenTheNewOneFails_showsTheDefaultNotTheOldOne() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertSame(lenderPhoto, viewModel.uiState.value.photo)
+
+    profiles.photoFailure = UnknownHostException("offline")
+    profiles.users += lender.uid to lender.copy(photoPath = "profile_photos/${lender.uid}-2")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.photo)
+    assertNull(state.error)
+  }
+
+  @Test
+  fun loadLender_forAnotherLender_dropsThePreviousProfilePhoto() {
+    giveTheLenderAPhoto()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertSame(lenderPhoto, viewModel.uiState.value.photo)
+
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(otherLender, viewModel.uiState.value.profile)
+    assertNull(viewModel.uiState.value.photo)
+  }
+
+  @Test
+  fun loadLender_forAnotherLender_whileThePreviousPhotoDownloads_neverShowsIt() {
+    giveTheLenderAPhoto()
+    val download = CompletableDeferred<Unit>()
+    profiles.photoGates[lenderPhotoPath] = download
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    download.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(otherLender, state.profile)
+    assertNull(state.photo)
+    assertNull(state.error)
+  }
+
+  @Test
+  fun loadLender_downloadsTheFirstPhotoOfEachShownListing() {
+    val drillPhoto = byteArrayOf(7)
+    val sawPhoto = byteArrayOf(8)
+    listings.allListings =
+        listingsWithPhotos(
+            lender.uid,
+            "drill" to listOf("listings/drill/0", "listings/drill/1"),
+            "saw" to listOf("listings/saw/0"),
+            "tape" to emptyList(),
+        )
+    listings.images["listings/drill/0"] = drillPhoto
+    listings.images["listings/saw/0"] = sawPhoto
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("drill", "saw", "tape"), state.listings.map { it.id })
+    assertEquals(setOf("listings/drill/0", "listings/saw/0"), state.photos.keys)
+    assertSame(drillPhoto, state.photos["listings/drill/0"])
+    assertSame(sawPhoto, state.photos["listings/saw/0"])
+    assertEquals(
+        listOf("listings/drill/0", "listings/saw/0"),
+        listings.loadedImagePaths.sorted(),
+    )
+  }
+
+  @Test
+  fun loadLender_doesNotDownloadThePhotoOfAPausedListing_norOneSharedPathTwice() {
+    listings.allListings =
+        listingsWithPhotos(
+            lender.uid,
+            "drill" to listOf("listings/shared/0"),
+            "saw" to listOf("listings/shared/0"),
+        ) +
+            ItemListing(
+                ListingCategory.ITEM_SPORTS,
+                5.0,
+                "Tent",
+                "",
+                listingId = "tent",
+                ownerUid = lender.uid,
+                isPaused = true,
+                imagePaths = listOf("listings/tent/0"),
+            )
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("listings/shared/0"), listings.loadedImagePaths)
+    assertEquals(setOf("listings/shared/0"), viewModel.uiState.value.photos.keys)
+  }
+
+  @Test
+  fun loadLender_whenListingPhotosFail_keepsThePlaceholdersWithNoError() {
+    listings.allListings = listingsWithPhotos(lender.uid, "drill" to listOf("listings/drill/0"))
+    listings.imageFailure = UnknownHostException("offline")
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertTrue(state.photos.isEmpty())
+    assertNull(state.error)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertEquals(lender, state.profile)
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun loadLender_forAnotherLender_whileListingPhotosDownload_neverShowsThem() {
+    listings.allListings =
+        listingsWithPhotos(lender.uid, "drill" to listOf("listings/drill/0")) +
+            listingsWithPhotos(otherLender.uid, "projector" to listOf("listings/projector/0"))
+    listings.images["listings/drill/0"] = byteArrayOf(7)
+    listings.images["listings/projector/0"] = byteArrayOf(9)
+    val downloads = CompletableDeferred<Unit>()
+    listings.imageGate = downloads
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    downloads.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("projector"), state.listings.map { it.id })
+    assertEquals(setOf("listings/projector/0"), state.photos.keys)
   }
 }

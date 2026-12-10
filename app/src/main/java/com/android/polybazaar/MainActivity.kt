@@ -41,9 +41,13 @@ import com.android.polybazaar.notification.model.FirebasePushDeviceRepository
 import com.android.polybazaar.notification.model.NotificationTap
 import com.android.polybazaar.notification.model.SharedPreferencesNotificationPermissionStore
 import com.android.polybazaar.photo.JpegPhotoCompressor
+import com.android.polybazaar.profile.model.FilePendingProfileEditStore
 import com.android.polybazaar.profile.model.FileProfilePhotoCache
 import com.android.polybazaar.profile.model.FirebaseProfileRepository
+import com.android.polybazaar.profile.model.PendingProfileEditStore
 import com.android.polybazaar.review.model.FirebaseReviewRepository
+import com.android.polybazaar.review.model.FirebaseTrustSummaryRepository
+import com.android.polybazaar.safety.model.FirebaseSafetyRepository
 import com.android.polybazaar.ui.navigation.AppNavHost
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.google.android.gms.location.LocationServices
@@ -116,6 +120,7 @@ class MainActivity : ComponentActivity() {
                     )
                   },
               reviewRepository = remember { FirebaseReviewRepository() },
+              trustSummaryRepository = remember { FirebaseTrustSummaryRepository() },
               locationRepository =
                   remember {
                     FusedLocationRepository(
@@ -131,7 +136,9 @@ class MainActivity : ComponentActivity() {
                   remember {
                     FileProfilePhotoCache(File(applicationContext.filesDir, "profile_photo"))
                   },
+              pendingProfileEdits = pendingProfileEditStore(),
               toolboxSyncLog = (application as PolyBazaarApplication).toolboxSyncLog,
+              safetyRepository = remember { FirebaseSafetyRepository() },
               notificationPermissionStore =
                   remember { SharedPreferencesNotificationPermissionStore(applicationContext) },
               notificationTap = tap,
@@ -172,6 +179,11 @@ class MainActivity : ComponentActivity() {
   private fun pendingListingQueue(): PendingListingQueue =
       pendingListings ?: FilePendingListingQueue(applicationContext).also { pendingListings = it }
 
+  /** The app's [PendingProfileEditStore], created on first use. */
+  private fun pendingProfileEditStore(): PendingProfileEditStore =
+      pendingProfileEdits
+          ?: FilePendingProfileEditStore(applicationContext).also { pendingProfileEdits = it }
+
   private companion object {
     /**
      * One for the whole process, never released: the listing forms' ViewModels outlive a rotated
@@ -188,6 +200,9 @@ class MainActivity : ComponentActivity() {
 
     /** One for the whole process, like [connectivity], so every screen sees the same drafts. */
     var pendingListings: PendingListingQueue? = null
+
+    /** One for the whole process, like [connectivity], so every screen sees the same edits. */
+    var pendingProfileEdits: PendingProfileEditStore? = null
 
     // The activity library's default light nav bar scrim.
     val LIGHT_SCRIM = Color.argb(0xe6, 0xff, 0xff, 0xff)

@@ -56,9 +56,10 @@ enum class EscrowState {
  *
  * @property state where the escrow is.
  * @property amount the USDC held or paid out, the escrow's `amount` without its 6 decimals.
- * @property txHash the last transaction that changed [state], to find it on the Arc explorer.
+ * @property txHash the last transaction that changed [state], to find it on the Arc explorer, or
+ *   null when the function read the escrow on a refresh and never saw the transaction.
  */
-data class EscrowPayment(val state: EscrowState, val amount: Double, val txHash: String)
+data class EscrowPayment(val state: EscrowState, val amount: Double, val txHash: String?)
 
 fun ConfirmationAction.isRecorded(booking: Booking): Boolean =
     when (this) {
@@ -244,3 +245,20 @@ fun Booking.canBeWithdrawn(today: LocalDate): Boolean =
 /** Whether a booking with this status will not happen: cancelled, or declined by the lender. */
 val BookingStatus.isEnded: Boolean
   get() = this == BookingStatus.CANCELLED || this == BookingStatus.DECLINED
+
+/**
+ * Whether this booking is still going: waiting or confirmed, with a day from [today] on. A booking
+ * that runs through [today] is still going.
+ */
+fun Booking.isStillGoing(today: LocalDate): Boolean =
+    (status == BookingStatus.REQUESTED || status == BookingStatus.CONFIRMED) &&
+        days.any { !it.isBefore(today) }
+
+/**
+ * Of these bookings, the ones still going ([isStillGoing]), earliest first: what a renter still has
+ * going on a listing (#401).
+ */
+fun List<Booking>.stillGoing(today: LocalDate): List<Booking> = filter {
+  it.isStillGoing(today)
+}
+    .sortedBy { it.days.min() }

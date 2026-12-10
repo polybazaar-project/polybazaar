@@ -7,6 +7,8 @@ import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.wallet.model.EvmCall
 import com.android.polybazaar.wallet.model.NoWalletException
+import com.android.polybazaar.wallet.model.ReceiptStatus
+import com.android.polybazaar.wallet.model.TransactionReceipts
 import com.android.polybazaar.wallet.model.WalletConnection
 import com.android.polybazaar.wallet.model.WalletRequestException
 import kotlin.time.Duration
@@ -33,6 +35,34 @@ internal suspend fun WalletConnection.sendWithin(timeout: Duration, call: EvmCal
       withTimeoutOrNull(timeout) { sendTransaction(call) }
           ?: return Result.failure(EscrowStop(PayError.TIMED_OUT))
   return result.recoverCatching { throw EscrowStop(walletErrorOf(it)) }
+}
+
+/**
+ * Waits for the transaction [hash] to be mined, reading its receipt up to [attempts] times [pause]
+ * apart. Returns null once it succeeded, or why it stopped: [notMined] when it never was,
+ * `WALLET_FAILED` when it reverted (the only way this returns it), and offline or failed when the
+ * receipt can't be read. `syncEscrow` refuses a hash with no receipt yet (`checkReceipt`), so every
+ * transaction is waited for before it is asked (review of #704).
+ */
+internal suspend fun TransactionReceipts.awaitMined(
+    hash: String,
+    attempts: Int,
+    pause: Duration,
+    notMined: PayError,
+): PayError? {
+  repeat(attempts) { attempt ->
+    if (attempt > 0) delay(pause)
+    val receipt =
+        status(hash).getOrElse {
+          return errorOf(it)
+        }
+    when (receipt) {
+      ReceiptStatus.SUCCEEDED -> return null
+      ReceiptStatus.REVERTED -> return PayError.WALLET_FAILED
+      ReceiptStatus.PENDING -> Unit
+    }
+  }
+  return notMined
 }
 
 /**

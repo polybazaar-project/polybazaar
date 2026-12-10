@@ -335,6 +335,30 @@ class BookingRequestScreenTest {
   }
 
   @Test
+  fun inTheCalendar_theRentersOwnDaysAreMarked_andCannotBeChosen() {
+    var selection: Set<LocalDate>? = null
+    setContent(
+        drillState()
+            .copy(
+                today = day(11),
+                selectableDays = setOf(day(13), day(16), day(20)),
+                requestedDays = days(14..15),
+                bookedDays = setOf(day(18)),
+            ),
+        actions = BookingRequestActions(onSelectionChange = { selection = it }),
+    )
+
+    node(BookingRequestScreenTags.DATES_FIELD).performClick()
+    node(AvailabilityCalendarTags.day(day(14))).performClick()
+    node(AvailabilityCalendarTags.day(day(18))).performClick()
+
+    assertEquals(null, selection)
+    node(AvailabilityCalendarTags.legend(CalendarDayState.REQUESTED_BY_YOU)).assertExists()
+    node(AvailabilityCalendarTags.legend(CalendarDayState.BOOKED_BY_YOU)).assertExists()
+    node(AvailabilityCalendarTags.legend(CalendarDayState.BOOKED)).assertDoesNotExist()
+  }
+
+  @Test
   fun tappingTheDates_opensTheCalendar_whereOnlyOfferedDaysCanBeChosen() {
     var selection: Set<LocalDate>? = null
     setContent(
@@ -400,6 +424,16 @@ class BookingRequestScreenTest {
   @Test
   fun aRefusedRequest_explainsIt_onlyWhenRefused() {
     setContent(drillState(selection = days(13..15)), BookingUiState(error = AppError.NETWORK))
+    node(BookingRequestScreenTags.REFUSED_HINT).assertDoesNotExist()
+  }
+
+  @Test
+  fun aRequestRefusedByABlock_saysSo_withoutTheHintToCheckTheListing() {
+    setContent(drillState(selection = days(13..15)), BookingUiState(error = AppError.BLOCKED))
+
+    node(BookingRequestScreenTags.SUBMIT_ERROR)
+        .performScrollTo()
+        .assertTextEquals(context.getString(R.string.error_blocked))
     node(BookingRequestScreenTags.REFUSED_HINT).assertDoesNotExist()
   }
 
