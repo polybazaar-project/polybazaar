@@ -155,9 +155,7 @@ class EndToEndFlowTest {
   private val wallet =
       WalletServices(
           repository = { uid, address ->
-            backend.profiles.update { users ->
-              users + (uid to users.getValue(uid).copy(walletAddress = address))
-            }
+            saveWallet(uid, address)
             Result.success(Unit)
           },
           connection = walletConnection,
