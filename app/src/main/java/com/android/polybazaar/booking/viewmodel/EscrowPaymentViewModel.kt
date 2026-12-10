@@ -30,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -140,6 +141,19 @@ class EscrowPaymentViewModel(
 
   private val _uiState = MutableStateFlow(EscrowPaymentUiState())
   val uiState: StateFlow<EscrowPaymentUiState> = _uiState.asStateFlow()
+
+  init {
+    // "Open my wallet" fixes these two errors in the wallet screen: once another wallet connects,
+    // the card offers Pay again instead of the stale "connect your wallet first". drop(1) skips
+    // the wallet already connected when the ViewModel starts.
+    viewModelScope.launch {
+      walletConnection.address.drop(1).collect {
+        _uiState.update { state ->
+          if (state.error in WALLET_SETUP_ERRORS) state.copy(error = null) else state
+        }
+      }
+    }
+  }
 
   /**
    * Pays [booking], or retries it. A second tap while a payment runs is ignored. Once its deposit
@@ -303,6 +317,9 @@ class EscrowPaymentViewModel(
 
     /** Reads of a transaction's receipt before giving up: 10, 2 seconds apart by default. */
     const val MINED_ATTEMPTS = 10
+
+    /** Errors fixed by connecting the right wallet: cleared as soon as the wallet changes. */
+    val WALLET_SETUP_ERRORS = setOf(PayError.NO_WALLET, PayError.WALLET_NOT_SAVED)
 
     /** The reason for a failure that didn't come from the wallet. */
     fun errorOf(failure: Throwable): PayError =
