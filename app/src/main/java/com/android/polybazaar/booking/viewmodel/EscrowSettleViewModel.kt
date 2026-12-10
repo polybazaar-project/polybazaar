@@ -169,17 +169,14 @@ class EscrowSettleViewModel(
           stop<Unit>(errorOf(it))
           return
         }
-    when (onchain?.state) {
-      EscrowState.FUNDED -> Unit
-      // The booking says funded, but the escrow holds nothing for it: no money can move.
-      null -> {
-        stop<Unit>(PayError.FAILED)
-        return
-      }
-      else -> {
-        _uiState.update { it.copy(step = SettleStep.DONE) }
-        return
-      }
+    // The booking says funded, but the escrow holds nothing for it: no money can move.
+    if (onchain == null) {
+      stop<Unit>(PayError.FAILED)
+      return
+    }
+    if (onchain.state != EscrowState.FUNDED) {
+      _uiState.update { it.copy(step = SettleStep.DONE) }
+      return
     }
     _uiState.update { it.copy(step = SettleStep.SENDING) }
     val hash =
