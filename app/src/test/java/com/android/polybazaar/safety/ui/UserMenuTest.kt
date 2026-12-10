@@ -26,7 +26,11 @@ class UserMenuTest {
   private val context: Context = ApplicationProvider.getApplicationContext()
   private val calls = mutableListOf<String>()
 
-  private fun setContent(state: BlockUserUiState, username: String? = "james") {
+  private fun setContent(
+      state: BlockUserUiState,
+      username: String? = "james",
+      onReport: (() -> Unit)? = null,
+  ) {
     composeTestRule.setContent {
       UserMenu(
           state = state,
@@ -37,6 +41,7 @@ class UserMenuTest {
           onUnblock = { calls += "unblock" },
           onDismissError = { calls += "dismissError" },
           onRetry = { calls += "retry" },
+          onReport = onReport,
       )
     }
   }
@@ -76,6 +81,27 @@ class UserMenuTest {
 
     assertEquals(listOf("block"), calls)
     composeTestRule.onNodeWithTag(UserMenuTags.BLOCK).assertDoesNotExist()
+  }
+
+  @Test
+  fun reportIsOfferedForAnyUser_whenGiven() {
+    setContent(BlockUserUiState(isBlocked = true), onReport = { calls += "report" })
+
+    composeTestRule.onNodeWithTag(UserMenuTags.BUTTON).performClick()
+    composeTestRule.onNodeWithTag(UserMenuTags.REPORT).performClick()
+
+    assertEquals(listOf("report"), calls)
+    composeTestRule.onNodeWithTag(UserMenuTags.REPORT).assertDoesNotExist()
+  }
+
+  @Test
+  fun withoutOnReport_thereIsNoReportItem() {
+    setContent(BlockUserUiState(isBlocked = false))
+
+    composeTestRule.onNodeWithTag(UserMenuTags.BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(UserMenuTags.BLOCK).assertExists()
+    composeTestRule.onNodeWithTag(UserMenuTags.REPORT).assertDoesNotExist()
   }
 
   @Test

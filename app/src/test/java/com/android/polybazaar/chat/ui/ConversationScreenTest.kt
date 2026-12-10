@@ -97,6 +97,7 @@ import com.android.polybazaar.listing.model.TakenPhoto
 import com.android.polybazaar.listing.ui.CreateListingScreenTags
 import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.profile.ui.redPhoto
+import com.android.polybazaar.safety.model.FakeSafetyRepository
 import com.android.polybazaar.testing.hasClickLabel
 import java.io.File
 import java.net.UnknownHostException
@@ -174,6 +175,7 @@ class ConversationScreenTest {
       onRetryQueuedPhoto: (String) -> Unit = {},
       onRemoveQueuedPhoto: (String) -> Unit = {},
       onComposeView: (View) -> Unit = {},
+      onUnblock: () -> Unit = {},
   ) {
     composeTestRule.setContent {
       onComposeView(LocalView.current)
@@ -196,6 +198,7 @@ class ConversationScreenTest {
           onRemoveQueuedPhoto = onRemoveQueuedPhoto,
           zone = ZoneOffset.UTC,
           now = now,
+          onUnblock = onUnblock,
       )
     }
   }
@@ -341,6 +344,7 @@ class ConversationScreenTest {
             savedStateHandle = SavedStateHandle(),
             uploadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             photoOutbox = FakePhotoOutbox(senderUid = "renter"),
+            safetyRepository = FakeSafetyRepository(),
         )
     val launcherOwner =
         object : ActivityResultRegistryOwner {
@@ -975,6 +979,53 @@ class ConversationScreenTest {
     node(ConversationScreenTags.NEW_MESSAGE_HINT).assertDoesNotExist()
   }
 
+  // ---- Blocked users (#37) ----
+
+  @Test
+  fun aUserIBlocked_replacesTheComposerWithTheNotice_andUnblockIsTapped() {
+    var unblocks = 0
+    setContent(loaded.copy(blockedByMe = true), onUnblock = { unblocks++ })
+
+    node(ConversationScreenTags.BLOCKED_NOTICE).assertIsDisplayed()
+    text(string(R.string.conversation_blocked_title, "james")).assertIsDisplayed()
+    node(ConversationScreenTags.MESSAGE_FIELD).assertDoesNotExist()
+    node(ConversationScreenTags.SEND_BUTTON).assertDoesNotExist()
+    node(ConversationScreenTags.CANT_MESSAGE_NOTICE).assertDoesNotExist()
+
+    node(ConversationScreenTags.UNBLOCK_BUTTON).performClick()
+
+    assertEquals(1, unblocks)
+  }
+
+  @Test
+  fun theBlockedNotice_withoutTheirProfile_saysThisUser() {
+    setContent(loaded.copy(otherUser = null, blockedByMe = true))
+
+    text(string(R.string.conversation_blocked_title_unknown)).assertIsDisplayed()
+  }
+
+  @Test
+  fun whileUnblocking_unblockIsDisabled_andAFailureSaysWhy() {
+    setContent(
+        loaded.copy(blockedByMe = true, isUnblocking = true, unblockError = AppError.NETWORK)
+    )
+
+    node(ConversationScreenTags.UNBLOCK_BUTTON).assertIsNotEnabled()
+    node(ConversationScreenTags.UNBLOCK_ERROR).assertTextEquals(string(R.string.error_network))
+  }
+
+  @Test
+  fun aRefusalTakenAsABlock_showsTheNeutralNotice_withoutUnblock() {
+    setContent(loaded.copy(refusedByBlock = true, draft = "Hello"))
+
+    node(ConversationScreenTags.CANT_MESSAGE_NOTICE).assertIsDisplayed()
+    text(string(R.string.conversation_cant_message_title)).assertIsDisplayed()
+    node(ConversationScreenTags.UNBLOCK_BUTTON).assertDoesNotExist()
+    node(ConversationScreenTags.MESSAGE_FIELD).assertDoesNotExist()
+    // The messages stay readable.
+    node(ConversationScreenTags.MESSAGE_LIST).assertIsDisplayed()
+  }
+
   @Test
   fun pausedNotice_showsWhileTheMessagesLoad() {
     setContent(
@@ -1489,14 +1540,14 @@ class ConversationScreenTest {
         .assertIsDisplayed()
         .assertTextEquals(
             "Bosch drill set",
-            "CHF 8 / day · Renens VD",
+            "CHF 8 ${string(R.string.browse_price_per_day)} · Renens VD",
             string(R.string.conversation_status_rental),
         )
     pill().assertTextEquals(string(R.string.conversation_status_rental))
   }
 
   @Test
-  fun summary_forAService_showsThePriceAlone_asAService() {
+  fun summary_forAService_showsThePricePerHour_asAService() {
     val tutoring =
         ServiceListing(
             ListingCategory.SERVICE_TUTORING,
@@ -1509,7 +1560,8 @@ class ConversationScreenTest {
 
     setContent(loaded.copy(listingTitle = "Calculus tutoring", listing = tutoring))
 
-    text("CHF 25").assertIsDisplayed()
+    // A service is priced per hour (#292), not shown without a unit.
+    text("CHF 25 ${string(R.string.browse_price_per_hour)}").assertIsDisplayed()
     pill().assertTextEquals(string(R.string.conversation_status_service))
   }
 

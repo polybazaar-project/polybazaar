@@ -428,6 +428,16 @@ class BookingRequestScreenTest {
   }
 
   @Test
+  fun aRequestRefusedByABlock_saysSo_withoutTheHintToCheckTheListing() {
+    setContent(drillState(selection = days(13..15)), BookingUiState(error = AppError.BLOCKED))
+
+    node(BookingRequestScreenTags.SUBMIT_ERROR)
+        .performScrollTo()
+        .assertTextEquals(context.getString(R.string.error_blocked))
+    node(BookingRequestScreenTags.REFUSED_HINT).assertDoesNotExist()
+  }
+
+  @Test
   fun withItsViewModels_aRequestRefusedForANewRefundValue_reloadsIt_andSendsTheNewOne() {
     val renter =
         User(uid = "renter", email = "renter@epfl.ch", username = "Rita", isEmailVerified = true)
