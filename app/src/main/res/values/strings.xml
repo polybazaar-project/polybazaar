@@ -17,6 +17,7 @@
     <string name="auth_username">Username</string>
     <string name="auth_username_placeholder">Enter your username</string>
     <string name="auth_create_password_placeholder">Create a password</string>
+    <string name="auth_confirm_password">Confirm password</string>
     <string name="auth_repeat_password_placeholder">Repeat your password</string>
     <string name="auth_email_epfl">Use your EPFL email (ending in @%1$s)</string>
     <plurals name="auth_password_rules">
@@ -507,9 +508,6 @@
     <string name="inbox_last_message_mine">You: %1$s</string>
     <string name="inbox_last_message_photo">Photo</string>
     <string name="inbox_unread">Unread</string>
-
-    <!-- Create account: the confirm password field -->
-    <string name="reset_password_confirm_label">Confirm password</string>
 
     <!-- Listing form -->
     <string name="listing_form_availability_label">Availability</string>
