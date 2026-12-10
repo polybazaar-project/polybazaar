@@ -2279,6 +2279,91 @@ class AppNavHostTest {
     assertEquals(listOf("booking-drill"), bookingRepository.refundRequests)
   }
 
+  @Test
+  fun myBookingsSettleCard_satisfiedWithoutAWallet_opensTheWalletScreen() {
+    listingRepository.allListings = listOf(gracesDrill)
+    bookingRepository.renterBookings =
+        listOf(
+            completedDrillBooking.copy(
+                paymentMethod = PaymentMethod.USDC,
+                agreedPrice = 8.0,
+                payment = EscrowPayment(EscrowState.FUNDED, 8.0, "0xdeposit"),
+            )
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.answer(EscrowAnswer.RENTER_SATISFIED))
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(EscrowSettleCardTags.DIALOG_CONFIRM).performClick()
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.WALLET_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule.onNodeWithTag(WalletScreenTags.SCREEN).assertIsDisplayed()
+    assertTrue(walletConnection.sent.isEmpty())
+  }
+
+  @Test
+  fun myBookingsSettleCard_onAReleasedEscrow_doesNotStartTheWallet() {
+    listingRepository.allListings = listOf(gracesDrill)
+    bookingRepository.renterBookings =
+        listOf(
+            completedDrillBooking.copy(
+                paymentMethod = PaymentMethod.USDC,
+                agreedPrice = 8.0,
+                payment = EscrowPayment(EscrowState.RELEASED, 8.0, "0xrelease"),
+            )
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    composeTestRule.onNodeWithTag(EscrowSettleCardTags.CARD).performScrollTo().assertIsDisplayed()
+    assertEquals(0, walletStarts)
+  }
+
+  @Test
+  fun receivedRequestsSettleCard_lenderRefundWithoutAWallet_opensTheWalletScreen() {
+    val funded =
+        completedLentBooking.copy(
+            paymentMethod = PaymentMethod.USDC,
+            agreedPrice = 8.0,
+            payment = EscrowPayment(EscrowState.FUNDED, 8.0, "0xdeposit"),
+        )
+    listingRepository.myListings = listOf(gracesDrill.copy(ownerUid = user.uid))
+    bookingRepository.listingBookings = listOf(funded)
+    bookingRepository.lenderBookings = listOf(funded)
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON).performClick()
+
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.answer(EscrowAnswer.LENDER_REFUND))
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(EscrowSettleCardTags.DIALOG_CONFIRM).performClick()
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.WALLET_BUTTON)
+        .performScrollTo()
+        .performClick()
+
+    // The lender's card is wired too: AppKit started for it, and its wallet error leads there.
+    assertEquals(1, walletStarts)
+    composeTestRule.onNodeWithTag(WalletScreenTags.SCREEN).assertIsDisplayed()
+  }
+
   /** Grace's booking of Ada's drill, handed over and returned: Ada, its lender, can rate Grace. */
   private val completedLentBooking =
       completedDrillBooking.copy(id = "booking-lent", renterUid = "uid-grace", lenderUid = user.uid)
