@@ -63,6 +63,13 @@ enum class AppError {
   /** A change made offline was not saved: someone changed the same document meanwhile. */
   CHANGED_ELSEWHERE,
 
+  /**
+   * The rules refused a message, a new conversation or a booking request, and nothing but a block
+   * between the two users explains it (#37). Either may have blocked the other: the user is never
+   * told which, as their app can't read the other's blocks.
+   */
+  BLOCKED,
+
   /** The device's location can't be read: turned off, no fix, refused, or too slow (#377). */
   LOCATION_UNAVAILABLE,
 

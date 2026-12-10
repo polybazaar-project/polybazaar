@@ -50,6 +50,7 @@ import com.android.polybazaar.booking.ui.BookingListScreenTags
 import com.android.polybazaar.booking.ui.BookingRequestScreenTags
 import com.android.polybazaar.booking.ui.ReceivedRequestsScreenTags
 import com.android.polybazaar.browse.ui.BrowseScreenTags
+import com.android.polybazaar.browse.ui.chooseBrowseCategory
 import com.android.polybazaar.chat.model.Conversation
 import com.android.polybazaar.chat.model.FakeChatRepository
 import com.android.polybazaar.chat.model.FakePhotoOutbox
@@ -249,25 +250,6 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(SettingsScreenTags.SIGN_OUT_BUTTON).performClick()
     composeTestRule.onNodeWithTag(SettingsScreenTags.SIGN_OUT_CONFIRM).performClick()
     composeTestRule.onNodeWithTag(SignInScreenTags.SCREEN).assertIsDisplayed()
-  }
-
-  /** A category chip in Browse's filter panel; cards show their category name too. */
-  private fun chip(name: String): SemanticsNodeInteraction =
-      composeTestRule.onNode(
-          hasText(name) and hasAnyAncestor(hasTestTag(BrowseScreenTags.CATEGORY_SELECTOR))
-      )
-
-  /** Taps [category]'s chip in Browse's filter panel, then "Show results". */
-  private fun chooseCategory(category: ListingCategory) {
-    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_BUTTON).performClick()
-    composeTestRule.waitForIdle()
-    chip(
-            ApplicationProvider.getApplicationContext<android.content.Context>()
-                .getString(category.displayNameRes)
-        )
-        .performClick()
-    composeTestRule.onNodeWithTag(BrowseScreenTags.FILTER_APPLY).performClick()
-    composeTestRule.waitForIdle()
   }
 
   /** Asserts that Browse shows a card for exactly [shown] among the two test listings. */
@@ -538,11 +520,11 @@ class EndToEndFlowTest {
     search.performTextClearance()
     assertBrowseShows(DRILL, TEXTBOOK)
 
-    chooseCategory(ListingCategory.ITEM_BOOKS)
+    composeTestRule.chooseBrowseCategory(ListingCategory.ITEM_BOOKS)
     assertBrowseShows(TEXTBOOK)
-    chooseCategory(ListingCategory.ITEM_TOOLS)
+    composeTestRule.chooseBrowseCategory(ListingCategory.ITEM_TOOLS)
     assertBrowseShows(DRILL)
-    chooseCategory(ListingCategory.ITEM_TOOLS)
+    composeTestRule.chooseBrowseCategory(ListingCategory.ITEM_TOOLS)
     assertBrowseShows(DRILL, TEXTBOOK)
   }
 

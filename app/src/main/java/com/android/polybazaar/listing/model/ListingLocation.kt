@@ -28,11 +28,11 @@ data class ListingLocation(val latitude: Double, val longitude: Double, val name
 
   companion object {
     /**
-     * Grid cells per degree: 0.02°, about 2.2 km north-south and 1.5 km east-west around Lausanne:
-     * the "about 2 km" the app will tell users (#478). firestore.rules will check the same grid
-     * (#477), so the two must change together.
+     * Grid cells per degree: 0.005°, about 560 m north-south and 380 m east-west around Lausanne:
+     * the "about 500 m" the app tells users (#666). firestore.rules checks the same grid, so the
+     * two must change together. Points on the earlier 0.02° grid lie on this one too.
      */
-    const val APPROXIMATE_STEPS_PER_DEGREE = 50
+    const val APPROXIMATE_STEPS_PER_DEGREE = 200
 
     private fun snapToGrid(degrees: Double): Double =
         Math.round(degrees * APPROXIMATE_STEPS_PER_DEGREE).toDouble() / APPROXIMATE_STEPS_PER_DEGREE
