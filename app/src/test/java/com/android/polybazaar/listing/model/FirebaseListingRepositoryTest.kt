@@ -92,6 +92,10 @@ class FirebaseListingRepositoryTest {
           "refundValue" to 120.0,
       )
 
+  /** [itemFields] with a stored photo, as every listing needs one. */
+  private val storedItemFields =
+      itemFields + ("imagePaths" to listOf("listings/$uid/$listingId/images/0"))
+
   @Before
   fun setUp() {
     firestore = mock()
@@ -353,6 +357,23 @@ class FirebaseListingRepositoryTest {
   }
 
   @Test
+  fun createListing_withoutAPhoto_failsBeforeUploadingOrWriting() = runTest {
+    val withoutPhoto =
+        listOf(
+            ServiceListing(ListingCategory.SERVICE_TUTORING, 25.0, "Math tutoring", "One hour"),
+            ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Bosch drill set", "With bits"),
+        )
+
+    withoutPhoto.forEach { listing ->
+      val failure = runCatching { repository.createListing(listing) }.exceptionOrNull()
+
+      assertTrue(failure is IllegalArgumentException)
+      assertEquals(ListingRules.PHOTO_REQUIRED_MESSAGE, failure?.message)
+    }
+    verifyNoInteractions(firestore, storage)
+  }
+
+  @Test
   fun createListing_atLimits_succeeds() = runTest {
     val listing =
         ItemListing(
@@ -361,7 +382,9 @@ class FirebaseListingRepositoryTest {
             title = "t".repeat(80),
             description = "d".repeat(1000),
             refundValue = 100_000.0,
+            images = listOf(photo),
         )
+    givenImageSlots()
     whenever(newDocument.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
 
     val created = repository.createListing(listing)
@@ -377,7 +400,9 @@ class FirebaseListingRepositoryTest {
             price = 25.0,
             title = "  " + "t".repeat(80),
             description = "  Padded description \n",
+            images = listOf(photo),
         )
+    givenImageSlots()
     whenever(newDocument.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
 
     repository.createListing(listing)
@@ -391,25 +416,57 @@ class FirebaseListingRepositoryTest {
   @Test
   fun createListing_returnsTheListingOwnedByTheSignedInUser() = runTest {
     whenever(newDocument.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    givenImageSlots()
     val service =
-        ServiceListing(ListingCategory.SERVICE_TUTORING, 25.0, "Math tutoring", "One-hour session")
-    val item = ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Bosch drill set", "With bits")
+        ServiceListing(
+            ListingCategory.SERVICE_TUTORING,
+            25.0,
+            "Math tutoring",
+            "One-hour session",
+            images = listOf(photo),
+        )
+    val item =
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            "Bosch drill set",
+            "With bits",
+            images = listOf(photo),
+        )
 
     val createdService = repository.createListing(service)
     val createdItem = repository.createListing(item)
 
-    assertEquals(service.copy(listingId = listingId, ownerUid = uid), createdService)
-    assertEquals(item.copy(listingId = listingId, ownerUid = uid), createdItem)
+    // The photo on the phone is now stored.
+    assertEquals(
+        service.copy(
+            listingId = listingId,
+            ownerUid = uid,
+            images = emptyList(),
+            imagePaths = listOf(path(0)),
+        ),
+        createdService,
+    )
+    assertEquals(
+        item.copy(
+            listingId = listingId,
+            ownerUid = uid,
+            images = emptyList(),
+            imagePaths = listOf(path(0)),
+        ),
+        createdItem,
+    )
   }
 
   @Test
   fun createListing_storesTheRentalDurationOnlyWhenSet() = runTest {
     whenever(newDocument.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+    givenImageSlots()
+    val drill =
+        ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "With bits", images = listOf(photo))
 
-    repository.createListing(
-        ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "With bits", maxRentalDays = 14)
-    )
-    repository.createListing(ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "With bits"))
+    repository.createListing(drill.copy(maxRentalDays = 14))
+    repository.createListing(drill)
 
     val stored = argumentCaptor<Map<String, Any>>()
     verify(newDocument, times(2)).set(stored.capture())
@@ -421,7 +478,9 @@ class FirebaseListingRepositoryTest {
   @Test
   fun createListing_storesTheAvailableDaysInOrder_onlyWhenThereAreSome() = runTest {
     whenever(newDocument.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
-    val drill = ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "With bits")
+    givenImageSlots()
+    val drill =
+        ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "With bits", images = listOf(photo))
     val days = setOf(LocalDate.of(2026, 11, 14), LocalDate.of(2026, 11, 13))
 
     repository.createListing(drill.copy(availableDates = days))
@@ -439,7 +498,7 @@ class FirebaseListingRepositoryTest {
 
   @Test
   fun updateListing_removingEveryAvailableDay_deletesThemFromTheDocument() = runTest {
-    givenStoredListing(itemFields + ("availableDates" to listOf(20770L)))
+    givenStoredListing(storedItemFields + ("availableDates" to listOf(20770L)))
     whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
     val withoutDays =
         ItemListing(
@@ -448,6 +507,7 @@ class FirebaseListingRepositoryTest {
             "Bosch drill set",
             "With bits",
             refundValue = 120.0,
+            imagePaths = listOf(path(0)),
             listingId = listingId,
         )
 
@@ -464,7 +524,7 @@ class FirebaseListingRepositoryTest {
   fun updateListing_neverOffersABookedDay_andKeepsTheBookedDaysAsStored() = runTest {
     // The 20771st day was booked after the form was opened, which still offers it.
     givenStoredListing(
-        itemFields +
+        storedItemFields +
             ("availableDates" to listOf(20770L)) +
             ("bookedDates" to listOf(20771L)) +
             ("bookingId" to "b1")
@@ -477,6 +537,7 @@ class FirebaseListingRepositoryTest {
             "Bosch drill set",
             "With bits",
             refundValue = 120.0,
+            imagePaths = listOf(path(0)),
             listingId = listingId,
             availableDates = setOf(LocalDate.ofEpochDay(20770), LocalDate.ofEpochDay(20771)),
         )
@@ -497,7 +558,7 @@ class FirebaseListingRepositoryTest {
   fun updateListing_keepsTheDaysOfferedSinceTheFormLoaded_andDropsThoseTheOwnerRemoved() = runTest {
     // The form loaded the listing offering 20770 and 20771, with 20772 booked. A cancel then gave
     // 20772 back; the owner removed 20771 and added 20773.
-    givenStoredListing(itemFields + ("availableDates" to listOf(20770L, 20771L, 20772L)))
+    givenStoredListing(storedItemFields + ("availableDates" to listOf(20770L, 20771L, 20772L)))
     whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
     fun drill(vararg days: Long) =
         ItemListing(
@@ -506,6 +567,7 @@ class FirebaseListingRepositoryTest {
             "Bosch drill set",
             "With bits",
             refundValue = 120.0,
+            imagePaths = listOf(path(0)),
             listingId = listingId,
             availableDates = days.mapTo(mutableSetOf()) { LocalDate.ofEpochDay(it) },
         )
@@ -546,11 +608,13 @@ class FirebaseListingRepositoryTest {
             8.0,
             "Drill",
             "With bits",
+            images = listOf(photo),
             availableDates = setOf(LocalDate.ofEpochDay(20770)),
             // Ignored: a new listing has no booking yet.
             bookedDates = setOf(LocalDate.ofEpochDay(20771)),
         )
 
+    givenImageSlots()
     repository.createListing(drill)
 
     val created = argumentCaptor<Map<String, Any>>()
@@ -587,7 +651,9 @@ class FirebaseListingRepositoryTest {
   @Test
   fun createListing_storesTheApproximateLocationAsATrimmedMap_onlyWhenThereIsOne() = runTest {
     whenever(newDocument.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
-    val drill = ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "With bits")
+    givenImageSlots()
+    val drill =
+        ItemListing(ListingCategory.ITEM_TOOLS, 8.0, "Drill", "With bits", images = listOf(photo))
 
     repository.createListing(
         drill.copy(location = ListingLocation(46.5191, 6.5668, "  Rolex Learning Center "))
@@ -615,8 +681,10 @@ class FirebaseListingRepositoryTest {
             25.0,
             "Math tutoring",
             "One-hour session",
+            images = listOf(photo),
             location = location,
         )
+    givenImageSlots()
 
     repository.createListing(service)
     val stored = argumentCaptor<Map<String, Any>>()
@@ -627,7 +695,13 @@ class FirebaseListingRepositoryTest {
 
     assertEquals(ListingLocation(-33.855, 151.215, "Opera House"), loaded.location)
     assertEquals(
-        service.copy(listingId = listingId, ownerUid = uid, location = location.approximate()),
+        service.copy(
+            listingId = listingId,
+            ownerUid = uid,
+            images = emptyList(),
+            imagePaths = listOf(path(0)),
+            location = location.approximate(),
+        ),
         loaded,
     )
   }
@@ -640,6 +714,7 @@ class FirebaseListingRepositoryTest {
             8.0,
             "Drill",
             "With bits",
+            images = listOf(photo),
             location = ListingLocation(91.0, 6.5, "EPFL"),
         )
 
@@ -769,7 +844,7 @@ class FirebaseListingRepositoryTest {
   @Test
   fun updateListing_ofAListingWithAnInvalidStoredLocation_deletesTheLocation() = runTest {
     givenStoredListing(
-        storedService() +
+        storedService(listOf(path(0))) +
             ("location" to mapOf("latitude" to 120.0, "longitude" to 6.57, "name" to "EPFL"))
     )
     whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
@@ -788,15 +863,15 @@ class FirebaseListingRepositoryTest {
   @Test
   fun updateListing_keepsTheLocation_andDeletesItWhenTheListingHasNone() = runTest {
     givenStoredListing(
-        storedService() +
+        storedService(listOf(path(0))) +
             ("location" to mapOf("latitude" to 46.52, "longitude" to 6.56, "name" to "EPFL"))
     )
     whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
     // The point the lender moved the pin to: stored, and returned, snapped to the grid.
     val location = ListingLocation(46.5191, 6.5668, "EPFL")
 
-    val kept = repository.updateListing(editedService(emptyList()).copy(location = location))
-    val removed = repository.updateListing(editedService(emptyList()))
+    val kept = repository.updateListing(editedService(listOf(path(0))).copy(location = location))
+    val removed = repository.updateListing(editedService(listOf(path(0))))
 
     val written = argumentCaptor<Map<String, Any>>()
     verify(document, times(2)).update(written.capture())
@@ -813,14 +888,14 @@ class FirebaseListingRepositoryTest {
   fun updateListing_ofAListingOnTheEarlierGrid_writesItsPointBackUnchanged() = runTest {
     // Saved on the 0.02° grid before #666: editing the listing keeps the same point.
     givenStoredListing(
-        storedService() +
+        storedService(listOf(path(0))) +
             ("location" to mapOf("latitude" to 46.54, "longitude" to 6.58, "name" to "Renens"))
     )
     whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
     val loaded = repository.getListing(listingId).getOrThrow()
 
     val saved =
-        repository.updateListing(editedService(emptyList()).copy(location = loaded.location))
+        repository.updateListing(editedService(listOf(path(0))).copy(location = loaded.location))
 
     val written = argumentCaptor<Map<String, Any>>()
     verify(document).update(written.capture())
@@ -1639,9 +1714,9 @@ class FirebaseListingRepositoryTest {
 
   @Test
   fun updateListing_ofSomeoneElsesListing_failsAsPermissionDenied() = runTest {
-    givenStoredListing(storedService() + ("ownerUid" to "someone-else"))
+    givenStoredListing(storedService(listOf(path(0))) + ("ownerUid" to "someone-else"))
 
-    val failure = runCatching { repository.updateListing(editedService(emptyList())) }
+    val failure = runCatching { repository.updateListing(editedService(listOf(path(0)))) }
 
     assertEquals(AppError.PERMISSION_DENIED, failure.exceptionOrNull()?.toAppError())
   }
@@ -1662,11 +1737,21 @@ class FirebaseListingRepositoryTest {
     verifyNoInteractions(firestore, storage)
   }
 
+  // The last photo cannot be removed, and an old listing without one gets one to be edited.
+  @Test
+  fun updateListing_withoutAPhoto_failsBeforeReadingUploadingOrWriting() = runTest {
+    val failure = runCatching { repository.updateListing(editedService(emptyList())) }
+
+    assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
+    assertEquals(ListingRules.PHOTO_REQUIRED_MESSAGE, failure.exceptionOrNull()?.message)
+    verifyNoInteractions(firestore, storage)
+  }
+
   @Test
   fun updateListing_withoutAuthenticatedUser_throwsError() = runTest {
     whenever(auth.currentUser).thenReturn(null)
 
-    val failure = runCatching { repository.updateListing(editedService(emptyList())) }
+    val failure = runCatching { repository.updateListing(editedService(listOf(path(0)))) }
 
     assertEquals(AppError.UNAUTHENTICATED, failure.exceptionOrNull()?.toAppError())
     verifyNoInteractions(firestore, storage)
@@ -1748,8 +1833,10 @@ class FirebaseListingRepositoryTest {
             25.0,
             "Math tutoring",
             "One-hour session",
+            images = listOf(photo),
             isPaused = true,
         )
+    givenImageSlots()
 
     val created = repository.createListing(pausedDraft)
 
@@ -1770,11 +1857,11 @@ class FirebaseListingRepositoryTest {
   // The owner may pause the listing on another device while editing it: the edit must not undo it.
   @Test
   fun updateListing_neverWritesThePauseState() = runTest {
-    givenStoredListing(storedService() + ("paused" to true))
+    givenStoredListing(storedService(listOf(path(0))) + ("paused" to true))
     whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
 
     // The edit form does not know about pausing, so it sends the default, false.
-    val saved = repository.updateListing(editedService(emptyList()))
+    val saved = repository.updateListing(editedService(listOf(path(0))))
 
     val written = argumentCaptor<Map<String, Any>>()
     verify(document).update(written.capture())
@@ -1786,7 +1873,7 @@ class FirebaseListingRepositoryTest {
   // update() keeps the fields it is not given, so a removed limit must be deleted explicitly.
   @Test
   fun updateListing_removingTheRentalLimit_deletesItFromTheDocument() = runTest {
-    givenStoredListing(itemFields + ("maxRentalDays" to 7L))
+    givenStoredListing(storedItemFields + ("maxRentalDays" to 7L))
     whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
     val withoutLimit =
         ItemListing(
@@ -1795,6 +1882,7 @@ class FirebaseListingRepositoryTest {
             "Bosch drill set",
             "With bits",
             refundValue = 120.0,
+            imagePaths = listOf(path(0)),
             listingId = listingId,
         )
 
@@ -1809,11 +1897,11 @@ class FirebaseListingRepositoryTest {
 
   @Test
   fun updateListing_ofAListingDeletedMeanwhile_failsWithoutRecreatingIt() = runTest {
-    givenStoredListing(storedService())
+    givenStoredListing(storedService(listOf(path(0))))
     val missing = FirebaseFirestoreException("missing", FirebaseFirestoreException.Code.NOT_FOUND)
     whenever(document.update(any<Map<String, Any>>())).thenReturn(Tasks.forException(missing))
 
-    val failure = runCatching { repository.updateListing(editedService(emptyList())) }
+    val failure = runCatching { repository.updateListing(editedService(listOf(path(0)))) }
 
     assertSame(missing, failure.exceptionOrNull())
     verify(document, never()).set(any<Map<String, Any>>())
@@ -1918,6 +2006,7 @@ class FirebaseListingRepositoryTest {
   @Test
   fun publishListing_storesOnlyTheApproximateLocation() = runTest {
     givenServerListing(null)
+    givenImageSlots()
     whenever(document.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
     // A draft saved offline keeps the exact point on the device; publishing snaps it to the 0.005°
     // grid (#23, #666).
@@ -1927,6 +2016,7 @@ class FirebaseListingRepositoryTest {
             price = 25.0,
             title = "Math tutoring",
             description = "One-hour session",
+            images = listOf(Uri.parse("file:///drafts/d1/photo_0.jpg")),
             location = ListingLocation(46.5191, 6.5668, "Rolex Learning Center"),
         )
 
@@ -1985,7 +2075,7 @@ class FirebaseListingRepositoryTest {
     givenServerListing(storedService() + ("ownerUid" to "someone-else"))
 
     val failure = runCatching {
-      repository.publishListing(listingId, editedService(emptyList()))
+      repository.publishListing(listingId, editedService(emptyList(), listOf(photo)))
     }
         .exceptionOrNull()
 
@@ -2006,7 +2096,7 @@ class FirebaseListingRepositoryTest {
     whenever(document.get(Source.SERVER)).thenReturn(Tasks.forException(unavailable))
 
     val failure = runCatching {
-      repository.publishListing(listingId, editedService(emptyList()))
+      repository.publishListing(listingId, editedService(emptyList(), listOf(photo)))
     }
         .exceptionOrNull()
 
@@ -2020,7 +2110,7 @@ class FirebaseListingRepositoryTest {
     whenever(auth.currentUser).thenReturn(null)
 
     val failure = runCatching {
-      repository.publishListing(listingId, editedService(emptyList()))
+      repository.publishListing(listingId, editedService(emptyList(), listOf(photo)))
     }
         .exceptionOrNull()
 
@@ -2042,6 +2132,18 @@ class FirebaseListingRepositoryTest {
 
     assertTrue(failure is IllegalArgumentException)
     assertEquals("Title must be at most 80 characters", failure?.message)
+    verifyNoInteractions(firestore, storage)
+  }
+
+  @Test
+  fun publishListing_ofADraftWithoutAPhoto_failsWithoutTouchingFirebase() = runTest {
+    val failure = runCatching {
+      repository.publishListing(listingId, editedService(emptyList()))
+    }
+        .exceptionOrNull()
+
+    assertTrue(failure is IllegalArgumentException)
+    assertEquals(ListingRules.PHOTO_REQUIRED_MESSAGE, failure?.message)
     verifyNoInteractions(firestore, storage)
   }
 
@@ -2083,11 +2185,14 @@ class FirebaseListingRepositoryTest {
   @Test
   fun publishListing_readsTheServerOnlyOnceThePendingWritesAreDone() = runTest {
     givenServerListing(null)
+    givenImageSlots()
     val pendingWrites = TaskCompletionSource<Void>()
     whenever(firestore.waitForPendingWrites()).thenReturn(pendingWrites.task)
     whenever(document.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
 
-    val job = launch { repository.publishListing(listingId, editedService(emptyList())) }
+    val job = launch {
+      repository.publishListing(listingId, editedService(emptyList(), listOf(photo)))
+    }
     runCurrent()
     // An earlier publish's write is still on its way: the server would not know of it yet.
     verify(document, never()).get(any<Source>())
@@ -2197,17 +2302,27 @@ class FirebaseListingRepositoryTest {
   fun applyQueuedEdit_ofAListingChangedOrDeletedElsewhere_failsWithoutWriting() = runTest {
     suspend fun error() =
         repository
-            .applyQueuedEdit(baseService(), editedService(emptyList()))
+            .applyQueuedEdit(baseService(listOf(path(0))), editedService(listOf(path(0))))
             .exceptionOrNull()
             ?.toAppError()
 
-    givenServerListing(storedService() + ("title" to "Physics tutoring"))
+    givenServerListing(storedService(listOf(path(0))) + ("title" to "Physics tutoring"))
     assertEquals(AppError.CHANGED_ELSEWHERE, error())
     givenServerListing(null)
     assertEquals(AppError.NOT_FOUND, error())
     whenever(auth.currentUser).thenReturn(null)
     assertEquals(AppError.UNAUTHENTICATED, error())
     verify(document, never()).update(any<Map<String, Any>>())
+  }
+
+  @Test
+  fun applyQueuedEdit_withoutAPhoto_failsWithoutTouchingFirebase() = runTest {
+    val result =
+        repository.applyQueuedEdit(baseService(listOf(path(0))), editedService(emptyList()))
+
+    assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+    assertEquals(ListingRules.PHOTO_REQUIRED_MESSAGE, result.exceptionOrNull()?.message)
+    verifyNoInteractions(firestore, storage)
   }
 
   /** Makes the server hold [fields] at [document], or nothing when null, with no write pending. */
@@ -2234,6 +2349,9 @@ class FirebaseListingRepositoryTest {
   }
 
   private fun path(index: Int) = "listings/$uid/$listingId/images/$index"
+
+  /** A photo on the phone: every listing needs one, so each new listing here has it. */
+  private val photo = Uri.parse("content://images/0")
 
   private val imageReferences = mutableMapOf<Int, StorageReference>()
 
