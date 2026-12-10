@@ -468,6 +468,7 @@
     <string name="forgot_password_send_button">Send reset link</string>
     <string name="forgot_password_sending_button">Sending…</string>
     <string name="forgot_password_resend_button">Resend link</string>
+    <string name="forgot_password_resend_cooldown">Resend link in %1$ds</string>
     <string name="forgot_password_back_to_sign_in">Back to sign in</string>
     <string name="forgot_password_sent_message">If an account exists for %1$s, a reset link is on its way. Check your inbox and your spam folder.</string>
 
