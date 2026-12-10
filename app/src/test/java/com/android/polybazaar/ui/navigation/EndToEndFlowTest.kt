@@ -13,9 +13,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +39,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.CreateAccountScreenTags
 import com.android.polybazaar.auth.ui.SignInScreenTags
 import com.android.polybazaar.auth.ui.VerifyEmailScreenTags
@@ -44,14 +55,19 @@ import com.android.polybazaar.booking.ui.BookingRequestScreenTags
 import com.android.polybazaar.booking.ui.ReceivedRequestsScreenTags
 import com.android.polybazaar.browse.ui.BrowseScreenTags
 import com.android.polybazaar.browse.ui.chooseBrowseCategory
+import com.android.polybazaar.chat.model.Conversation
 import com.android.polybazaar.chat.model.FakeChatRepository
 import com.android.polybazaar.chat.model.FakePhotoOutbox
+import com.android.polybazaar.chat.model.conversationId
+import com.android.polybazaar.chat.ui.ConversationScreenTags
+import com.android.polybazaar.chat.ui.InboxScreenTags
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.model.withPaused
 import com.android.polybazaar.listing.ui.CreateListingScreenTags
 import com.android.polybazaar.listing.ui.ListingDetailScreenTags
 import com.android.polybazaar.map.model.FakeLocationRepository
@@ -75,21 +91,26 @@ import com.android.polybazaar.wallet.model.FakeWalletConnection
 import com.android.polybazaar.wallet.ui.WalletScreenTags
 import com.android.polybazaar.wallet.ui.WalletServices
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * End-to-end tests of what a user can do in the app today: create an account, verify the email,
- * edit the profile, publish and browse listings, and request, accept or decline a booking and
- * confirm a handover. The real navigation graph, screens and [AuthViewModel] run together with
- * [InMemoryBackend] and fake repositories. Booking state is copied and emitted by the tests between
- * screens because [FakeBookingRepository] does not persist requests or handover changes.
+ * edit the profile, publish a listing, find another user's listing on Browse by search and
+ * category, message its lender and read the reply, request, accept or decline a booking and confirm
+ * a handover, sign out and sign back in. The real navigation graph, screens and [AuthViewModel] run
+ * together; only the data layer is replaced, by [InMemoryBackend] and fake repositories such as
+ * [FakeListingRepository] and [FakeChatRepository], so state written by one screen is read back by
+ * the others as it would be from Firebase. Booking state is the exception: [FakeBookingRepository]
+ * does not persist requests or handover changes, so the tests copy and emit it between screens.
  */
 @RunWith(AndroidJUnit4::class)
 class EndToEndFlowTest {
@@ -111,6 +132,9 @@ class EndToEndFlowTest {
   private val cacheDir = ApplicationProvider.getApplicationContext<Context>().cacheDir
   private val bookingRepository = FakeBookingRepository()
   private val reviewRepository = FakeReviewRepository()
+  // Follows the backend's session: each user who signs in sees their own conversations and sends as
+  // themselves.
+  private val chatRepository = FakeChatRepository(currentUid = { backend.signedInUid })
   private lateinit var authViewModel: AuthViewModel
   private lateinit var navController: NavHostController
   private val walletConnection = FakeWalletConnection()
@@ -149,7 +173,7 @@ class EndToEndFlowTest {
             listingRepository = listingRepository,
             photoStorage = photoStorage,
             editPhotoStorage = editPhotoStorage,
-            chatRepository = FakeChatRepository(),
+            chatRepository = chatRepository,
             bookingRepository = bookingRepository,
             reviewRepository = reviewRepository,
             trustSummaryRepository = FakeTrustSummaryRepository(),
@@ -257,6 +281,81 @@ class EndToEndFlowTest {
       if (title in shown) composeTestRule.onNodeWithText(title).assertExists()
       else composeTestRule.onNodeWithText(title).assertDoesNotExist()
     }
+  }
+
+  /** Opens the only listing Browse shows, taps "Message" on its detail and waits for the chat. */
+  private fun messageTheLender() {
+    composeTestRule.onNodeWithTag(BrowseScreenTags.LISTING_CARD).performClick()
+    composeTestRule
+        .onNodeWithTag(ListingDetailScreenTags.MESSAGE_BUTTON)
+        .performScrollTo()
+        .performClick()
+    composeTestRule.onNodeWithTag(ConversationScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  private fun sendMessage(text: String) {
+    composeTestRule.onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD).performTextInput(text)
+    composeTestRule.onNodeWithTag(ConversationScreenTags.SEND_BUTTON).performClick()
+  }
+
+  /** The bubble showing [text] in the open conversation, whoever sent it. */
+  private fun message(text: String): SemanticsNodeInteraction =
+      composeTestRule.onNode(
+          hasText(text) and hasAnyAncestor(hasTestTag(ConversationScreenTags.MESSAGE_LIST)),
+          useUnmergedTree = true,
+      )
+
+  /** The bubble showing [text] as sent by the signed-in user. */
+  private fun myMessage(text: String): SemanticsNodeInteraction =
+      composeTestRule.onNode(
+          hasText(text) and
+              hasAnyAncestor(hasTestTagStartingWith(ConversationScreenTags.myMessage(""))),
+          useUnmergedTree = true,
+      )
+
+  /** The bubble showing [text] as sent by the other participant. */
+  private fun theirMessage(text: String): SemanticsNodeInteraction =
+      composeTestRule.onNode(
+          hasText(text) and
+              hasAnyAncestor(hasTestTagStartingWith(ConversationScreenTags.theirMessage(""))),
+          useUnmergedTree = true,
+      )
+
+  /** Tags that hold an id, such as a bubble's message id, which the test does not pick. */
+  private fun hasTestTagStartingWith(prefix: String) =
+      SemanticsMatcher("has a test tag starting with $prefix") {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
+      }
+
+  /** Checks the open conversation is with [username], whose name the header shows. */
+  private fun assertConversationWith(username: String) {
+    composeTestRule.onNodeWithTag(ConversationScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.OTHER_USERNAME, useUnmergedTree = true)
+        .assertTextEquals(username)
+  }
+
+  private fun openConversationsTab() {
+    composeTestRule.onNodeWithTag(BottomBarTags.CONVERSATIONS_TAB).performClick()
+    composeTestRule.onNodeWithTag(InboxScreenTags.LIST).assertIsDisplayed()
+  }
+
+  /**
+   * Checks the inbox lists only the conversation [conversationId], with [preview] as its last
+   * message, marked unread when [unread].
+   */
+  private fun assertInboxShowsOnly(conversationId: String, preview: String, unread: Boolean) {
+    composeTestRule.onAllNodes(hasTestTagStartingWith(InboxScreenTags.row(""))).assertCountEquals(1)
+    composeTestRule
+        .onNodeWithTag(InboxScreenTags.preview(conversationId), useUnmergedTree = true)
+        .assertTextEquals(preview)
+    val dot =
+        composeTestRule.onNode(
+            hasTestTag(InboxScreenTags.UNREAD_DOT) and
+                hasAnyAncestor(hasTestTag(InboxScreenTags.row(conversationId))),
+            useUnmergedTree = true,
+        )
+    if (unread) dot.assertExists() else dot.assertDoesNotExist()
   }
 
   private fun openProfileFromBrowse() {
@@ -749,10 +848,149 @@ class EndToEndFlowTest {
     composeTestRule.onNodeWithTag(BookingListScreenTags.RATE_RENTER).assertDoesNotExist()
   }
 
+  @Test
+  fun renterMessagesTheLender_lenderRepliesFromTheInbox_renterSeesTheReply() {
+    val ada = backend.register(email = "ada@epfl.ch", password = "secret123", username = "ada")
+    val grace =
+        backend.register(email = "grace@epfl.ch", password = "secret456", username = "grace")
+    // Between two other users, so neither Ada's nor Grace's inbox may list it.
+    chatRepository.myConversations.value =
+        Result.success(
+            listOf(
+                Conversation(
+                    listingId = "seed-textbook",
+                    listingTitle = TEXTBOOK,
+                    renterUid = "uid-linus",
+                    lenderUid = "uid-margaret",
+                    lastMessageAt = Instant.parse("2026-11-20T09:00:00Z"),
+                    lastMessageText = "Which edition is it?",
+                    lastMessageSenderUid = "uid-linus",
+                )
+            )
+        )
+    backend.setSignedIn(ada.uid)
+    launchApp()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    publishDrillSet()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    val conversation =
+        conversationId(checkNotNull(listingRepository.allListings.single().listingId), grace.uid)
+    signOutFromSettings()
+
+    // Grace, the renter, asks Ada about her drill.
+    signIn("grace@epfl.ch", "secret456")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    messageTheLender()
+    assertConversationWith("ada")
+    composeTestRule.onNodeWithTag(ConversationScreenTags.EMPTY_STATE).assertExists()
+    sendMessage(QUESTION)
+    myMessage(QUESTION).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ConversationScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+    signOutFromSettings()
+
+    // Ada finds the question unread in her inbox and replies.
+    signIn("ada@epfl.ch", "secret123")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    openConversationsTab()
+    assertInboxShowsOnly(conversation, QUESTION, unread = true)
+    composeTestRule.onNodeWithTag(InboxScreenTags.row(conversation)).performClick()
+    assertConversationWith("grace")
+    theirMessage(QUESTION).assertIsDisplayed()
+    sendMessage(REPLY)
+    myMessage(REPLY).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ConversationScreenTags.BACK_BUTTON).performClick()
+    assertInboxShowsOnly(
+        conversation,
+        string(R.string.inbox_last_message_mine, REPLY),
+        unread = false,
+    )
+    signOutFromSettings()
+
+    // Grace finds the reply unread, under her question in the same conversation.
+    signIn("grace@epfl.ch", "secret456")
+    composeTestRule.onNodeWithTag(BrowseScreenTags.SCREEN).assertIsDisplayed()
+    openConversationsTab()
+    assertInboxShowsOnly(conversation, REPLY, unread = true)
+    composeTestRule.onNodeWithTag(InboxScreenTags.row(conversation)).performClick()
+    assertConversationWith("ada")
+    myMessage(QUESTION).assertIsDisplayed()
+    theirMessage(REPLY).assertIsDisplayed()
+    assertTrue(
+        "The reply should sit under the question",
+        message(QUESTION).getBoundsInRoot().top < message(REPLY).getBoundsInRoot().top,
+    )
+    composeTestRule.onNodeWithTag(ConversationScreenTags.BACK_BUTTON).performClick()
+    // Opening it marked it read.
+    assertInboxShowsOnly(conversation, REPLY, unread = false)
+  }
+
+  @Test
+  fun renterWhoseListingIsPausedBeforeTheFirstMessage_isToldWhyAndSendsOnceResumed() {
+    val ada = backend.register(email = "ada@epfl.ch", password = "secret123", username = "ada")
+    val grace =
+        backend.register(email = "grace@epfl.ch", password = "secret456", username = "grace")
+    listingRepository.allListings =
+        listOf(
+            ItemListing(
+                category = ListingCategory.ITEM_TOOLS,
+                price = 8.0,
+                title = DRILL,
+                description = "Comes with bits",
+                listingId = "drill",
+                ownerUid = ada.uid,
+            )
+        )
+    backend.setSignedIn(grace.uid)
+    launchApp()
+    messageTheLender()
+    assertConversationWith("ada")
+    composeTestRule.onNodeWithTag(ConversationScreenTags.MESSAGE_FIELD).performTextInput(QUESTION)
+    composeTestRule.onNodeWithTag(ConversationScreenTags.SEND_BUTTON).assertIsEnabled()
+
+    // Ada pauses the listing from her phone while Grace is typing.
+    setDrillPaused(true)
+
+    composeTestRule
+        .onNode(
+            hasText(string(R.string.conversation_paused_first_message_body)) and
+                hasAnyAncestor(hasTestTag(ConversationScreenTags.PAUSED_NOTICE)),
+            useUnmergedTree = true,
+        )
+        .assertIsDisplayed()
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.SEND_BUTTON)
+        .assertIsNotEnabled()
+        .performClick()
+    assertEquals(emptyList<Pair<Conversation, String>>(), chatRepository.sentMessages)
+    composeTestRule.onNodeWithTag(ConversationScreenTags.EMPTY_STATE).assertExists()
+
+    setDrillPaused(false)
+
+    composeTestRule.onNodeWithTag(ConversationScreenTags.PAUSED_NOTICE).assertDoesNotExist()
+    composeTestRule
+        .onNodeWithTag(ConversationScreenTags.SEND_BUTTON)
+        .assertIsEnabled()
+        .performClick()
+    myMessage(QUESTION).assertIsDisplayed()
+    val started = chatRepository.myConversations.value.getOrThrow().single()
+    assertEquals(conversationId("drill", grace.uid), started.id)
+    assertEquals(grace.uid, started.lastMessageSenderUid)
+  }
+
+  private fun setDrillPaused(paused: Boolean) {
+    listingRepository.allListings = listingRepository.allListings.map { it.withPaused(paused) }
+  }
+
+  private fun string(id: Int, vararg args: Any): String =
+      ApplicationProvider.getApplicationContext<android.content.Context>().getString(id, *args)
+
   private companion object {
     const val WALLET_SHEET = "wallet_sheet_stand_in"
     const val WALLET = "0xB4Fa236625AbF3b98DFe087963593827D16Ec7E7"
     const val DRILL = "Bosch drill set"
     const val TEXTBOOK = "Calculus textbook"
+    const val QUESTION = "Is it free on Saturday?"
+    const val REPLY = "Yes, come by at 10."
   }
 }
