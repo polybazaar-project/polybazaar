@@ -633,7 +633,7 @@
     <string name="escrow_pay_open_wallet">Open my wallet</string>
     <string name="escrow_pay_error_offline">You\'re offline. Nothing was sent: try again once you\'re back online.</string>
     <string name="escrow_pay_error_no_wallet">Connect your wallet first.</string>
-    <string name="escrow_pay_error_wallet_not_saved">This wallet isn\'t the one saved on your profile. Connect the saved one, or save this one, then pay.</string>
+    <string name="escrow_pay_error_wallet_not_saved">This wallet isn\'t the one saved on your profile. Connect the saved one, then pay.</string>
     <string name="escrow_pay_error_lender_no_wallet">The lender has no wallet yet, so the escrow can\'t pay them. Ask them to add one in Settings.</string>
     <string name="escrow_pay_error_refused">You refused in your wallet. Nothing was paid.</string>
     <string name="escrow_pay_error_wallet_failed">Your wallet couldn\'t send it, for example for lack of USDC. Nothing was paid.</string>
