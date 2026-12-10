@@ -14,8 +14,9 @@ import org.bouncycastle.jcajce.provider.digest.Keccak
 data class EvmCall(val to: String, val data: String)
 
 /**
- * The calls the renter's wallet sends to pay a booking into `RentalEscrow`
- * (`contracts/src/RentalEscrow.sol`, #559): USDC's `approve`, then `RentalEscrow.deposit`.
+ * The calls the users' wallets send to `RentalEscrow` (`contracts/src/RentalEscrow.sol`): USDC's
+ * `approve`, then `RentalEscrow.deposit` to pay a booking (#559), and `release` or `refund` to
+ * settle it (#560).
  *
  * Encoded by hand: both functions only take fixed-size arguments, each padded to one 32-byte word
  * after the 4-byte selector, which doesn't need a web3 library. `EscrowCallsTest` checks every
@@ -28,6 +29,12 @@ object EscrowCalls {
 
   /** `deposit(bytes32,address,uint96)`, `RentalEscrow.deposit`. */
   internal const val DEPOSIT_SELECTOR = "e87cf25b"
+
+  /** `release(bytes32)`, `RentalEscrow.release`. */
+  internal const val RELEASE_SELECTOR = "67d42a8b"
+
+  /** `refund(bytes32,address)`, `RentalEscrow.refund`. */
+  internal const val REFUND_SELECTOR = "45b4032c"
 
   // USDC has 6 decimals: 1 USDC is 1,000,000 units, so a cent is 10,000.
   private const val UNITS_PER_CENT = 10_000L
@@ -68,6 +75,26 @@ object EscrowCalls {
                   bookingHash(bookingId).removePrefix("0x") +
                   addressWord(lender) +
                   amountWord(amount),
+      )
+
+  /**
+   * `RentalEscrow.release(bookingId)` on [escrow]: the renter's "Satisfied" (#560). The sender must
+   * be the renter who paid: the escrow is found by the booking and the sender.
+   */
+  fun release(escrow: String, bookingId: String): EvmCall =
+      EvmCall(to = escrow, data = "0x$RELEASE_SELECTOR" + bookingHash(bookingId).removePrefix("0x"))
+
+  /**
+   * `RentalEscrow.refund(bookingId, renter)` on [escrow]: the lender's "Refund" (#560), paying back
+   * the [renter] who paid. The sender must be the escrow's lender.
+   */
+  fun refund(escrow: String, bookingId: String, renter: String): EvmCall =
+      EvmCall(
+          to = escrow,
+          data =
+              "0x$REFUND_SELECTOR" +
+                  bookingHash(bookingId).removePrefix("0x") +
+                  addressWord(renter),
       )
 
   // An address is 20 bytes, left-padded with zeros to a word. Lowercase: the checksum's case

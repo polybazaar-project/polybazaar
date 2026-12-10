@@ -50,6 +50,7 @@ import com.android.polybazaar.booking.model.canBeCancelled
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.booking.model.isFinished
+import com.android.polybazaar.booking.model.isFunded
 import com.android.polybazaar.booking.viewmodel.BookingParty
 import com.android.polybazaar.booking.viewmodel.BookingUiState
 import com.android.polybazaar.booking.viewmodel.BookingViewModel
@@ -131,6 +132,8 @@ class ReceivedRequestsActions(
     val onDismissConfirmation: (String) -> Unit = {},
     val onReportDamage: (String, String) -> Unit = { _, _ -> },
     val onRateRenter: (String) -> Unit = {},
+    /** Shown under an accepted booking paid in USDC: the escrow and the lender's answers (#560). */
+    val settleCard: @Composable (Booking) -> Unit = {},
 )
 
 /**
@@ -140,7 +143,8 @@ class ReceivedRequestsActions(
  * days it declines. [bookingsViewModel] keeps the accepted bookings up to date while the screen is
  * shown, with their handover and return steps and Cancel, which also asks for confirmation. A
  * completed booking offers "Rate renter", which calls [onRateRenter] with its id. Once reviewed, a
- * booking with a day still to come shows "Review sent", and a past one leaves the list.
+ * booking with a day still to come shows "Review sent", and a past one leaves the list. A booking
+ * paid in USDC shows [settleCard] under it (#560).
  */
 @Composable
 fun ReceivedRequestsScreen(
@@ -149,6 +153,7 @@ fun ReceivedRequestsScreen(
     bookingsViewModel: BookingViewModel,
     onBack: () -> Unit,
     onRateRenter: (String) -> Unit = {},
+    settleCard: @Composable (Booking) -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsState()
   val bookings by bookingsViewModel.uiState.collectAsState()
@@ -171,6 +176,7 @@ fun ReceivedRequestsScreen(
               onDismissConfirmation = bookingsViewModel::dismissConfirmationFailure,
               onReportDamage = bookingsViewModel::reportDamage,
               onRateRenter = onRateRenter,
+              settleCard = settleCard,
           ),
   )
 }
@@ -192,10 +198,13 @@ private const val RATE_RENTER_WINDOW_DAYS = 30L
  * after its last day, so that they can still rate the renter; it leaves once reviewed or once that
  * window is over, and stays hidden while the reviewed ones are unknown (as before reviews existed,
  * so nothing shows and then vanishes). A booking with a failed confirmation stays, also once
- * cancelled, until the lender dismisses the failure.
+ * cancelled, until the lender dismisses the failure, and one whose escrow holds the money stays
+ * until it is settled (#560).
  */
 private fun BookingUiState.acceptedBookings(today: LocalDate): List<Booking> = bookings.filter {
+  // A booking whose escrow still holds the money stays until settled, for the lender's answers.
   it.id in confirmationFailures ||
+      it.isFunded ||
       it.status == BookingStatus.CONFIRMED &&
           !(it.confirmationStage == ConfirmationStage.COMPLETED &&
               it.isFinished(today) &&
@@ -394,6 +403,7 @@ private fun RequestLists(
             onReportDamage = actions.onReportDamage,
             onReview = actions.onRateRenter,
         )
+        if (booking.payment != null) actions.settleCard(booking)
       }
     }
   }

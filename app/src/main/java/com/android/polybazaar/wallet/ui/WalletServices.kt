@@ -6,8 +6,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import com.android.polybazaar.booking.model.EscrowSyncRepository
+import com.android.polybazaar.booking.model.FirebaseEscrowSyncRepository
 import com.android.polybazaar.wallet.model.AppKitWalletConnection
+import com.android.polybazaar.wallet.model.ArcTransactionReceipts
 import com.android.polybazaar.wallet.model.FirebaseWalletRepository
+import com.android.polybazaar.wallet.model.TransactionReceipts
 import com.android.polybazaar.wallet.model.WalletConnection
 import com.android.polybazaar.wallet.model.WalletRepository
 import com.reown.appkit.ui.components.internal.AppKitComponent
@@ -23,17 +27,24 @@ import com.reown.appkit.ui.components.internal.AppKitComponent
  * @property start starts the connection; called each time the wallet screen opens, so it must do
  *   nothing after the first call.
  * @property connectSheet the sheet that lists the wallet apps; [onClose] hides it.
+ * @property escrowSync has `syncEscrow` read a booking's escrow after a payment (#559).
+ * @property receipts reads whether the wallet's `approve` was mined, before the deposit (#559).
  */
 class WalletServices(
     val repository: WalletRepository,
     val connection: WalletConnection,
     val start: (Application) -> Unit,
     val connectSheet: @Composable (onClose: () -> Unit) -> Unit,
+    val escrowSync: EscrowSyncRepository = EscrowSyncRepository { id, hash ->
+      firebaseEscrowSync.sync(id, hash)
+    },
+    val receipts: TransactionReceipts = ArcTransactionReceipts(),
 )
 
 // Created on the first save: AppNavHost reads AppKitWallet as a default argument on every
 // composition, including in tests where Firebase isn't set up.
 private val firebaseWallets by lazy { FirebaseWalletRepository() }
+private val firebaseEscrowSync by lazy { FirebaseEscrowSyncRepository() }
 
 /**
  * Reown AppKit on Arc testnet, the wallet the app uses. Neither Firebase nor AppKit is touched

@@ -360,6 +360,33 @@ class EscrowPaymentViewModelTest {
   }
 
   @Test
+  fun connectingAWallet_afterNoWallet_clearsTheError_soPayShowsAgain() = runTest {
+    wallet.address.value = null
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+    assertEquals(PayError.NO_WALLET, viewModel.uiState.value.error)
+
+    // The renter connects their wallet from "Open my wallet", then comes back.
+    wallet.address.value = RENTER_WALLET
+    advanceUntilIdle()
+
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun anotherError_staysWhenTheWalletChanges() = runTest {
+    profiles.failingUids += LENDER
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    wallet.address.value = "0x2222222222222222222222222222222222222222"
+    advanceUntilIdle()
+
+    // Offline isn't fixed by another wallet: the card keeps saying so.
+    assertEquals(PayError.OFFLINE, viewModel.uiState.value.error)
+  }
+
+  @Test
   fun aConnectedWalletThatIsntTheSavedOne_isRefused() = runTest {
     wallet.address.value = "0x2222222222222222222222222222222222222222"
 
@@ -417,14 +444,14 @@ class EscrowPaymentViewModelTest {
 
   @Test
   fun walletErrors_mapToTheirReason() {
-    assertEquals(PayError.NO_WALLET, EscrowPaymentViewModel.walletErrorOf(NoWalletException()))
+    assertEquals(PayError.NO_WALLET, walletErrorOf(NoWalletException()))
     assertEquals(
         PayError.REFUSED,
-        EscrowPaymentViewModel.walletErrorOf(WalletRequestException(5000, "rejected")),
+        walletErrorOf(WalletRequestException(5000, "rejected")),
     )
     assertEquals(
         PayError.WALLET_FAILED,
-        EscrowPaymentViewModel.walletErrorOf(IllegalStateException("anything")),
+        walletErrorOf(IllegalStateException("anything")),
     )
   }
 
