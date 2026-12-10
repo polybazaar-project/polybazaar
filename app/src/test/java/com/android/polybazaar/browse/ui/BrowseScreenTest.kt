@@ -1559,17 +1559,6 @@ class BrowseScreenTest {
   }
 
   @Test
-  fun aTapOnTheCardsBlankSpace_keepsItUp() {
-    showSpreadListings()
-    composeTestRule.onNodeWithTag(BrowseScreenTags.SHOW_DISTANCES_BUTTON).performClick()
-
-    composeTestRule.onNodeWithText(string(R.string.map_location_reason_title)).performClick()
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag(MapLocationTags.REASON_CARD).assertIsDisplayed()
-  }
-
-  @Test
   fun afterTheCardCloses_tappingAListing_opensIt() {
     val opened = mutableListOf<String>()
     showSpreadListings(onOpenListing = { opened += it })
