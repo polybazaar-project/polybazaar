@@ -267,6 +267,25 @@ class EscrowSettleViewModelTest {
   }
 
   @Test
+  fun aLateRefusal_ofAnEarlierAnswer_leavesTheRunningOneAlone() = runTest {
+    // The renter's Refund is queued offline, then they release with Satisfied.
+    viewModel.answer(FUNDED, EscrowAnswer.RENTER_REFUND)
+    advanceUntilIdle()
+    wallet.answerGate = CompletableDeferred()
+    viewModel.answer(FUNDED, EscrowAnswer.RENTER_SATISFIED)
+    runCurrent()
+    assertEquals(SettleStep.SENDING, viewModel.uiState.value.step)
+
+    // The server refuses the Refund while the release waits in the wallet.
+    bookings.answerFailureCallbacks.single()(IllegalStateException("refused by the rules"))
+
+    assertEquals(SettleStep.SENDING, viewModel.uiState.value.step)
+    assertNull(viewModel.uiState.value.error)
+    assertTrue(viewModel.uiState.value.isBusy)
+    wallet.answerGate?.complete(Unit)
+  }
+
+  @Test
   fun answersTheBookingCantTake_areIgnored() {
     // Not funded: nothing to release, refund or dispute.
     val unpaid = FUNDED.copy(payment = null)
