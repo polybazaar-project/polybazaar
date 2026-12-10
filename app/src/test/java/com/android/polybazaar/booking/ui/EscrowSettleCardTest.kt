@@ -2,10 +2,14 @@
 package com.android.polybazaar.booking.ui
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -118,6 +122,102 @@ class EscrowSettleCardTest {
 
     assertEquals(listOf(EscrowAnswer.RENTER_REFUND), answers)
     composeTestRule.onNodeWithTag(EscrowSettleCardTags.DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun eachAnswerGiven_isReadFromBothSides() {
+    // The renter asked for a refund: the lender reads it as a question to them.
+    val refundAsked = FUNDED.copy(renterRefundRequested = true)
+    // The lender is satisfied: the renter can still release or ask for a refund.
+    val satisfied = FUNDED.copy(lenderSatisfied = true)
+    val cases =
+        listOf(
+            Triple(refundAsked, BookingParty.LENDER, R.string.escrow_settle_refund_asked_lender),
+            Triple(refundAsked, BookingParty.RENTER, R.string.escrow_settle_refund_asked_renter),
+            Triple(satisfied, BookingParty.LENDER, R.string.escrow_settle_satisfied_lender),
+            Triple(satisfied, BookingParty.RENTER, R.string.escrow_settle_satisfied_renter),
+            Triple(FUNDED, BookingParty.LENDER, R.string.escrow_settle_held_lender),
+        )
+    var shown by mutableStateOf(cases.first())
+    composeTestRule.setContent {
+      EscrowSettleCard(shown.first, shown.second, EscrowSettleUiState(), { answers += it }, {})
+    }
+
+    for (case in cases) {
+      shown = case
+      composeTestRule
+          .onNodeWithTag(EscrowSettleCardTags.STATUS)
+          .assertTextEquals(context.getString(case.third))
+    }
+  }
+
+  @Test
+  fun theLendersRefund_isConfirmedFirst_withTheAmountGoingBack() {
+    // Back with the lender, who can then say they are satisfied too.
+    setCard(FUNDED.copy(lenderReturnConfirmed = true), BookingParty.LENDER)
+
+    answerButton(EscrowAnswer.LENDER_SATISFIED)
+        .assertTextEquals(context.getString(R.string.escrow_settle_lender_satisfied))
+    answerButton(EscrowAnswer.LENDER_REFUND).performClick()
+
+    composeTestRule
+        .onNodeWithText(context.getString(R.string.escrow_settle_refund_title, "25.50"))
+        .assertExists()
+    composeTestRule.onNodeWithTag(EscrowSettleCardTags.DIALOG_CONFIRM).performClick()
+    assertEquals(listOf(EscrowAnswer.LENDER_REFUND), answers)
+  }
+
+  @Test
+  fun checkingAndConfirming_eachSayWhatTheAppWaitsFor() {
+    var step by mutableStateOf(SettleStep.CHECKING)
+    composeTestRule.setContent {
+      EscrowSettleCard(
+          FUNDED,
+          BookingParty.RENTER,
+          EscrowSettleUiState(FUNDED.id, EscrowAnswer.RENTER_SATISFIED, step),
+          { answers += it },
+          {},
+      )
+    }
+
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.STATUS)
+        .assertTextEquals(context.getString(R.string.escrow_pay_checking))
+    step = SettleStep.CONFIRMING
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.STATUS)
+        .assertTextEquals(context.getString(R.string.escrow_settle_confirming))
+  }
+
+  @Test
+  fun anotherBookingsAnswer_staysOffThisCard() {
+    setCard(
+        state =
+            EscrowSettleUiState(
+                "another-booking",
+                EscrowAnswer.RENTER_SATISFIED,
+                SettleStep.SENDING,
+                error = PayError.REFUSED,
+            )
+    )
+
+    // Neither its step nor its error shows here, but the answers wait for it to end.
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.STATUS)
+        .assertTextEquals(context.getString(R.string.escrow_settle_held_renter))
+    composeTestRule.onNodeWithTag(EscrowSettleCardTags.ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(EscrowSettleCardTags.PROGRESS).assertDoesNotExist()
+    answerButton(EscrowAnswer.RENTER_REFUND).assertIsNotEnabled()
+  }
+
+  @Test
+  fun refunded_saysTheRenterGotTheMoneyBack() {
+    setCard(FUNDED.copy(payment = EscrowPayment(EscrowState.REFUNDED, 25.5, "0x2")))
+
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.TITLE)
+        .assertTextEquals(context.getString(R.string.escrow_settle_title_refunded, "25.50"))
+    answerButton(EscrowAnswer.RENTER_REFUND).assertDoesNotExist()
   }
 
   @Test
