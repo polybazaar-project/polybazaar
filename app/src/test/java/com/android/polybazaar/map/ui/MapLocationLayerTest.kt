@@ -32,6 +32,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.down
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -42,6 +43,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.up
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.SavedStateHandle
@@ -289,6 +291,26 @@ class MapLocationLayerTest {
 
     assertEquals(0, dismissals)
     assertEquals(0, scrollBehind.value)
+  }
+
+  @Test
+  fun onBrowse_aSecondFingerOnTheDim_doesNotDismiss() {
+    var dismissals = 0
+    showOnBrowse(MapCentre.Undecided, onDismiss = { dismissals++ })
+    val y = cardTop(MapLocationTags.REASON_CARD) / 2
+
+    // Two fingers down on the dim, still, then both lift. The second lands within the touch slop of
+    // the first, so it's the second finger that stops the tap, not the distance between them.
+    composeTestRule.onRoot().performTouchInput {
+      down(0, Offset(centerX, y))
+      down(1, Offset(centerX + 1f, y))
+      up(1)
+      up(0)
+    }
+    composeTestRule.waitForIdle()
+
+    assertEquals(0, dismissals)
+    assertEquals(0, tapsBehind)
   }
 
   @Test
