@@ -332,8 +332,10 @@ internal fun settleErrorRes(error: PayError): Int =
       PayError.WALLET_FAILED -> R.string.escrow_settle_error_wallet_failed
       PayError.TIMED_OUT -> R.string.escrow_settle_error_timed_out
       PayError.NOT_CONFIRMED -> R.string.escrow_settle_error_not_confirmed
-      // A lender without a wallet only stops a payment; anything else here is a refusal.
+      // A lender without a wallet and an approve not mined only stop a payment (settling sends no
+      // approve); anything else here is a refusal.
       PayError.LENDER_NO_WALLET,
+      PayError.APPROVAL_NOT_CONFIRMED,
       PayError.FAILED -> R.string.escrow_settle_error_failed
     }
 

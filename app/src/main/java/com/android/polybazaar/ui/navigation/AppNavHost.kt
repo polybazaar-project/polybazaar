@@ -1664,6 +1664,7 @@ private fun rememberSettleCard(
                       services.wallet.escrowSync,
                       services.bookings,
                       services.connectivity,
+                      services.wallet.receipts,
                   )
                 }
               },
