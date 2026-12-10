@@ -286,6 +286,18 @@ class EscrowSettleViewModelTest {
   }
 
   @Test
+  fun anEscrowThatHoldsNothing_failsWithoutAskingTheWallet() = runTest {
+    // The booking says funded, but the escrow has no deposit for it.
+    escrowAnswers += Result.success(null)
+
+    viewModel.answer(FUNDED, EscrowAnswer.RENTER_SATISFIED)
+    advanceUntilIdle()
+
+    assertEquals(PayError.FAILED, viewModel.uiState.value.error)
+    assertTrue(wallet.sent.isEmpty())
+  }
+
+  @Test
   fun answersTheBookingCantTake_areIgnored() {
     // Not funded: nothing to release, refund or dispute.
     val unpaid = FUNDED.copy(payment = null)
