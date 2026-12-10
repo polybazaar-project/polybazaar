@@ -369,6 +369,7 @@
     <string name="conversation_empty_title">Say hello to %1$s</string>
     <string name="conversation_empty_title_unknown">Say hello</string>
     <string name="conversation_empty_body">No messages yet. Ask about “%1$s”, its availability or a good time to meet.</string>
+    <string name="conversation_empty_body_item">No messages yet. Ask about “%1$s”, its availability or a good time to collect it.</string>
     <string name="conversation_empty_body_no_title">No messages yet.</string>
     <string name="conversation_empty_tagline">Good tools. Great neighbours.</string>
     <string name="conversation_my_message_footer">You · %1$s</string>
