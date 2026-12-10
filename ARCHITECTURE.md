@@ -106,7 +106,7 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 - **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online. `Fetched` wraps a value read from Firestore with whether it came from the on-device cache.
 - **`error/`**: `AppError`, the failures a user can be told about, and their messages (see Errors below).
 - **`photo/`**: `JpegPhotoCompressor`, which shrinks every photo before upload (the repositories and `FilePhotoOutbox` use it), `rememberPhoto`, which decodes a downloaded photo for display, `DecodedPhotoCache`, which keeps the listing cards' decoded photos (`cardPhotoCache`, keyed by the downloaded bytes, so an edited photo is decoded again) so a card scrolled back shows its photo at once (#510), and the `photo.PhotoStorage` object with the JPEG metadata and the 10 MB cap that the Storage rules share. It is unrelated to `listing.model.PhotoStorage`.
-- **`ui/`**: shared outside-tap focus dismissal and the app shell. `ui/navigation` holds `AppNavHost`, `Routes` and `AppBottomBar`; `ui/theme` holds `PolyBazaarTheme`.
+- **`ui/`**: shared outside-tap focus dismissal and the app shell. `ui/navigation` holds `AppNavHost`, `Routes` and `AppBottomBar`; `ui/theme` holds `PolyBazaarTheme`; `ui/components` holds composables shared by several features, such as `ScrollingStateColumn` for an empty or error state that scrolls in a short window.
 
 Other places:
 

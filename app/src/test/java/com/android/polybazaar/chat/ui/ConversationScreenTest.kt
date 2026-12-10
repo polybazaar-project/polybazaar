@@ -45,6 +45,7 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -53,6 +54,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -60,6 +62,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.graphics.Insets
@@ -104,6 +107,7 @@ import java.net.UnknownHostException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -252,6 +256,43 @@ class ConversationScreenTest {
         "Spans $top..$bottom px, outside the list at $list",
         top >= list.top && bottom <= list.bottom,
     )
+  }
+
+  /**
+   * The scrolling column of the empty or error state holding [contentTag] (#698): the node that
+   * carries the scroll range, whatever tag it has.
+   */
+  private fun stateColumn(contentTag: String) =
+      composeTestRule.onNode(
+          SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+              hasAnyDescendant(hasTestTag(contentTag)),
+          useUnmergedTree = true,
+      )
+
+  /** Asserts [node] has a height and none of it is cut by an edge of the window or a scroll. */
+  private fun assertShownWhole(node: SemanticsNodeInteraction) {
+    val semantics = node.fetchSemanticsNode()
+    val full = semantics.size.height.toFloat()
+    val shown = semantics.boundsInRoot.height
+    assertTrue("$full px tall, $shown px shown", full > 0f && abs(full - shown) < 0.5f)
+  }
+
+  /**
+   * Asserts the state [column] doesn't scroll and keeps its content, from [contentTop] to
+   * [contentBottom], in its middle: the gaps above and below are equal within 1dp.
+   */
+  private fun assertCentredWithoutScrolling(
+      column: SemanticsNodeInteraction,
+      contentTop: Dp,
+      contentBottom: Dp,
+  ) {
+    val range = column.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    assertEquals(0f, range.maxValue(), 0f)
+    val bounds = column.getBoundsInRoot()
+    val above = contentTop - bounds.top
+    val below = bounds.bottom - contentBottom
+    assertTrue("$above above the content", above > 0.dp)
+    assertEquals(above.value, below.value, 1f)
   }
 
   /** When [manyMessages] were sent. */
@@ -1060,6 +1101,236 @@ class ConversationScreenTest {
 
     node(ConversationScreenTags.theirMessage("m52")).assertIsDisplayed()
     node(ConversationScreenTags.NEW_MESSAGE_HINT).assertDoesNotExist()
+  }
+
+  // ---- Short windows, such as a phone in landscape (#698) ----
+  // Real text heights, so the states really are taller than the middle of the screen.
+
+  /** An empty conversation about an active listing, as the renter sees it. */
+  private val emptyActive = loaded.copy(messages = emptyList(), conversation = null)
+
+  /**
+   * How far Retry's touch target reaches below its node: the node is the 40dp button, and Material
+   * pads it to a 48dp touch target, 4dp above and below, with no node of its own.
+   */
+  private val retryTouchTargetBelowNode = 4.dp
+
+  /** The conversation and its listing loaded, but not its messages. */
+  private val loadFailedWithTheListing =
+      loaded.copy(messages = emptyList(), loadError = AppError.NETWORK)
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun landscape_loadErrorWithoutMessages_scrollsToRetry_andRetryReloads() {
+    var retries = 0
+    setContent(
+        ConversationUiState(myUid = "renter", loadError = AppError.NETWORK),
+        onRetry = { retries++ },
+    )
+
+    node(ConversationScreenTags.RETRY_BUTTON).performScrollTo().assertIsDisplayed()
+    assertShownWhole(node(ConversationScreenTags.RETRY_BUTTON))
+    node(ConversationScreenTags.RETRY_BUTTON).performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun landscape_emptyActiveListing_reachesEveryText() {
+    setContent(emptyActive)
+
+    listOf(
+            text(string(R.string.conversation_empty_title, "james")),
+            text(string(R.string.conversation_empty_body, "Bosch drill set")),
+            unmerged(ConversationScreenTags.EMPTY_TAGLINE),
+        )
+        .forEach { shown ->
+          shown.performScrollTo().assertIsDisplayed()
+          assertShownWhole(shown)
+        }
+    unmerged(ConversationScreenTags.EMPTY_TAGLINE)
+        .assertTextEquals(string(R.string.conversation_empty_tagline))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun landscape_loadErrorUnderTheListingSummary_reachesEveryPart() {
+    var retries = 0
+    setContent(loadFailedWithTheListing, onRetry = { retries++ })
+
+    node(ConversationScreenTags.LISTING_SUMMARY).assertIsDisplayed()
+    listOf(
+            text(string(R.string.conversation_load_error_title)),
+            node(ConversationScreenTags.ERROR_MESSAGE),
+            node(ConversationScreenTags.RETRY_BUTTON),
+        )
+        .forEach { shown ->
+          shown.performScrollTo().assertIsDisplayed()
+          assertShownWhole(shown)
+        }
+    node(ConversationScreenTags.ERROR_MESSAGE).assertTextEquals(string(R.string.error_network))
+    node(ConversationScreenTags.RETRY_BUTTON).performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w360dp-h800dp")
+  fun portrait_loadError_fitsAndStaysCentred() {
+    setContent(ConversationUiState(myUid = "renter", loadError = AppError.NETWORK))
+
+    assertCentredWithoutScrolling(
+        stateColumn(ConversationScreenTags.RETRY_BUTTON),
+        contentTop = node(ConversationScreenTags.LOAD_ERROR_ICON).getBoundsInRoot().top,
+        contentBottom =
+            node(ConversationScreenTags.RETRY_BUTTON).getBoundsInRoot().bottom +
+                retryTouchTargetBelowNode,
+    )
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w360dp-h800dp")
+  fun portrait_emptyActiveListing_fitsAndStaysCentred() {
+    setContent(emptyActive)
+
+    val column = stateColumn(ConversationScreenTags.EMPTY_TAGLINE)
+    column.assert(hasTestTag(ConversationScreenTags.EMPTY_STATE))
+    assertCentredWithoutScrolling(
+        column,
+        contentTop = unmerged(ConversationScreenTags.EMPTY_ICON).getBoundsInRoot().top,
+        contentBottom = unmerged(ConversationScreenTags.EMPTY_TAGLINE).getBoundsInRoot().bottom,
+    )
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun landscape_emptyPausedListing_showsTheNoticeAndItsOneText() {
+    setContent(emptyActive.copy(listingStatus = ConversationListingStatus.PAUSED))
+
+    node(ConversationScreenTags.PAUSED_NOTICE).assertIsDisplayed()
+    emptyStateTexts().assertCountEquals(1)
+    emptyStateTexts()[0]
+        .assertTextEquals(string(R.string.conversation_empty_body_no_title))
+        .performScrollTo()
+        .assertIsDisplayed()
+    assertShownWhole(emptyStateTexts()[0])
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun landscape_loadErrorWhileBlocked_stillReachesRetry() {
+    var retries = 0
+    setContent(loadFailedWithTheListing.copy(blockedByMe = true), onRetry = { retries++ })
+
+    node(ConversationScreenTags.BLOCKED_NOTICE).assertIsDisplayed()
+    node(ConversationScreenTags.RETRY_BUTTON).performScrollTo().assertIsDisplayed()
+    assertShownWhole(node(ConversationScreenTags.RETRY_BUTTON))
+    node(ConversationScreenTags.RETRY_BUTTON).performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun keyboardOpen_emptyActiveListing_stillReachesTheTagline() {
+    lateinit var composeView: View
+    setContent(emptyActive, onComposeView = { composeView = it })
+    val keyboardPx = with(composeTestRule.density) { 300.dp.roundToPx() }
+
+    // Straight to the Compose view, as keyboardOpen_keepsTheHeaderAndPutsTheComposerAboveIt does.
+    composeTestRule.runOnUiThread {
+      ViewCompat.dispatchApplyWindowInsets(
+          composeView,
+          WindowInsetsCompat.Builder()
+              .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboardPx))
+              .setVisible(WindowInsetsCompat.Type.ime(), true)
+              .build(),
+      )
+    }
+
+    unmerged(ConversationScreenTags.EMPTY_TAGLINE).performScrollTo().assertIsDisplayed()
+    assertShownWhole(unmerged(ConversationScreenTags.EMPTY_TAGLINE))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h240dp-land")
+  fun veryShortWindow_loadError_stillReachesRetry_andRetryReloads() {
+    var retries = 0
+    setContent(loadFailedWithTheListing, onRetry = { retries++ })
+
+    // The middle is shorter than the 40dp button here, so only part of it can show.
+    node(ConversationScreenTags.RETRY_BUTTON).performScrollTo().assertIsDisplayed()
+    node(ConversationScreenTags.RETRY_BUTTON).performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h240dp-land")
+  fun veryShortWindow_emptyActiveListing_stillReachesTheTagline() {
+    setContent(emptyActive)
+
+    unmerged(ConversationScreenTags.EMPTY_TAGLINE).performScrollTo().assertIsDisplayed()
+    assertShownWhole(unmerged(ConversationScreenTags.EMPTY_TAGLINE))
+  }
+
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun landscape_retryThatFailsAgain_keepsRetryWhereTheUserScrolled() {
+    val change = showChanging(loadFailedWithTheListing)
+    node(ConversationScreenTags.RETRY_BUTTON).performScrollTo()
+
+    // Retry clears the error while it reloads, then the reload fails again.
+    change { it.copy(loadError = null, isLoading = true) }
+    node(ConversationScreenTags.RETRY_BUTTON).assertDoesNotExist()
+    change { it.copy(loadError = AppError.NETWORK, isLoading = false) }
+
+    // No scroll this time: Retry is still on screen, whole.
+    node(ConversationScreenTags.RETRY_BUTTON).assertIsDisplayed()
+    assertShownWhole(node(ConversationScreenTags.RETRY_BUTTON))
+  }
+
+  // A window short enough that both states scroll, so a stale offset would show.
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "w640dp-h240dp-land")
+  fun shortWindow_switchingStates_startsEachStateFromTheTop() {
+    val change = showChanging(emptyActive)
+    fun offset(contentTag: String) =
+        stateColumn(contentTag)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+            .value()
+
+    unmerged(ConversationScreenTags.EMPTY_TAGLINE).performScrollTo()
+    assertShownWhole(unmerged(ConversationScreenTags.EMPTY_TAGLINE))
+    assertTrue(offset(ConversationScreenTags.EMPTY_TAGLINE) > 0f)
+
+    // The first messages arrive.
+    change { loaded }
+    node(ConversationScreenTags.MESSAGE_LIST).assertIsDisplayed()
+    node(ConversationScreenTags.theirMessage("m2")).assertIsDisplayed()
+    node(ConversationScreenTags.EMPTY_STATE).assertDoesNotExist()
+
+    // A reload finds none and fails: the error starts from its top, then reaches Retry.
+    change { it.copy(messages = emptyList(), loadError = AppError.NETWORK) }
+    node(ConversationScreenTags.MESSAGE_LIST).assertDoesNotExist()
+    assertEquals(0f, offset(ConversationScreenTags.RETRY_BUTTON), 0f)
+    node(ConversationScreenTags.RETRY_BUTTON).performScrollTo().assertIsDisplayed()
+    assertTrue(offset(ConversationScreenTags.RETRY_BUTTON) > 0f)
+
+    // The next load finds no message: the empty state starts from its top again.
+    change { it.copy(loadError = null) }
+    node(ConversationScreenTags.RETRY_BUTTON).assertDoesNotExist()
+    node(ConversationScreenTags.EMPTY_STATE).assertIsDisplayed()
+    assertEquals(0f, offset(ConversationScreenTags.EMPTY_TAGLINE), 0f)
   }
 
   // ---- Blocked users (#37) ----

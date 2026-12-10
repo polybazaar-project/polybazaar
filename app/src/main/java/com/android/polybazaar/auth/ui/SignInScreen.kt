@@ -5,8 +5,6 @@ package com.android.polybazaar.auth.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,14 +12,11 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,6 +40,7 @@ import com.android.polybazaar.R
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.components.ScrollingStateColumn
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appIntro
@@ -97,100 +93,94 @@ fun SignInContent(
   var password by rememberSaveable { mutableStateOf("") }
   val canSubmit = !uiState.isLoading && email.isNotBlank() && password.isNotEmpty()
 
-  BoxWithConstraints(
+  // At least screen-high, so the reassurance sits at the bottom on tall screens and scrolls
+  // below the card on short ones instead of covering it. The height ignores the keyboard, so
+  // the reassurance stays put under it; only the scroll viewport shrinks for the keyboard.
+  ScrollingStateColumn(
       modifier =
           Modifier.fillMaxSize()
               .background(MaterialTheme.colorScheme.background)
               .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
-              .testTag(SignInScreenTags.SCREEN)
+              .testTag(SignInScreenTags.SCREEN),
+      scrollModifier = Modifier.imePadding(),
+      verticalArrangement = Arrangement.Top,
+      horizontalAlignment = Alignment.Start,
   ) {
-    // At least screen-high, so the reassurance sits at the bottom on tall screens and scrolls
-    // below the card on short ones instead of covering it. The height ignores the keyboard, so
-    // the reassurance stays put under it; only the scroll viewport shrinks for the keyboard.
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = maxHeight)
+    Row(
+        modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+      AuthTitleGroup(title = stringResource(R.string.auth_sign_in))
+    }
+    AuthCard {
+      Text(
+          text = stringResource(R.string.auth_sign_in_details),
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+          fontWeight = FontWeight.SemiBold,
+      )
+      LabeledField(
+          label = stringResource(R.string.common_email_label),
+          value = email,
+          onValueChange = { email = it },
+          placeholder = stringResource(R.string.common_email_placeholder),
+          tag = SignInScreenTags.EMAIL_FIELD,
+          keyboardType = KeyboardType.Email,
+      )
+      LabeledField(
+          label = stringResource(R.string.auth_password),
+          value = password,
+          onValueChange = { password = it },
+          placeholder = stringResource(R.string.auth_password_placeholder),
+          tag = SignInScreenTags.PASSWORD_FIELD,
+          keyboardType = KeyboardType.Password,
+          visualTransformation = PasswordVisualTransformation(),
+      )
+      Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        AuthLinkButton(
+            text = stringResource(R.string.auth_forgot_password),
+            onClick = onForgotPassword,
+            tag = SignInScreenTags.FORGOT_PASSWORD_LINK,
+        )
+      }
+      uiState.error?.message()?.let {
+        Text(
+            text = it,
+            color = MaterialTheme.colorScheme.error,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+            modifier = Modifier.testTag(SignInScreenTags.ERROR_MESSAGE),
+        )
+      }
+      AuthPrimaryButton(
+          text = stringResource(R.string.auth_sign_in),
+          onClick = { onSignIn(email.trim(), password) },
+          enabled = canSubmit,
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag(SignInScreenTags.SIGN_IN_BUTTON),
+      )
       Row(
-          modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 18.dp),
+          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
           verticalAlignment = Alignment.CenterVertically,
       ) {
-        AuthTitleGroup(title = stringResource(R.string.auth_sign_in))
-      }
-      AuthCard {
         Text(
-            text = stringResource(R.string.auth_sign_in_details),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
-            fontWeight = FontWeight.SemiBold,
+            text = stringResource(R.string.auth_new_here),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         )
-        LabeledField(
-            label = stringResource(R.string.common_email_label),
-            value = email,
-            onValueChange = { email = it },
-            placeholder = stringResource(R.string.common_email_placeholder),
-            tag = SignInScreenTags.EMAIL_FIELD,
-            keyboardType = KeyboardType.Email,
+        AuthLinkButton(
+            text = stringResource(R.string.auth_create_account),
+            onClick = onCreateAccount,
+            tag = SignInScreenTags.CREATE_ACCOUNT_LINK,
+            enabled = !uiState.isLoading,
         )
-        LabeledField(
-            label = stringResource(R.string.auth_password),
-            value = password,
-            onValueChange = { password = it },
-            placeholder = stringResource(R.string.auth_password_placeholder),
-            tag = SignInScreenTags.PASSWORD_FIELD,
-            keyboardType = KeyboardType.Password,
-            visualTransformation = PasswordVisualTransformation(),
-        )
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-          AuthLinkButton(
-              text = stringResource(R.string.auth_forgot_password),
-              onClick = onForgotPassword,
-              tag = SignInScreenTags.FORGOT_PASSWORD_LINK,
-          )
-        }
-        uiState.error?.message()?.let {
-          Text(
-              text = it,
-              color = MaterialTheme.colorScheme.error,
-              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
-              modifier = Modifier.testTag(SignInScreenTags.ERROR_MESSAGE),
-          )
-        }
-        AuthPrimaryButton(
-            text = stringResource(R.string.auth_sign_in),
-            onClick = { onSignIn(email.trim(), password) },
-            enabled = canSubmit,
-            modifier =
-                Modifier.fillMaxWidth().height(48.dp).testTag(SignInScreenTags.SIGN_IN_BUTTON),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-              text = stringResource(R.string.auth_new_here),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
-          )
-          AuthLinkButton(
-              text = stringResource(R.string.auth_create_account),
-              onClick = onCreateAccount,
-              tag = SignInScreenTags.CREATE_ACCOUNT_LINK,
-              enabled = !uiState.isLoading,
-          )
-        }
       }
-      Spacer(modifier = Modifier.weight(1f))
-      CommunityReassurance(
-          modifier =
-              Modifier.align(Alignment.CenterHorizontally)
-                  .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
-      )
     }
+    Spacer(modifier = Modifier.weight(1f))
+    CommunityReassurance(
+        modifier =
+            Modifier.align(Alignment.CenterHorizontally)
+                .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
+    )
   }
 }
 
