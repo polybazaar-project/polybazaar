@@ -233,11 +233,12 @@ fun BookingListContent(
                 // Only once confirmed, only before any deposit (RentalEscrow.deposit refuses a
                 // settled booking), and only with a day still to come: a past booking no longer
                 // locks the wallets (FirebaseWalletRepository.awaitsDeposit), so it isn't paid.
+                // In UTC, as awaitsDeposit counts, so the card and the wallet lock end together.
                 if (
                     booking.status == BookingStatus.CONFIRMED &&
                         booking.payment == null &&
                         booking.awaitsPayment &&
-                        booking.days.any { !it.isBefore(today) }
+                        booking.days.any { !it.isBefore(utcToday) }
                 ) {
                   payCard(booking)
                 }
