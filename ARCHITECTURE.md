@@ -116,7 +116,7 @@ Other places:
 - **`rules-tests/`**: tests of both rule files on the emulator (Node).
 - **`functions/`**: Cloud Functions (Node 22) that send push notifications for new messages and photos, and for booking requests, accepts, declines and cancellations, and that tag each new review (`onReviewCreated`) with its subject's role, "LENDER" or "RENTER", and make both reviews of a booking visible once both parties reviewed each other; an hourly job (`revealReviewsAfterDelay`) also makes a review visible 7 days after it was written; and that keep each user's count and average rating of visible reviews as a lender and as a renter (`onReviewUpdated`, when a review becomes visible). The `syncEscrow` callable mirrors a booking's USDC escrow (`contracts/`) into its `payment` field: it reads the chain with `src/chain.js` and decides with `src/escrow.js` (the amount, both users' wallets, and that the transaction is about this booking), and it is the only writer of `payment`. Setup and deploy are in the README.
 - **`contracts/`**: RentalEscrow, the Solidity escrow for bookings paid in USDC (#554), with its Foundry tests and deploy script. Build, test, deploy and the map to the app's code are in `contracts/README.md`.
-- **`.github/`**: CI workflows (`ci.yml` for the app, `rules.yml`, `functions.yml`, `contracts.yml`), the PR template and the team skills.
+- **`.github/`**: CI workflows (`ci.yml` for the app, `release.yml` to publish the release APK on a `v*` tag, `rules.yml`, `functions.yml`, `contracts.yml`), the PR template and the team skills.
 - **`.githooks/`**: a pre-commit hook that runs `ktfmtCheck`.
 
 ## Layers and rules
