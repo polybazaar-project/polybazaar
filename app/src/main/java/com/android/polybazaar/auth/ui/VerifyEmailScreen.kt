@@ -6,19 +6,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +34,7 @@ import com.android.polybazaar.R
 import com.android.polybazaar.auth.viewmodel.VerifyEmailUiState
 import com.android.polybazaar.auth.viewmodel.VerifyEmailViewModel
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.components.ScrollingStateColumn
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
@@ -93,123 +89,120 @@ fun VerifyEmailContent(
 ) {
   val canResend = !uiState.isLoading && !uiState.isVerified && uiState.resendCooldownSeconds == 0
 
-  BoxWithConstraints(
+  ScrollingStateColumn(
       modifier =
           Modifier.fillMaxSize()
               .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
-              .testTag(VerifyEmailScreenTags.SCREEN)
+              .testTag(VerifyEmailScreenTags.SCREEN),
+      verticalArrangement = Arrangement.Top,
+      horizontalAlignment = Alignment.Start,
   ) {
-    Column(
-        modifier =
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
+    Row(
+        modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(15.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+      AuthBackButton(
+          onClick = onUseAnotherAccount,
+          modifier = Modifier.testTag(VerifyEmailScreenTags.BACK_BUTTON),
+      )
+      AuthTitleGroup(title = stringResource(R.string.verify_email_title))
+    }
+    AuthCard {
+      Text(
+          text = stringResource(R.string.verify_email_heading),
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+          fontWeight = FontWeight.SemiBold,
+      )
+      Text(
+          text = stringResource(R.string.verify_email_sent_to),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+      )
+      Text(
+          text = email,
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+          fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.testTag(VerifyEmailScreenTags.EMAIL_TEXT),
+      )
+      Text(
+          text = stringResource(R.string.verify_email_instructions),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+      )
+      val message =
+          uiState.error?.message()
+              ?: if (uiState.isNotVerifiedYet)
+                  stringResource(R.string.verify_email_not_verified_yet)
+              else null
+      message?.let {
+        Text(
+            text = it,
+            color = MaterialTheme.colorScheme.error,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+            modifier = Modifier.testTag(VerifyEmailScreenTags.ERROR_MESSAGE),
+        )
+      }
+      AuthPrimaryButton(
+          text = stringResource(R.string.verify_email_check),
+          onClick = onCheckVerified,
+          enabled = !uiState.isLoading,
+          modifier =
+              Modifier.fillMaxWidth().height(48.dp).testTag(VerifyEmailScreenTags.CHECK_BUTTON),
+      )
+      OutlinedButton(
+          onClick = onResend,
+          enabled = canResend,
+          modifier =
+              Modifier.fillMaxWidth().height(48.dp).testTag(VerifyEmailScreenTags.RESEND_BUTTON),
+          shape = RoundedCornerShape(20.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          colors =
+              ButtonDefaults.outlinedButtonColors(
+                  containerColor = MaterialTheme.colorScheme.surface
+              ),
+      ) {
+        Text(
+            text =
+                if (uiState.resendCooldownSeconds > 0)
+                    stringResource(
+                        R.string.verify_email_resend_cooldown,
+                        uiState.resendCooldownSeconds,
+                    )
+                else stringResource(R.string.verify_email_resend),
+            color =
+                if (canResend) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+            fontWeight = FontWeight.SemiBold,
+        )
+      }
       Row(
-          modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 18.dp),
-          horizontalArrangement = Arrangement.spacedBy(15.dp),
+          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
           verticalAlignment = Alignment.CenterVertically,
       ) {
-        AuthBackButton(
+        Text(
+            text = stringResource(R.string.verify_email_wrong_email),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+        )
+        AuthLinkButton(
+            text = stringResource(R.string.verify_email_another_account),
             onClick = onUseAnotherAccount,
-            modifier = Modifier.testTag(VerifyEmailScreenTags.BACK_BUTTON),
+            tag = VerifyEmailScreenTags.USE_ANOTHER_ACCOUNT_LINK,
         )
-        AuthTitleGroup(title = stringResource(R.string.verify_email_title))
       }
-      AuthCard {
-        Text(
-            text = stringResource(R.string.verify_email_heading),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = stringResource(R.string.verify_email_sent_to),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
-        )
-        Text(
-            text = email,
-            color = MaterialTheme.colorScheme.onSurface,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.testTag(VerifyEmailScreenTags.EMAIL_TEXT),
-        )
-        Text(
-            text = stringResource(R.string.verify_email_instructions),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
-        )
-        val message =
-            uiState.error?.message()
-                ?: if (uiState.isNotVerifiedYet)
-                    stringResource(R.string.verify_email_not_verified_yet)
-                else null
-        message?.let {
-          Text(
-              text = it,
-              color = MaterialTheme.colorScheme.error,
-              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
-              modifier = Modifier.testTag(VerifyEmailScreenTags.ERROR_MESSAGE),
-          )
-        }
-        AuthPrimaryButton(
-            text = stringResource(R.string.verify_email_check),
-            onClick = onCheckVerified,
-            enabled = !uiState.isLoading,
-            modifier =
-                Modifier.fillMaxWidth().height(48.dp).testTag(VerifyEmailScreenTags.CHECK_BUTTON),
-        )
-        OutlinedButton(
-            onClick = onResend,
-            enabled = canResend,
-            modifier =
-                Modifier.fillMaxWidth().height(48.dp).testTag(VerifyEmailScreenTags.RESEND_BUTTON),
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            colors =
-                ButtonDefaults.outlinedButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-        ) {
-          Text(
-              text =
-                  if (uiState.resendCooldownSeconds > 0)
-                      stringResource(
-                          R.string.verify_email_resend_cooldown,
-                          uiState.resendCooldownSeconds,
-                      )
-                  else stringResource(R.string.verify_email_resend),
-              color =
-                  if (canResend) MaterialTheme.colorScheme.primary
-                  else MaterialTheme.colorScheme.onSurfaceVariant,
-              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
-              fontWeight = FontWeight.SemiBold,
-          )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-              text = stringResource(R.string.verify_email_wrong_email),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
-          )
-          AuthLinkButton(
-              text = stringResource(R.string.verify_email_another_account),
-              onClick = onUseAnotherAccount,
-              tag = VerifyEmailScreenTags.USE_ANOTHER_ACCOUNT_LINK,
-          )
-        }
-      }
-      Spacer(modifier = Modifier.weight(1f))
-      CommunityReassurance(
-          modifier =
-              Modifier.align(Alignment.CenterHorizontally)
-                  .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
-      )
     }
+    Spacer(modifier = Modifier.weight(1f))
+    CommunityReassurance(
+        modifier =
+            Modifier.align(Alignment.CenterHorizontally)
+                .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
+    )
   }
 }
 

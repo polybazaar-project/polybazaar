@@ -4,18 +4,13 @@ package com.android.polybazaar.auth.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,6 +39,7 @@ import com.android.polybazaar.auth.model.isEpflEmail
 import com.android.polybazaar.auth.viewmodel.AuthUiState
 import com.android.polybazaar.auth.viewmodel.AuthViewModel
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.components.ScrollingStateColumn
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appIntro
@@ -125,158 +121,151 @@ fun CreateAccountContent(
           passwordLengthError == null &&
           passwordsMatch
 
-  BoxWithConstraints(
+  // At least screen-high, so the reassurance sits at the bottom on tall screens and scrolls
+  // below the card on short ones (e.g. with the keyboard open) instead of covering it.
+  ScrollingStateColumn(
       modifier =
           Modifier.fillMaxSize()
               .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
-              .testTag(CreateAccountScreenTags.SCREEN)
+              .testTag(CreateAccountScreenTags.SCREEN),
+      verticalArrangement = Arrangement.Top,
+      horizontalAlignment = Alignment.Start,
   ) {
-    // At least screen-high, so the reassurance sits at the bottom on tall screens and scrolls
-    // below the card on short ones (e.g. with the keyboard open) instead of covering it.
-    Column(
-        modifier =
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
-    ) {
-      Header(onBack = onBack, enabled = !uiState.isLoading)
-      AuthCard {
-        Text(
-            text = stringResource(R.string.auth_registration_details),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
-            fontWeight = FontWeight.SemiBold,
-        )
-        LabeledField(
-            label = stringResource(R.string.auth_username),
-            value = username,
-            onValueChange = {
-              username = AuthRules.limitInput(it, AuthRules.MAX_TEXT_INPUT_LENGTH)
-            },
-            placeholder = stringResource(R.string.auth_username_placeholder),
-            tag = CreateAccountScreenTags.USERNAME_FIELD,
-        )
-        usernameError?.let {
-          val message =
-              when (it) {
-                UsernameValidationError.SLASH -> stringResource(R.string.auth_username_slash)
-                UsernameValidationError.RESERVED -> stringResource(R.string.auth_username_invalid)
-                UsernameValidationError.TOO_SHORT ->
-                    pluralStringResource(
-                        R.plurals.auth_username_too_short,
-                        AuthRules.MIN_USERNAME_LENGTH,
-                        AuthRules.MIN_USERNAME_LENGTH,
-                    )
-                UsernameValidationError.TOO_LONG ->
-                    pluralStringResource(
-                        R.plurals.auth_username_too_long,
-                        AuthRules.MAX_USERNAME_LENGTH,
-                        AuthRules.MAX_USERNAME_LENGTH,
-                    )
-              }
-          FieldError(message, CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
-        }
-        LabeledField(
-            label = stringResource(R.string.common_email_label),
-            value = email,
-            onValueChange = { email = AuthRules.limitInput(it, AuthRules.MAX_TEXT_INPUT_LENGTH) },
-            placeholder = stringResource(R.string.common_email_placeholder),
-            tag = CreateAccountScreenTags.EMAIL_FIELD,
-            keyboardType = KeyboardType.Email,
-        )
-        if (emailLengthError != null) {
-          FieldError(
-              pluralStringResource(
-                  R.plurals.auth_email_too_long,
-                  AuthRules.MAX_EMAIL_LENGTH,
-                  AuthRules.MAX_EMAIL_LENGTH,
-              ),
-              CreateAccountScreenTags.EMAIL_TOO_LONG_MESSAGE,
-          )
-        }
-        if (emailNotEpfl) {
-          FieldError(
-              stringResource(R.string.auth_email_epfl, EPFL_EMAIL_DOMAIN),
-              CreateAccountScreenTags.EMAIL_NOT_EPFL_MESSAGE,
-          )
-        }
-        LabeledField(
-            label = stringResource(R.string.auth_password),
-            value = password,
-            onValueChange = {
-              password = AuthRules.limitTo(it, AuthRules.MAX_PASSWORD_INPUT_LENGTH)
-            },
-            placeholder = stringResource(R.string.auth_create_password_placeholder),
-            tag = CreateAccountScreenTags.PASSWORD_FIELD,
-            keyboardType = KeyboardType.Password,
-            visualTransformation = PasswordVisualTransformation(),
-        )
-        if (passwordTooWeak) {
-          FieldError(
-              pluralStringResource(
-                  R.plurals.auth_password_rules,
-                  AuthRules.MIN_PASSWORD_LENGTH,
-                  AuthRules.MIN_PASSWORD_LENGTH,
-              ),
-              CreateAccountScreenTags.PASSWORD_TOO_SHORT_MESSAGE,
-          )
-        }
-        if (passwordLengthError != null) {
-          FieldError(
-              pluralStringResource(
-                  R.plurals.auth_password_too_long,
-                  AuthRules.MAX_PASSWORD_LENGTH,
-                  AuthRules.MAX_PASSWORD_LENGTH,
-              ),
-              CreateAccountScreenTags.PASSWORD_TOO_LONG_MESSAGE,
-          )
-        }
-        LabeledField(
-            label = stringResource(R.string.auth_confirm_password),
-            value = confirmPassword,
-            onValueChange = {
-              confirmPassword = AuthRules.limitTo(it, AuthRules.MAX_PASSWORD_INPUT_LENGTH)
-            },
-            placeholder = stringResource(R.string.auth_repeat_password_placeholder),
-            tag = CreateAccountScreenTags.CONFIRM_PASSWORD_FIELD,
-            keyboardType = KeyboardType.Password,
-            visualTransformation = PasswordVisualTransformation(),
-        )
-        if (confirmPassword.isNotEmpty() && !passwordsMatch) {
-          FieldError(
-              stringResource(R.string.auth_password_mismatch),
-              CreateAccountScreenTags.PASSWORD_MISMATCH_MESSAGE,
-          )
-        }
-        uiState.error?.message()?.let { FieldError(it, CreateAccountScreenTags.ERROR_MESSAGE) }
-        Row(
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          AuthSecondaryButton(
-              text = stringResource(R.string.common_cancel),
-              onClick = onBack,
-              enabled = !uiState.isLoading,
-              modifier =
-                  Modifier.weight(1f).fillMaxSize().testTag(CreateAccountScreenTags.CANCEL_BUTTON),
-          )
-          AuthPrimaryButton(
-              text = stringResource(R.string.auth_create_account),
-              onClick = {
-                onCreateAccount(AuthRules.normalizeUsername(username), email.trim(), password)
-              },
-              enabled = canSubmit,
-              modifier =
-                  Modifier.weight(1f).fillMaxSize().testTag(CreateAccountScreenTags.CREATE_BUTTON),
-          )
-        }
-      }
-      Spacer(modifier = Modifier.weight(1f))
-      CommunityReassurance(
-          modifier =
-              Modifier.align(Alignment.CenterHorizontally)
-                  .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
+    Header(onBack = onBack, enabled = !uiState.isLoading)
+    AuthCard {
+      Text(
+          text = stringResource(R.string.auth_registration_details),
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+          fontWeight = FontWeight.SemiBold,
       )
+      LabeledField(
+          label = stringResource(R.string.auth_username),
+          value = username,
+          onValueChange = { username = AuthRules.limitInput(it, AuthRules.MAX_TEXT_INPUT_LENGTH) },
+          placeholder = stringResource(R.string.auth_username_placeholder),
+          tag = CreateAccountScreenTags.USERNAME_FIELD,
+      )
+      usernameError?.let {
+        val message =
+            when (it) {
+              UsernameValidationError.SLASH -> stringResource(R.string.auth_username_slash)
+              UsernameValidationError.RESERVED -> stringResource(R.string.auth_username_invalid)
+              UsernameValidationError.TOO_SHORT ->
+                  pluralStringResource(
+                      R.plurals.auth_username_too_short,
+                      AuthRules.MIN_USERNAME_LENGTH,
+                      AuthRules.MIN_USERNAME_LENGTH,
+                  )
+              UsernameValidationError.TOO_LONG ->
+                  pluralStringResource(
+                      R.plurals.auth_username_too_long,
+                      AuthRules.MAX_USERNAME_LENGTH,
+                      AuthRules.MAX_USERNAME_LENGTH,
+                  )
+            }
+        FieldError(message, CreateAccountScreenTags.USERNAME_INVALID_MESSAGE)
+      }
+      LabeledField(
+          label = stringResource(R.string.common_email_label),
+          value = email,
+          onValueChange = { email = AuthRules.limitInput(it, AuthRules.MAX_TEXT_INPUT_LENGTH) },
+          placeholder = stringResource(R.string.common_email_placeholder),
+          tag = CreateAccountScreenTags.EMAIL_FIELD,
+          keyboardType = KeyboardType.Email,
+      )
+      if (emailLengthError != null) {
+        FieldError(
+            pluralStringResource(
+                R.plurals.auth_email_too_long,
+                AuthRules.MAX_EMAIL_LENGTH,
+                AuthRules.MAX_EMAIL_LENGTH,
+            ),
+            CreateAccountScreenTags.EMAIL_TOO_LONG_MESSAGE,
+        )
+      }
+      if (emailNotEpfl) {
+        FieldError(
+            stringResource(R.string.auth_email_epfl, EPFL_EMAIL_DOMAIN),
+            CreateAccountScreenTags.EMAIL_NOT_EPFL_MESSAGE,
+        )
+      }
+      LabeledField(
+          label = stringResource(R.string.auth_password),
+          value = password,
+          onValueChange = { password = AuthRules.limitTo(it, AuthRules.MAX_PASSWORD_INPUT_LENGTH) },
+          placeholder = stringResource(R.string.auth_create_password_placeholder),
+          tag = CreateAccountScreenTags.PASSWORD_FIELD,
+          keyboardType = KeyboardType.Password,
+          visualTransformation = PasswordVisualTransformation(),
+      )
+      if (passwordTooWeak) {
+        FieldError(
+            pluralStringResource(
+                R.plurals.auth_password_rules,
+                AuthRules.MIN_PASSWORD_LENGTH,
+                AuthRules.MIN_PASSWORD_LENGTH,
+            ),
+            CreateAccountScreenTags.PASSWORD_TOO_SHORT_MESSAGE,
+        )
+      }
+      if (passwordLengthError != null) {
+        FieldError(
+            pluralStringResource(
+                R.plurals.auth_password_too_long,
+                AuthRules.MAX_PASSWORD_LENGTH,
+                AuthRules.MAX_PASSWORD_LENGTH,
+            ),
+            CreateAccountScreenTags.PASSWORD_TOO_LONG_MESSAGE,
+        )
+      }
+      LabeledField(
+          label = stringResource(R.string.auth_confirm_password),
+          value = confirmPassword,
+          onValueChange = {
+            confirmPassword = AuthRules.limitTo(it, AuthRules.MAX_PASSWORD_INPUT_LENGTH)
+          },
+          placeholder = stringResource(R.string.auth_repeat_password_placeholder),
+          tag = CreateAccountScreenTags.CONFIRM_PASSWORD_FIELD,
+          keyboardType = KeyboardType.Password,
+          visualTransformation = PasswordVisualTransformation(),
+      )
+      if (confirmPassword.isNotEmpty() && !passwordsMatch) {
+        FieldError(
+            stringResource(R.string.auth_password_mismatch),
+            CreateAccountScreenTags.PASSWORD_MISMATCH_MESSAGE,
+        )
+      }
+      uiState.error?.message()?.let { FieldError(it, CreateAccountScreenTags.ERROR_MESSAGE) }
+      Row(
+          modifier = Modifier.fillMaxWidth().height(48.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        AuthSecondaryButton(
+            text = stringResource(R.string.common_cancel),
+            onClick = onBack,
+            enabled = !uiState.isLoading,
+            modifier =
+                Modifier.weight(1f).fillMaxSize().testTag(CreateAccountScreenTags.CANCEL_BUTTON),
+        )
+        AuthPrimaryButton(
+            text = stringResource(R.string.auth_create_account),
+            onClick = {
+              onCreateAccount(AuthRules.normalizeUsername(username), email.trim(), password)
+            },
+            enabled = canSubmit,
+            modifier =
+                Modifier.weight(1f).fillMaxSize().testTag(CreateAccountScreenTags.CREATE_BUTTON),
+        )
+      }
     }
+    Spacer(modifier = Modifier.weight(1f))
+    CommunityReassurance(
+        modifier =
+            Modifier.align(Alignment.CenterHorizontally)
+                .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
+    )
   }
 }
 

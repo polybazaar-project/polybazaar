@@ -6,18 +6,13 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +32,7 @@ import com.android.polybazaar.R
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordUiState
 import com.android.polybazaar.auth.viewmodel.ForgotPasswordViewModel
 import com.android.polybazaar.error.ui.message
+import com.android.polybazaar.ui.components.ScrollingStateColumn
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appIntro
@@ -86,80 +82,77 @@ fun ForgotPasswordContent(
   val canSend =
       !uiState.isLoading && uiState.email.isNotBlank() && uiState.resendCooldownSeconds == 0
 
-  BoxWithConstraints(
+  // At least screen-high, so the weighted Spacer pushes the tagline to the bottom on tall screens,
+  // while short screens (or an open keyboard) scroll instead of overlapping the card.
+  ScrollingStateColumn(
       modifier =
           Modifier.fillMaxSize()
               .background(MaterialTheme.colorScheme.background)
               .safeDrawingPadding()
-              .testTag(ForgotPasswordScreenTags.SCREEN)
+              .testTag(ForgotPasswordScreenTags.SCREEN),
+      verticalArrangement = Arrangement.Top,
+      horizontalAlignment = Alignment.Start,
   ) {
-    // heightIn(min = maxHeight) lets the weighted Spacer push the tagline to the bottom on tall
-    // screens, while short screens (or an open keyboard) scroll instead of overlapping the card.
-    Column(
-        modifier =
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
+    Row(
+        modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(15.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-      Row(
-          modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 18.dp),
-          horizontalArrangement = Arrangement.spacedBy(15.dp),
-          verticalAlignment = Alignment.CenterVertically,
-      ) {
-        AuthBackButton(
-            onClick = onBack,
-            modifier = Modifier.testTag(ForgotPasswordScreenTags.BACK_BUTTON),
-        )
-        AuthTitleGroup(title = stringResource(R.string.forgot_password_title))
-      }
-      AuthCard {
-        Text(
-            text = stringResource(R.string.forgot_password_heading),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = stringResource(R.string.forgot_password_guidance),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
-            lineHeight = 1.4.em,
-        )
-        LabeledField(
-            label = stringResource(R.string.common_email_label),
-            value = uiState.email,
-            onValueChange = onEmailChange,
-            placeholder = stringResource(R.string.common_email_placeholder),
-            tag = ForgotPasswordScreenTags.EMAIL_FIELD,
-            keyboardType = KeyboardType.Email,
-        )
-        ResultMessage(uiState)
-        AuthPrimaryButton(
-            text =
-                if (uiState.resendCooldownSeconds > 0 && !uiState.isLoading)
-                    stringResource(
-                        R.string.forgot_password_resend_cooldown,
-                        uiState.resendCooldownSeconds,
-                    )
-                else stringResource(sendButtonText(uiState)),
-            onClick = onSendResetLink,
-            enabled = canSend,
-            modifier =
-                Modifier.fillMaxWidth().height(48.dp).testTag(ForgotPasswordScreenTags.SEND_BUTTON),
-        )
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-          AuthLinkButton(
-              text = stringResource(R.string.forgot_password_back_to_sign_in),
-              onClick = onBack,
-              tag = ForgotPasswordScreenTags.BACK_TO_SIGN_IN_LINK,
-          )
-        }
-      }
-      Spacer(modifier = Modifier.weight(1f))
-      CommunityReassurance(
-          modifier =
-              Modifier.align(Alignment.CenterHorizontally)
-                  .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
+      AuthBackButton(
+          onClick = onBack,
+          modifier = Modifier.testTag(ForgotPasswordScreenTags.BACK_BUTTON),
       )
+      AuthTitleGroup(title = stringResource(R.string.forgot_password_title))
     }
+    AuthCard {
+      Text(
+          text = stringResource(R.string.forgot_password_heading),
+          color = MaterialTheme.colorScheme.onSurface,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appIntro),
+          fontWeight = FontWeight.SemiBold,
+      )
+      Text(
+          text = stringResource(R.string.forgot_password_guidance),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
+          lineHeight = 1.4.em,
+      )
+      LabeledField(
+          label = stringResource(R.string.common_email_label),
+          value = uiState.email,
+          onValueChange = onEmailChange,
+          placeholder = stringResource(R.string.common_email_placeholder),
+          tag = ForgotPasswordScreenTags.EMAIL_FIELD,
+          keyboardType = KeyboardType.Email,
+      )
+      ResultMessage(uiState)
+      AuthPrimaryButton(
+          text =
+              if (uiState.resendCooldownSeconds > 0 && !uiState.isLoading)
+                  stringResource(
+                      R.string.forgot_password_resend_cooldown,
+                      uiState.resendCooldownSeconds,
+                  )
+              else stringResource(sendButtonText(uiState)),
+          onClick = onSendResetLink,
+          enabled = canSend,
+          modifier =
+              Modifier.fillMaxWidth().height(48.dp).testTag(ForgotPasswordScreenTags.SEND_BUTTON),
+      )
+      Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        AuthLinkButton(
+            text = stringResource(R.string.forgot_password_back_to_sign_in),
+            onClick = onBack,
+            tag = ForgotPasswordScreenTags.BACK_TO_SIGN_IN_LINK,
+        )
+      }
+    }
+    Spacer(modifier = Modifier.weight(1f))
+    CommunityReassurance(
+        modifier =
+            Modifier.align(Alignment.CenterHorizontally)
+                .padding(start = 34.dp, end = 34.dp, top = 16.dp, bottom = 105.dp)
+    )
   }
 }
 
