@@ -268,8 +268,9 @@ private fun BoxScope.BottomCard(
 
 /**
  * Takes every touch on this element, so nothing behind it gets a tap, a long press, a scroll or a
- * map gesture, and calls [onTap] after a tap: one finger, lifted without moving past the touch
- * slop. A pointer modifier rather than a click, so TalkBack still skips the dim.
+ * map gesture, and calls [onTap] after a tap: one finger, lifted without moving past the touch slop
+ * and before the long-press timeout. A pointer modifier rather than a click, so TalkBack still
+ * skips the dim.
  */
 private fun Modifier.blockTouches(onTap: () -> Unit): Modifier =
     pointerInput(Unit) {
@@ -277,16 +278,20 @@ private fun Modifier.blockTouches(onTap: () -> Unit): Modifier =
         val down = awaitFirstDown(requireUnconsumed = false)
         down.consume()
         var isTap = true
+        var liftedAt = down.uptimeMillis
         do {
           val event = awaitPointerEvent()
           event.changes.forEach { change ->
             val moved =
                 (change.position - down.position).getDistance() > viewConfiguration.touchSlop
             if (change.id != down.id || moved) isTap = false
+            if (change.id == down.id) liftedAt = change.uptimeMillis
             change.consume()
           }
         } while (event.changes.any { it.pressed })
-        if (isTap) onTap()
+        // A finger held still past the timeout is a long press, not a tap.
+        val held = liftedAt - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+        if (isTap && !held) onTap()
       }
     }
 
