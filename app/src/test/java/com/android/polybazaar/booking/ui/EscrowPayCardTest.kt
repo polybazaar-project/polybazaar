@@ -169,7 +169,10 @@ class EscrowPayCardTest {
           onBack = {},
           onRetry = {},
           onCancel = {},
-          today = DAY.minusDays(1),
+          // Local time is already the day after DAY, but not in UTC yet: the wallet lock
+          // (FirebaseWalletRepository.awaitsDeposit) counts in UTC, so the card still shows.
+          today = DAY.plusDays(1),
+          utcToday = DAY,
           payCard = { shown += it.id },
       )
     }
