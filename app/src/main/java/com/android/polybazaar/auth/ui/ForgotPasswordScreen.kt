@@ -81,8 +81,10 @@ fun ForgotPasswordContent(
     onSendResetLink: () -> Unit,
     onBack: () -> Unit,
 ) {
-  // A blank email is also rejected by the ViewModel; disabling the button matches sign-in.
-  val canSend = !uiState.isLoading && uiState.email.isNotBlank()
+  // A blank email, or one in its resend cooldown, is also rejected by the ViewModel; disabling the
+  // button matches sign-in.
+  val canSend =
+      !uiState.isLoading && uiState.email.isNotBlank() && uiState.resendCooldownSeconds == 0
 
   BoxWithConstraints(
       modifier =
@@ -131,7 +133,13 @@ fun ForgotPasswordContent(
         )
         ResultMessage(uiState)
         AuthPrimaryButton(
-            text = stringResource(sendButtonText(uiState)),
+            text =
+                if (uiState.resendCooldownSeconds > 0 && !uiState.isLoading)
+                    stringResource(
+                        R.string.forgot_password_resend_cooldown,
+                        uiState.resendCooldownSeconds,
+                    )
+                else stringResource(sendButtonText(uiState)),
             onClick = onSendResetLink,
             enabled = canSend,
             modifier =
@@ -179,7 +187,10 @@ private fun ResultMessage(uiState: ForgotPasswordUiState) {
   }
 }
 
-/** Label of the send button: "Sending…" while in flight, "Resend link" once a link was sent. */
+/**
+ * Label of the send button: "Sending…" while in flight, "Resend link" once a link was sent. During
+ * the resend cooldown the screen shows the seconds left instead.
+ */
 @StringRes
 internal fun sendButtonText(uiState: ForgotPasswordUiState): Int =
     when {

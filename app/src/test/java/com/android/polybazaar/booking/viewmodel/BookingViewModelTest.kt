@@ -19,6 +19,7 @@ import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.review.model.FakeReviewRepository
 import java.time.LocalDate
@@ -116,6 +117,100 @@ class BookingViewModelTest {
 
     assertTrue(viewModel.uiState.value.isQueued)
     assertEquals(null, viewModel.uiState.value.error)
+  }
+
+  /** A service offered on [booking]'s days, so that the rules would accept the request. */
+  private val offered =
+      ServiceListing(
+          ListingCategory.SERVICE_REPAIRS,
+          8.0,
+          "Bike repair",
+          "Any bike",
+          listingId = booking.listingId,
+          ownerUid = booking.lenderUid,
+          availableDates = booking.days,
+      )
+
+  private val refused = AppException(AppError.PERMISSION_DENIED)
+
+  @Test
+  fun requestBooking_refusedWhileTheListingStillAllowsIt_isBlocked() = runTest {
+    repository.immediateWriteFailure = refused
+    val viewModel = BookingViewModel(repository, FakeListingRepository(listOf(offered)))
+
+    viewModel.requestBooking(booking)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.BLOCKED, viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isSubmitting)
+  }
+
+  @Test
+  fun requestBooking_refusedLaterWhileTheListingStillAllowsIt_isBlocked() = runTest {
+    val viewModel = BookingViewModel(repository, FakeListingRepository(listOf(offered)))
+    viewModel.requestBooking(booking)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    repository.writeFailure?.invoke(refused)
+    // Shown at once, then told apart once the listing is read again.
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.BLOCKED, viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isQueued)
+  }
+
+  @Test
+  fun requestBooking_refusedForAChangedListing_staysRefused() = runTest {
+    val changed =
+        listOf(
+            offered.copy(isPaused = true),
+            offered.copy(availableDates = setOf(LocalDate.of(2026, 12, 1))),
+            offered.copy(ownerUid = "someone else"),
+        )
+    changed.forEach { listing ->
+      repository = FakeBookingRepository().apply { immediateWriteFailure = refused }
+      val viewModel = BookingViewModel(repository, FakeListingRepository(listOf(listing)))
+
+      viewModel.requestBooking(booking)
+      testDispatcher.scheduler.advanceUntilIdle()
+
+      assertEquals(listing.toString(), AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
+    }
+  }
+
+  @Test
+  fun requestBooking_refusedWhenTheListingCantBeRead_staysRefused() = runTest {
+    repository.immediateWriteFailure = refused
+    val viewModel = BookingViewModel(repository, FakeListingRepository())
+
+    viewModel.requestBooking(booking)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun stillAllows_checksTheRefundValueAndTheLongestRental() {
+    val item =
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            "Drill",
+            "Bits",
+            listingId = booking.listingId,
+            ownerUid = booking.lenderUid,
+            availableDates = booking.days,
+            refundValue = 120.0,
+        )
+    val agreed = booking.copy(agreedCompensation = 120.0)
+
+    assertTrue(item.stillAllows(agreed))
+    assertFalse(item.copy(refundValue = 150.0).stillAllows(agreed))
+    assertFalse(item.copy(maxRentalDays = 1).stillAllows(agreed))
+    assertFalse(
+        offered.stillAllows(booking.copy(paymentMethod = PaymentMethod.USDC, agreedPrice = 9.0))
+    )
   }
 
   @Test
@@ -785,13 +880,163 @@ class BookingViewModelTest {
         booking.copy(id = "earlier", listingId = "gone", days = setOf(LocalDate.of(2026, 12, 2)))
     repository.renterBookings = listOf(later, earlier)
     val viewModel =
-        BookingViewModel(repository, listingRepository = FakeListingRepository(listOf(drill)))
+        BookingViewModel(
+            repository,
+            listingRepository = FakeListingRepository(listOf(drill)),
+            // Before both bookings, so both are still going, soonest first.
+            today = { LocalDate.of(2026, 11, 30) },
+        )
 
     viewModel.observeRenterBookings()
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(listOf("earlier", "later"), viewModel.uiState.value.bookings.map { it.id })
     assertEquals(mapOf("listing" to "Bosch drill set"), viewModel.uiState.value.listingTitles)
+  }
+
+  /** The day the order tests below are run on. */
+  private val today = LocalDate.of(2026, 12, 10)
+
+  /** A booking of [status] on the days from [first] to [last] of December 2026. */
+  private fun december(
+      id: String,
+      first: Int,
+      last: Int = first,
+      status: BookingStatus = BookingStatus.REQUESTED,
+  ) =
+      booking.copy(
+          id = id,
+          status = status,
+          days = (first..last).mapTo(mutableSetOf()) { LocalDate.of(2026, 12, it) },
+      )
+
+  private fun renterOrderOf(vararg bookings: Booking): List<String> {
+    repository.renterBookings = bookings.toList()
+    val viewModel = BookingViewModel(repository, today = { today })
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+    return viewModel.uiState.value.bookings.map { it.id }
+  }
+
+  @Test
+  fun myBookings_listUpcomingFirstSoonestFirst_thenThePastMostRecentFirst() = runTest {
+    val order =
+        renterOrderOf(
+            december("past confirmed", 1, 3, BookingStatus.CONFIRMED),
+            december("cancelled", 20, status = BookingStatus.CANCELLED),
+            december("later request", 18),
+            december("declined", 15, status = BookingStatus.DECLINED),
+            december("past request", 5),
+            december("next confirmed", 12, status = BookingStatus.CONFIRMED),
+        )
+
+    assertEquals(
+        listOf(
+            "next confirmed",
+            "later request",
+            // Cancelled and declined bookings are past even when their days are to come.
+            "cancelled",
+            "declined",
+            "past request",
+            "past confirmed",
+        ),
+        order,
+    )
+  }
+
+  @Test
+  fun myBookings_aBookingRunningThroughToday_isUpcoming_andOneEndingYesterdayIsPast() = runTest {
+    val order =
+        renterOrderOf(
+            december("ended yesterday", 7, 9, BookingStatus.CONFIRMED),
+            december("tomorrow", 11),
+            december("through today", 9, 11, BookingStatus.CONFIRMED),
+            december("ends today", 8, 10, BookingStatus.CONFIRMED),
+        )
+
+    assertEquals(listOf("ends today", "through today", "tomorrow", "ended yesterday"), order)
+  }
+
+  @Test
+  fun myBookings_upcoming_areOrderedByTheirNextDay_notTheirFirstPastOne() = runTest {
+    val order =
+        renterOrderOf(
+            // Its first day is past, but its next one comes after the 11th.
+            booking.copy(
+                id = "1st and 20th",
+                status = BookingStatus.CONFIRMED,
+                days = setOf(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 20)),
+            ),
+            december("11th", 11),
+        )
+
+    assertEquals(listOf("11th", "1st and 20th"), order)
+  }
+
+  @Test
+  fun myBookings_onTheSameDays_areOrderedByIdInBothGroups() = runTest {
+    val order =
+        renterOrderOf(
+            december("b", 12),
+            december("d", 3, status = BookingStatus.CANCELLED),
+            december("a", 12),
+            december("c", 3, status = BookingStatus.CANCELLED),
+        )
+
+    assertEquals(listOf("a", "b", "c", "d"), order)
+  }
+
+  @Test
+  fun myBookings_areOrderedAgainstTheDayOfEachUpdate() = runTest {
+    var day = today
+    val tomorrow = december("tomorrow", 11)
+    val nextWeek = december("next week", 17)
+    repository.renterBookings = listOf(tomorrow, nextWeek)
+    val viewModel = BookingViewModel(repository, today = { day })
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf("tomorrow", "next week"), viewModel.uiState.value.bookings.map { it.id })
+
+    day = LocalDate.of(2026, 12, 12)
+    repository.bookingUpdates.emit(ObservedBookings(listOf(tomorrow, nextWeek)))
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("next week", "tomorrow"), viewModel.uiState.value.bookings.map { it.id })
+  }
+
+  @Test
+  fun aLendersListingBookings_stayEarliestFirst() = runTest {
+    repository.listingBookings =
+        listOf(
+            december("next", 12, status = BookingStatus.CONFIRMED),
+            december("past", 1, 3, BookingStatus.CONFIRMED),
+        )
+    val viewModel = BookingViewModel(repository, today = { today })
+
+    viewModel.observeListingBookings("listing")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("past", "next"), viewModel.uiState.value.bookings.map { it.id })
+  }
+
+  @Test
+  fun aRequestPutBackAfterARefusedWithdrawal_goesBackAmongTheUpcoming() = runTest {
+    repository.renterBookings =
+        listOf(
+            december("next", 12, status = BookingStatus.CONFIRMED),
+            december("request", 15),
+            december("past", 1, 3, BookingStatus.CONFIRMED),
+        )
+    val viewModel = BookingViewModel(repository, today = { today })
+    viewModel.observeRenterBookings()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.withdrawBooking("request")
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf("next", "past"), viewModel.uiState.value.bookings.map { it.id })
+    repository.withdrawWriteFailure!!(AppException(AppError.PERMISSION_DENIED))
+
+    assertEquals(listOf("next", "request", "past"), viewModel.uiState.value.bookings.map { it.id })
   }
 
   @Test
@@ -881,7 +1126,8 @@ class BookingViewModelTest {
     val first = booking.copy(id = "first", days = setOf(LocalDate.of(2026, 12, 1)))
     val request = booking.copy(id = "request", days = setOf(LocalDate.of(2026, 12, 5)))
     repository.renterBookings = listOf(first, request)
-    val viewModel = BookingViewModel(repository)
+    // Before both requests, so both are still going, soonest first.
+    val viewModel = BookingViewModel(repository, today = { LocalDate.of(2026, 11, 30) })
     viewModel.observeRenterBookings()
     testDispatcher.scheduler.advanceUntilIdle()
 

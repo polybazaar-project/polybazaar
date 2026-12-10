@@ -86,13 +86,16 @@ import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.ui.FieldLabel
 import com.android.polybazaar.listing.ui.FormField
 import com.android.polybazaar.listing.ui.FormTextField
+import com.android.polybazaar.listing.ui.priceUnit
 import com.android.polybazaar.map.model.Campus
 import com.android.polybazaar.map.ui.LocationCards
 import com.android.polybazaar.map.ui.rememberLocationActions
 import com.android.polybazaar.map.ui.shownCentre
 import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
-import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.photo.DecodedPhotoCache
+import com.android.polybazaar.photo.cardPhotoCache
+import com.android.polybazaar.photo.rememberCachedPhoto
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import com.android.polybazaar.ui.theme.SpaceGrotesk
 import com.android.polybazaar.ui.theme.appBody
@@ -390,16 +393,20 @@ private fun campusName(campus: Campus): String =
     )
 
 /**
- * [meters] rounded to what the approximate locations allow (#467): "Under 2 km", since listings are
- * placed on a grid of about 2 km (#23), and otherwise "About N km" to the nearest kilometer.
+ * [meters] rounded to what the approximate locations allow (#467): "Under 1 km", since listings are
+ * placed on a grid of about 500 m (#666) and the renter's own location may be approximate, and
+ * otherwise "About N km" to the nearest kilometer.
  */
 @Composable
 internal fun distanceLabel(meters: Double): String =
     if (meters < NEAR_METERS) stringResource(R.string.browse_distance_near)
     else stringResource(R.string.browse_distance_about, (meters / 1000).roundToInt())
 
-/** Below this, a distance is shown as "Under 2 km": the size of the grid listings are placed on. */
-private const val NEAR_METERS = 2_000.0
+/**
+ * Below this, a distance is shown as "Under 1 km": listings are placed on a grid of about 500 m
+ * (#666), and the renter's own location may be approximate.
+ */
+private const val NEAR_METERS = 1_000.0
 
 @Composable
 internal fun BrowseError(error: AppError, onRetry: () -> Unit) {
@@ -583,14 +590,6 @@ internal fun FilterButton(activeCount: Int, onClick: () -> Unit) {
     }
   }
 }
-
-/** The unit a price of [type] is given in: "/ day" for items, "/ hour" for services. */
-@Composable
-internal fun priceUnit(type: ListingType): String =
-    when (type) {
-      ListingType.ITEM -> stringResource(R.string.browse_price_per_day)
-      ListingType.SERVICE -> stringResource(R.string.browse_price_per_hour)
-    }
 
 /**
  * A pill per filter of the panel that is on (type, category, max price), each removing its filter
@@ -992,12 +991,15 @@ private fun BrowseChip(
  * @param photo the listing's first photo, downloaded; null shows a placeholder icon instead, for a
  *   listing without photos or while the photo is downloading.
  * @param onClick called when the user taps the card, or null for a card that cannot be tapped.
+ * @param photoCache keeps the decoded photo, so the card shows it at once when it scrolls back
+ *   (#510).
  */
 @Composable
 internal fun ListingCard(
     listing: BrowseListing,
     photo: ByteArray? = null,
     onClick: (() -> Unit)? = null,
+    photoCache: DecodedPhotoCache = cardPhotoCache,
 ) {
   val shape = RoundedCornerShape(28.dp)
   val openLabel = stringResource(R.string.open_listing)
@@ -1019,7 +1021,7 @@ internal fun ListingCard(
               .testTag(BrowseScreenTags.LISTING_CARD),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    val decoded = rememberPhoto(photo)
+    val decoded = rememberCachedPhoto(photo, photoCache)
     Box(
         modifier =
             Modifier.size(90.dp)

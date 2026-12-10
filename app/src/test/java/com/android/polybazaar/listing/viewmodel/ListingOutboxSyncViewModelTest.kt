@@ -56,10 +56,17 @@ class ListingOutboxSyncViewModelTest {
           "With bits",
           120.0,
           availableDates = dates,
+          imagePaths = PHOTO_PATHS,
       )
 
   private val tutoring =
-      ServiceListing(ListingCategory.SERVICE_TUTORING, 25.0, "Math tutoring", "One-hour session")
+      ServiceListing(
+          ListingCategory.SERVICE_TUTORING,
+          25.0,
+          "Math tutoring",
+          "One-hour session",
+          imagePaths = PHOTO_PATHS,
+      )
 
   @Before
   fun setUp() {
@@ -562,6 +569,48 @@ class ListingOutboxSyncViewModelTest {
     assertEquals(listOf("failing"), queue.changes.value.map { it.listingId })
     // Saved, failed, dropped as deleted and dropped as changed elsewhere.
     assertEquals(ListingSyncNotice(0, 0, 2, 1, 1, 1), viewModel.notice.value)
+  }
+
+  @Test
+  fun draftWithoutAPhoto_isRemovedWithoutPublishing_andTold() = runTest {
+    queue.enqueue("d1", drill())
+    queue.enqueue("bare", tutoring.copy(imagePaths = emptyList()))
+
+    val viewModel = publisher()
+    advanceUntilIdle()
+
+    assertEquals(listOf("d1"), attemptedIds())
+    assertEquals(listOf("d1"), fake.publishedListingIds)
+    assertTrue(queue.pending.value.isEmpty())
+    assertEquals(ListingSyncNotice(1, 0, draftsWithoutPhoto = 1), viewModel.notice.value)
+  }
+
+  @Test
+  fun editWithoutAPhoto_isDropped_butItsPauseIsSaved_andTold() = runTest {
+    val stored = listOf("paused", "bare", "failing").map { drill().copy(listingId = it) }
+    fake.allListings = stored
+    fun bareEdit(id: String) =
+        drill("Cordless drill").copy(listingId = id, imagePaths = emptyList())
+    queue.enqueueChange("paused", paused = true, edit = bareEdit("paused"), base = stored[0])
+    queue.enqueueChange("bare", edit = bareEdit("bare"), base = stored[1])
+    queue.enqueueChange("failing", paused = true, edit = bareEdit("failing"), base = stored[2])
+    listings.changeFailures["failing"] = IOException("Unavailable")
+
+    val viewModel = publisher()
+    advanceUntilIdle()
+
+    // No edit reached the repository: only the two pauses were tried.
+    assertEquals(listOf("paused", "failing"), listings.changeAttempts)
+    assertEquals(listOf(stored[0].withPaused(true), stored[1], stored[2]), fake.allListings)
+    // A pause that failed keeps its change, to be tried again.
+    assertEquals(listOf("failing"), queue.changes.value.map { it.listingId })
+    val notice = ListingSyncNotice(0, 0, changesFailed = 1, editsWithoutPhoto = 2)
+    assertEquals(notice, viewModel.notice.value)
+  }
+
+  private companion object {
+    // Every listing needs a photo, so the drafts and edits have one stored.
+    val PHOTO_PATHS = listOf("listings/uid-ada/l1/images/0")
   }
 
   /**

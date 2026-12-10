@@ -133,6 +133,7 @@ internal fun ListingLocationField(
     uiState: ListingFormUiState,
     actions: ListingFormActions,
     map: ListingLocationMap,
+    modifier: Modifier = Modifier,
 ) {
   var isPicking by rememberSaveable { mutableStateOf(false) }
   // Not while saving: an edit form then shows the listing as saved, and would lose the change.
@@ -150,6 +151,7 @@ internal fun ListingLocationField(
   val description = stringResource(R.string.listing_location_description, label, placeholder)
   FormField(
       label = label,
+      modifier = modifier,
       counter =
           location?.let {
             stringResource(
