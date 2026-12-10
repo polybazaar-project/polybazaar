@@ -1109,6 +1109,12 @@ class ConversationScreenTest {
   /** An empty conversation about an active listing, as the renter sees it. */
   private val emptyActive = loaded.copy(messages = emptyList(), conversation = null)
 
+  /**
+   * How far Retry's touch target reaches below its node: the node is the 40dp button, and Material
+   * pads it to a 48dp touch target, 4dp above and below, with no node of its own.
+   */
+  private val retryTouchTargetBelowNode = 4.dp
+
   /** The conversation and its listing loaded, but not its messages. */
   private val loadFailedWithTheListing =
       loaded.copy(messages = emptyList(), loadError = AppError.NETWORK)
@@ -1176,11 +1182,12 @@ class ConversationScreenTest {
   fun portrait_loadError_fitsAndStaysCentred() {
     setContent(ConversationUiState(myUid = "renter", loadError = AppError.NETWORK))
 
-    // Retry's node is the 40dp button; its 48dp touch target reaches 4dp further down.
     assertCentredWithoutScrolling(
         stateColumn(ConversationScreenTags.RETRY_BUTTON),
         contentTop = node(ConversationScreenTags.LOAD_ERROR_ICON).getBoundsInRoot().top,
-        contentBottom = node(ConversationScreenTags.RETRY_BUTTON).getBoundsInRoot().bottom + 4.dp,
+        contentBottom =
+            node(ConversationScreenTags.RETRY_BUTTON).getBoundsInRoot().bottom +
+                retryTouchTargetBelowNode,
     )
   }
 
@@ -1190,15 +1197,12 @@ class ConversationScreenTest {
   fun portrait_emptyActiveListing_fitsAndStaysCentred() {
     setContent(emptyActive)
 
-    // The decorative 64dp icon and the 8dp space under it, above the title, have no node.
-    val title = text(string(R.string.conversation_empty_title, "james")).getBoundsInRoot()
-    val tagline = unmerged(ConversationScreenTags.EMPTY_TAGLINE).getBoundsInRoot()
     val column = stateColumn(ConversationScreenTags.EMPTY_TAGLINE)
     column.assert(hasTestTag(ConversationScreenTags.EMPTY_STATE))
     assertCentredWithoutScrolling(
         column,
-        contentTop = title.top - 72.dp,
-        contentBottom = tagline.bottom,
+        contentTop = unmerged(ConversationScreenTags.EMPTY_ICON).getBoundsInRoot().top,
+        contentBottom = unmerged(ConversationScreenTags.EMPTY_TAGLINE).getBoundsInRoot().bottom,
     )
   }
 

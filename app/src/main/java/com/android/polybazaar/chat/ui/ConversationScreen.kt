@@ -151,6 +151,7 @@ object ConversationScreenTags {
   const val LISTING_STATUS_PILL = "conversation_listing_status_pill"
   const val NOTICE_ICON = "conversation_notice_icon"
   const val LOAD_ERROR_ICON = "conversation_load_error_icon"
+  const val EMPTY_ICON = "conversation_empty_icon"
   const val EMPTY_TAGLINE = "conversation_empty_tagline"
   const val PAUSED_NOTICE = "conversation_paused_notice"
   const val DELETED_NOTICE = "conversation_deleted_notice"
@@ -910,7 +911,10 @@ private fun EmptyState(
   val invites = listingStatus == null || listingStatus == ConversationListingStatus.ACTIVE
   StateColumn(tag = ConversationScreenTags.EMPTY_STATE) {
     // Decorative: the text under it says what the empty conversation is for.
-    CircledIcon(icon = R.drawable.ic_message_circle)
+    CircledIcon(
+        icon = R.drawable.ic_message_circle,
+        modifier = Modifier.testTag(ConversationScreenTags.EMPTY_ICON),
+    )
     if (invites) {
       Text(
           text =
