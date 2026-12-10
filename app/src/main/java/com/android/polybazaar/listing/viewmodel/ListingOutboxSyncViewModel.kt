@@ -11,6 +11,7 @@ import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingRepository
+import com.android.polybazaar.listing.model.ListingRules
 import com.android.polybazaar.listing.model.PendingListing
 import com.android.polybazaar.listing.model.PendingListingChange
 import com.android.polybazaar.listing.model.PendingListingQueue
@@ -33,6 +34,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * @property changesSaved changes saved; [changesFailed] changes kept to try again.
  * @property changesDropped changes forgotten because their listing was deleted elsewhere.
  * @property changesConflicted edits forgotten because their listing was changed elsewhere.
+ * @property draftsWithoutPhoto drafts removed because they have no photo.
+ * @property editsWithoutPhoto edits forgotten because they leave their listing without a photo.
  */
 data class ListingSyncNotice(
     val published: Int,
@@ -41,6 +44,8 @@ data class ListingSyncNotice(
     val changesFailed: Int = 0,
     val changesDropped: Int = 0,
     val changesConflicted: Int = 0,
+    val draftsWithoutPhoto: Int = 0,
+    val editsWithoutPhoto: Int = 0,
 )
 
 /**
@@ -59,6 +64,11 @@ data class ListingSyncNotice(
  * it fails. Saving a pause or a delete again changes nothing, so a change saved but cut short
  * before its removal does no harm, and the repository finds an edit already saved. A change to a
  * listing deleted elsewhere is dropped, and so is an edit of a listing changed elsewhere.
+ *
+ * Every listing needs a photo, but drafts and edits saved before that rule may have none. The
+ * repository would refuse them every session, and the user cannot open a draft to fix it, so a
+ * draft without a photo is removed and an edit without one is forgotten, its pause or resume still
+ * saved, and the user is told.
  *
  * A draft whose publishing takes longer than [publishTimeoutMillis] is kept and counted as failed:
  * the device may report being online while Firestore never answers, on a captive portal or a very
@@ -120,7 +130,13 @@ class ListingOutboxSyncViewModel(
   private suspend fun sync(drafts: List<PendingListing>, changes: List<PendingListingChange>) {
     var published = 0
     var failed = 0
+    var withoutPhoto = 0
     for (draft in drafts) {
+      if (!ListingRules.hasPhoto(draft.listing)) {
+        pendingListingQueue.remove(draft.id)
+        withoutPhoto++
+        continue
+      }
       try {
         // withTimeoutOrNull, not withTimeout: its TimeoutCancellationException would be rethrown
         // below as a cancellation, ending the pass without telling the user.
@@ -150,6 +166,8 @@ class ListingOutboxSyncViewModel(
             changesFailed = outcomes.count { it == ChangeOutcome.FAILED },
             changesDropped = outcomes.count { it == ChangeOutcome.DROPPED },
             changesConflicted = outcomes.count { it == ChangeOutcome.CONFLICTED },
+            draftsWithoutPhoto = withoutPhoto,
+            editsWithoutPhoto = outcomes.count { it == ChangeOutcome.EDIT_WITHOUT_PHOTO },
         )
   }
 
@@ -158,6 +176,7 @@ class ListingOutboxSyncViewModel(
     FAILED,
     DROPPED,
     CONFLICTED,
+    EDIT_WITHOUT_PHOTO,
   }
 
   /** Saves [change], removing it unless it failed. */
@@ -167,6 +186,8 @@ class ListingOutboxSyncViewModel(
     if (exception is CancellationException) throw exception
     return when {
       result == null -> ChangeOutcome.FAILED.also { Log.w(LOG_TAG, "A change timed out") }
+      exception == null && change.edit?.let(ListingRules::hasPhoto) == false ->
+          ChangeOutcome.EDIT_WITHOUT_PHOTO
       exception == null -> ChangeOutcome.SAVED
       else ->
           when (exception.toAppError()) {
@@ -180,10 +201,13 @@ class ListingOutboxSyncViewModel(
     }.also { if (it != ChangeOutcome.FAILED) pendingListingQueue.removeChange(change) }
   }
 
-  /** Saves [change]'s edit, then its pause or resume, or its delete alone. */
+  /**
+   * Saves [change]'s edit, then its pause or resume, or its delete alone. An edit without a photo
+   * is left out, as the repository would refuse it.
+   */
   private suspend fun apply(change: PendingListingChange): Result<Unit> {
     if (change.isDeleted) return listingRepository.deleteListing(change.listingId)
-    val edit = change.edit
+    val edit = change.edit?.takeIf(ListingRules::hasPhoto)
     val base = change.base
     // A pause or resume failing after the edit was saved keeps the change: trying it again then
     // finds the edit saved.

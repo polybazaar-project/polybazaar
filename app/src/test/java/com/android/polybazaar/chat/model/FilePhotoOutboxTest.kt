@@ -15,6 +15,7 @@ import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -93,6 +94,37 @@ class FilePhotoOutboxTest {
   /** When the photo of [messageId] was queued, as saved in its entry. */
   private fun queuedAtOf(messageId: String) =
       JSONObject(File(folder(messageId), "entry.json").readText()).getLong("queuedAt")
+
+  /** The error saved in the entry of [messageId], or null when there is none. */
+  private fun savedErrorOf(messageId: String): String? =
+      JSONObject(File(folder(messageId), "entry.json").readText()).optString("error").ifEmpty {
+        null
+      }
+
+  /**
+   * An io dispatcher that runs [action] just before each block given to it, as if [action] happened
+   * while the outbox writes on the disk.
+   */
+  private fun duringEachWrite(action: () -> Unit) =
+      object : CoroutineDispatcher() {
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+          action()
+          block.run()
+        }
+      }
+
+  /** An outbox with "older" then "newer" queued, "older" refused with PERMISSION_DENIED. */
+  private suspend fun outboxWithOlderFailed(
+      ioDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher()
+  ): FilePhotoOutbox {
+    val outbox = newOutbox(ioDispatcher = ioDispatcher)
+    clock = 1_000
+    outbox.enqueue("drill_renter", "older", galleryPhoto, "Bits")
+    clock = 2_000
+    outbox.enqueue("drill_renter", "newer", Uri.fromFile(cameraFile), null)
+    outbox.markFailed("older", AppError.PERMISSION_DENIED)
+    return outbox
+  }
 
   @Test
   fun enqueue_keepsACopyOfThePhotoWithItsEntry_forTheSignedInUser() = runTest {
@@ -332,6 +364,110 @@ class FilePhotoOutboxTest {
     outbox.markFailed("m1", AppError.NOT_FOUND)
 
     assertEquals(AppError.NOT_FOUND, outbox.queued.value.single().error)
+  }
+
+  @Test
+  fun clearFailure_ofAFailedPhoto_clearsItAndReturnsTrue() = runTest {
+    val outbox = outboxWithOlderFailed()
+
+    assertTrue(outbox.clearFailure("older"))
+
+    assertEquals(
+        listOf(
+            QueuedPhoto("older", "drill_renter", "renter", copyOf("older"), "Bits"),
+            QueuedPhoto("newer", "drill_renter", "renter", copyOf("newer"), null),
+        ),
+        outbox.queued.value,
+    )
+  }
+
+  @Test
+  fun clearFailure_isSavedOnTheDevice_andKeepsTheOrder() = runTest {
+    val outbox = outboxWithOlderFailed()
+    val queuedAt = queuedAtOf("older")
+
+    outbox.clearFailure("older")
+
+    assertEquals(null, savedErrorOf("older"))
+    assertEquals(queuedAt, queuedAtOf("older"))
+    assertEquals(
+        listOf(
+            QueuedPhoto("older", "drill_renter", "renter", copyOf("older"), "Bits"),
+            QueuedPhoto("newer", "drill_renter", "renter", copyOf("newer"), null),
+        ),
+        newOutbox().queued.value,
+    )
+  }
+
+  @Test
+  fun clearFailure_ofAPhotoNotQueued_returnsFalseAndChangesNothing() = runTest {
+    val outbox = outboxWithOlderFailed()
+    val before = outbox.queued.value
+
+    assertFalse(outbox.clearFailure("unknown"))
+
+    assertEquals(before, outbox.queued.value)
+    assertFalse(folder("unknown").exists())
+  }
+
+  @Test
+  fun clearFailure_ofAPhotoNotFailed_returnsFalseAndChangesNothing() = runTest {
+    val outbox = outboxWithOlderFailed()
+    val before = outbox.queued.value
+
+    assertFalse(outbox.clearFailure("newer"))
+
+    assertEquals(before, outbox.queued.value)
+    assertEquals(null, savedErrorOf("newer"))
+  }
+
+  @Test
+  fun clearFailure_whileSending_returnsFalseAndKeepsTheFailure() = runTest {
+    val outbox = outboxWithOlderFailed()
+    assertTrue(outbox.claim("older"))
+
+    assertFalse(outbox.clearFailure("older"))
+
+    assertEquals(AppError.PERMISSION_DENIED, outbox.queued.value.first().error)
+    assertEquals("PERMISSION_DENIED", savedErrorOf("older"))
+  }
+
+  @Test
+  fun clearFailure_twice_onlyTheFirstClears() = runTest {
+    val outbox = outboxWithOlderFailed()
+
+    assertTrue(outbox.clearFailure("older"))
+    assertFalse(outbox.clearFailure("older"))
+
+    assertEquals(null, outbox.queued.value.first().error)
+  }
+
+  @Test
+  fun clearFailure_whenThePhotoIsClaimedDuringTheWrite_returnsFalseAndKeepsItSending() = runTest {
+    var claimDuringWrite = false
+    lateinit var outbox: FilePhotoOutbox
+    outbox =
+        outboxWithOlderFailed(
+            ioDispatcher =
+                duringEachWrite { if (claimDuringWrite) assertTrue(outbox.claim("older")) }
+        )
+    claimDuringWrite = true
+
+    assertFalse(outbox.clearFailure("older"))
+
+    val older = outbox.queued.value.first()
+    assertTrue(older.sending)
+    assertEquals(AppError.PERMISSION_DENIED, older.error)
+  }
+
+  @Test
+  fun clearFailure_whenTheEntryCannotBeRead_stillClearsItUntilARestart() = runTest {
+    val outbox = outboxWithOlderFailed()
+    File(folder("older"), "entry.json").writeText("{ not json")
+
+    assertTrue(outbox.clearFailure("older"))
+
+    assertEquals(null, outbox.queued.value.first().error)
   }
 
   @Test

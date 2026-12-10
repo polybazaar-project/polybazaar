@@ -12,9 +12,12 @@ import com.android.polybazaar.connectivity.model.ConnectivityRepository
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.profile.model.ProfileRepository
+import com.android.polybazaar.wallet.model.ArcTransactionReceipts
 import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.EvmCall
 import com.android.polybazaar.wallet.model.NoWalletException
+import com.android.polybazaar.wallet.model.ReceiptStatus
+import com.android.polybazaar.wallet.model.TransactionReceipts
 import com.android.polybazaar.wallet.model.WalletAddress
 import com.android.polybazaar.wallet.model.WalletConnection
 import com.android.polybazaar.wallet.model.WalletRequestException
@@ -40,7 +43,10 @@ enum class PayStep {
   /** Reading both wallets and the escrow, before asking the wallet for anything. */
   CHECKING,
 
-  /** Waiting for the renter to approve USDC's `approve` in their wallet app. */
+  /**
+   * Waiting for the renter to approve USDC's `approve` in their wallet app, then for it to be
+   * mined.
+   */
   APPROVING,
 
   /** Waiting for the renter to approve `RentalEscrow.deposit` in their wallet app. */
@@ -79,6 +85,12 @@ enum class PayError {
   /** The wallet didn't answer in [EscrowPaymentViewModel.walletTimeout]. */
   TIMED_OUT,
 
+  /**
+   * The `approve` was sent but isn't mined yet, so the deposit wasn't asked for. Nothing was paid;
+   * Retry asks for both again.
+   */
+  APPROVAL_NOT_CONFIRMED,
+
   /** The deposit was sent, but the escrow doesn't show it yet. Retry checks again, never pays. */
   NOT_CONFIRMED,
 
@@ -111,14 +123,16 @@ data class EscrowPaymentUiState(
  * then `RentalEscrow.deposit(bookingId, lender, amount)` (contracts/src/RentalEscrow.sol), then
  * `syncEscrow` so the booking shows it paid.
  *
+ * @param receipts reads whether the `approve` was mined, before asking for the deposit.
  * @param walletTimeout how long to wait for the renter in their wallet app, for each transaction.
- * @param confirmDelay the wait between two reads of a deposit not mined yet.
+ * @param confirmDelay the wait between two reads of a transaction not mined yet.
  */
 class EscrowPaymentViewModel(
     private val walletConnection: WalletConnection,
     private val profileRepository: ProfileRepository,
     private val escrowSync: EscrowSyncRepository,
     private val connectivity: ConnectivityRepository,
+    private val receipts: TransactionReceipts = ArcTransactionReceipts(),
     val walletTimeout: Duration = 3.minutes,
     private val confirmDelay: Duration = 2.seconds,
 ) : ViewModel() {
@@ -160,10 +174,12 @@ class EscrowPaymentViewModel(
     val onchain = readEscrow(booking.id, txHash = null) ?: return
     if (onchain.isPaid) return _uiState.update { it.copy(step = PayStep.PAID) }
     val amount = EscrowCalls.usdcUnits(booking.agreedPrice ?: 0.0, booking.days.size)
-    send(
-        PayStep.APPROVING,
-        EscrowCalls.approve(EscrowConfig.USDC_ADDRESS, EscrowConfig.ESCROW_ADDRESS, amount),
-    ) ?: return
+    val approval =
+        send(
+            PayStep.APPROVING,
+            EscrowCalls.approve(EscrowConfig.USDC_ADDRESS, EscrowConfig.ESCROW_ADDRESS, amount),
+        ) ?: return
+    awaitMined(approval) ?: return
     val hash = deposit(booking, lender, amount) ?: return
     _uiState.update { it.copy(depositHash = hash) }
     confirm(booking.id, hash)
@@ -208,6 +224,29 @@ class EscrowPaymentViewModel(
   }
 
   /**
+   * Waits for the `approve` [hash] to be mined, or stops with the reason. Until it is, the escrow
+   * can't take the USDC: the wallet would simulate the deposit, see it revert, and refuse to send
+   * it (review of #639). Arc mines in about a second, so [APPROVAL_ATTEMPTS] reads [confirmDelay]
+   * apart leave plenty of margin.
+   */
+  private suspend fun awaitMined(hash: String): Unit? {
+    repeat(APPROVAL_ATTEMPTS) { attempt ->
+      if (attempt > 0) delay(confirmDelay)
+      val status =
+          receipts.status(hash).getOrElse {
+            return stop(errorOf(it))
+          }
+      when (status) {
+        ReceiptStatus.SUCCEEDED -> return Unit
+        // Reverted: it set no allowance, so the deposit would fail too.
+        ReceiptStatus.REVERTED -> return stop(PayError.WALLET_FAILED)
+        ReceiptStatus.PENDING -> Unit
+      }
+    }
+    return stop(PayError.APPROVAL_NOT_CONFIRMED)
+  }
+
+  /**
    * Reads the deposit [hash] onchain, a few times since it may not be mined yet: Arc confirms in
    * about a second, so [CONFIRM_ATTEMPTS] reads [confirmDelay] apart cover it.
    */
@@ -244,6 +283,9 @@ class EscrowPaymentViewModel(
 
   internal companion object {
     const val CONFIRM_ATTEMPTS = 3
+
+    /** Reads of the `approve`'s receipt before giving up: 10, 2 seconds apart by default. */
+    const val APPROVAL_ATTEMPTS = 10
 
     /** The reason for a failure that didn't come from the wallet. */
     fun errorOf(failure: Throwable): PayError =

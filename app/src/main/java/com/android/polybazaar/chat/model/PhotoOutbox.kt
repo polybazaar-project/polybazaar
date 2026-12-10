@@ -29,7 +29,8 @@ import org.json.JSONObject
  * @property sending true while it is being sent; only kept in memory, so it is false again after
  *   the app is restarted.
  * @property error why its last send failed, when it failed for another reason than the connection:
- *   it is then not sent again, and can only be removed.
+ *   it is then not sent again until the user retries it, see [PhotoOutbox.clearFailure], and can be
+ *   removed.
  */
 data class QueuedPhoto(
     val messageId: String,
@@ -69,6 +70,13 @@ interface PhotoOutbox {
 
   /** Saves on the device that the photo of [messageId] failed with [error], see [QueuedPhoto]. */
   suspend fun markFailed(messageId: String, error: AppError)
+
+  /**
+   * Saves on the device that the photo of [messageId] is no longer failed, so it is sent again, in
+   * its place in the order. Returns false and does nothing when it is not queued, not failed, or
+   * [QueuedPhoto.sending].
+   */
+  suspend fun clearFailure(messageId: String): Boolean
 
   /**
    * Deletes the photo of [messageId] and its copy. Returns false and does nothing while it is
@@ -180,6 +188,31 @@ class FilePhotoOutbox(
     _queued.update { photos ->
       photos.map { if (it.messageId == messageId) it.copy(error = error) else it }
     }
+  }
+
+  override suspend fun clearFailure(messageId: String): Boolean {
+    val photo = _queued.value.find { it.messageId == messageId }
+    if (photo == null || photo.error == null || photo.sending) return false
+    val folder = folderOf(messageId)
+    withContext(ioDispatcher) {
+      try {
+        // The order on disk is kept: the entry is read back for its queuedAt.
+        val entry = read(folder)
+        write(folder, entry.copy(photo = entry.photo.copy(error = null)))
+      } catch (exception: IOException) {
+        // Still sent now; if the app is closed first, it shows as failed again after a restart.
+        Log.w(LOG_TAG, "Could not save the retry of $messageId", exception)
+      }
+    }
+    var cleared = false
+    // Checked again: it may have been removed, cleared or claimed during the write.
+    _queued.update { photos ->
+      val current = photos.find { it.messageId == messageId }
+      cleared = current != null && current.error != null && !current.sending
+      if (cleared) photos.map { if (it.messageId == messageId) it.copy(error = null) else it }
+      else photos
+    }
+    return cleared
   }
 
   override suspend fun remove(messageId: String): Boolean {

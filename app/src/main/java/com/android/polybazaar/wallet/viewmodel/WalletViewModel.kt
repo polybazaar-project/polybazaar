@@ -15,6 +15,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -27,6 +28,8 @@ import kotlinx.coroutines.withTimeout
  * @property isSaving a save or a removal is running.
  * @property error why the last save or removal failed, or null.
  * @property isLocked the last change was refused because a booking still has USDC in the escrow.
+ * @property canRetry [WalletViewModel.retry] would repeat what failed: the save, the removal or
+ *   ending the session. False when locked, which retrying can't change.
  */
 data class WalletUiState(
     val savedAddress: String? = null,
@@ -34,6 +37,7 @@ data class WalletUiState(
     val isSaving: Boolean = false,
     val error: AppError? = null,
     val isLocked: Boolean = false,
+    val canRetry: Boolean = false,
 )
 
 /**
@@ -53,46 +57,75 @@ class WalletViewModel(
   private val _uiState = MutableStateFlow(WalletUiState())
   val uiState: StateFlow<WalletUiState> = _uiState.asStateFlow()
 
+  // Whether the profile answered once. AppKit's session outlives the screen, so on a second open
+  // the connected wallet is known before Firestore answers: saving then would rewrite the saved
+  // wallet, and be refused while it is locked (see the review of #574).
+  private val profileLoaded = MutableStateFlow(false)
+
+  // What [retry] repeats: the save or the removal that failed, not always a save.
+  private var failedAction: (() -> Unit)? = null
+
   init {
     viewModelScope.launch {
       try {
         profileRepository.observeProfile(uid).collect { user ->
           _uiState.update { it.copy(savedAddress = user?.walletAddress) }
+          profileLoaded.value = true
         }
       } catch (e: Exception) {
         if (e is CancellationException) throw e
         // The screen still works from the connection; the address just shows as not saved.
         _uiState.update { it.copy(savedAddress = null) }
+        profileLoaded.value = true
       }
     }
     viewModelScope.launch {
       connection.address.collect { address ->
         _uiState.update { it.copy(connectedAddress = address) }
-        if (address != null) saveIfNew(address)
+        if (address != null) {
+          // Compare with the saved wallet only once it is known.
+          profileLoaded.first { it }
+          saveIfNew(address)
+        }
       }
     }
   }
 
-  /** Saves the connected wallet again after a failed save. */
+  /** Repeats the save or the removal that failed. */
   fun retry() {
-    _uiState.value.connectedAddress?.let { save(it) }
+    failedAction?.invoke()
   }
 
   /**
    * Removes the wallet from the profile, then ends the WalletConnect session if there is one. If
    * the removal is refused (a funded booking, offline), the wallet stays connected so the user can
-   * try again.
+   * try again. A connected wallet that isn't the saved one only disconnects: the saved one stays on
+   * the profile.
    */
   fun disconnect() {
-    if (_uiState.value.isSaving) return
+    val state = _uiState.value
+    if (state.isSaving) return
+    // Removing is for the wallet the user disconnects, or the saved one when none is connected
+    // (#636's "Remove"). Another one connected (its save failed) must not take the saved one along.
+    val removesSaved =
+        state.savedAddress != null &&
+            (state.connectedAddress == null ||
+                state.savedAddress.equals(state.connectedAddress, ignoreCase = true))
     viewModelScope.launch {
-      val removed = _uiState.value.savedAddress == null || change(null)
+      val removed = !removesSaved || change(null) { disconnect() }
       // A wallet saved on another device, or before the app restarted, has no session here: there
       // is nothing to end, and AppKit would answer with an error the user can't act on.
       if (!removed || _uiState.value.connectedAddress == null) return@launch
-      connection.disconnect().onFailure { failure ->
-        _uiState.update { it.copy(error = failure.toAppError()) }
-      }
+      connection
+          .disconnect()
+          // Retry ends the session again. The wallet is already off the profile, so the second
+          // disconnect() skips the removal (removesSaved is false) and doesn't repeat an older
+          // save.
+          .onSuccess { setFailedAction(null) }
+          .onFailure { failure ->
+            setFailedAction { disconnect() }
+            _uiState.update { it.copy(error = failure.toAppError()) }
+          }
     }
   }
 
@@ -108,11 +141,14 @@ class WalletViewModel(
 
   private fun save(address: String) {
     if (_uiState.value.isSaving) return
-    viewModelScope.launch { change(address) }
+    viewModelScope.launch { change(address) { save(address) } }
   }
 
-  /** Saves [address] (null removes it) and returns whether it worked, showing why when not. */
-  private suspend fun change(address: String?): Boolean {
+  /**
+   * Saves [address] (null removes it) and returns whether it worked, showing why when not. [retry]
+   * then runs [again].
+   */
+  private suspend fun change(address: String?, again: () -> Unit): Boolean {
     _uiState.update { it.copy(isSaving = true, error = null, isLocked = false) }
     // A write Firestore queues offline would never answer: give up and say so instead.
     val result = attempt {
@@ -129,7 +165,18 @@ class WalletViewModel(
           isLocked = failure is WalletLockedException,
       )
     }
+    setFailedAction(if (result.isSuccess) null else again)
     return result.isSuccess
+  }
+
+  /**
+   * Keeps what [retry] repeats, and tells the screen whether there is one, so it shows Retry
+   * exactly when retrying does something (review of #636: the screen used to guess it from the
+   * addresses).
+   */
+  private fun setFailedAction(action: (() -> Unit)?) {
+    failedAction = action
+    _uiState.update { it.copy(canRetry = action != null && !it.isLocked) }
   }
 
   private companion object {

@@ -14,6 +14,8 @@ import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.FakeWalletConnection
 import com.android.polybazaar.wallet.model.NoWalletException
+import com.android.polybazaar.wallet.model.ReceiptStatus
+import com.android.polybazaar.wallet.model.TransactionReceipts
 import com.android.polybazaar.wallet.model.WalletRequestException
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
@@ -55,12 +57,20 @@ class EscrowPaymentViewModelTest {
     escrowAnswers.removeFirstOrNull() ?: Result.success(null)
   }
 
+  /** What the approve's receipt says, in order; mined once they run out. */
+  private val receiptAnswers = ArrayDeque<Result<ReceiptStatus>>()
+  private val receiptReads = mutableListOf<String>()
+  private val receipts = TransactionReceipts { hash ->
+    receiptReads += hash
+    receiptAnswers.removeFirstOrNull() ?: Result.success(ReceiptStatus.SUCCEEDED)
+  }
+
   private lateinit var viewModel: EscrowPaymentViewModel
 
   @Before
   fun setUp() {
     Dispatchers.setMain(dispatcher)
-    viewModel = EscrowPaymentViewModel(wallet, profiles, escrowSync, connectivity)
+    viewModel = EscrowPaymentViewModel(wallet, profiles, escrowSync, connectivity, receipts)
   }
 
   @After
@@ -174,6 +184,71 @@ class EscrowPaymentViewModelTest {
     assertEquals(2, wallet.sent.size)
     assertEquals(BOOKING.id to "0xhash2", syncCalls.last())
     assertEquals(PayStep.PAID, viewModel.uiState.value.step)
+  }
+
+  @Test
+  fun theDeposit_waitsForTheApproveToBeMined() = runTest {
+    // Not mined at the first two reads: asking for the deposit then would make the wallet refuse
+    // it, since the escrow can't take the USDC yet. Fails if the deposit doesn't wait.
+    receiptAnswers += Result.success(ReceiptStatus.PENDING)
+    receiptAnswers += Result.success(ReceiptStatus.PENDING)
+    escrowAnswers += Result.success(null)
+    escrowAnswers += funded("0xhash2")
+
+    viewModel.pay(BOOKING)
+    runCurrent()
+    assertEquals(1, wallet.sent.size)
+    assertEquals(PayStep.APPROVING, viewModel.uiState.value.step)
+    advanceUntilIdle()
+
+    assertEquals(listOf("0xhash1", "0xhash1", "0xhash1"), receiptReads)
+    assertEquals(2, wallet.sent.size)
+    assertEquals(PayStep.PAID, viewModel.uiState.value.step)
+  }
+
+  @Test
+  fun anApproveNeverMined_stopsBeforeTheDeposit_andRetryApprovesAgain() = runTest {
+    repeat(EscrowPaymentViewModel.APPROVAL_ATTEMPTS) {
+      receiptAnswers += Result.success(ReceiptStatus.PENDING)
+    }
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.APPROVAL_NOT_CONFIRMED, viewModel.uiState.value.error)
+    assertEquals(1, wallet.sent.size)
+    assertNull(viewModel.uiState.value.depositHash)
+
+    // Nothing was paid, so Retry starts over: approve, then the deposit once it is mined.
+    escrowAnswers += Result.success(null)
+    escrowAnswers += Result.success(null)
+    escrowAnswers += funded("0xhash3")
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+    assertEquals(3, wallet.sent.size)
+    assertEquals(PayStep.PAID, viewModel.uiState.value.step)
+  }
+
+  @Test
+  fun aRevertedApprove_failsWithoutADeposit() = runTest {
+    receiptAnswers += Result.success(ReceiptStatus.REVERTED)
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.WALLET_FAILED, viewModel.uiState.value.error)
+    assertEquals(1, wallet.sent.size)
+  }
+
+  @Test
+  fun aReceiptUnreadableOffline_isOffline_withoutADeposit() = runTest {
+    receiptAnswers += Result.failure(UnknownHostException("offline"))
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.OFFLINE, viewModel.uiState.value.error)
+    assertEquals(1, wallet.sent.size)
   }
 
   @Test

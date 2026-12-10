@@ -6,6 +6,7 @@
 package com.android.polybazaar.ui.navigation
 
 import android.net.Uri
+import com.android.polybazaar.review.model.ReviewRole
 
 object Routes {
   const val LOADING = "loading"
@@ -24,6 +25,7 @@ object Routes {
   const val PROFILE = "profile"
   const val EDIT_PROFILE = "edit_profile"
   const val SETTINGS = "settings"
+  const val BLOCKED_USERS = "blocked_users"
   const val WALLET = "wallet"
   const val INBOX = "inbox"
   const val RENTER_UID = "renterUid"
@@ -33,6 +35,9 @@ object Routes {
   const val RECEIVED_REQUESTS = "received_requests/{$LISTING_ID}"
   const val BOOKING_ID = "bookingId"
   const val WRITE_REVIEW = "write_review/{$BOOKING_ID}"
+  const val REVIEW_UID = "reviewUid"
+  const val REVIEW_ROLE = "reviewRole"
+  const val REVIEWS = "reviews/{$REVIEW_UID}/{$REVIEW_ROLE}"
 
   /** The route of the "Edit listing" screen for the listing [listingId]. */
   fun editListing(listingId: String) = "edit_listing/${Uri.encode(listingId)}"
@@ -58,4 +63,7 @@ object Routes {
 
   /** The route of the screen where the renter reviews the lender of the booking [bookingId]. */
   fun writeReview(bookingId: String) = "write_review/${Uri.encode(bookingId)}"
+
+  /** The route of the reviews about the user [uid], opened on their reviews as [role]. */
+  fun reviews(uid: String, role: ReviewRole) = "reviews/${Uri.encode(uid)}/${role.name}"
 }
