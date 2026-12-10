@@ -66,8 +66,9 @@ internal fun AuthCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 /**
- * The filled accent button that submits an auth form, with an optional [trailingIcon] after its
- * text (the arrow of "Choose dates" on the listing detail).
+ * The filled accent button that submits an auth form, with an optional [leadingIcon] before its
+ * text (the refresh icon of a conversation's Retry) and [trailingIcon] after it (the arrow of
+ * "Choose dates" on the listing detail).
  */
 @Composable
 internal fun AuthPrimaryButton(
@@ -75,6 +76,7 @@ internal fun AuthPrimaryButton(
     onClick: () -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    @DrawableRes leadingIcon: Int? = null,
     @DrawableRes trailingIcon: Int? = null,
 ) {
   Button(
@@ -90,13 +92,20 @@ internal fun AuthPrimaryButton(
               disabledContentColor = Color.White,
           ),
   ) {
+    // Decorative: the text already says what the button does, so TalkBack skips the icons. Tinted
+    // with the button's content colour (white), so they work on any background.
+    leadingIcon?.let {
+      Icon(
+          painter = painterResource(it),
+          contentDescription = null,
+          modifier = Modifier.padding(end = 8.dp).size(16.dp),
+      )
+    }
     Text(
         text = text,
         style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
     )
-    // Decorative: the text already says what the button does, so TalkBack skips the icon. Tinted
-    // with the button's content colour (white), so it works on any background.
     trailingIcon?.let {
       Icon(
           painter = painterResource(it),
