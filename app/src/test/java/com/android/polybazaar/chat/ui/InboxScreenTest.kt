@@ -436,6 +436,22 @@ class InboxScreenTest {
   }
 
   @Test
+  @Config(qualifiers = "w640dp-h360dp-land")
+  fun emptyInLandscape_dropsTheFigmaOffsetInsteadOfScrolling() {
+    setContent(loaded())
+
+    // The content alone fits here; only the 100dp under it doesn't, so it gives way.
+    val body = node(InboxScreenTags.EMPTY_STATE)
+    val range = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    assertEquals(0f, range.maxValue(), 0f)
+    val button = node(InboxScreenTags.BROWSE_BUTTON).assertIsDisplayed()
+    assertTrue(
+        "button bottom ${button.bottom()} below ${body.bottom()}",
+        button.bottom() <= body.bottom(),
+    )
+  }
+
+  @Test
   @Config(qualifiers = "w360dp-h800dp")
   fun emptyInPortrait_fitsWithoutScrolling_centredAboveTheFigmaOffset() {
     setContent(loaded())
