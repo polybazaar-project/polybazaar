@@ -29,6 +29,8 @@ class EscrowCallsTest {
   fun selectors_areTheFunctionsSignatures() {
     assertEquals(EscrowCalls.APPROVE_SELECTOR, selector("approve(address,uint256)"))
     assertEquals(EscrowCalls.DEPOSIT_SELECTOR, selector("deposit(bytes32,address,uint96)"))
+    assertEquals(EscrowCalls.RELEASE_SELECTOR, selector("release(bytes32)"))
+    assertEquals(EscrowCalls.REFUND_SELECTOR, selector("refund(bytes32,address)"))
   }
 
   @Test
@@ -67,12 +69,36 @@ class EscrowCallsTest {
   }
 
   @Test
+  fun release_matchesCastCalldata() {
+    val call = EscrowCalls.release(ESCROW, "booking-1")
+
+    assertEquals(ESCROW, call.to)
+    assertEquals("0x67d42a8b" + BOOKING_HASH.removePrefix("0x"), call.data)
+  }
+
+  @Test
+  fun refund_matchesCastCalldata() {
+    val call = EscrowCalls.refund(ESCROW, "booking-1", LENDER)
+
+    assertEquals(ESCROW, call.to)
+    assertEquals(
+        "0x45b4032c" +
+            BOOKING_HASH.removePrefix("0x") +
+            "0000000000000000000000001111111111111111111111111111111111111111",
+        call.data,
+    )
+  }
+
+  @Test
   fun aBadAddressOrAmount_isRefusedBeforeReachingTheWallet() {
     assertThrows(IllegalArgumentException::class.java) {
       EscrowCalls.deposit(ESCROW, "booking-1", "0x1234", BigInteger.ONE)
     }
     assertThrows(IllegalArgumentException::class.java) {
       EscrowCalls.approve(USDC, ESCROW, BigInteger.ZERO)
+    }
+    assertThrows(IllegalArgumentException::class.java) {
+      EscrowCalls.refund(ESCROW, "booking-1", "not an address")
     }
     // One more than the escrow's uint96 can hold.
     assertThrows(IllegalArgumentException::class.java) {

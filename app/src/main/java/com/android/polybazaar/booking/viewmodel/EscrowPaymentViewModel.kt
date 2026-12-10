@@ -10,23 +10,17 @@ import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.EscrowSyncRepository
 import com.android.polybazaar.booking.model.escrowTotal
 import com.android.polybazaar.connectivity.model.ConnectivityRepository
-import com.android.polybazaar.error.model.AppError
-import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.EvmCall
-import com.android.polybazaar.wallet.model.NoWalletException
-import com.android.polybazaar.wallet.model.ReceiptStatus
 import com.android.polybazaar.wallet.model.TransactionReceipts
 import com.android.polybazaar.wallet.model.WalletAddress
 import com.android.polybazaar.wallet.model.WalletConnection
-import com.android.polybazaar.wallet.model.WalletRequestException
 import java.math.BigInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +28,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where a payment into the escrow is (#559). */
 enum class PayStep {
@@ -238,12 +231,7 @@ class EscrowPaymentViewModel(
   /** Asks the wallet to send [call], or stops with the reason; returns the transaction hash. */
   private suspend fun send(step: PayStep, call: EvmCall): String? {
     _uiState.update { it.copy(step = step) }
-    // withTimeoutOrNull, not withTimeout: its TimeoutCancellationException would look like the
-    // screen closing, and the catch below rethrows cancellations.
-    val result =
-        withTimeoutOrNull(walletTimeout) { walletConnection.sendTransaction(call) }
-            ?: return stop(PayError.TIMED_OUT)
-    return result.getOrElse { stop(walletErrorOf(it)) }
+    return walletConnection.sendWithin(walletTimeout, call).getOrElse { stop(errorOf(it)) }
   }
 
   /**
@@ -254,24 +242,11 @@ class EscrowPaymentViewModel(
    * mines in about a second, so [MINED_ATTEMPTS] reads [confirmDelay] apart leave plenty of margin.
    */
   private suspend fun awaitMined(hash: String, notMined: PayError): Unit? {
-    repeat(MINED_ATTEMPTS) { attempt ->
-      if (attempt > 0) delay(confirmDelay)
-      val status =
-          receipts.status(hash).getOrElse {
-            return stop(errorOf(it))
-          }
-      when (status) {
-        ReceiptStatus.SUCCEEDED -> return Unit
-        // Reverted: it moved nothing. An approve set no allowance; a deposit paid nothing, so its
-        // hash is forgotten and Retry pays from scratch instead of checking it forever.
-        ReceiptStatus.REVERTED -> {
-          _uiState.update { it.copy(depositHash = null) }
-          return stop(PayError.WALLET_FAILED)
-        }
-        ReceiptStatus.PENDING -> Unit
-      }
-    }
-    return stop(notMined)
+    val error = receipts.awaitMined(hash, MINED_ATTEMPTS, confirmDelay, notMined) ?: return Unit
+    // Reverted: it moved nothing. An approve set no allowance; a deposit paid nothing, so its hash
+    // is forgotten and Retry pays from scratch instead of checking it forever.
+    if (error == PayError.WALLET_FAILED) _uiState.update { it.copy(depositHash = null) }
+    return stop(error)
   }
 
   /**
@@ -283,12 +258,11 @@ class EscrowPaymentViewModel(
   private suspend fun confirm(bookingId: String, hash: String) {
     _uiState.update { it.copy(step = PayStep.CONFIRMING) }
     awaitMined(hash, notMined = PayError.NOT_CONFIRMED) ?: return
-    repeat(CONFIRM_ATTEMPTS) { attempt ->
-      if (attempt > 0) delay(confirmDelay)
-      val payment = readEscrow(bookingId, hash) ?: return
-      if (payment.isPaid) return _uiState.update { it.copy(step = PayStep.PAID) }
-    }
-    stop<Unit>(PayError.NOT_CONFIRMED)
+    val error =
+        escrowSync.awaitEscrow(bookingId, hash, CONFIRM_ATTEMPTS, confirmDelay) {
+          Escrow(it).isPaid
+        }
+    if (error == null) _uiState.update { it.copy(step = PayStep.PAID) } else stop<Unit>(error)
   }
 
   /**
@@ -320,17 +294,5 @@ class EscrowPaymentViewModel(
 
     /** Errors fixed by connecting the right wallet: cleared as soon as the wallet changes. */
     val WALLET_SETUP_ERRORS = setOf(PayError.NO_WALLET, PayError.WALLET_NOT_SAVED)
-
-    /** The reason for a failure that didn't come from the wallet. */
-    fun errorOf(failure: Throwable): PayError =
-        if (failure.toAppError() == AppError.NETWORK) PayError.OFFLINE else PayError.FAILED
-
-    /** The reason for a wallet's failure: refused by the user, or anything else it said. */
-    fun walletErrorOf(failure: Throwable): PayError =
-        when {
-          failure is NoWalletException -> PayError.NO_WALLET
-          failure is WalletRequestException && failure.isRefusedByUser -> PayError.REFUSED
-          else -> PayError.WALLET_FAILED
-        }
   }
 }
