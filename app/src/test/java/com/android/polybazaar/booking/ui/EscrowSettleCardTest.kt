@@ -31,6 +31,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -208,6 +209,44 @@ class EscrowSettleCardTest {
     composeTestRule.onNodeWithTag(EscrowSettleCardTags.ERROR).assertDoesNotExist()
     composeTestRule.onNodeWithTag(EscrowSettleCardTags.PROGRESS).assertDoesNotExist()
     answerButton(EscrowAnswer.RENTER_REFUND).assertIsNotEnabled()
+  }
+
+  @Test
+  fun refundedBeforeTheHandover_tellsBothUsersToCancel() {
+    val refunded =
+        FUNDED.copy(
+            days = setOf(LocalDate.now().plusDays(2)),
+            handoverNotified = false,
+            renterHandoverConfirmed = false,
+            returnNotified = false,
+            payment = EscrowPayment(EscrowState.REFUNDED, 25.5, "0x2"),
+        )
+    var party by mutableStateOf(BookingParty.LENDER)
+    composeTestRule.setContent {
+      EscrowSettleCard(refunded, party, EscrowSettleUiState(), { answers += it }, {})
+    }
+
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.CANCEL_HINT)
+        .assertTextEquals(context.getString(R.string.escrow_settle_cancel_hint_lender))
+    party = BookingParty.RENTER
+    composeTestRule
+        .onNodeWithTag(EscrowSettleCardTags.CANCEL_HINT)
+        .assertTextEquals(context.getString(R.string.escrow_settle_cancel_hint_renter))
+  }
+
+  @Test
+  fun theCancelHint_onlyFollowsARefundBeforeTheHandover() {
+    val upcoming = FUNDED.copy(days = setOf(LocalDate.now().plusDays(2)), handoverNotified = false)
+    val refunded = EscrowPayment(EscrowState.REFUNDED, 25.5, "0x2")
+
+    assertTrue(isRefundedBeforeHandover(upcoming.copy(payment = refunded)))
+    // Still funded: the lender refunds first.
+    assertFalse(isRefundedBeforeHandover(upcoming))
+    // Refunded after the handover: the booking runs to its return as usual.
+    assertFalse(
+        isRefundedBeforeHandover(upcoming.copy(payment = refunded, handoverNotified = true))
+    )
   }
 
   @Test
