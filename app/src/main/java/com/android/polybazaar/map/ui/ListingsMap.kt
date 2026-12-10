@@ -6,22 +6,33 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import com.android.polybazaar.R
 import com.android.polybazaar.map.model.Coordinates
 import com.android.polybazaar.map.viewmodel.MapCentre
 import com.android.polybazaar.map.viewmodel.MapMarker
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.clustering.view.DefaultClusterRenderer
+import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.GoogleMapComposable
 import com.google.maps.android.compose.MapEffect
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.MapsComposeExperimentalApi
 import com.google.maps.android.compose.MarkerComposable
+import com.google.maps.android.compose.clustering.Clustering
+import com.google.maps.android.compose.clustering.rememberClusterManager
+import com.google.maps.android.compose.clustering.rememberClusterRenderer
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 
@@ -37,10 +48,10 @@ private fun Coordinates.toLatLng() = LatLng(latitude, longitude)
 
 /**
  * The Google map itself: camera from [cameraFor], one marker per listing with its item or skill
- * icon, and Google's location layer for the renter (#665) or their campus marker. [onMapReady] is
- * called once the map is created (tests wait for it). Kept to drawing only, since Google Maps can't
- * run in unit tests: every decision is in the tested functions of MapScreen.kt and
- * MapLocationLayer.kt.
+ * icon, grouped where they overlap (#531), and Google's location layer for the renter (#665) or
+ * their campus marker. [onMapReady] is called once the map is created (tests wait for it). Kept to
+ * drawing only, since Google Maps can't run in unit tests: every decision is in the tested
+ * functions of MapScreen.kt and MapLocationLayer.kt.
  */
 @OptIn(MapsComposeExperimentalApi::class)
 @Composable
@@ -82,26 +93,7 @@ internal fun ListingsMap(
     // Once the map exists, whether or not its tiles can load: lets the instrumented test wait for
     // the map instead of sleeping.
     MapEffect(Unit) { onMapReady() }
-    markers.forEach { marker ->
-      // Keyed by listing, not by its place in the list: after a reload that drops or reorders
-      // listings, each marker keeps its own state instead of taking its neighbour's, and a listing
-      // its owner moved follows its new position (rememberUpdatedMarkerState).
-      key(marker.id) {
-        MarkerComposable(
-            keys = arrayOf<Any>(marker.id, marker.type),
-            // Spread around the stored point, which other listings in the cell share (#523).
-            state = rememberUpdatedMarkerState(position = markerPosition(marker).toLatLng()),
-            title = markerLabel(marker),
-            // true: handled here, so Google Maps doesn't open its own info bubble or recentre.
-            onClick = {
-              actions.onMarkerClick(marker.id)
-              true
-            },
-        ) {
-          MarkerPin(icon = markerIcon(marker.type))
-        }
-      }
-    }
+    ListingMarkers(markers = markers, cameraState = cameraState, actions = actions)
     // Shows the previewed listing as the area it is, not a point.
     selected?.let {
       Circle(
@@ -124,4 +116,51 @@ internal fun ListingsMap(
       }
     }
   }
+}
+
+/**
+ * The listings' markers, grouped when they overlap (#531): pins within half [CLUSTER_DISTANCE_DP]
+ * of each other on screen become one pin with their count. Tapping it zooms to its listings until
+ * they separate; tapping a single pin previews its listing, as before. The library clusters again
+ * each time the camera stops, so zooming in or out splits or merges them.
+ */
+@OptIn(MapsComposeExperimentalApi::class)
+@Composable
+@GoogleMapComposable
+private fun ListingMarkers(
+    markers: List<MapMarker>,
+    cameraState: CameraPositionState,
+    actions: MapActions,
+) {
+  val labels = markers.map { markerLabel(it) }
+  // Remembered on the listings and their labels: a new list on every redraw would make the library
+  // cluster everything again, and the pins flicker.
+  val items =
+      remember(markers, labels) { markers.zip(labels) { m, label -> ListingClusterItem(m, label) } }
+  val scope = rememberCoroutineScope()
+  val zoomPadding = with(LocalDensity.current) { CLUSTER_ZOOM_PADDING_DP.dp.roundToPx() }
+  val clicks =
+      ClusterClicks(
+          zoomTo = { bounds -> scope.zoomCamera(cameraState, bounds, zoomPadding) },
+          openListing = actions.onMarkerClick,
+      )
+  val clusterManager = rememberClusterManager<ListingClusterItem>()
+  val renderer =
+      rememberClusterRenderer(
+          clusterContent = { cluster -> ClusterPin(size = cluster.size) },
+          clusterItemContent = { item -> MarkerPin(icon = markerIcon(item.marker.type)) },
+          clusterManager = clusterManager,
+      )
+  SideEffect {
+    val manager = clusterManager ?: return@SideEffect
+    manager.algorithm.maxDistanceBetweenClusteredItems = CLUSTER_DISTANCE_DP
+    // The library builds the renderer once the map exists; until then there is nothing to set.
+    if (renderer != null && manager.renderer != renderer) {
+      (renderer as? DefaultClusterRenderer<ListingClusterItem>)?.minClusterSize = MIN_CLUSTER_SIZE
+      manager.renderer = renderer
+    }
+    manager.setOnClusterClickListener(clicks::onClusterClick)
+    manager.setOnClusterItemClickListener(clicks::onItemClick)
+  }
+  clusterManager?.let { Clustering(items = items, clusterManager = it) }
 }
