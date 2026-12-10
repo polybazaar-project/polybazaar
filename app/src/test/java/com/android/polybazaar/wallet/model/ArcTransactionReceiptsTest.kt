@@ -3,11 +3,14 @@ package com.android.polybazaar.wallet.model
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.booking.model.EscrowConfig
+import com.sun.net.httpserver.HttpServer
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.net.UnknownHostException
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,5 +72,48 @@ class ArcTransactionReceiptsTest {
 
     assertTrue(offline.status("0xabc").exceptionOrNull() is UnknownHostException)
     assertTrue(receiptsAnswering("<html>busy</html>").status("0xabc").isFailure)
+  }
+
+  /**
+   * A local HTTP server answering [code] and [answer] to any POST, recording the request in
+   * [received]; [block] gets its URL. Stopped afterwards.
+   */
+  private fun withServer(
+      code: Int,
+      answer: String,
+      received: MutableList<Pair<String?, String>> = mutableListOf(),
+      block: (String) -> Unit,
+  ) {
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/") { exchange ->
+      received +=
+          exchange.requestHeaders.getFirst("Content-Type") to
+              exchange.requestBody.bufferedReader().readText()
+      val bytes = answer.toByteArray()
+      exchange.sendResponseHeaders(code, bytes.size.toLong())
+      exchange.responseBody.use { it.write(bytes) }
+    }
+    server.start()
+    try {
+      block("http://127.0.0.1:${server.address.port}/")
+    } finally {
+      server.stop(0)
+    }
+  }
+
+  @Test
+  fun postJson_sendsTheBodyAsJson_andReturnsTheAnswer() {
+    val received = mutableListOf<Pair<String?, String>>()
+    withServer(200, """{"result":null}""", received) { url ->
+      assertEquals("""{"result":null}""", ArcTransactionReceipts.postJson(url, """{"id":1}"""))
+    }
+    assertEquals(listOf("application/json" to """{"id":1}"""), received)
+  }
+
+  @Test
+  fun postJson_anHttpError_throws() {
+    withServer(503, "busy") { url ->
+      assertThrows(IOException::class.java) { ArcTransactionReceipts.postJson(url, "{}") }
+    }
   }
 }

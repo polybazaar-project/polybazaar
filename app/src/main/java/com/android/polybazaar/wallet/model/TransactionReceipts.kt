@@ -6,6 +6,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -35,14 +36,16 @@ fun interface TransactionReceipts {
  * `org.json`, both part of Android.
  *
  * @param post sends a JSON body to [rpcUrl] and returns the response's body; replaced in tests.
+ * @param io where the blocking call runs.
  */
 class ArcTransactionReceipts(
     private val rpcUrl: String = EscrowConfig.ARC_RPC_URL,
     private val post: (url: String, body: String) -> String = ::postJson,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : TransactionReceipts {
 
   override suspend fun status(hash: String): Result<ReceiptStatus> =
-      withContext(Dispatchers.IO) {
+      withContext(io) {
         try {
           val request =
               JSONObject()
