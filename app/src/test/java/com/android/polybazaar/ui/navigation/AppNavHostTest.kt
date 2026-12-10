@@ -2242,7 +2242,8 @@ class AppNavHostTest {
   }
 
   @Test
-  fun myBookingsPayCard_withoutAWallet_opensTheWalletScreen() {
+  fun myBookingsPayCard_withoutAWallet_opensTheWallet_andPaysOnceItIsConnected() {
+    profileRepository.defaultUser = user.copy(walletAddress = WALLET)
     openMyBookingsWithAUsdcBookingToPay()
 
     composeTestRule.onNodeWithTag(EscrowPayCardTags.PAY_BUTTON).performScrollTo().performClick()
@@ -2250,6 +2251,15 @@ class AppNavHostTest {
 
     composeTestRule.onNodeWithTag(WalletScreenTags.SCREEN).assertIsDisplayed()
     assertTrue(walletConnection.sent.isEmpty())
+
+    // The renter connects their wallet there and comes back: the card offers Pay again.
+    composeTestRule.runOnIdle { walletConnection.address.value = WALLET }
+    composeTestRule.onNodeWithTag(WalletScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.WALLET_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.PAY_BUTTON).performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(2, walletConnection.sent.size)
   }
 
   @Test
