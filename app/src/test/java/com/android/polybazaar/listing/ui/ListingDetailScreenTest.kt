@@ -231,12 +231,13 @@ class ListingDetailScreenTest {
   }
 
   @Test
-  fun service_hasNoDepositReturnsOrDamageTerms() {
+  fun service_isPricedPerHour_andHasNoDepositReturnsOrDamageTerms() {
     setContent(ListingDetailUiState(listing = tutoring))
 
     text(context.getString(R.string.listing_detail_service_terms_title)).assertExists()
+    // A service isn't rented by the day (#292).
     node(ListingDetailScreenTags.PRICE)
-        .assertTextEquals("CHF 25.50 ${context.getString(R.string.browse_price_per_day)}")
+        .assertTextEquals("CHF 25.50 ${context.getString(R.string.browse_price_per_hour)}")
     node(ListingDetailScreenTags.DEPOSIT).assertDoesNotExist()
     text(returnsPending()).assertDoesNotExist()
   }

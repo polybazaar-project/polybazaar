@@ -1540,14 +1540,14 @@ class ConversationScreenTest {
         .assertIsDisplayed()
         .assertTextEquals(
             "Bosch drill set",
-            "CHF 8 / day · Renens VD",
+            "CHF 8 ${string(R.string.browse_price_per_day)} · Renens VD",
             string(R.string.conversation_status_rental),
         )
     pill().assertTextEquals(string(R.string.conversation_status_rental))
   }
 
   @Test
-  fun summary_forAService_showsThePriceAlone_asAService() {
+  fun summary_forAService_showsThePricePerHour_asAService() {
     val tutoring =
         ServiceListing(
             ListingCategory.SERVICE_TUTORING,
@@ -1560,7 +1560,8 @@ class ConversationScreenTest {
 
     setContent(loaded.copy(listingTitle = "Calculus tutoring", listing = tutoring))
 
-    text("CHF 25").assertIsDisplayed()
+    // A service is priced per hour (#292), not shown without a unit.
+    text("CHF 25 ${string(R.string.browse_price_per_hour)}").assertIsDisplayed()
     pill().assertTextEquals(string(R.string.conversation_status_service))
   }
 

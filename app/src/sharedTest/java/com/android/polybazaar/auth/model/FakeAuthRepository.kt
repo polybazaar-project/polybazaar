@@ -7,9 +7,9 @@ import kotlinx.coroutines.CompletableDeferred
  * An [AuthRepository] for tests.
  *
  * Each call answers with its result: [signInResult], [signUpResult] and [refreshUserResult] fail
- * until a test sets them, and [sendVerificationEmail], [sendPasswordResetEmail] and
- * [confirmPasswordReset] succeed. A call whose gate is set waits for it and answers with the value
- * the test completes it with instead, to look at one in progress.
+ * until a test sets them, and [sendVerificationEmail] and [sendPasswordResetEmail] succeed. A call
+ * whose gate is set waits for it and answers with the value the test completes it with instead, to
+ * look at one in progress.
  *
  * [getCurrentUser] waits for [currentUserGate] when it is set, then fails with [currentUserError]
  * when that is set. Otherwise it answers with the gate's value, or with [currentUser] without a
@@ -18,9 +18,8 @@ import kotlinx.coroutines.CompletableDeferred
  * [signOutError] when that is set.
  *
  * The calls are recorded: the last sign-in in [signInCredentials], the last sign-up in
- * [signUpDetails], the reset emails in [resetEmails], the password resets in [confirmResetCalls],
- * and the number of calls in [getCurrentUserCalls], [sendVerificationEmailCalls] and
- * [refreshUserCalls].
+ * [signUpDetails], the reset emails in [resetEmails], and the number of calls in
+ * [getCurrentUserCalls], [sendVerificationEmailCalls] and [refreshUserCalls].
  */
 class FakeAuthRepository(
     var currentUser: User? = null,
@@ -38,8 +37,6 @@ class FakeAuthRepository(
     var sendVerificationEmailGate: CompletableDeferred<Result<Unit>>? = null,
     var resetEmailResult: Result<Unit> = Result.success(Unit),
     var resetEmailGate: CompletableDeferred<Result<Unit>>? = null,
-    var confirmResetResult: Result<Unit> = Result.success(Unit),
-    var confirmResetGate: CompletableDeferred<Result<Unit>>? = null,
 ) : AuthRepository {
 
   /** The email and password of the last [signIn]. */
@@ -64,9 +61,6 @@ class FakeAuthRepository(
 
   /** The emails passed to [sendPasswordResetEmail], in order. */
   val resetEmails = mutableListOf<String>()
-
-  /** The (code, new password) pairs passed to [confirmPasswordReset], in order. */
-  val confirmResetCalls = mutableListOf<Pair<String, String>>()
 
   override suspend fun signIn(email: String, password: String): Result<User> {
     signInCredentials = email to password
@@ -106,11 +100,6 @@ class FakeAuthRepository(
   override suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
     resetEmails += email
     return resetEmailGate?.await() ?: resetEmailResult
-  }
-
-  override suspend fun confirmPasswordReset(code: String, newPassword: String): Result<Unit> {
-    confirmResetCalls += code to newPassword
-    return confirmResetGate?.await() ?: confirmResetResult
   }
 
   private companion object {
