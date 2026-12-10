@@ -58,7 +58,10 @@ import com.android.polybazaar.ui.theme.appIntro
 object SettingsScreenTags {
   const val SCREEN = "settings_screen"
   const val BACK_BUTTON = "settings_back_button"
+  const val WALLET_BUTTON = "settings_wallet_button"
   const val NOTIFICATIONS_ROW = "settings_notifications_row"
+  const val BLOCKED_USERS_ROW = "settings_blocked_users_row"
+  const val BLOCKED_USERS_COUNT = "settings_blocked_users_count"
   const val SIGN_OUT_BUTTON = "settings_sign_out_button"
   const val SIGN_OUT_DIALOG = "settings_sign_out_dialog"
   const val SIGN_OUT_CONFIRM = "settings_sign_out_confirm"
@@ -66,17 +69,29 @@ object SettingsScreenTags {
 }
 
 /**
- * Settings of the signed-in user, opened from the profile. It lets them open the system's
- * notification settings for the app, the in-app way back for someone who declined the permission
- * prompt or turned notifications off, and sign out after confirming.
+ * Settings of the signed-in user, opened from the profile. It lets them open their USDC wallet,
+ * open the system's notification settings for the app, the in-app way back for someone who declined
+ * the permission prompt or turned notifications off, see who they blocked, and sign out after
+ * confirming.
  *
  * @param onBack called when the user taps the back arrow.
+ * @param onOpenWallet opens the USDC wallet screen (#558).
  * @param onSignOut called once the user has confirmed they want to sign out.
  * @param signingOut whether a sign-out is running. Offline it takes a few seconds, so the row says
  *   so and cannot be tapped again meanwhile.
+ * @param onOpenBlockedUsers called when the user taps "Blocked users".
+ * @param blockedCount how many users they blocked, shown next to "Blocked users", or null while
+ *   unknown.
  */
 @Composable
-fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boolean = false) {
+fun SettingsContent(
+    onBack: () -> Unit,
+    onOpenWallet: () -> Unit,
+    onSignOut: () -> Unit,
+    signingOut: Boolean = false,
+    onOpenBlockedUsers: () -> Unit = {},
+    blockedCount: Int? = null,
+) {
   val context = LocalContext.current
   var confirmingSignOut by rememberSaveable { mutableStateOf(false) }
 
@@ -98,12 +113,39 @@ fun SettingsContent(onBack: () -> Unit, onSignOut: () -> Unit, signingOut: Boole
     }
     Spacer(modifier = Modifier.height(7.dp))
     AuthCard {
+      SettingsSectionTitle(text = stringResource(R.string.settings_payments))
+      SettingsRow(
+          text = stringResource(R.string.settings_wallet),
+          onClick = onOpenWallet,
+          tag = SettingsScreenTags.WALLET_BUTTON,
+      )
+    }
+    Spacer(modifier = Modifier.height(7.dp))
+    AuthCard {
       SettingsSectionTitle(text = stringResource(R.string.settings_notifications))
       SettingsRow(
           text = stringResource(R.string.settings_notifications_open),
           onClick = { context.openNotificationSettings() },
           tag = SettingsScreenTags.NOTIFICATIONS_ROW,
       )
+    }
+    Spacer(modifier = Modifier.height(7.dp))
+    AuthCard {
+      SettingsSectionTitle(text = stringResource(R.string.settings_privacy))
+      SettingsRow(
+          text = stringResource(R.string.settings_blocked_users),
+          onClick = onOpenBlockedUsers,
+          tag = SettingsScreenTags.BLOCKED_USERS_ROW,
+      ) {
+        blockedCount?.let { count ->
+          Text(
+              text = count.toString(),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+              modifier = Modifier.testTag(SettingsScreenTags.BLOCKED_USERS_COUNT),
+          )
+        }
+      }
     }
     Spacer(modifier = Modifier.height(7.dp))
     AuthCard {
@@ -171,6 +213,7 @@ private fun SettingsRow(
     tag: String,
     enabled: Boolean = true,
     color: Color = MaterialTheme.colorScheme.onSurface,
+    trailing: @Composable () -> Unit = {},
 ) {
   Row(
       modifier =
@@ -186,7 +229,9 @@ private fun SettingsRow(
         color = color,
         style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.weight(1f),
     )
+    trailing()
   }
 }
 
@@ -236,5 +281,5 @@ private fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 @Preview(showBackground = true, widthDp = 412, heightDp = 924)
 @Composable
 private fun SettingsContentPreview() {
-  PolyBazaarTheme { SettingsContent(onBack = {}, onSignOut = {}) }
+  PolyBazaarTheme { SettingsContent(onBack = {}, onOpenWallet = {}, onSignOut = {}) }
 }

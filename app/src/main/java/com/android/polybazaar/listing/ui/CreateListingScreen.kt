@@ -88,6 +88,7 @@ object CreateListingScreenTags {
   const val PHOTO_PICKER = "create_listing_photo_picker"
   const val ADD_PHOTO = "create_listing_add_photo"
   const val TAKE_PHOTO = "create_listing_take_photo"
+  const val PHOTO_ERROR = "create_listing_photo_error"
   const val CAMERA_PERMISSION_DIALOG = "create_listing_camera_permission_dialog"
   const val CAMERA_PERMISSION_CANCEL = "create_listing_camera_permission_cancel"
   const val CAMERA_PERMISSION_SETTINGS = "create_listing_camera_permission_settings"
@@ -102,8 +103,10 @@ object CreateListingScreenTags {
   fun removeStoredPhoto(index: Int) = "create_listing_remove_stored_photo_$index"
 
   const val TITLE_FIELD = "create_listing_title_field"
+  const val TITLE_ERROR = "create_listing_title_error"
   const val TITLE_COUNTER = "create_listing_title_counter"
   const val DESCRIPTION_FIELD = "create_listing_description_field"
+  const val DESCRIPTION_ERROR = "create_listing_description_error"
   const val DESCRIPTION_COUNTER = "create_listing_description_counter"
   const val PRICE_LABEL = "create_listing_price_label"
   const val PRICE_FIELD = "create_listing_price_field"
@@ -117,6 +120,7 @@ object CreateListingScreenTags {
   const val MAX_RENTAL_DAYS_FIELD = "create_listing_max_rental_days_field"
   const val MAX_RENTAL_DAYS_ERROR = "create_listing_max_rental_days_error"
   const val CATEGORY_FIELD = "create_listing_category_field"
+  const val CATEGORY_ERROR = "create_listing_category_error"
   const val AVAILABILITY_FIELD = "create_listing_availability_field"
   const val BOOKED_DAYS = "create_listing_booked_days"
   const val ERROR_MESSAGE = "create_listing_error_message"
@@ -261,6 +265,7 @@ fun CreateListingContent(
     actions: ListingFormActions,
     locationMap: ListingLocationMap = DefaultListingLocationMap,
 ) {
+  val errorScroll = rememberListingErrorScroll(uiState, actions.onSave)
   Column(
       modifier =
           Modifier.fillMaxSize()
@@ -277,10 +282,16 @@ fun CreateListingContent(
           actions = actions,
           // The repository is still reading these photos, so none may be removed or replaced.
           enabled = !uiState.isSaving,
+          showError = uiState.showPhotoError,
       )
-      ListingDetailsFields(uiState = uiState, actions = actions, locationMap = locationMap)
+      ListingDetailsFields(
+          uiState = uiState,
+          actions = actions,
+          errorScroll = errorScroll,
+          locationMap = locationMap,
+      )
     }
-    CreateListingFooter(uiState = uiState, onCreate = actions.onSave)
+    CreateListingFooter(uiState = uiState, onCreate = errorScroll::save)
   }
 }
 
@@ -362,12 +373,14 @@ internal fun ListingTypeSelector(
 internal fun ListingDetailsFields(
     uiState: ListingFormUiState,
     actions: ListingFormActions,
+    errorScroll: ListingErrorScroll,
     priceHint: String? = null,
     locationMap: ListingLocationMap = DefaultListingLocationMap,
 ) {
   val texts = formTextsFor(uiState.type)
   FormField(
       label = stringResource(R.string.listing_title_label),
+      modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.TITLE) },
       counter =
           stringResource(
               R.string.common_count_format,
@@ -383,8 +396,15 @@ internal fun ListingDetailsFields(
         tag = CreateListingScreenTags.TITLE_FIELD,
     )
   }
+  if (uiState.showTitleError) {
+    FieldError(
+        text = stringResource(R.string.listing_title_required),
+        tag = CreateListingScreenTags.TITLE_ERROR,
+    )
+  }
   FormField(
       label = stringResource(R.string.listing_description_label),
+      modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.DESCRIPTION) },
       counter =
           stringResource(
               R.string.common_count_format,
@@ -402,7 +422,18 @@ internal fun ListingDetailsFields(
         minHeight = 72.dp,
     )
   }
-  PriceAndCategoryRow(uiState = uiState, actions = actions, priceLabel = texts.priceLabel)
+  if (uiState.showDescriptionError) {
+    FieldError(
+        text = stringResource(R.string.listing_description_required),
+        tag = CreateListingScreenTags.DESCRIPTION_ERROR,
+    )
+  }
+  PriceAndCategoryRow(
+      uiState = uiState,
+      actions = actions,
+      priceLabel = texts.priceLabel,
+      errorScroll = errorScroll,
+  )
   if (uiState.showPriceError) {
     FieldError(
         text =
@@ -420,18 +451,26 @@ internal fun ListingDetailsFields(
         modifier = Modifier.testTag(CreateListingScreenTags.PRICE_HINT),
     )
   }
+  if (uiState.showCategoryError) {
+    FieldError(
+        text = stringResource(R.string.listing_category_required),
+        tag = CreateListingScreenTags.CATEGORY_ERROR,
+    )
+  }
   if (uiState.type == ListingType.ITEM) {
     RefundValueField(
         value = uiState.refundValue,
         onValueChange = actions.onRefundValueChange,
         showError = uiState.showRefundError,
         onFocusLost = actions.onRefundFieldLeft,
+        modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.REFUND) },
     )
     MaxRentalDaysField(
         value = uiState.maxRentalDays,
         onValueChange = actions.onMaxRentalDaysChange,
         showError = uiState.showRentalDaysError,
         onFocusLost = actions.onMaxRentalDaysFieldLeft,
+        modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.RENTAL_DAYS) },
     )
   }
   AvailabilityField(
@@ -443,7 +482,12 @@ internal fun ListingDetailsFields(
       // Not while saving: an edit form then shows the listing as saved, and would lose the change.
       enabled = uiState.canEdit && !uiState.isSaving,
   )
-  ListingLocationField(uiState = uiState, actions = actions, map = locationMap)
+  ListingLocationField(
+      uiState = uiState,
+      actions = actions,
+      map = locationMap,
+      modifier = with(errorScroll) { Modifier.scrollToError(InvalidListingField.LOCATION) },
+  )
 }
 
 /**
@@ -539,12 +583,14 @@ private fun PriceAndCategoryRow(
     uiState: ListingFormUiState,
     actions: ListingFormActions,
     priceLabel: String,
+    errorScroll: ListingErrorScroll,
 ) {
   Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     FormField(
         label = priceLabel,
         labelTag = CreateListingScreenTags.PRICE_LABEL,
-        modifier = Modifier.weight(1f),
+        modifier =
+            with(errorScroll) { Modifier.scrollToError(InvalidListingField.PRICE) }.weight(1f),
     ) {
       FormTextField(
           value = uiState.price,
@@ -558,7 +604,8 @@ private fun PriceAndCategoryRow(
     }
     FormField(
         label = stringResource(R.string.listing_category_label),
-        modifier = Modifier.weight(1f),
+        modifier =
+            with(errorScroll) { Modifier.scrollToError(InvalidListingField.CATEGORY) }.weight(1f),
     ) {
       CategoryDropdown(
           selected = uiState.category,
@@ -587,7 +634,7 @@ private fun ColumnScope.CreateListingFooter(uiState: ListingFormUiState, onCreat
               if (uiState.isSaving) R.string.listing_creating else R.string.listing_create_button
           ),
       onClick = onCreate,
-      enabled = uiState.canSave,
+      enabled = uiState.canAttemptSave,
       modifier =
           Modifier.fillMaxWidth()
               .padding(horizontal = 18.dp, vertical = 10.dp)
@@ -609,11 +656,13 @@ private fun RefundValueField(
     onValueChange: (String) -> Unit,
     showError: Boolean,
     onFocusLost: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
   // Saved, so the explanation stays open when the screen rotates.
   var showHelp by rememberSaveable { mutableStateOf(false) }
   FormField(
       label = stringResource(R.string.listing_refund_label),
+      modifier = modifier,
       labelAction = {
         // As small as the label, so the field sits as close to it as the others do. Compose still
         // widens a small clickable's touch area to the minimum 48dp.
@@ -663,8 +712,9 @@ private fun MaxRentalDaysField(
     onValueChange: (String) -> Unit,
     showError: Boolean,
     onFocusLost: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-  FormField(label = stringResource(R.string.listing_max_rental_days_label)) {
+  FormField(label = stringResource(R.string.listing_max_rental_days_label), modifier = modifier) {
     FormTextField(
         value = value,
         onValueChange = onValueChange,

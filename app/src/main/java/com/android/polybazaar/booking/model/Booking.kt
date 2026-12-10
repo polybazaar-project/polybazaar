@@ -56,9 +56,10 @@ enum class EscrowState {
  *
  * @property state where the escrow is.
  * @property amount the USDC held or paid out, the escrow's `amount` without its 6 decimals.
- * @property txHash the last transaction that changed [state], to find it on the Arc explorer.
+ * @property txHash the last transaction that changed [state], to find it on the Arc explorer, or
+ *   null when the function read the escrow on a refresh and never saw the transaction.
  */
-data class EscrowPayment(val state: EscrowState, val amount: Double, val txHash: String)
+data class EscrowPayment(val state: EscrowState, val amount: Double, val txHash: String?)
 
 fun ConfirmationAction.isRecorded(booking: Booking): Boolean =
     when (this) {

@@ -63,3 +63,13 @@ gcloud auth application-default login
 ```
 
 It is safe to run again: a second run writes nothing.
+
+Listings saved before #479 still store the exact point their lender picked. Snap them to the app's 0.02° grid once, keeping each location's name (#524). Same account and `--dry-run` as above:
+
+```sh
+gcloud auth application-default login
+(cd functions && node scripts/snapListingLocations.js --project polybazaar-63962 --dry-run)
+(cd functions && node scripts/snapListingLocations.js --project polybazaar-63962)
+```
+
+It is safe to run again: a second run writes nothing. It also counts the locations it can't read and the listings edited while it ran, and leaves both as they are; run it again for the second.

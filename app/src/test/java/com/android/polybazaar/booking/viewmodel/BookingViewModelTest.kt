@@ -19,6 +19,7 @@ import com.android.polybazaar.error.model.AppException
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.review.model.FakeReviewRepository
 import java.time.LocalDate
@@ -116,6 +117,100 @@ class BookingViewModelTest {
 
     assertTrue(viewModel.uiState.value.isQueued)
     assertEquals(null, viewModel.uiState.value.error)
+  }
+
+  /** A service offered on [booking]'s days, so that the rules would accept the request. */
+  private val offered =
+      ServiceListing(
+          ListingCategory.SERVICE_REPAIRS,
+          8.0,
+          "Bike repair",
+          "Any bike",
+          listingId = booking.listingId,
+          ownerUid = booking.lenderUid,
+          availableDates = booking.days,
+      )
+
+  private val refused = AppException(AppError.PERMISSION_DENIED)
+
+  @Test
+  fun requestBooking_refusedWhileTheListingStillAllowsIt_isBlocked() = runTest {
+    repository.immediateWriteFailure = refused
+    val viewModel = BookingViewModel(repository, FakeListingRepository(listOf(offered)))
+
+    viewModel.requestBooking(booking)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.BLOCKED, viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isSubmitting)
+  }
+
+  @Test
+  fun requestBooking_refusedLaterWhileTheListingStillAllowsIt_isBlocked() = runTest {
+    val viewModel = BookingViewModel(repository, FakeListingRepository(listOf(offered)))
+    viewModel.requestBooking(booking)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    repository.writeFailure?.invoke(refused)
+    // Shown at once, then told apart once the listing is read again.
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.BLOCKED, viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isQueued)
+  }
+
+  @Test
+  fun requestBooking_refusedForAChangedListing_staysRefused() = runTest {
+    val changed =
+        listOf(
+            offered.copy(isPaused = true),
+            offered.copy(availableDates = setOf(LocalDate.of(2026, 12, 1))),
+            offered.copy(ownerUid = "someone else"),
+        )
+    changed.forEach { listing ->
+      repository = FakeBookingRepository().apply { immediateWriteFailure = refused }
+      val viewModel = BookingViewModel(repository, FakeListingRepository(listOf(listing)))
+
+      viewModel.requestBooking(booking)
+      testDispatcher.scheduler.advanceUntilIdle()
+
+      assertEquals(listing.toString(), AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
+    }
+  }
+
+  @Test
+  fun requestBooking_refusedWhenTheListingCantBeRead_staysRefused() = runTest {
+    repository.immediateWriteFailure = refused
+    val viewModel = BookingViewModel(repository, FakeListingRepository())
+
+    viewModel.requestBooking(booking)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun stillAllows_checksTheRefundValueAndTheLongestRental() {
+    val item =
+        ItemListing(
+            ListingCategory.ITEM_TOOLS,
+            8.0,
+            "Drill",
+            "Bits",
+            listingId = booking.listingId,
+            ownerUid = booking.lenderUid,
+            availableDates = booking.days,
+            refundValue = 120.0,
+        )
+    val agreed = booking.copy(agreedCompensation = 120.0)
+
+    assertTrue(item.stillAllows(agreed))
+    assertFalse(item.copy(refundValue = 150.0).stillAllows(agreed))
+    assertFalse(item.copy(maxRentalDays = 1).stillAllows(agreed))
+    assertFalse(
+        offered.stillAllows(booking.copy(paymentMethod = PaymentMethod.USDC, agreedPrice = 9.0))
+    )
   }
 
   @Test

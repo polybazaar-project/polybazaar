@@ -55,11 +55,29 @@
     <string name="settings_notifications">Notifications</string>
     <string name="settings_notifications_open">Notification settings</string>
     <string name="settings_notifications_unavailable">Couldn\'t open notification settings</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_blocked_users">Blocked users</string>
     <string name="settings_account">Account</string>
+    <string name="settings_payments">Payments</string>
+    <string name="settings_wallet">USDC wallet</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_signing_out">Signing out…</string>
     <string name="settings_sign_out_title">Sign out of PolyBazaar?</string>
     <string name="settings_sign_out_message">You will need your email and password to sign back in.</string>
+    <string name="wallet_title">USDC wallet</string>
+    <string name="wallet_intro">Connect your own wallet app (MetaMask, Rainbow…) to pay or be paid in USDC on Arc testnet. Your keys stay in your wallet: PolyBazaar never holds them.</string>
+    <string name="wallet_none">No wallet yet</string>
+    <string name="wallet_status_saving">Saving…</string>
+    <string name="wallet_status_connected">Connected and saved on your profile</string>
+    <string name="wallet_status_saved_only">Saved on your profile. Connect it again to pay from this phone.</string>
+    <string name="wallet_status_not_saved">Connected, not saved on your profile yet</string>
+    <string name="wallet_connect_button">Connect a wallet</string>
+    <string name="wallet_disconnect_button">Disconnect</string>
+    <string name="wallet_remove_button">Remove from profile</string>
+    <string name="wallet_offline">Connecting a wallet needs internet.</string>
+    <string name="wallet_locked">One of your bookings still has USDC in the escrow, so your wallet can\'t change until it is settled.</string>
+    <string name="wallet_retry">Try again</string>
+    <string name="wallet_dismiss">Dismiss</string>
     <string name="profile_title">My profile</string>
     <string name="profile_edit">Edit profile</string>
     <string name="profile_edit_eyebrow">EDIT</string>
@@ -81,6 +99,8 @@
     <string name="listing_offer_item_help">Lend something</string>
     <string name="listing_title_label">Title</string>
     <string name="listing_description_label">Description</string>
+    <string name="listing_title_required">Enter a title.</string>
+    <string name="listing_description_required">Enter a description.</string>
     <string name="listing_item_title_placeholder">e.g. Bosch drill set</string>
     <string name="listing_service_title_placeholder">e.g. Gardening help</string>
     <string name="listing_item_description_placeholder">Tell fellow students about your item, its condition and what\'s included.</string>
@@ -91,6 +111,7 @@
     <string name="listing_currency">CHF</string>
     <string name="listing_category_label">Category</string>
     <string name="listing_category_choose">Choose category</string>
+    <string name="listing_category_required">Choose a category.</string>
     <string name="category_tools">Tools</string>
     <string name="category_electronics">Electronics</string>
     <string name="category_books">Books</string>
@@ -114,6 +135,7 @@
     <string name="listing_max_rental_days_error">Enter a number of days between 1 and %1$d</string>
     <string name="listing_photos_label">Photos</string>
     <string name="listing_photos_empty_help">A clear photo works best</string>
+    <string name="listing_photo_required">Add at least one photo.</string>
     <string name="listing_photo_take">Take photo</string>
     <string name="listing_photo_take_help">Show its real condition</string>
     <string name="listing_photo_gallery">Gallery</string>
@@ -154,7 +176,7 @@
     <string name="browse_show_distances">Show distances</string>
     <string name="browse_distance_from_you">From your location</string>
     <string name="browse_distance_from_campus">From %1$s</string>
-    <string name="browse_distance_near">Under 2 km</string>
+    <string name="browse_distance_near">Under 1 km</string>
     <string name="browse_distance_about">About %1$d km</string>
     <string name="browse_price_per_day">/ day</string>
     <string name="browse_price_per_hour">/ hour</string>
@@ -225,6 +247,14 @@
         <item quantity="one">A change made offline wasn’t saved because the listing was changed elsewhere.</item>
         <item quantity="other">%d changes made offline weren’t saved because their listings were changed elsewhere.</item>
     </plurals>
+    <plurals name="listing_drafts_without_photo">
+        <item quantity="one">A listing created offline had no photo, so it was removed. Create it again with a photo.</item>
+        <item quantity="other">%d listings created offline had no photo, so they were removed. Create them again with a photo.</item>
+    </plurals>
+    <plurals name="listing_edits_without_photo">
+        <item quantity="one">An edit made offline wasn’t saved because its listing has no photo. Add one and save again.</item>
+        <item quantity="other">%d edits made offline weren’t saved because their listings have no photo. Add one and save again.</item>
+    </plurals>
     <string name="listing_edit_declines_failed">Saved, but some waiting requests could not be declined. Save the listing again to retry.</string>
     <string name="listing_edit_saved_offline">Saved on your phone. Your changes will be saved once they sync.</string>
 
@@ -236,7 +266,7 @@
     <string name="listing_detail_service_terms_title">SERVICE TERMS</string>
     <string name="listing_detail_pickup">Pickup: %1$s</string>
     <string name="listing_detail_pickup_pending">Location and timing to be confirmed.</string>
-    <string name="listing_detail_location_approximate">%1$s · area of about 2 km</string>
+    <string name="listing_detail_location_approximate">%1$s · area of about 500 m</string>
     <string name="listing_detail_returns">Returns: %1$s</string>
     <string name="listing_detail_returns_pending">Return window to be agreed.</string>
     <string name="listing_detail_cancellation">Cancellation: %1$s</string>
@@ -260,6 +290,44 @@
     <string name="listing_detail_edit">Edit listing</string>
     <string name="listing_detail_owner_reassurance">Students can find and book this listing.</string>
     <string name="listing_detail_owner_paused_reassurance">Only you can see this listing.</string>
+    <!-- A user's ⋮ menu on their profile and in a conversation (#645). %1$s is their username. -->
+    <string name="user_menu">More options</string>
+    <string name="user_menu_block">Block</string>
+    <string name="user_menu_unblock">Unblock</string>
+    <string name="user_menu_report">Report</string>
+    <string name="report_dialog_title">Report %1$s</string>
+    <string name="report_someone">this user</string>
+    <string name="report_dialog_text">Why are you reporting this user? Moderators read every report.</string>
+    <string name="report_reason_spam">Spam</string>
+    <string name="report_reason_harassment">Harassment</string>
+    <string name="report_reason_scam">Scam</string>
+    <string name="report_reason_inappropriate">Inappropriate content</string>
+    <string name="report_reason_other">Other</string>
+    <string name="report_details_optional">Details (optional)</string>
+    <string name="report_details_required">Details (required)</string>
+    <string name="report_details_placeholder">Tell us what happened</string>
+    <string name="report_details_missing">Add a few words about what happened.</string>
+    <string name="report_also_block">Also block this user</string>
+    <string name="report_dialog_send">Send</string>
+    <string name="report_dialog_sending">Sending…</string>
+    <string name="report_sent">Report sent. Thanks for letting us know.</string>
+    <string name="report_sent_blocked">Report sent. You blocked %1$s.</string>
+    <string name="report_sent_block_failed">Report sent, but %1$s couldn’t be blocked. Try again from the ⋮ menu.</string>
+    <string name="blocked_users_eyebrow">SETTINGS</string>
+    <string name="blocked_users_intro">People you block can\'t message or book you, and you can\'t message or book them.</string>
+    <string name="blocked_users_unknown">Unknown user</string>
+    <string name="blocked_users_loading_name">Loading…</string>
+    <string name="blocked_users_retry">Retry</string>
+    <string name="blocked_users_unblock_description">Unblock %1$s</string>
+    <string name="blocked_users_empty_title">You haven\'t blocked anyone</string>
+    <string name="blocked_users_empty_text">People you block will show up here.</string>
+    <string name="block_dialog_title">Block %1$s?</string>
+    <string name="block_dialog_text">Neither of you will be able to message or book the other. Open booking requests between you are declined or cancelled. Confirmed bookings go ahead.</string>
+    <string name="block_dialog_booking_title">You have a confirmed booking with %1$s.</string>
+    <string name="block_dialog_booking_text">You won\'t be able to message them about the handover or return. Unblock to message again.</string>
+    <string name="block_dialog_confirm">Block</string>
+    <string name="block_dialog_cancel">Cancel</string>
+    <string name="block_dialog_someone">this user</string>
     <string name="listing_detail_owner_menu">Listing options</string>
     <string name="listing_detail_pause">Pause listing</string>
     <string name="listing_detail_resume">Resume listing</string>
@@ -290,6 +358,11 @@
     <string name="conversation_paused_first_message_body">You can send a message once it’s active again.</string>
     <string name="conversation_deleted_title">This listing has been deleted</string>
     <string name="conversation_deleted_body">You can read past messages, but neither of you can send new ones.</string>
+    <string name="conversation_blocked_title">You blocked %1$s.</string>
+    <string name="conversation_blocked_title_unknown">You blocked this user.</string>
+    <string name="conversation_blocked_body">Neither of you can message or book the other.</string>
+    <string name="conversation_cant_message_title">You can’t message this user.</string>
+    <string name="conversation_cant_message_body">You can still read your past messages.</string>
     <string name="conversation_load_error_title">Couldn’t load this conversation</string>
     <string name="conversation_retry">Retry</string>
     <string name="conversation_empty_title">Say hello to %1$s</string>
@@ -315,7 +388,7 @@
     <string name="conversation_photo_load_failed_retry">Couldn’t load the photo · Tap to retry</string>
     <string name="conversation_photo_load_failed">Couldn’t load the photo</string>
     <string name="conversation_photo_sending">Sending…</string>
-    <string name="conversation_photo_waiting">Waiting for connection</string>
+    <string name="conversation_photo_waiting">Will send when the connection improves</string>
     <string name="conversation_photo_not_sent">Not sent. %1$s</string>
     <string name="conversation_photo_remove">Remove</string>
     <string name="common_count_format">%1$d/%2$d</string>
@@ -349,7 +422,7 @@
     <string name="map_preview_skill">Skill</string>
     <string name="map_preview_open">Open %1$s</string>
     <string name="map_preview_close">Close preview</string>
-    <string name="map_preview_approximate">Area of about 2 km</string>
+    <string name="map_preview_approximate">Area of about 500 m</string>
 
     <!-- Edit profile screen -->
     <string name="edit_profile_photo_not_removed">Your bio was saved, but the photo couldn’t be removed. Tap Save to try again.</string>
@@ -395,6 +468,7 @@
     <string name="forgot_password_send_button">Send reset link</string>
     <string name="forgot_password_sending_button">Sending…</string>
     <string name="forgot_password_resend_button">Resend link</string>
+    <string name="forgot_password_resend_cooldown">Resend link in %1$ds</string>
     <string name="forgot_password_back_to_sign_in">Back to sign in</string>
     <string name="forgot_password_sent_message">If an account exists for %1$s, a reset link is on its way. Check your inbox and your spam folder.</string>
 
@@ -476,7 +550,7 @@
     <string name="listing_location_name_error">Give the place a name.</string>
     <string name="listing_location_picker_title">Choose the location</string>
     <string name="listing_location_picker_hint">Move the map to place the pin</string>
-    <string name="listing_location_approximate_hint">Renters only see an area of about 2 km, never this exact spot.</string>
+    <string name="listing_location_approximate_hint">Renters only see an area of about 500 m, never this exact spot.</string>
     <string name="listing_location_name_privacy_hint">Name a public place, not your address.</string>
     <string name="listing_location_offline">Connect to the internet to choose a location</string>
     <string name="listing_location_show_mine">Show my location</string>

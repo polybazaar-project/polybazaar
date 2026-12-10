@@ -171,7 +171,7 @@ class ToolboxCardTest {
   }
 
   @Test
-  fun listings_showOneBoxEachWithTitleCategoryAndPricePerDay() {
+  fun listings_showOneBoxEachWithTitleCategoryAndPriceWithItsUnit() {
     setContent(ToolboxUiState(listings = myListings))
 
     val rows = composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW)
@@ -185,7 +185,8 @@ class ToolboxCardTest {
     rows[1].assert(hasText("Math tutoring"))
     rows[1].assert(hasText("${string(R.string.category_tutoring)} · "))
     rows[1].assert(hasText("CHF 25.50"))
-    rows[1].assert(hasText(perDay))
+    // The tutoring is a service, priced per hour (#292).
+    rows[1].assert(hasText(string(R.string.browse_price_per_hour)))
     // The listing type is no longer written out on the rows.
     composeTestRule.onNodeWithText(string(R.string.listing_offer_item)).assertDoesNotExist()
     composeTestRule.onNodeWithText(string(R.string.listing_offer_service)).assertDoesNotExist()

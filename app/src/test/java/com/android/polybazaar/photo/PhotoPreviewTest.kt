@@ -1,20 +1,23 @@
 // Co-authored-by: Claude Code (Claude Fable 5.2, Claude Opus 5.5)
 package com.android.polybazaar.photo
 
-import android.graphics.Bitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 class PhotoPreviewTest {
+
+  @get:Rule val composeTestRule = createComposeRule()
 
   @Test
   @GraphicsMode(GraphicsMode.Mode.NATIVE) // Decoding needs real bitmaps.
@@ -47,11 +50,18 @@ class PhotoPreviewTest {
         assertNull(decodePhotoPreview(byteArrayOf(1, 2, 3), StandardTestDispatcher(testScheduler)))
       }
 
-  private fun jpeg(width: Int, height: Int): ByteArray {
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    return ByteArrayOutputStream().use {
-      bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)
-      it.toByteArray()
-    }
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE) // Decoding needs real bitmaps.
+  fun rememberPhoto_stillDecodesAThumbnailWithoutTheCardCache() {
+    val photo = jpeg(width = 2048, height = 1024)
+    var shown: ImageBitmap? = null
+    composeTestRule.setContent { shown = rememberPhoto(photo) }
+
+    // Decoded on Dispatchers.Default, which the test clock does not wait for.
+    composeTestRule.waitUntil(5_000) { shown != null }
+
+    // The Inbox, conversation and review photos keep their size, and stay out of the card cache.
+    assertEquals(PHOTO_PREVIEW_MAX_SIZE, shown?.width)
+    assertNull(cardPhotoCache.cached(photo))
   }
 }
