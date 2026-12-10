@@ -18,16 +18,22 @@ import kotlinx.coroutines.flow.flow
  * [getAllListings] answers with the [allListings] that are not paused, like the real repository,
  * and [getMyListings] with [myListings], read from the cache while [myListingsFromCache] is set.
  * [createListing] adds to [allListings], owned by [ownerUid] like the real repository stores the
- * creator's uid (leave it null when the owner does not matter), [getListing] looks the id up in
- * both lists and fails with a Firestore `NOT_FOUND` error like the real repository when neither has
- * it, [publishListing] adds to [allListings] under the given id unless a listing already has it,
- * recording each id in [publishedListingIds], and fails for the ids in [failingPublishIds],
- * [updateListing] replaces the listing in both, [deleteListing] removes it from both, and
- * [setPaused] changes its pause state in both. [applyQueuedEdit] fails with a Firestore `NOT_FOUND`
- * error when neither list has the listing, with [AppError.CHANGED_ELSEWHERE] when it differs from
- * the base, its pause state aside, and updates it like [updateListing] otherwise. Every call except
- * [loadListingImage] fails with [failure] when it is set. Set [gate] to keep any of these calls
- * waiting until the test completes it, to look at one in progress.
+ * creator's uid (leave it null when the owner does not matter), with its photos moved to fake
+ * Storage paths in `imagePaths` like an upload. [getListing] waits for [getListingGate] when it is
+ * set, then looks the id up in both lists and fails with a Firestore `NOT_FOUND` error like the
+ * real repository when neither has it, [publishListing] adds to [allListings] under the given id
+ * unless a listing already has it, recording each id in [publishedListingIds], and fails for the
+ * ids in [failingPublishIds], [updateListing] replaces the listing in both, [deleteListing] removes
+ * it from both, and [setPaused] changes its pause state in both. [applyQueuedEdit] fails with a
+ * Firestore `NOT_FOUND` error when neither list has the listing, with [AppError.CHANGED_ELSEWHERE]
+ * when it differs from the base, its pause state aside, and updates it like [updateListing]
+ * otherwise. Every call except [loadListingImage] fails with [failure] when it is set. Set [gate]
+ * to keep any of these calls waiting until the test completes it, to look at one in progress.
+ *
+ * [createListing] records each call in [createdListings], and [updateListing] in [updatedListings]
+ * and [updateBases], before the gate and the failure, so a call that is still waiting or that
+ * failed is counted too. While [saveResult] is set, a successful one answers with it as is and
+ * stores nothing.
  *
  * [observeListing] follows the listing in both lists, emitting `Missing` while neither has it, like
  * the real repository once the server says it does not exist. Changing either list emits again, and
@@ -89,8 +95,17 @@ class FakeListingRepository(
   var getListingCalls = 0
     private set
 
+  /** Holds [getListing], and so [applyQueuedEdit], until the test completes it. */
+  var getListingGate: CompletableDeferred<Unit>? = null
+
   var observeListingCalls = 0
     private set
+
+  /** The listings passed to [createListing], in order. */
+  val createdListings = mutableListOf<Listing>()
+
+  /** What [createListing] and [updateListing] answer with, without storing anything. */
+  var saveResult: Listing? = null
 
   /** The listings passed to [updateListing], in order. */
   val updatedListings = mutableListOf<Listing>()
@@ -112,13 +127,30 @@ class FakeListingRepository(
   val loadedImagePaths = mutableListOf<String>()
 
   override suspend fun createListing(listing: Listing): Listing {
+    createdListings += listing
     gate?.await()
     failure?.let { throw it }
+    saveResult?.let {
+      return it
+    }
     val listingId = "created-${allListings.size}"
+    val imagePaths = listing.imagePaths + uploadedPaths(listingId, listing)
     val created =
         when (listing) {
-          is ItemListing -> listing.copy(listingId = listingId, ownerUid = ownerUid)
-          is ServiceListing -> listing.copy(listingId = listingId, ownerUid = ownerUid)
+          is ItemListing ->
+              listing.copy(
+                  listingId = listingId,
+                  ownerUid = ownerUid,
+                  images = emptyList(),
+                  imagePaths = imagePaths,
+              )
+          is ServiceListing ->
+              listing.copy(
+                  listingId = listingId,
+                  ownerUid = ownerUid,
+                  images = emptyList(),
+                  imagePaths = imagePaths,
+              )
         }
     allListings = allListings + created
     return created
@@ -162,6 +194,7 @@ class FakeListingRepository(
 
   override suspend fun getListing(listingId: String): Result<Listing> {
     getListingCalls++
+    getListingGate?.await()
     return answer(Unit).mapCatching {
       (allListings + myListings).firstOrNull { it.listingId == listingId }
           ?: throw FirebaseFirestoreException(
@@ -191,12 +224,18 @@ class FakeListingRepository(
     }
   }
 
-  /** Stores the new photos under fake paths after the kept ones, like the real repository. */
+  /**
+   * Unless [saveResult] is set, stores the new photos under fake paths after the kept ones, like
+   * the real repository.
+   */
   override suspend fun updateListing(listing: Listing, base: Listing?): Listing {
-    answer(Unit).getOrThrow()
     updatedListings += listing
     updateBases += base
-    val newPaths = listing.images.indices.map { "fake/${listing.listingId}/new-$it" }
+    answer(Unit).getOrThrow()
+    saveResult?.let {
+      return it
+    }
+    val newPaths = uploadedPaths(listing.listingId, listing)
     // As the real repository: the stored booked days stay, and are never offered again, and days
     // offered since base stay offered.
     val stored = allListings.find { it.listingId == listing.listingId }
@@ -247,6 +286,10 @@ class FakeListingRepository(
     imageFailure?.let { throw it }
     return images[imagePath] ?: ByteArray(0)
   }
+
+  /** The fake Storage paths [listing]'s new photos are uploaded to, under [listingId]. */
+  private fun uploadedPaths(listingId: String?, listing: Listing) =
+      listing.images.indices.map { "fake/$listingId/new-$it" }
 
   /** Waits for [gate] if set, then fails with [failure] or answers with [value]. */
   private suspend fun <T> answer(value: T): Result<T> {

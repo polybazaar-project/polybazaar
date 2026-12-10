@@ -80,6 +80,7 @@ import com.android.polybazaar.auth.viewmodel.ForgotPasswordViewModel
 import com.android.polybazaar.auth.viewmodel.VerifyEmailViewModel
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
+import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.ui.BookingRequestScreen
 import com.android.polybazaar.booking.ui.EscrowPayCard
 import com.android.polybazaar.booking.ui.EscrowSettleCard
@@ -1672,7 +1673,11 @@ private fun rememberSettleCard(
   val state by settleViewModel.uiState.collectAsState()
   val application = LocalContext.current.applicationContext as Application
   return { booking ->
-    LaunchedEffect(Unit) { services.wallet.start(application) }
+    // AppKit only for an escrow still funded: a released or refunded one has no answer left to
+    // send, so old USDC bookings don't start the WalletConnect relay each time the list opens.
+    if (booking.payment?.state == EscrowState.FUNDED) {
+      LaunchedEffect(Unit) { services.wallet.start(application) }
+    }
     EscrowSettleCard(
         booking = booking,
         party = party,

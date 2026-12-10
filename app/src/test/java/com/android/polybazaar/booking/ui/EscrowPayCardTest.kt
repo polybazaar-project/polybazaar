@@ -101,6 +101,15 @@ class EscrowPayCardTest {
   }
 
   @Test
+  fun paid_saysSo_withoutAPayButton() {
+    setCard(EscrowPaymentUiState(BOOKING.id, PayStep.PAID))
+
+    status().assertTextEquals(context.getString(R.string.escrow_pay_paid))
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.PAY_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(EscrowPayCardTags.WALLET_BUTTON).assertDoesNotExist()
+  }
+
+  @Test
   fun noWallet_opensTheWalletInsteadOfPaying() {
     setCard(EscrowPaymentUiState(BOOKING.id, error = PayError.NO_WALLET))
 
@@ -160,7 +169,10 @@ class EscrowPayCardTest {
           onBack = {},
           onRetry = {},
           onCancel = {},
-          today = DAY.minusDays(1),
+          // Local time is already the day after DAY, but not in UTC yet: the wallet lock
+          // (FirebaseWalletRepository.awaitsDeposit) counts in UTC, so the card still shows.
+          today = DAY.plusDays(1),
+          utcToday = DAY,
           payCard = { shown += it.id },
       )
     }

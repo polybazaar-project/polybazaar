@@ -32,6 +32,7 @@ import com.android.polybazaar.auth.ui.AuthCard
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.EscrowState
+import com.android.polybazaar.booking.model.canBeCancelled
 import com.android.polybazaar.booking.model.canConfirmSatisfied
 import com.android.polybazaar.booking.model.canRequestRefund
 import com.android.polybazaar.booking.model.isDisputed
@@ -43,6 +44,7 @@ import com.android.polybazaar.booking.viewmodel.PayError
 import com.android.polybazaar.booking.viewmodel.SettleStep
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCardTitle
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
@@ -58,6 +60,7 @@ object EscrowSettleCardTags {
   const val DIALOG = "escrow_settle_dialog"
   const val DIALOG_CONFIRM = "escrow_settle_dialog_confirm"
   const val DIALOG_KEEP = "escrow_settle_dialog_keep"
+  const val CANCEL_HINT = "escrow_settle_cancel_hint"
 
   /** The button of one answer. */
   fun answer(answer: EscrowAnswer) = "escrow_settle_answer_${answer.name.lowercase()}"
@@ -91,6 +94,20 @@ fun EscrowSettleCard(
           fontWeight = FontWeight.SemiBold,
           modifier = Modifier.testTag(EscrowSettleCardTags.TITLE),
       )
+      if (isRefundedBeforeHandover(booking)) {
+        // Nothing moves a refunded booking forward: the renter can't pay twice and the lender
+        // can't hand over without a payment, so its days stay held until someone cancels it.
+        Text(
+            text =
+                stringResource(
+                    if (party == BookingParty.LENDER) R.string.escrow_settle_cancel_hint_lender
+                    else R.string.escrow_settle_cancel_hint_renter
+                ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+            modifier = Modifier.testTag(EscrowSettleCardTags.CANCEL_HINT),
+        )
+      }
       if (payment.state == EscrowState.FUNDED) {
         SettleStatus(booking, party, if (mine) state.step else SettleStep.IDLE)
         state.error?.takeIf { mine }?.let { SettleError(it, onOpenWallet) }
@@ -338,6 +355,15 @@ internal fun settleErrorRes(error: PayError): Int =
       PayError.APPROVAL_NOT_CONFIRMED,
       PayError.FAILED -> R.string.escrow_settle_error_failed
     }
+
+/**
+ * Whether the lender refunded [booking] before handing the item over, and it can still be cancelled
+ * on [today] ([canBeCancelled]): nothing else can move it forward.
+ */
+internal fun isRefundedBeforeHandover(
+    booking: Booking,
+    today: LocalDate = LocalDate.now(),
+): Boolean = booking.payment?.state == EscrowState.REFUNDED && booking.canBeCancelled(today)
 
 /** The amount with two decimals; 1 CHF = 1 USDC (#554). */
 private fun usdc(amount: Double): String = String.format(Locale.ROOT, "%.2f", amount)

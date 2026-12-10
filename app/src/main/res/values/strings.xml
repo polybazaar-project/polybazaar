@@ -633,7 +633,7 @@
     <string name="escrow_pay_open_wallet">Open my wallet</string>
     <string name="escrow_pay_error_offline">You\'re offline. Nothing was sent: try again once you\'re back online.</string>
     <string name="escrow_pay_error_no_wallet">Connect your wallet first.</string>
-    <string name="escrow_pay_error_wallet_not_saved">This wallet isn\'t the one saved on your profile. Connect the saved one, or save this one, then pay.</string>
+    <string name="escrow_pay_error_wallet_not_saved">This wallet isn\'t the one saved on your profile. Connect the saved one, then pay.</string>
     <string name="escrow_pay_error_lender_no_wallet">The lender has no wallet yet, so the escrow can\'t pay them. Ask them to add one in Settings.</string>
     <string name="escrow_pay_error_refused">You refused in your wallet. Nothing was paid.</string>
     <string name="escrow_pay_error_wallet_failed">Your wallet couldn\'t send it, for example for lack of USDC. Nothing was paid.</string>
@@ -652,6 +652,8 @@
     <string name="escrow_settle_satisfied_renter">The lender is satisfied. Say you are too to pay them, or ask for a refund.</string>
     <string name="escrow_settle_satisfied_lender">You said you\'re satisfied. The renter pays you by saying they are too.</string>
     <string name="escrow_settle_disputed">You disagree, so an admin decides after %1$s if you don\'t settle before.</string>
+    <string name="escrow_settle_cancel_hint_lender">The booking still holds its days. Cancel it to free them.</string>
+    <string name="escrow_settle_cancel_hint_renter">The lender refunded you before the handover. You can cancel the booking.</string>
     <string name="escrow_settle_renter_satisfied">Satisfied: pay the lender</string>
     <string name="escrow_settle_renter_refund">Ask for a refund</string>
     <string name="escrow_settle_lender_refund">Refund the renter</string>
