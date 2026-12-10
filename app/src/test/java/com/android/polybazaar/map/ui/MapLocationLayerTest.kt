@@ -322,6 +322,20 @@ class MapLocationLayerTest {
   }
 
   @Test
+  fun onBrowse_aLongPressOnTheDim_doesNotDismiss() {
+    var dismissals = 0
+    showOnBrowse(MapCentre.Undecided, onDismiss = { dismissals++ })
+    val y = cardTop(MapLocationTags.REASON_CARD) / 2
+
+    composeTestRule.onRoot().performTouchInput { longClick(Offset(centerX, y)) }
+    composeTestRule.waitForIdle()
+
+    assertEquals(0, dismissals)
+    assertEquals(0, longPressesBehind)
+    node(MapLocationTags.REASON_CARD).assertIsDisplayed()
+  }
+
+  @Test
   fun onBrowse_aSecondFingerOnTheDim_doesNotDismiss() {
     var dismissals = 0
     showOnBrowse(MapCentre.Undecided, onDismiss = { dismissals++ })
