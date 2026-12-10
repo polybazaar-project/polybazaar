@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -119,6 +121,7 @@ import com.android.polybazaar.listing.ui.priceUnit
 import com.android.polybazaar.listing.ui.rememberPhotoCamera
 import com.android.polybazaar.photo.decodePhotoPreview
 import com.android.polybazaar.photo.rememberPhoto
+import com.android.polybazaar.ui.components.ScrollingStateColumn
 import com.android.polybazaar.ui.preserveFocusOnTap
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
@@ -148,6 +151,7 @@ object ConversationScreenTags {
   const val LISTING_STATUS_PILL = "conversation_listing_status_pill"
   const val NOTICE_ICON = "conversation_notice_icon"
   const val LOAD_ERROR_ICON = "conversation_load_error_icon"
+  const val EMPTY_ICON = "conversation_empty_icon"
   const val EMPTY_TAGLINE = "conversation_empty_tagline"
   const val PAUSED_NOTICE = "conversation_paused_notice"
   const val DELETED_NOTICE = "conversation_deleted_notice"
@@ -271,6 +275,12 @@ internal fun messageListChange(
 
 /** Side margin of the page, the same as on the listing detail. */
 private val PageMargin = 18.dp
+
+/**
+ * The spacing of the body's empty and error states, which a [ScrollingStateColumn] keeps centred
+ * when they fit and scrolls when they don't (#698).
+ */
+private val StateArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
 
 /** Widest a bubble gets, so a long message wraps instead of spanning the screen. */
 private val MaxBubbleWidth = 300.dp
@@ -458,11 +468,18 @@ fun ConversationContent(
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     uiState.listingStatus?.let { ListingNotice(it, uiState.firstMessageBlockedByPause) }
+    // Above the body, so a retry that fails again (ERROR, LOADING, ERROR) keeps Retry where the
+    // user scrolled to in a short window.
+    val loadErrorScroll = rememberScrollState()
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
       when (body) {
         ConversationBody.LOADING -> LoadingIndicator()
         ConversationBody.ERROR ->
-            LoadError(text = uiState.loadError?.message().orEmpty(), onRetry = onRetry)
+            LoadError(
+                text = uiState.loadError?.message().orEmpty(),
+                onRetry = onRetry,
+                scrollState = loadErrorScroll,
+            )
         ConversationBody.EMPTY ->
             EmptyState(
                 otherUser = uiState.otherUser,
@@ -831,13 +848,17 @@ private fun LoadingIndicator() {
   }
 }
 
-/** Why no message could be loaded, with Retry. */
+/**
+ * Why no message could be loaded, with Retry. It scrolls in a short window (#698), from
+ * [scrollState], which outlives a retry so Retry stays where the user scrolled to.
+ */
 @Composable
-private fun LoadError(text: String, onRetry: () -> Unit) {
-  Column(
-      modifier = Modifier.fillMaxSize().padding(horizontal = PageMargin),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+private fun LoadError(text: String, onRetry: () -> Unit, scrollState: ScrollState) {
+  ScrollingStateColumn(
+      modifier = Modifier.fillMaxSize(),
+      contentModifier = Modifier.padding(horizontal = PageMargin),
+      scrollState = scrollState,
+      verticalArrangement = StateArrangement,
   ) {
     // Decorative: the title under it says what failed.
     CircledIcon(
@@ -871,8 +892,8 @@ private fun LoadError(text: String, onRetry: () -> Unit) {
 /**
  * A conversation without messages. Only an active listing invites a first message, with the listing
  * to ask about when its title is known: the rules refuse a first message about a paused or deleted
- * listing. A listing whose type isn't known yet gets a service's wording, since meeting fits an
- * item too while collecting does not fit a service.
+ * listing. It scrolls in a short window (#698). A listing whose type isn't known yet gets a
+ * service's wording, since meeting fits an item too while collecting does not fit a service.
  */
 @Composable
 private fun EmptyState(
@@ -882,16 +903,17 @@ private fun EmptyState(
     isItem: Boolean,
 ) {
   val invites = listingStatus == null || listingStatus == ConversationListingStatus.ACTIVE
-  Column(
-      modifier =
-          Modifier.fillMaxSize()
-              .padding(horizontal = PageMargin)
-              .testTag(ConversationScreenTags.EMPTY_STATE),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+  ScrollingStateColumn(
+      modifier = Modifier.fillMaxSize(),
+      contentModifier =
+          Modifier.padding(horizontal = PageMargin).testTag(ConversationScreenTags.EMPTY_STATE),
+      verticalArrangement = StateArrangement,
   ) {
     // Decorative: the text under it says what the empty conversation is for.
-    CircledIcon(icon = R.drawable.ic_message_circle)
+    CircledIcon(
+        icon = R.drawable.ic_message_circle,
+        modifier = Modifier.testTag(ConversationScreenTags.EMPTY_ICON),
+    )
     if (invites) {
       Text(
           text =
