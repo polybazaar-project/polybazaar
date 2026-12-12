@@ -200,11 +200,18 @@ class ReviewsScreenTest {
   }
 
   @Test
-  fun averageStars_roundsToTheNearestStar() {
-    assertEquals(5, averageStars(4.6))
-    assertEquals(5, averageStars(4.5))
-    assertEquals(4, averageStars(4.4))
-    assertEquals(1, averageStars(1.0))
+  fun starFills_fillsTheLastStarPartly() {
+    val cases =
+        mapOf(
+            4.6 to listOf(1f, 1f, 1f, 1f, 0.6f),
+            4.4 to listOf(1f, 1f, 1f, 1f, 0.4f),
+            1.0 to listOf(1f, 0f, 0f, 0f, 0f),
+        )
+    cases.forEach { (average, expected) ->
+      val fills = starFills(average)
+      assertEquals(expected.size, fills.size)
+      expected.zip(fills).forEach { (want, got) -> assertEquals(want, got, 0.001f) }
+    }
   }
 
   @Test

@@ -75,7 +75,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import kotlin.math.roundToInt
 
 object ReviewsScreenTags {
   const val SCREEN = "reviews_screen"
@@ -84,6 +83,7 @@ object ReviewsScreenTags {
   const val ROLE_LENDER = "reviews_role_lender"
   const val ROLE_RENTER = "reviews_role_renter"
   const val AVERAGE = "reviews_average"
+  const val AVERAGE_STARS = "reviews_average_stars"
   const val AVERAGE_COUNT = "reviews_average_count"
   const val CHIP_ALL = "reviews_chip_all"
   const val LOADING_INDICATOR = "reviews_loading_indicator"
@@ -354,9 +354,10 @@ private fun AverageBlock(average: Double, count: Int) {
             },
     )
     Stars(
-        fills = starFills(averageStars(average).toDouble()),
+        fills = starFills(average),
         size = AverageStarSize,
         description = null,
+        modifier = Modifier.testTag(ReviewsScreenTags.AVERAGE_STARS),
     )
     Text(
         text = pluralStringResource(R.plurals.reviews_average_count, count, count),
@@ -587,9 +588,6 @@ internal fun starFills(value: Double): List<Float> =
 
 /** Test-only semantics: the fills [Stars] draws, start to end. TalkBack doesn't read it. */
 internal val StarFillsKey = SemanticsPropertyKey<List<Float>>("StarFills")
-
-/** The whole stars filled under [average]: the nearest whole number, so 4.6 fills five. */
-internal fun averageStars(average: Double): Int = average.roundToInt()
 
 /** [instant] as a medium date in the device's time zone, "3 Dec 2026" in English (UK). */
 internal fun formatReviewDate(instant: Instant, locale: Locale): String =
