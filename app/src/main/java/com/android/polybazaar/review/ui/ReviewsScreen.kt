@@ -37,18 +37,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.android.polybazaar.R
@@ -71,7 +75,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import kotlin.math.roundToInt
 
 object ReviewsScreenTags {
   const val SCREEN = "reviews_screen"
@@ -80,6 +83,7 @@ object ReviewsScreenTags {
   const val ROLE_LENDER = "reviews_role_lender"
   const val ROLE_RENTER = "reviews_role_renter"
   const val AVERAGE = "reviews_average"
+  const val AVERAGE_STARS = "reviews_average_stars"
   const val AVERAGE_COUNT = "reviews_average_count"
   const val CHIP_ALL = "reviews_chip_all"
   const val LOADING_INDICATOR = "reviews_loading_indicator"
@@ -349,7 +353,12 @@ private fun AverageBlock(average: Double, count: Int) {
               contentDescription = description
             },
     )
-    Stars(filled = averageStars(average), size = AverageStarSize, description = null)
+    Stars(
+        fills = starFills(average),
+        size = AverageStarSize,
+        description = null,
+        modifier = Modifier.testTag(ReviewsScreenTags.AVERAGE_STARS),
+    )
     Text(
         text = pluralStringResource(R.plurals.reviews_average_count, count, count),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -461,7 +470,7 @@ private fun ReviewRowItem(row: ReviewRow, photo: ByteArray?) {
         AuthorName(name = row.authorName)
         Row(verticalAlignment = Alignment.CenterVertically) {
           Stars(
-              filled = review.rating,
+              fills = starFills(review.rating.toDouble()),
               size = RowStarSize,
               description =
                   pluralStringResource(
@@ -511,35 +520,74 @@ private fun AuthorName(name: String?) {
 }
 
 /**
- * Five stars, the first [filled] in the accent and the others in the outline colour. TalkBack reads
- * [description] for the whole group, or nothing when it is null.
+ * Five stars, each filled by its value in [fills] (0 to 1, from the start edge) in the accent over
+ * the outline colour. TalkBack reads [description] for the whole group, or nothing when it is null;
+ * the fills are also set as [StarFillsKey] for tests.
  */
 @Composable
 private fun Stars(
-    filled: Int,
+    fills: List<Float>,
     size: Dp,
     description: String?,
     modifier: Modifier = Modifier,
 ) {
   Row(
-      modifier = modifier.clearAndSetSemantics { description?.let { contentDescription = it } },
+      modifier =
+          modifier.clearAndSetSemantics {
+            description?.let { contentDescription = it }
+            this[StarFillsKey] = fills
+          },
       horizontalArrangement = Arrangement.spacedBy(2.dp),
   ) {
-    repeat(ReviewRules.MAX_RATING) { index ->
+    fills.forEach { fill -> StarIcon(fill = fill, size = size) }
+  }
+}
+
+/**
+ * One star of [size]: the outline-coloured star, with the accent star on top clipped to [fill] of
+ * its width from the start edge (the right in RTL). A full star draws only the accent one, an empty
+ * star only the outline one.
+ */
+@Composable
+private fun StarIcon(fill: Float, size: Dp) {
+  Box(modifier = Modifier.size(size)) {
+    if (fill < 1f) {
       Icon(
           painter = painterResource(R.drawable.ic_star),
           contentDescription = null,
-          tint =
-              if (index < filled) MaterialTheme.colorScheme.primary
-              else MaterialTheme.colorScheme.outline,
+          tint = MaterialTheme.colorScheme.outline,
           modifier = Modifier.size(size),
+      )
+    }
+    if (fill > 0f) {
+      Icon(
+          painter = painterResource(R.drawable.ic_star),
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier =
+              Modifier.size(size).drawWithContent {
+                val width = this.size.width * fill
+                val left =
+                    if (layoutDirection == LayoutDirection.Rtl) this.size.width - width else 0f
+                clipRect(left = left, right = left + width) { this@drawWithContent.drawContent() }
+              },
       )
     }
   }
 }
 
-/** The whole stars filled under [average]: the nearest whole number, so 4.6 fills five. */
-internal fun averageStars(average: Double): Int = average.roundToInt()
+/**
+ * The fill of each of the [ReviewRules.MAX_RATING] stars for [value]: star `i` (from 0) gets
+ * `value - i` clamped to 0..1, so 4.6 gives 1, 1, 1, 1, 0.6 and a whole rating gives only 1s and
+ * 0s. Out-of-range values are clamped and NaN gives all 0s.
+ */
+internal fun starFills(value: Double): List<Float> =
+    List(ReviewRules.MAX_RATING) { index ->
+      if (value.isNaN()) 0f else (value - index).coerceIn(0.0, 1.0).toFloat()
+    }
+
+/** Test-only semantics: the fills [Stars] draws, start to end. TalkBack doesn't read it. */
+internal val StarFillsKey = SemanticsPropertyKey<List<Float>>("StarFills")
 
 /** [instant] as a medium date in the device's time zone, "3 Dec 2026" in English (UK). */
 internal fun formatReviewDate(instant: Instant, locale: Locale): String =

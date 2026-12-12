@@ -2,10 +2,17 @@
 package com.android.polybazaar.review.ui
 
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -19,6 +26,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
@@ -31,6 +39,7 @@ import com.android.polybazaar.review.model.FakeReviewRepository
 import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import com.android.polybazaar.review.model.Review
 import com.android.polybazaar.review.model.ReviewRole
+import com.android.polybazaar.review.model.ReviewRules
 import com.android.polybazaar.review.model.RoleRating
 import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.viewmodel.ReviewRow
@@ -200,11 +209,53 @@ class ReviewsScreenTest {
   }
 
   @Test
-  fun averageStars_roundsToTheNearestStar() {
-    assertEquals(5, averageStars(4.6))
-    assertEquals(5, averageStars(4.5))
-    assertEquals(4, averageStars(4.4))
-    assertEquals(1, averageStars(1.0))
+  fun starFills_fillsTheLastStarPartly() {
+    val cases =
+        mapOf(
+            4.6 to listOf(1f, 1f, 1f, 1f, 0.6f),
+            4.4 to listOf(1f, 1f, 1f, 1f, 0.4f),
+            1.0 to listOf(1f, 0f, 0f, 0f, 0f),
+        )
+    cases.forEach { (average, expected) ->
+      val fills = starFills(average)
+      assertEquals(expected.size, fills.size)
+      expected.zip(fills).forEach { (want, got) -> assertEquals(want, got, 0.001f) }
+    }
+  }
+
+  @Test
+  fun starFills_wholeValue_fillsOnlyWholeStars() {
+    assertEquals(listOf(1f, 1f, 1f, 1f, 0f), starFills(4.0))
+    assertEquals(listOf(1f, 1f, 1f, 1f, 1f), starFills(5.0))
+    assertEquals(listOf(0f, 0f, 0f, 0f, 0f), starFills(0.0))
+  }
+
+  @Test
+  fun starFills_quarterValue_fillsTheMiddleStarByAQuarter() {
+    assertFills(listOf(1f, 1f, 0.25f, 0f, 0f), starFills(2.25))
+  }
+
+  @Test
+  fun starFills_outOfRangeOrNaN_isClamped() {
+    assertEquals(listOf(0f, 0f, 0f, 0f, 0f), starFills(-1.0))
+    assertEquals(listOf(1f, 1f, 1f, 1f, 1f), starFills(7.0))
+    assertEquals(listOf(0f, 0f, 0f, 0f, 0f), starFills(Double.NaN))
+  }
+
+  @Test
+  fun starFills_anyValue_returnsOneFillPerStar() {
+    listOf(-3.0, 0.0, 2.5, 5.0, 7.0, Double.NaN, Double.POSITIVE_INFINITY).forEach {
+      assertEquals("fills for $it", ReviewRules.MAX_RATING, starFills(it).size)
+    }
+  }
+
+  @Test
+  fun rowStars_wholeRating_haveWholeFills() {
+    val three = ReviewRow(review("three", rating = 3), "Alice", null)
+    setContent(loaded(rows = listOf(three)))
+
+    val fills = inRow(three, ReviewsScreenTags.ROW_STARS).fetchSemanticsNode().config[StarFillsKey]
+    assertEquals(listOf(1f, 1f, 1f, 0f, 0f), fills)
   }
 
   @Test
@@ -283,6 +334,7 @@ class ReviewsScreenTest {
     setContent(loaded(summary = null))
 
     node(ReviewsScreenTags.AVERAGE).assertDoesNotExist()
+    node(ReviewsScreenTags.AVERAGE_STARS).assertDoesNotExist()
     node(ReviewsScreenTags.AVERAGE_COUNT).assertDoesNotExist()
     node(rowTag(newest)).assertIsDisplayed()
   }
@@ -296,7 +348,97 @@ class ReviewsScreenTest {
     )
 
     node(ReviewsScreenTags.AVERAGE).assertDoesNotExist()
+    node(ReviewsScreenTags.AVERAGE_STARS).assertDoesNotExist()
     node(ReviewsScreenTags.AVERAGE_COUNT).assertDoesNotExist()
+  }
+
+  // The average stars.
+
+  /** Shows the lender list with a summary averaging [average], in [direction]. */
+  private fun showAverage(
+      average: MutableState<Double>,
+      direction: LayoutDirection = LayoutDirection.Ltr,
+  ) {
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        ReviewsContent(
+            uiState =
+                loaded(
+                    summary =
+                        TrustSummary(
+                            asLender = RoleRating(count = 12, average = average.value),
+                            asRenter = RoleRating(count = 0, average = null),
+                        )
+                ),
+            onBack = {},
+            onSelectRole = {},
+            onSelectGrade = {},
+            onRetry = {},
+        )
+      }
+    }
+  }
+
+  private fun averageFills() =
+      node(ReviewsScreenTags.AVERAGE_STARS).fetchSemanticsNode().config[StarFillsKey]
+
+  private fun assertFills(expected: List<Float>, actual: List<Float>) {
+    assertEquals(expected.size, actual.size)
+    expected.zip(actual).forEach { (want, got) -> assertEquals(want, got, 0.001f) }
+  }
+
+  @Test
+  fun averageStars_at4Point6_fillFourStarsAndMostOfTheFifth() {
+    showAverage(mutableDoubleStateOf(4.6))
+
+    assertFills(listOf(1f, 1f, 1f, 1f, 0.6f), averageFills())
+    node(ReviewsScreenTags.AVERAGE).assertTextEquals("4.6")
+  }
+
+  @Test
+  fun averageStars_between4Point5And5_leaveTheFifthStarPartlyEmpty() {
+    val average = mutableDoubleStateOf(4.5)
+    showAverage(average)
+    assertEquals(0.5f, averageFills().last(), 0.001f)
+
+    average.value = 4.99
+    composeTestRule.waitForIdle()
+    assertTrue("4.99 doesn't fill the fifth star", averageFills().last() < 1f)
+  }
+
+  @Test
+  fun averageStars_wholeAverage_leaveTheFifthStarEmpty() {
+    showAverage(mutableDoubleStateOf(4.0))
+
+    assertEquals(listOf(1f, 1f, 1f, 1f, 0f), averageFills())
+  }
+
+  @Test
+  fun averageStars_averageChangesWhileOpen_followTheNewAverage() {
+    val average = mutableDoubleStateOf(4.6)
+    showAverage(average)
+
+    average.value = 3.2
+    composeTestRule.waitForIdle()
+
+    assertFills(listOf(1f, 1f, 1f, 0.2f, 0f), averageFills())
+    node(ReviewsScreenTags.AVERAGE).assertTextEquals("3.2")
+  }
+
+  @Test
+  fun averageStars_haveNoContentDescription() {
+    showAverage(mutableDoubleStateOf(4.6))
+
+    node(ReviewsScreenTags.AVERAGE_STARS)
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+  }
+
+  @Test
+  fun averageStars_inRtl_carryTheSameFills() {
+    showAverage(mutableDoubleStateOf(4.6), LayoutDirection.Rtl)
+
+    node(ReviewsScreenTags.AVERAGE_STARS).assertIsDisplayed()
+    assertFills(listOf(1f, 1f, 1f, 1f, 0.6f), averageFills())
   }
 
   @Test
