@@ -46,13 +46,21 @@ class WalletServices(
 private val firebaseWallets by lazy { FirebaseWalletRepository() }
 private val firebaseEscrowSync by lazy { FirebaseEscrowSyncRepository() }
 
+/** Forwards to [firebaseWallets], so Firebase is only reached on the first save or read. */
+private object LazyFirebaseWallets : WalletRepository {
+  override suspend fun saveWalletAddress(uid: String, address: String?) =
+      firebaseWallets.saveWalletAddress(uid, address)
+
+  override suspend fun savedWalletAddress(uid: String) = firebaseWallets.savedWalletAddress(uid)
+}
+
 /**
  * Reown AppKit on Arc testnet, the wallet the app uses. Neither Firebase nor AppKit is touched
  * until someone opens the wallet screen.
  */
 val AppKitWallet: WalletServices by lazy {
   WalletServices(
-      repository = { uid, address -> firebaseWallets.saveWalletAddress(uid, address) },
+      repository = LazyFirebaseWallets,
       connection = AppKitWalletConnection,
       start = AppKitWalletConnection::initialize,
       connectSheet = { onClose -> AppKitSheet(onClose) },

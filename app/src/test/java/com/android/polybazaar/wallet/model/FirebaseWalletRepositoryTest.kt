@@ -45,6 +45,7 @@ class FirebaseWalletRepositoryTest {
     whenever(users.document(UID)).thenReturn(profile)
     whenever(firestore.collection("bookings")).thenReturn(bookings)
     whenever(profile.update(eq("walletAddress"), any())).thenReturn(Tasks.forResult(null))
+    savedWallet(OLD_WALLET)
     for ((party, query) in fundedAs) {
       val byParty = mock<Query>()
       whenever(bookings.whereEqualTo(party, UID)).thenReturn(byParty)
@@ -112,6 +113,38 @@ class FirebaseWalletRepositoryTest {
   }
 
   @Test
+  fun aFirstWallet_isntLockedByAnAcceptedUsdcBookingNotPaidYet() = runTest {
+    // A renter or lender who connects a wallet only once the request is accepted: without saved
+    // wallets nobody could have paid, so there is no deposit to protect.
+    savedWallet(null)
+    for (party in acceptedUsdcAs.keys) {
+      acceptedUsdcAs.keys.forEach { acceptedUsdc(it, if (it == party) listOf(false) else listOf()) }
+
+      assertTrue(party, repository.saveWalletAddress(UID, WALLET).isSuccess)
+    }
+  }
+
+  @Test
+  fun savedWalletAddress_readsTheProfileFromTheServer() = runTest {
+    assertEquals(OLD_WALLET, repository.savedWalletAddress(UID).getOrNull())
+
+    savedWallet(null)
+    assertEquals(null, repository.savedWalletAddress(UID).getOrThrow())
+
+    val offline = UnknownHostException("offline")
+    whenever(profile.get(Source.SERVER)).thenReturn(Tasks.forException(offline))
+    assertEquals(offline, repository.savedWalletAddress(UID).exceptionOrNull())
+  }
+
+  @Test
+  fun aFirstWallet_isStillLockedByAFundedBooking() = runTest {
+    savedWallet(null)
+    funded("renterUid", true)
+
+    assertTrue(repository.saveWalletAddress(UID, WALLET).exceptionOrNull() is WalletLockedException)
+  }
+
+  @Test
   fun anAcceptedUsdcBookingWhoseDaysArePast_doesntLockTheWallet() = runTest {
     // Never paid and never will be: the renter didn't show up. Today still locks.
     acceptedUsdc("renterUid", listOf(false), days = listOf(TODAY.minusDays(2), TODAY.minusDays(1)))
@@ -162,6 +195,13 @@ class FirebaseWalletRepositoryTest {
     whenever(fundedAs.getValue(party).get(Source.SERVER)).thenReturn(Tasks.forResult(snapshot))
   }
 
+  /** The wallet on the profile, as the server returns it. */
+  private fun savedWallet(address: String?) {
+    val snapshot = mock<DocumentSnapshot>()
+    whenever(snapshot.getString("walletAddress")).thenReturn(address)
+    whenever(profile.get(Source.SERVER)).thenReturn(Tasks.forResult(snapshot))
+  }
+
   /** The accepted USDC bookings of [party]: for each, whether it has a payment recorded. */
   private fun acceptedUsdc(
       party: String,
@@ -184,5 +224,6 @@ class FirebaseWalletRepositoryTest {
     const val UID = "uid-1"
     val TODAY: LocalDate = LocalDate.of(2026, 12, 8)
     const val WALLET = "0x1111111111111111111111111111111111111111"
+    const val OLD_WALLET = "0x2222222222222222222222222222222222222222"
   }
 }

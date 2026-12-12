@@ -97,6 +97,7 @@ import com.android.polybazaar.toolbox.ui.ToolboxCardTags
 import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.FakeWalletConnection
 import com.android.polybazaar.wallet.model.ReceiptStatus
+import com.android.polybazaar.wallet.model.WalletRepository
 import com.android.polybazaar.wallet.ui.WalletScreenTags
 import com.android.polybazaar.wallet.ui.WalletServices
 import java.io.File
@@ -154,10 +155,14 @@ class EndToEndFlowTest {
    */
   private val wallet =
       WalletServices(
-          repository = { uid, address ->
-            saveWallet(uid, address)
-            Result.success(Unit)
-          },
+          repository =
+              object : WalletRepository {
+                override suspend fun saveWalletAddress(uid: String, address: String?) =
+                    Result.success(saveWallet(uid, address))
+
+                override suspend fun savedWalletAddress(uid: String) =
+                    Result.success(backend.profiles.value[uid]?.walletAddress)
+              },
           connection = walletConnection,
           start = {},
           connectSheet = { Box(modifier = Modifier.testTag(WALLET_SHEET)) },

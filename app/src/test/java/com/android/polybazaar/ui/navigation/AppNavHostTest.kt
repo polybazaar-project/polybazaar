@@ -2226,6 +2226,7 @@ class AppNavHostTest {
   @Test
   fun myBookingsPayCard_paysFromTheConnectedWallet() {
     profileRepository.defaultUser = user.copy(walletAddress = WALLET)
+    walletRepository.defaultAddress = WALLET
     walletConnection.address.value = WALLET
     openMyBookingsWithAUsdcBookingToPay()
     // AppKit starts only once a booking waits for USDC.
@@ -2244,6 +2245,7 @@ class AppNavHostTest {
   @Test
   fun myBookingsPayCard_withoutAWallet_opensTheWallet_andPaysOnceItIsConnected() {
     profileRepository.defaultUser = user.copy(walletAddress = WALLET)
+    walletRepository.defaultAddress = WALLET
     openMyBookingsWithAUsdcBookingToPay()
 
     composeTestRule.onNodeWithTag(EscrowPayCardTags.PAY_BUTTON).performScrollTo().performClick()
