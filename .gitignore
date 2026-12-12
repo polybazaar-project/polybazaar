@@ -12,3 +12,5 @@ local.properties
 /app/google-services.json
 node_modules/
 *-debug.log
+# Cloud Functions deploy settings (escrow address, RPC URL), see README
+/functions/.env
