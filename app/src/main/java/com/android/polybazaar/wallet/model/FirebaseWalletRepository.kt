@@ -21,7 +21,9 @@ class FirebaseWalletRepository(
   override suspend fun saveWalletAddress(uid: String, address: String?): Result<Unit> =
       try {
         require(address == null || WalletAddress.isValid(address)) { "Not a wallet address" }
-        if (hasFundedBooking(uid) || awaitsDeposit(uid)) throw WalletLockedException()
+        if (hasFundedBooking(uid) || (hasSavedWallet(uid) && awaitsDeposit(uid))) {
+          throw WalletLockedException()
+        }
         // update, not set: the profile exists since sign-up, and set would need the username too.
         val value: Any = address ?: FieldValue.delete()
         firestore.collection(USERS).document(uid).update(WALLET_ADDRESS, value).await()
@@ -49,6 +51,22 @@ class FirebaseWalletRepository(
             .await()
             .isEmpty
       }
+
+  /**
+   * Whether [uid]'s profile already names a wallet, read from the server like the bookings.
+   *
+   * Without one, no deposit can be waiting for `syncEscrow`: paying needs the renter's and the
+   * lender's saved wallets (`EscrowPaymentViewModel`). So a first wallet is never locked by an
+   * accepted booking, or a renter whose USDC booking was accepted before they connected a wallet
+   * could never pay it.
+   */
+  private suspend fun hasSavedWallet(uid: String): Boolean =
+      firestore
+          .collection(USERS)
+          .document(uid)
+          .get(Source.SERVER)
+          .await()
+          .getString(WALLET_ADDRESS) != null
 
   /**
    * Whether a booking of [uid] is accepted, paid in USDC, has a day still to come (UTC [today]) and
