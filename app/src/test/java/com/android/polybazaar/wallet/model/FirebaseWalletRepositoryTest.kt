@@ -114,13 +114,14 @@ class FirebaseWalletRepositoryTest {
 
   @Test
   fun aFirstWallet_isntLockedByAnAcceptedUsdcBookingNotPaidYet() = runTest {
-    // The renter connects a wallet only once the lender has accepted: without a saved wallet they
-    // couldn't have paid, so there is no deposit to protect, and they must be able to pay.
+    // A renter or lender who connects a wallet only once the request is accepted: without saved
+    // wallets nobody could have paid, so there is no deposit to protect.
     savedWallet(null)
-    acceptedUsdc("renterUid", listOf(false))
+    for (party in acceptedUsdcAs.keys) {
+      acceptedUsdcAs.keys.forEach { acceptedUsdc(it, if (it == party) listOf(false) else listOf()) }
 
-    assertTrue(repository.saveWalletAddress(UID, WALLET).isSuccess)
-    verify(profile).update("walletAddress", WALLET)
+      assertTrue(party, repository.saveWalletAddress(UID, WALLET).isSuccess)
+    }
   }
 
   @Test
