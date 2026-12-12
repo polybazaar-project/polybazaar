@@ -119,6 +119,7 @@ free and use JDK 21. For Functions tests without an emulator, run
 ## Links
 
 - [Architecture diagram](ARCHITECTURE.md#diagram)
+- [The USDC escrow, step by step](docs/escrow-demo.md), and [how to try it](docs/escrow-try-it.md) with two test wallets
 - [Project wiki](https://github.com/polybazaar-project/polybazaar/wiki/Polybazaar)
 - [M3 Figma](https://www.figma.com/design/5WyEFDFshZLuh7it68GgN3/M3)
 - [Latest release APK](https://github.com/polybazaar-project/polybazaar/releases/latest):
