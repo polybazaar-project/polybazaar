@@ -34,7 +34,7 @@ flowchart LR
 | Pick a wallet app | Approve in MetaMask | Saved on the profile |
 |---|---|---|
 | <img src="escrow-demo/03-connect-sheet.jpg" width="220"> | <img src="escrow-demo/04-metamask-connect.jpg" width="220"> | <img src="escrow-demo/05-wallet-saved.jpg" width="220"> |
-| WalletConnect (Reown AppKit) lists the wallet apps. | The wallet only shares its address. | The address is saved on the profile: the escrow pays to it, and `syncEscrow` checks both wallets against it. |
+| WalletConnect (Reown AppKit) lists the wallet apps. | The wallet only shares its address. | The address is saved on the profile: the escrow pays to it, and `syncEscrow` checks both wallets against it. Shown here on the lender's account, so it's wallet B; the renter does the same with wallet A. |
 
 ## 3. Pay: two confirmations in the wallet
 
