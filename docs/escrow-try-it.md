@@ -3,11 +3,11 @@
 
 About 15 minutes on an Android phone, with two test wallets we funded on Arc testnet. You play the renter and pay the lender through the escrow, then check the payment on the Arc explorer. The walkthrough with screenshots is in [escrow-demo.md](escrow-demo.md).
 
-**The private keys are sent to you separately, not in this repository.** The wallets hold testnet USDC only, which has no value. Use them for this test only: never send real funds to them, and expect anyone with the keys to be able to empty them.
+**The private key of wallet A is sent to you separately, not in this repository.** The wallets hold testnet USDC only, which has no value. Use them for this test only: never send real funds to them, and expect anyone with the keys to be able to empty them.
 
 | | Wallet | Address | PolyBazaar account |
 |---|---|---|---|
-| You, the renter | A | `0xB457152ddd6ea74bBb3EF188Ed122238A7BAB8EF` | sent with the keys |
+| You, the renter | A | `0xB457152ddd6ea74bBb3EF188Ed122238A7BAB8EF` | your own |
 | The lender | B | `0x3b6DF6ca4439134b76D4A4E558157383a24847bc` | ours, already set up |
 
 ## 1. Set up MetaMask (5 minutes, once)
@@ -30,7 +30,7 @@ About 15 minutes on an Android phone, with two test wallets we funded on Arc tes
 
 ## 2. Pay and settle in PolyBazaar (10 minutes)
 
-1. Install the latest APK from the [releases page](https://github.com/polybazaar-project/polybazaar/releases/latest) and sign in with the renter account.
+1. Install the latest APK from the [releases page](https://github.com/polybazaar-project/polybazaar/releases/latest) and sign in with your own account.
 2. **Connect the wallet:** Profile → ⚙ Settings → **USDC wallet** → **Connect a wallet** → **MetaMask** → **Connect**. Back in the app, it reads "Connected and saved on your profile".
 3. **Request a booking:** find **Ladder 260** (CHF 5 / day) on Browse → **Choose dates** → a free day → **USDC through an escrow** → **Request booking**.
 4. **Wait for the lender to accept.** Tell us and we accept within the day; the booking shows "Waiting for your payment" in Profile → **My bookings**.
