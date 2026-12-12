@@ -3,14 +3,22 @@
 
 About 15 minutes on an Android phone, with two test wallets we funded on Arc testnet. You play the renter and pay the lender through the escrow, then check the payment on the Arc explorer. The walkthrough with screenshots is in [escrow-demo.md](escrow-demo.md).
 
-**The private key of wallet A is sent to you separately, not in this repository.** The wallets hold testnet USDC only, which has no value. Use them for this test only: never send real funds to them, and expect anyone with the keys to be able to empty them.
+**Wallet A is a public test wallet.** It holds testnet USDC only, which has no value, so its private key is published here on purpose. Use it for this test only, never send real funds to it, and don't use it for anything else: anyone can read this key. If its balance is empty, tell us and we refill it from the faucet.
 
 | | Wallet | Address | PolyBazaar account |
 |---|---|---|---|
 | You, the renter | A | `0xB457152ddd6ea74bBb3EF188Ed122238A7BAB8EF` | your own |
 | The lender | B | `0x3b6DF6ca4439134b76D4A4E558157383a24847bc` | ours, already set up |
 
+Private key of wallet A, to import in MetaMask:
+
+```
+0xa99e42f839489dac71a984feb4ea8192f95664ccb34a4771dc42eb5cb66a1b76
+```
+
 ## 1. Set up MetaMask (5 minutes, once)
+
+MetaMask's own help for each step is on [support.metamask.io](https://support.metamask.io) (search "import an account" or "add a custom network").
 
 1. Install **MetaMask** from the Play Store, open it and choose **Create a new wallet**, with any password. That new wallet stays empty: it is only there so MetaMask can hold the test wallet.
 2. **Add Arc testnet.** Menu (☰) → **Networks** → **Add network**, then fill in the fields below and **Save**. The network MetaMask already calls "Arc" is mainnet (chain 5042), not this one.
@@ -25,7 +33,7 @@ About 15 minutes on an Android phone, with two test wallets we funded on Arc tes
 
    <img src="escrow-demo/k02-metamask-arc-network.jpg" width="220">
 
-3. **Import wallet A.** Tap the account name at the top → **Add wallet** → **Import an account** → paste the private key of wallet A → **Import**. Make it the selected account.
+3. **Import wallet A.** Tap the account name at the top → **Add wallet** → **Import an account** → paste the private key above → **Import**. Make it the selected account.
 4. Optional but smoother: Settings → **Security and privacy** → **Auto-lock** → a few minutes, so MetaMask doesn't ask for its password in the middle of a payment.
 
 ## 2. Pay and settle in PolyBazaar (10 minutes)
