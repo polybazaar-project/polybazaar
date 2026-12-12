@@ -6,7 +6,7 @@ package com.android.polybazaar.wallet.model
  * `users/{uid}.walletAddress`. The renter's app reads the lender's to deposit into
  * `RentalEscrow.deposit`, and `functions/src/escrow.js` checks both against the escrow.
  */
-fun interface WalletRepository {
+interface WalletRepository {
 
   /**
    * Saves [address] as [uid]'s wallet, or removes it when null.
@@ -15,6 +15,14 @@ fun interface WalletRepository {
    * and with [WalletLockedException] while one of their bookings holds USDC in the escrow.
    */
   suspend fun saveWalletAddress(uid: String, address: String?): Result<Unit>
+
+  /**
+   * [uid]'s saved wallet, or null when they have none, read from the server. Paying reads both
+   * wallets here rather than from a cached profile: a deposit names wallets that `syncEscrow` then
+   * checks against the saved ones, so a stale copy would leave money it can't match (review
+   * of #721). Fails offline.
+   */
+  suspend fun savedWalletAddress(uid: String): Result<String?>
 }
 
 /** A booking of the user still holds USDC in the escrow, so their wallet can't change yet. */

@@ -1,7 +1,6 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.booking.viewmodel
 
-import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.EscrowConfig
@@ -10,9 +9,9 @@ import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.EscrowSyncRepository
 import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
-import com.android.polybazaar.profile.model.FakeProfileRepository
 import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.FakeWalletConnection
+import com.android.polybazaar.wallet.model.FakeWalletRepository
 import com.android.polybazaar.wallet.model.NoWalletException
 import com.android.polybazaar.wallet.model.ReceiptStatus
 import com.android.polybazaar.wallet.model.TransactionReceipts
@@ -40,13 +39,12 @@ class EscrowPaymentViewModelTest {
 
   private val dispatcher = StandardTestDispatcher()
   private val wallet = FakeWalletConnection().apply { address.value = RENTER_WALLET }
-  private val profiles =
-      FakeProfileRepository(
-          mapOf(
-              RENTER to User(RENTER, "", "grace", walletAddress = RENTER_WALLET),
-              LENDER to User(LENDER, "", "ada", walletAddress = LENDER_WALLET),
-          )
-      )
+  // The wallets saved on the profiles, as the server returns them.
+  private val wallets =
+      FakeWalletRepository().apply {
+        addresses[RENTER] = RENTER_WALLET
+        addresses[LENDER] = LENDER_WALLET
+      }
   private val connectivity = FakeConnectivityRepository()
 
   /** What syncEscrow answers, in order; nothing deposited once they run out. */
@@ -70,7 +68,7 @@ class EscrowPaymentViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(dispatcher)
-    viewModel = EscrowPaymentViewModel(wallet, profiles, escrowSync, connectivity, receipts)
+    viewModel = EscrowPaymentViewModel(wallet, wallets, escrowSync, connectivity, receipts)
   }
 
   @After
@@ -375,7 +373,7 @@ class EscrowPaymentViewModelTest {
 
   @Test
   fun anotherError_staysWhenTheWalletChanges() = runTest {
-    profiles.failingUids += LENDER
+    wallets.failingReads += LENDER
     viewModel.pay(BOOKING)
     advanceUntilIdle()
 
@@ -389,6 +387,19 @@ class EscrowPaymentViewModelTest {
   @Test
   fun aConnectedWalletThatIsntTheSavedOne_isRefused() = runTest {
     wallet.address.value = "0x2222222222222222222222222222222222222222"
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.WALLET_NOT_SAVED, viewModel.uiState.value.error)
+    assertTrue(wallet.sent.isEmpty())
+  }
+
+  @Test
+  fun aWalletRemovedOnAnotherPhone_isRefused_evenIfStillConnectedHere() = runTest {
+    // Removed on phone 2 while phone 1 still had it cached and connected: the server has no wallet
+    // now, so a deposit naming this one couldn't be matched by syncEscrow (review of #721).
+    wallets.addresses[RENTER] = null
 
     viewModel.pay(BOOKING)
     advanceUntilIdle()
@@ -412,7 +423,7 @@ class EscrowPaymentViewModelTest {
 
   @Test
   fun aLenderWithoutAWallet_cantBePaid() = runTest {
-    profiles.users = profiles.users + (LENDER to User(LENDER, "", "ada"))
+    wallets.addresses[LENDER] = null
 
     viewModel.pay(BOOKING)
     advanceUntilIdle()
@@ -423,7 +434,7 @@ class EscrowPaymentViewModelTest {
 
   @Test
   fun profilesUnreadableOffline_isOffline() = runTest {
-    profiles.failingUids += LENDER
+    wallets.failingReads += LENDER
 
     viewModel.pay(BOOKING)
     advanceUntilIdle()

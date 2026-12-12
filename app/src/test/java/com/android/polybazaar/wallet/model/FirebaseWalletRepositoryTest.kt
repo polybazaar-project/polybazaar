@@ -124,6 +124,18 @@ class FirebaseWalletRepositoryTest {
   }
 
   @Test
+  fun savedWalletAddress_readsTheProfileFromTheServer() = runTest {
+    assertEquals(OLD_WALLET, repository.savedWalletAddress(UID).getOrNull())
+
+    savedWallet(null)
+    assertEquals(null, repository.savedWalletAddress(UID).getOrThrow())
+
+    val offline = UnknownHostException("offline")
+    whenever(profile.get(Source.SERVER)).thenReturn(Tasks.forException(offline))
+    assertEquals(offline, repository.savedWalletAddress(UID).exceptionOrNull())
+  }
+
+  @Test
   fun aFirstWallet_isStillLockedByAFundedBooking() = runTest {
     savedWallet(null)
     funded("renterUid", true)

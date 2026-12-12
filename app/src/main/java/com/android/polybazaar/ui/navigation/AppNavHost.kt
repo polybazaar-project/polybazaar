@@ -675,7 +675,7 @@ fun AppNavHost(
                         initializer {
                           EscrowPaymentViewModel(
                               wallet.connection,
-                              profileRepository,
+                              wallet.repository,
                               wallet.escrowSync,
                               connectivityRepository,
                               wallet.receipts,
