@@ -3,7 +3,7 @@ package com.android.polybazaar.review.ui
 
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.MutableDoubleState
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -356,7 +356,7 @@ class ReviewsScreenTest {
 
   /** Shows the lender list with a summary averaging [average], in [direction]. */
   private fun showAverage(
-      average: MutableState<Double>,
+      average: MutableDoubleState,
       direction: LayoutDirection = LayoutDirection.Ltr,
   ) {
     composeTestRule.setContent {
@@ -366,7 +366,7 @@ class ReviewsScreenTest {
                 loaded(
                     summary =
                         TrustSummary(
-                            asLender = RoleRating(count = 12, average = average.value),
+                            asLender = RoleRating(count = 12, average = average.doubleValue),
                             asRenter = RoleRating(count = 0, average = null),
                         )
                 ),
@@ -401,7 +401,7 @@ class ReviewsScreenTest {
     showAverage(average)
     assertEquals(0.5f, averageFills().last(), 0.001f)
 
-    average.value = 4.99
+    average.doubleValue = 4.99
     composeTestRule.waitForIdle()
     assertTrue("4.99 doesn't fill the fifth star", averageFills().last() < 1f)
   }
@@ -418,7 +418,7 @@ class ReviewsScreenTest {
     val average = mutableDoubleStateOf(4.6)
     showAverage(average)
 
-    average.value = 3.2
+    average.doubleValue = 3.2
     composeTestRule.waitForIdle()
 
     assertFills(listOf(1f, 1f, 1f, 0.2f, 0f), averageFills())
