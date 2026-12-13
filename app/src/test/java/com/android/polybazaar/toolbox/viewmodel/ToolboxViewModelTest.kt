@@ -2,6 +2,7 @@
 // Co-authored-by: Copilot GPT-5.6 Terra
 package com.android.polybazaar.toolbox.viewmodel
 
+import androidx.lifecycle.ViewModelStore
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.error.model.AppError
@@ -24,8 +25,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -784,5 +788,202 @@ class ToolboxViewModelTest {
     assertFalse(ToolboxUiState(lastSyncedAt = lastSync).showsLastUpdated)
     assertTrue(ToolboxUiState(lastSyncedAt = lastSync, isFromCache = true).showsLastUpdated)
     assertTrue(ToolboxUiState(lastSyncedAt = lastSync, error = AppError.NETWORK).showsLastUpdated)
+  }
+
+  // ---- Reload when back online (#690) ----
+
+  private val isOnline = MutableStateFlow(true)
+
+  private fun toolbox() =
+      ToolboxViewModel(
+          repository,
+          bookings,
+          uid,
+          syncLog,
+          pendingChanges,
+          pendingDrafts,
+          now = { serverTime },
+          isOnline = isOnline,
+      )
+
+  /** Follows the connection as the Profile destination does while it is shown, until cancelled. */
+  private fun TestScope.whileShown(viewModel: ToolboxViewModel) =
+      backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+        viewModel.reloadWhenBackOnline()
+      }
+
+  private val lamp = ItemListing(ListingCategory.ITEM_OTHER, 4.0, "Lamp", "", listingId = "lamp")
+
+  @Test
+  fun backOnline_showsTheListingsChangedWhileTheResumeReloadAnsweredFromTheCache() = runTest {
+    syncLog.syncs[uid] = lastSync
+    // Back to the Toolbox offline: the load answers with what the cache still has.
+    isOnline.value = false
+    repository.myListingsFromCache = true
+    val viewModel = toolbox()
+    whileShown(viewModel)
+    assertEquals(myListings, viewModel.uiState.value.listings)
+    assertTrue(viewModel.uiState.value.isFromCache)
+    // Meanwhile on the server, from another device: the tutoring deleted, a lamp published.
+    repository.myListings = listOf(myListings[0], lamp)
+    repository.myListingsFromCache = false
+
+    isOnline.value = true
+
+    val state = viewModel.uiState.value
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(listOf(myListings[0], lamp), state.listings)
+    assertFalse(state.isFromCache)
+    assertEquals(serverTime, state.lastSyncedAt)
+    assertEquals(serverTime, syncLog.syncs[uid])
+    assertFalse(state.isLoading)
+    assertNull(state.error)
+  }
+
+  @Test
+  fun goingOffline_doesNotReload_andKeepsTheListingsShown() = runTest {
+    val viewModel = toolbox()
+    whileShown(viewModel)
+
+    isOnline.value = false
+
+    assertEquals(1, repository.getMyListingsCalls)
+    assertEquals(myListings, viewModel.uiState.value.listings)
+    assertNull(viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun backOnlineDuringALoad_runsOneMoreLoadAfterIt_whoseAnswerIsShown() = runTest {
+    isOnline.value = false
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    val viewModel = toolbox()
+    whileShown(viewModel)
+    // Changed after the running load read it: only the queued load sees it.
+    repository.myListings = myListings + lamp
+
+    isOnline.value = true
+    assertEquals(1, repository.getMyListingsCalls)
+    assertTrue(viewModel.uiState.value.isLoading)
+
+    gate.complete(Unit)
+
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(myListings + lamp, viewModel.uiState.value.listings)
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun severalReconnectsDuringALoad_queueASingleLoad_andTheNextReconnectReloadsAgain() = runTest {
+    isOnline.value = false
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    val viewModel = toolbox()
+    whileShown(viewModel)
+
+    repeat(3) {
+      isOnline.value = true
+      isOnline.value = false
+    }
+    gate.complete(Unit)
+    assertEquals(2, repository.getMyListingsCalls)
+
+    isOnline.value = true
+    assertEquals(3, repository.getMyListingsCalls)
+  }
+
+  @Test
+  fun loadListings_duringALoad_isStillIgnored_notQueuedLikeAReconnect() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    val viewModel = toolbox()
+    whileShown(viewModel)
+
+    // The reload on resume, then Retry.
+    viewModel.loadListings()
+    viewModel.loadListings()
+    gate.complete(Unit)
+
+    assertEquals(1, repository.getMyListingsCalls)
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun backOnline_whenTheReloadFails_keepsTheListingsAndTheLastSync_withTheError() = runTest {
+    isOnline.value = false
+    val viewModel = toolbox()
+    whileShown(viewModel)
+    // The server still can't be reached.
+    repository.failure = UnknownHostException("offline")
+
+    isOnline.value = true
+
+    val state = viewModel.uiState.value
+    assertEquals(2, repository.getMyListingsCalls)
+    assertEquals(AppError.NETWORK, state.error)
+    assertEquals(myListings, state.listings)
+    assertEquals(serverTime, state.lastSyncedAt)
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun backOnline_onceTheToolboxIsNoLongerShown_doesNotReload() = runTest {
+    val viewModel = toolbox()
+    val shown = whileShown(viewModel)
+
+    shown.cancel()
+    isOnline.value = false
+    isOnline.value = true
+
+    assertEquals(1, repository.getMyListingsCalls)
+  }
+
+  @Test
+  fun backOnlineAndADraftPublishedDuringALoad_readTheListingsOnceMore_keepingTheDraftShown() =
+      runTest {
+        isOnline.value = false
+        pendingDrafts.value = listOf(myDraft)
+        val firstLoad = CompletableDeferred<Unit>()
+        repository.gate = firstLoad
+        val viewModel = toolbox()
+        whileShown(viewModel)
+
+        // Both while the first load waits, which read before the draft was published.
+        pendingDrafts.value = emptyList()
+        isOnline.value = true
+        val published = novel.copy(listingId = "draft", ownerUid = uid)
+        repository.myListings = myListings + published
+        val reload = CompletableDeferred<Unit>()
+        repository.gate = reload
+        firstLoad.complete(Unit)
+
+        // The first load's answer does not drop the published draft.
+        assertEquals(listOf(shownDraft) + myListings, viewModel.uiState.value.listings)
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        reload.complete(Unit)
+
+        assertEquals(2, repository.getMyListingsCalls)
+        assertEquals(myListings + published, viewModel.uiState.value.listings)
+        assertFalse(viewModel.uiState.value.isLoading)
+      }
+
+  @Test
+  fun aLoadQueuedByAReconnect_doesNotRunOnceTheViewModelIsCleared() = runTest {
+    isOnline.value = false
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    val viewModel = toolbox()
+    val store = ViewModelStore()
+    store.put("toolbox", viewModel)
+    whileShown(viewModel)
+    isOnline.value = true
+
+    store.clear()
+    gate.complete(Unit)
+
+    assertEquals(1, repository.getMyListingsCalls)
+    assertFalse(viewModel.uiState.value.isLoading)
   }
 }
