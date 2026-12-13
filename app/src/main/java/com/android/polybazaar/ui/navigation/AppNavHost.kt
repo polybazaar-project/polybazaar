@@ -1023,6 +1023,7 @@ fun AppNavHost(
                               toolboxSyncLog,
                               pendingListingQueue.changes,
                               pendingListingQueue.pending,
+                              isOnline = connectivityRepository.isOnline,
                           )
                         }
                       },
@@ -1030,6 +1031,8 @@ fun AppNavHost(
           // Switching tabs keeps this ViewModel, so a listing published since it loaded needs a
           // reload to show up when the user comes back.
           LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { toolboxViewModel.loadListings() }
+          // That reload answers from the cache when the network isn't back yet: reload once it is.
+          ReloadWhenBackOnline(toolboxViewModel, toolboxViewModel::reloadWhenBackOnline)
 
           ProfileContent(
               profile = profileState.profile,
