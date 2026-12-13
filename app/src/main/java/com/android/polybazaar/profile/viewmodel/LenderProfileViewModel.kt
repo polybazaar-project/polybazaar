@@ -74,11 +74,28 @@ class LenderProfileViewModel(
   private var listingsJob: Job? = null
   private var trustSummaryJob: Job? = null
 
+  /** The user whose profile was last asked for. */
+  private var loadedUid: String? = null
+
   /**
    * Loads the profile, ratings and listings of [uid], dropping whatever was shown for a previous
    * user. The profile and ratings keep updating while the screen is open.
+   *
+   * The screen calls this every time it comes back into view (back from a listing, or after a
+   * rotation), so the current state is kept when [uid] is already loaded or loading: same user,
+   * profile still followed, and no error. After an error it loads again, which works as a retry.
    */
   fun loadLender(uid: String) {
+    val state = _uiState.value
+    if (
+        uid == loadedUid &&
+            profileJob?.isActive == true &&
+            state.error == null &&
+            state.trustSummaryError == null
+    ) {
+      return
+    }
+    loadedUid = uid
     profileJob?.cancel()
     listingsJob?.cancel()
     trustSummaryJob?.cancel()
