@@ -3971,6 +3971,132 @@ class AppNavHostTest {
     assertEquals(3, listingRepository.getAllListingsCalls)
   }
 
+  // ---- Reload when back online (#690) ----
+
+  private val nearRolex = ListingLocation(46.5185, 6.5683, "Rolex Learning Center")
+
+  /** Turns the connection off or back on, as Android would report it. */
+  private fun goOnline(online: Boolean) {
+    composeTestRule.runOnIdle { connectivity.isOnline.value = online }
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun browseShown_backOnline_showsTheListingsChangedWhileOffline() {
+    listingRepository.allListings = listOf(gracesDrill, gracesTent)
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    val calls = listingRepository.getAllListingsCalls
+
+    // Paused on the server while the renter was offline: the cache still has it.
+    listingRepository.allListings = listOf(gracesDrill, gracesTent.copy(isPaused = true))
+    goOnline(true)
+
+    composeTestRule.onNodeWithText("Camping tent").assertDoesNotExist()
+    composeTestRule.onAllNodesWithTag(BrowseScreenTags.LISTING_CARD).assertCountEquals(1)
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.ERROR).assertDoesNotExist()
+    assertEquals(calls + 1, listingRepository.getAllListingsCalls)
+  }
+
+  @Test
+  fun mapShown_backOnline_showsTheListingsChangedWhileOffline() {
+    listingRepository.allListings = listOf(gracesDrill.copy(location = nearRolex))
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    openMap()
+    assertEquals(listOf("drill"), mapState?.markers?.map { it.id })
+
+    // Placed on the server while the renter was offline.
+    publishedMeanwhile(gracesTent.copy(location = nearRolex))
+    goOnline(true)
+
+    assertEquals(listOf("tent", "drill"), mapState?.markers?.map { it.id })
+    composeTestRule.onNodeWithTag(MapScreenTags.ERROR).assertDoesNotExist()
+  }
+
+  @Test
+  fun mapShown_backOnline_doesNotReloadBrowseLeftBehind_untilItIsOpenedAgain() {
+    listingRepository.allListings = listOf(gracesDrill.copy(location = nearRolex))
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    openMap()
+    val calls = listingRepository.getAllListingsCalls
+
+    publishedMeanwhile(gracesTent.copy(location = nearRolex))
+    goOnline(true)
+    // The map's reload only: Browse, in the back stack, isn't shown.
+    assertEquals(calls + 1, listingRepository.getAllListingsCalls)
+
+    openBrowse()
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    assertEquals(calls + 2, listingRepository.getAllListingsCalls)
+  }
+
+  @Test
+  fun profileShown_backOnline_showsTheToolboxListingsChangedWhileOffline() {
+    val drill = gracesDrill.copy(ownerUid = user.uid)
+    listingRepository.myListings = listOf(drill)
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(1)
+    val calls = listingRepository.getMyListingsCalls
+
+    // Published from another device while this one was offline.
+    listingRepository.myListings = listOf(drill, gracesTent.copy(ownerUid = user.uid))
+    goOnline(true)
+
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(2)
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.ERROR).assertDoesNotExist()
+    assertEquals(calls + 1, listingRepository.getMyListingsCalls)
+  }
+
+  @Test
+  fun appInTheBackground_backOnline_doesNotReload_andComingBackReloadsOnce() {
+    listingRepository.allListings = listOf(gracesDrill)
+    connectivity.isOnline.value = false
+    val lifecycleOwner = ManualLifecycleOwner()
+    setContent(FakeAuthRepository(currentUser = user), lifecycleOwner)
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.runOnIdle { lifecycleOwner.registry.currentState = Lifecycle.State.CREATED }
+    val calls = listingRepository.getAllListingsCalls
+
+    publishedMeanwhile(gracesTent)
+    goOnline(true)
+    assertEquals(calls, listingRepository.getAllListingsCalls)
+
+    composeTestRule.runOnIdle { lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED }
+
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    // The reload on resume only: already online, so no second one for the connection.
+    assertEquals(calls + 1, listingRepository.getAllListingsCalls)
+  }
+
+  @Test
+  fun goingOffline_keepsTheCardsMarkersAndToolboxShown_withoutAnError() {
+    listingRepository.allListings = listOf(gracesDrill.copy(location = nearRolex))
+    listingRepository.myListings = listOf(gracesTent.copy(ownerUid = user.uid))
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    openMap()
+    openBrowse()
+
+    goOnline(false)
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.ERROR).assertDoesNotExist()
+
+    openMap()
+    assertEquals(listOf("drill"), mapState?.markers?.map { it.id })
+    composeTestRule.onNodeWithTag(MapScreenTags.ERROR).assertDoesNotExist()
+
+    openProfile()
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.ERROR).assertDoesNotExist()
+  }
+
   /** Types "drill" in Browse's search and keeps only tools, then opens Create listing. */
   private fun filterBrowseThenOpenCreateListing() {
     composeTestRule.onNodeWithTag(BrowseScreenTags.SEARCH_FIELD).performTextInput("drill")
