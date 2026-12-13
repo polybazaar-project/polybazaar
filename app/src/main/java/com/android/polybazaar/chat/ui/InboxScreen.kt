@@ -323,9 +323,9 @@ private fun EmptyInbox(onBrowse: () -> Unit, modifier: Modifier) {
 
 @Composable
 private fun Header() {
-  // 54dp: height of the "Inbox header" row in the Figma.
+  // At least 54dp, the height of the "Inbox header" row in the Figma; taller with a large font.
   Box(
-      modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = PageMargin),
+      modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = PageMargin),
       contentAlignment = Alignment.CenterStart,
   ) {
     AuthTitleGroup(
