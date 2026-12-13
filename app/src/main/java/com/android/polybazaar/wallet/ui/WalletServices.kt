@@ -41,18 +41,9 @@ class WalletServices(
     val receipts: TransactionReceipts = ArcTransactionReceipts(),
 )
 
-// Created on the first save: AppNavHost reads AppKitWallet as a default argument on every
+// Created on the first sync: AppNavHost reads AppKitWallet as a default argument on every
 // composition, including in tests where Firebase isn't set up.
-private val firebaseWallets by lazy { FirebaseWalletRepository() }
 private val firebaseEscrowSync by lazy { FirebaseEscrowSyncRepository() }
-
-/** Forwards to [firebaseWallets], so Firebase is only reached on the first save or read. */
-private object LazyFirebaseWallets : WalletRepository {
-  override suspend fun saveWalletAddress(uid: String, address: String?) =
-      firebaseWallets.saveWalletAddress(uid, address)
-
-  override suspend fun savedWalletAddress(uid: String) = firebaseWallets.savedWalletAddress(uid)
-}
 
 /**
  * Reown AppKit on Arc testnet, the wallet the app uses. Neither Firebase nor AppKit is touched
@@ -60,7 +51,8 @@ private object LazyFirebaseWallets : WalletRepository {
  */
 val AppKitWallet: WalletServices by lazy {
   WalletServices(
-      repository = LazyFirebaseWallets,
+      // Reaches Firestore only on the first save or read.
+      repository = FirebaseWalletRepository(),
       connection = AppKitWalletConnection,
       start = AppKitWalletConnection::initialize,
       connectSheet = { onClose -> AppKitSheet(onClose) },

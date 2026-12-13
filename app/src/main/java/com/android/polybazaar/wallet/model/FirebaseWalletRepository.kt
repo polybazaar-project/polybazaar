@@ -12,11 +12,17 @@ import java.time.ZoneOffset
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.tasks.await
 
-/** A [WalletRepository] on the user's Firestore profile. */
+/**
+ * A [WalletRepository] on the user's Firestore profile. Firestore is only reached on the first save
+ * or read: the app builds this repository on every composition, including in tests where Firebase
+ * isn't set up.
+ */
 class FirebaseWalletRepository(
-    private val firestore: FirebaseFirestore = Firebase.firestore,
+    firestore: () -> FirebaseFirestore = { Firebase.firestore },
     private val today: () -> LocalDate = { LocalDate.now(ZoneOffset.UTC) },
 ) : WalletRepository {
+
+  private val firestore by lazy(firestore)
 
   override suspend fun saveWalletAddress(uid: String, address: String?): Result<Unit> =
       try {

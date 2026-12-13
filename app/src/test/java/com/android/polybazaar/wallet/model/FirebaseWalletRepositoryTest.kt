@@ -36,7 +36,7 @@ class FirebaseWalletRepositoryTest {
   private val fundedAs = mapOf("renterUid" to mock<Query>(), "lenderUid" to mock<Query>())
   // The accepted-USDC-booking query per party.
   private val acceptedUsdcAs = mapOf("renterUid" to mock<Query>(), "lenderUid" to mock<Query>())
-  private val repository = FirebaseWalletRepository(firestore) { TODAY }
+  private val repository = FirebaseWalletRepository({ firestore }) { TODAY }
 
   @Before
   fun setUp() {
@@ -134,6 +134,14 @@ class FirebaseWalletRepositoryTest {
     val offline = UnknownHostException("offline")
     whenever(profile.get(Source.SERVER)).thenReturn(Tasks.forException(offline))
     assertEquals(offline, repository.savedWalletAddress(UID).exceptionOrNull())
+  }
+
+  @Test(expected = CancellationException::class)
+  fun savedWalletAddress_rethrowsCancellation() = runTest {
+    whenever(profile.get(Source.SERVER))
+        .thenReturn(Tasks.forException(CancellationException("left")))
+
+    repository.savedWalletAddress(UID)
   }
 
   @Test

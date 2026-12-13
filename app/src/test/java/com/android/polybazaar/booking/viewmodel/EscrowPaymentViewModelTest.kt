@@ -409,6 +409,28 @@ class EscrowPaymentViewModelTest {
   }
 
   @Test
+  fun theRenterWalletUnreadableOffline_isOffline() = runTest {
+    wallets.failingReads += RENTER
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.OFFLINE, viewModel.uiState.value.error)
+    assertTrue(wallet.sent.isEmpty())
+  }
+
+  @Test
+  fun aLenderWalletThatIsntAnAddress_cantBePaid() = runTest {
+    wallets.addresses[LENDER] = "not a wallet"
+
+    viewModel.pay(BOOKING)
+    advanceUntilIdle()
+
+    assertEquals(PayError.LENDER_NO_WALLET, viewModel.uiState.value.error)
+    assertTrue(wallet.sent.isEmpty())
+  }
+
+  @Test
   fun theSavedWallet_matchesWithoutCase() = runTest {
     // Wallets hand out checksummed or lowercase addresses.
     wallet.address.value = RENTER_WALLET.lowercase()
