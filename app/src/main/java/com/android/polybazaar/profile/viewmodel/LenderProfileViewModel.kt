@@ -86,15 +86,15 @@ class LenderProfileViewModel(
    *
    * The screen calls this every time it comes back into view (back from a listing, or after a
    * rotation), so the current state is kept when [uid] is already loaded or loading: same user,
-   * profile still followed, and no profile, listings or ratings error. After any of those errors it
-   * loads again, which works as a retry.
+   * profile still followed, and no listings or ratings error. After a profile, listings or ratings
+   * error it loads again, which works as a retry.
    */
   fun loadLender(uid: String) {
     val state = _uiState.value
     if (
         uid == loadedUid &&
+            // A profile error ends profileJob, so this also reloads after one.
             profileJob?.isActive == true &&
-            state.profileError == null &&
             state.listingsError == null &&
             state.trustSummaryError == null
     ) {
