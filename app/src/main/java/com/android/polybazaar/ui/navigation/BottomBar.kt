@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -35,11 +35,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -102,6 +106,12 @@ internal val tabRoutes = tabs.map { it.route }
 
 private val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
+/**
+ * System font scale from which layouts switch to a large-text arrangement, such as equal-width
+ * bottom bar tabs or stacked cards: at 1.3× and above, labels no longer fit side by side.
+ */
+internal const val LargeFontScale = 1.3f
+
 /** Whether [route] is one of the top-level destinations that show the bottom bar. */
 internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
 
@@ -113,6 +123,7 @@ internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
  */
 @Composable
 internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit) {
+  val largeFont = LocalDensity.current.fontScale >= LargeFontScale
   Row(
       modifier =
           Modifier.fillMaxWidth()
@@ -133,34 +144,46 @@ internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit
                       WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
                   )
               )
-              .height(80.dp)
+              .heightIn(min = 80.dp)
               .padding(start = 24.dp, top = 7.dp, end = 24.dp, bottom = 9.dp)
               .selectableGroup(),
       horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+      // Top, so the icons stay level when some labels wrap to 2 lines.
+      verticalAlignment = Alignment.Top,
   ) {
     tabs.forEach { tab ->
       BottomBarDestination(
           tab = tab,
           selected = tab.route == currentRoute,
           onClick = { onTabSelected(tab.route) },
+          // With large text, equal widths give each label a fixed width to wrap in.
+          modifier = if (largeFont) Modifier.weight(1f) else Modifier,
       )
     }
   }
 }
 
 @Composable
-private fun BottomBarDestination(tab: BottomBarTab, selected: Boolean, onClick: () -> Unit) {
+private fun BottomBarDestination(
+    tab: BottomBarTab,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
   val contentColor =
       if (selected) MaterialTheme.colorScheme.primary
       else MaterialTheme.colorScheme.onSurfaceVariant
   Column(
       modifier =
-          Modifier.widthIn(min = 56.dp)
-              .height(64.dp)
+          modifier
+              .widthIn(min = 56.dp)
+              .heightIn(min = 64.dp)
               .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-              .testTag(tab.testTag),
-      verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+              .testTag(tab.testTag)
+              // From the top, so icons stay level when some labels wrap. 8dp: where centring put
+              // the pill (28dp), gap (6dp) and 1-line label (14sp) in 64dp at the default size.
+              .padding(top = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Top),
       horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Box(
@@ -185,10 +208,15 @@ private fun BottomBarDestination(tab: BottomBarTab, selected: Boolean, onClick: 
     Text(
         text = stringResource(tab.label),
         color = contentColor,
-        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
+        // Hyphens, so a long word wraps as "Conver-sations" rather than mid-word without a mark.
+        style =
+            LocalTextStyle.current
+                .merge(MaterialTheme.typography.appFine)
+                .merge(TextStyle(hyphens = Hyphens.Auto)),
         lineHeight = 14.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        maxLines = 1,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )
   }
