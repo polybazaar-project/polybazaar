@@ -2,15 +2,21 @@
 package com.android.polybazaar.ui
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -32,12 +38,23 @@ import com.android.polybazaar.chat.ui.InboxScreenTags
 import com.android.polybazaar.chat.viewmodel.InboxConversation
 import com.android.polybazaar.chat.viewmodel.InboxUiState
 import com.android.polybazaar.chat.viewmodel.ListingStatus
+import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.formatChf
+import com.android.polybazaar.listing.ui.CreateListingScreenTags
+import com.android.polybazaar.listing.ui.ListingTypeSelector
 import com.android.polybazaar.profile.ui.ProfileContent
 import com.android.polybazaar.profile.ui.ProfileScreenTags
+import com.android.polybazaar.toolbox.ui.ToolboxCardTags
+import com.android.polybazaar.toolbox.ui.ToolboxContent
+import com.android.polybazaar.toolbox.viewmodel.ToolboxUiState
+import com.android.polybazaar.ui.navigation.AppBottomBar
+import com.android.polybazaar.ui.navigation.BottomBarTags
+import com.android.polybazaar.ui.navigation.Routes
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
 import java.time.Instant
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -129,6 +146,29 @@ class LargeFontScaleTest {
         )
       }
 
+  private fun setBottomBar(fontScale: Float, onTabSelected: (String) -> Unit = {}) =
+      setContent(fontScale) {
+        AppBottomBar(currentRoute = Routes.BROWSE, onTabSelected = onTabSelected)
+      }
+
+  /** The type selector in a full-width column tagged [SELECTOR], as on Create listing. */
+  private fun setTypeSelector(fontScale: Float) =
+      setContent(fontScale) {
+        Column(modifier = Modifier.fillMaxWidth().testTag(SELECTOR)) {
+          ListingTypeSelector(selected = ListingType.ITEM, onSelect = {})
+        }
+      }
+
+  private fun setToolbox(fontScale: Float, listing: ItemListing) =
+      setContent(fontScale) {
+        ToolboxContent(
+            uiState = ToolboxUiState(listings = listOf(listing)),
+            onRetry = {},
+            onTypeSelected = {},
+            modifier = Modifier.padding(horizontal = 18.dp),
+        )
+      }
+
   private fun node(tag: String) = composeTestRule.onNodeWithTag(tag, useUnmergedTree = true)
 
   /** The text node showing exactly [text]; headers and prices have no tag. */
@@ -139,6 +179,33 @@ class LargeFontScaleTest {
 
   private val DpRect.height: Dp
     get() = bottom - top
+
+  private val DpRect.width: Dp
+    get() = right - left
+
+  private fun DpRect.overlaps(other: DpRect) =
+      left < other.right && other.left < right && top < other.bottom && other.top < bottom
+
+  /** The Service and Item cards, in that order. */
+  private fun typeCards() =
+      node(CreateListingScreenTags.TYPE_SERVICE).bounds() to
+          node(CreateListingScreenTags.TYPE_ITEM).bounds()
+
+  /** Checks that the Item card is under the Service card, with the 10dp gap between them. */
+  private fun assertTypeCardsStacked() {
+    val (service, item) = typeCards()
+    assertTrue(
+        "Item ${item.top} is not under Service ${service.bottom}",
+        item.top >= service.bottom + 10.dp,
+    )
+  }
+
+  /** Checks that the Service and Item cards sit side by side, at the same height. */
+  private fun assertTypeCardsSideBySide() {
+    val (service, item) = typeCards()
+    assertEquals(service.top, item.top)
+    assertTrue(item.left >= service.right)
+  }
 
   /**
    * Checks that the text of [text] is fully shown: it lies inside [container] (when given), and its
@@ -224,5 +291,110 @@ class LargeFontScaleTest {
 
     // The list starts right under the header.
     assertEquals(54.dp, node(InboxScreenTags.LIST).bounds().top)
+  }
+
+  @Test
+  fun bottomBar_atLargeFont_showsEveryLabelWholeWithoutOverlapInEqualTabs() {
+    setBottomBar(fontScale = 1.5f)
+
+    val labels = tabLabels.map { textNode(context.getString(it)).bounds() }
+    labels.forEachIndexed { i, label ->
+      labels.drop(i + 1).forEach { other ->
+        assertFalse("Label $label overlaps $other", label.overlaps(other))
+      }
+    }
+    val profileTab = node(BottomBarTags.PROFILE_TAB).bounds()
+    assertFullyShown(textNode(context.getString(R.string.nav_profile)), container = profileTab)
+    // The weights may round the widths to whole pixels: 1dp is a few pixels of tolerance.
+    val widths = tabTags.map { node(it).bounds().width.value }
+    assertTrue("Tab widths $widths differ", widths.max() - widths.min() < 1f)
+  }
+
+  @Test
+  fun bottomBar_atLargeFont_eachTabOpensItsOwnRoute() {
+    val selected = mutableListOf<String>()
+    setBottomBar(fontScale = 1.5f, onTabSelected = { selected += it })
+
+    tabTags.forEach { node(it).performClick() }
+
+    assertEquals(
+        listOf(Routes.BROWSE, Routes.MAP, Routes.CREATE_LISTING, Routes.INBOX, Routes.PROFILE),
+        selected,
+    )
+  }
+
+  @Test
+  fun typeCards_atLargeFont_stackAndFillTheWidth() {
+    setTypeSelector(fontScale = 1.5f)
+
+    assertTypeCardsStacked()
+    // The selector keeps an 18dp margin on each side.
+    val width = node(SELECTOR).bounds().width - 36.dp
+    val (service, item) = typeCards()
+    assertTrue(abs((service.width - width).value) < 1f)
+    assertTrue(abs((item.width - width).value) < 1f)
+  }
+
+  @Test
+  fun typeCards_atDefaultFont_staySideBySide() {
+    setTypeSelector(fontScale = 1f)
+
+    assertTypeCardsSideBySide()
+  }
+
+  @Test
+  fun typeCards_justBelowTheLargeFontScale_staySideBySide() {
+    setTypeSelector(fontScale = 1.29f)
+
+    assertTypeCardsSideBySide()
+  }
+
+  @Test
+  fun typeCards_atTheLargeFontScale_stack() {
+    setTypeSelector(fontScale = 1.3f)
+
+    assertTypeCardsStacked()
+  }
+
+  @Test
+  fun toolbox_atLargeFont_wrapsALongTitleOnTwoLinesAndKeepsTheBadgeInTheRow() {
+    val longTitle = "Professional cordless drill with two batteries, a charger and a case"
+    setToolbox(
+        fontScale = 1.5f,
+        listing =
+            ItemListing(ListingCategory.ITEM_TOOLS, 8.0, longTitle, "", listingId = "long")
+                .copy(isPaused = true),
+    )
+
+    assertEquals(2, textNode(longTitle).textLayout().lineCount)
+    val row = node(ToolboxCardTags.LISTING_ROW).bounds()
+    val badge = node(ToolboxCardTags.PAUSED_BADGE).bounds()
+    assertTrue(
+        "Badge $badge is not inside the row $row",
+        badge.right <= row.right && badge.bottom <= row.bottom,
+    )
+  }
+
+  private companion object {
+    /** Test-only tag of the column holding the type selector. */
+    const val SELECTOR = "type_selector"
+
+    val tabTags =
+        listOf(
+            BottomBarTags.BROWSE_TAB,
+            BottomBarTags.MAP_TAB,
+            BottomBarTags.CREATE_LISTING_TAB,
+            BottomBarTags.CONVERSATIONS_TAB,
+            BottomBarTags.PROFILE_TAB,
+        )
+
+    val tabLabels =
+        listOf(
+            R.string.nav_browse,
+            R.string.nav_map,
+            R.string.nav_create_listing,
+            R.string.nav_conversations,
+            R.string.nav_profile,
+        )
   }
 }
