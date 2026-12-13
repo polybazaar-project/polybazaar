@@ -958,6 +958,7 @@ fun AppNavHost(
                               currentUid = uid,
                               centre = renterLocationViewModel.centre,
                               blockedUids = safetyRepository.observeBlocked(),
+                              isOnline = connectivityRepository.isOnline,
                           )
                         }
                       },
@@ -965,6 +966,8 @@ fun AppNavHost(
           // Coming back to the tab shows listings created or paused meanwhile. On opening, the
           // ViewModel ignores this call while its first load runs.
           LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mapViewModel.loadListings() }
+          // That reload answers from the cache when the network isn't back yet: reload once it is.
+          ReloadWhenBackOnline(mapViewModel, mapViewModel::reloadWhenBackOnline)
           MapScreen(
               viewModel = mapViewModel,
               locationViewModel = renterLocationViewModel,

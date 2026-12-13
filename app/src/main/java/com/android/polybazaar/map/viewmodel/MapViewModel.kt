@@ -3,6 +3,7 @@ package com.android.polybazaar.map.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.polybazaar.connectivity.model.onBackOnline
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.Listing
@@ -54,12 +55,14 @@ data class MapUiState(
  * @param centre the renter's centre, copied into [MapUiState.centre] as it changes.
  * @param blockedUids the users the signed-in user blocked, whose listings are left out too, as in
  *   Browse (#37). A failure hides nobody's.
+ * @param isOnline whether the device is online, which [reloadWhenBackOnline] follows (#690).
  */
 class MapViewModel(
     private val listingRepository: ListingRepository,
     private val currentUid: String,
     centre: StateFlow<MapCentre>,
     blockedUids: Flow<Set<String>> = emptyFlow(),
+    private val isOnline: Flow<Boolean> = MutableStateFlow(true),
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(MapUiState(centre = centre.value))
@@ -68,6 +71,12 @@ class MapViewModel(
   /** The listings last loaded, before the blocked users' are left out; null until loaded. */
   private var loaded: List<Listing>? = null
   private var blocked = emptySet<String>()
+
+  /**
+   * Set when the connection came back during a load, which may have answered from the cache: the
+   * listings are then loaded again once that load ends.
+   */
+  private var reloadAfterLoad = false
 
   init {
     viewModelScope.launch { centre.collect { c -> _uiState.update { it.copy(centre = c) } } }
@@ -109,6 +118,24 @@ class MapViewModel(
         // Also on cancellation, otherwise the guard above would block every later load.
         _uiState.update { it.copy(isLoading = false) }
       }
+      // Not reached when the load was cancelled: the ViewModel was cleared.
+      if (reloadAfterLoad) {
+        reloadAfterLoad = false
+        loadListings()
+      }
+    }
+  }
+
+  /**
+   * Loads the listings again, as [loadListings] does, each time the device goes from offline to
+   * online, until cancelled (#690): coming back to the map offline, the resume reload answers from
+   * the cache, so listings changed meanwhile show once the connection is back. If a load is
+   * running, one load runs after it, however many times the connection came back. Collect it only
+   * while the map is shown: coming back to the tab already reloads.
+   */
+  suspend fun reloadWhenBackOnline() {
+    isOnline.onBackOnline {
+      if (_uiState.value.isLoading) reloadAfterLoad = true else loadListings()
     }
   }
 
