@@ -93,7 +93,8 @@ class LenderProfileScreenTest {
   private fun loaded(
       profile: User? = lender,
       listings: List<BrowseListing> = listOf(drill),
-      error: AppError? = null,
+      profileError: AppError? = null,
+      listingsError: AppError? = null,
       trustSummary: TrustSummary? = TrustSummary.NONE,
       trustSummaryError: AppError? = null,
   ) =
@@ -102,7 +103,8 @@ class LenderProfileScreenTest {
           listings = listings,
           profileLoaded = true,
           listingsLoaded = true,
-          error = error,
+          profileError = profileError,
+          listingsError = listingsError,
           trustSummary = trustSummary,
           trustSummaryError = trustSummaryError,
       )
@@ -459,7 +461,7 @@ class LenderProfileScreenTest {
 
   @Test
   fun listingsFailed_showsTheErrorInsteadOfTheEmptyText() {
-    setContent(loaded(listings = emptyList(), error = AppError.NETWORK))
+    setContent(loaded(listings = emptyList(), listingsError = AppError.NETWORK))
 
     node(LenderProfileScreenTags.NAME).assertTextEquals("james")
     node(LenderProfileScreenTags.ERROR_MESSAGE)
@@ -469,7 +471,7 @@ class LenderProfileScreenTest {
 
   @Test
   fun profileFailed_showsTheErrorAndNotNotFound() {
-    setContent(loaded(profile = null, listings = emptyList(), error = AppError.NETWORK))
+    setContent(loaded(profile = null, listings = emptyList(), profileError = AppError.NETWORK))
 
     node(LenderProfileScreenTags.ERROR_MESSAGE)
         .assertTextEquals(context.getString(R.string.error_network))

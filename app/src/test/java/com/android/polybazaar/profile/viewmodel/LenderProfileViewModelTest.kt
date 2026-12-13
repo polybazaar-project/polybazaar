@@ -107,7 +107,8 @@ class LenderProfileViewModelTest {
         state.listings,
     )
     assertEquals(false, state.isLoading)
-    assertNull(state.error)
+    assertNull(state.profileError)
+    assertNull(state.listingsError)
   }
 
   // The owner still sees a paused listing in their Toolbox, but other users do not.
@@ -154,7 +155,7 @@ class LenderProfileViewModelTest {
     val waiting = viewModel.uiState.value
     assertTrue(waiting.isLoading)
     assertNull(waiting.profile)
-    assertNull(waiting.error)
+    assertNull(waiting.profileError)
     assertEquals(listOf("drill"), waiting.listings.map { it.id })
 
     profileArrives.complete(Unit)
@@ -199,7 +200,7 @@ class LenderProfileViewModelTest {
     val state = viewModel.uiState.value
     assertEquals(lender, state.profile)
     assertTrue(state.listings.isEmpty())
-    assertTrue(state.error is AppError)
+    assertTrue(state.listingsError is AppError)
     assertEquals(false, state.isLoading)
   }
 
@@ -211,7 +212,7 @@ class LenderProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertNull(viewModel.uiState.value.profile)
-    assertTrue(viewModel.uiState.value.error is AppError)
+    assertTrue(viewModel.uiState.value.profileError is AppError)
   }
 
   // Offline, a summary missing from the cache may never arrive: the profile must not wait for it.
@@ -280,7 +281,8 @@ class LenderProfileViewModelTest {
     assertEquals(AppError.PERMISSION_DENIED, state.trustSummaryError)
     assertTrue(state.trustSummaryLoaded)
     assertNull(state.trustSummary)
-    assertNull(state.error)
+    assertNull(state.profileError)
+    assertNull(state.listingsError)
     assertEquals(lender, state.profile)
     assertEquals(listOf("drill"), state.listings.map { it.id })
     assertFalse(state.isLoading)
@@ -295,7 +297,7 @@ class LenderProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     val state = viewModel.uiState.value
-    assertEquals(AppError.NETWORK, state.error)
+    assertEquals(AppError.NETWORK, state.profileError)
     assertEquals(rated, state.trustSummary)
     assertTrue(state.trustSummaryLoaded)
     assertNull(state.trustSummaryError)
@@ -399,7 +401,7 @@ class LenderProfileViewModelTest {
 
     val state = viewModel.uiState.value
     assertNull(state.photo)
-    assertNull(state.error)
+    assertNull(state.profileError)
     assertEquals(lender.uid, state.profile?.uid)
     assertEquals(listOf("drill"), state.listings.map { it.id })
     assertFalse(state.isLoading)
@@ -503,7 +505,7 @@ class LenderProfileViewModelTest {
 
     val state = viewModel.uiState.value
     assertNull(state.photo)
-    assertNull(state.error)
+    assertNull(state.profileError)
   }
 
   @Test
@@ -536,7 +538,7 @@ class LenderProfileViewModelTest {
     val state = viewModel.uiState.value
     assertEquals(otherLender, state.profile)
     assertNull(state.photo)
-    assertNull(state.error)
+    assertNull(state.profileError)
   }
 
   @Test
@@ -603,7 +605,7 @@ class LenderProfileViewModelTest {
 
     val state = viewModel.uiState.value
     assertTrue(state.photos.isEmpty())
-    assertNull(state.error)
+    assertNull(state.listingsError)
     assertEquals(listOf("drill"), state.listings.map { it.id })
     assertEquals(lender, state.profile)
     assertFalse(state.isLoading)
@@ -686,7 +688,7 @@ class LenderProfileViewModelTest {
     val state = viewModel.uiState.value
     assertFalse(state.isLoading)
     assertEquals(lender, state.profile)
-    assertNull(state.error)
+    assertNull(state.profileError)
     assertEquals(1, profiles.lookups[lender.uid])
     assertEquals(listOf(lender.uid), trustSummaries.observedUids)
   }
@@ -724,7 +726,7 @@ class LenderProfileViewModelTest {
 
     val state = viewModel.uiState.value
     assertNull(state.photo)
-    assertNull(state.error)
+    assertNull(state.profileError)
     assertEquals(lender.uid, state.profile?.uid)
     assertEquals(1, profiles.photoLoads[lenderPhotoPath])
     assertEquals(1, profiles.lookups[lender.uid])
@@ -737,7 +739,7 @@ class LenderProfileViewModelTest {
     profiles.failingUids += lender.uid
     viewModel.loadLender(lender.uid)
     testDispatcher.scheduler.advanceUntilIdle()
-    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.profileError)
 
     profiles.failingUids.clear()
     viewModel.loadLender(lender.uid)
@@ -746,7 +748,7 @@ class LenderProfileViewModelTest {
     val state = viewModel.uiState.value
     assertEquals(2, profiles.lookups[lender.uid])
     assertEquals(lender, state.profile)
-    assertNull(state.error)
+    assertNull(state.profileError)
     assertFalse(state.isLoading)
   }
 
@@ -755,7 +757,7 @@ class LenderProfileViewModelTest {
     listings.failure = UnknownHostException("offline")
     viewModel.loadLender(lender.uid)
     testDispatcher.scheduler.advanceUntilIdle()
-    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.listingsError)
 
     listings.failure = null
     viewModel.loadLender(lender.uid)
@@ -763,7 +765,7 @@ class LenderProfileViewModelTest {
 
     val state = viewModel.uiState.value
     assertEquals(listOf("drill"), state.listings.map { it.id })
-    assertNull(state.error)
+    assertNull(state.listingsError)
     assertEquals(lender, state.profile)
     assertFalse(state.isLoading)
     // The profile stream was still running; the whole load starts again.

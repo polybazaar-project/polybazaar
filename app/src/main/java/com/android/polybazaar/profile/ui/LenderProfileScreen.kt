@@ -91,16 +91,16 @@ internal enum class LenderProfileBody {
 }
 
 /**
- * Picks the page body for [state]. A profile that arrived is shown even if the listings failed, so
- * the error then appears in the listings section instead of hiding the whole page. Without a
- * profile, an error means it could not be read (offline, for example), so it is not reported as
- * "not found".
+ * Picks the page body for [state]. A profile that arrived is shown even if it later stopped
+ * updating or the listings failed; a listings error then appears in the listings section instead of
+ * hiding the whole page. Without a profile, a profile error means it could not be read (offline,
+ * for example), so it is not reported as "not found".
  */
 internal fun lenderProfileBody(state: LenderProfileUiState): LenderProfileBody =
     when {
       state.isLoading -> LenderProfileBody.LOADING
       state.profile != null -> LenderProfileBody.PROFILE
-      state.error != null -> LenderProfileBody.ERROR
+      state.profileError != null -> LenderProfileBody.ERROR
       else -> LenderProfileBody.NOT_FOUND
     }
 
@@ -182,7 +182,7 @@ fun LenderProfileContent(
       LenderProfileBody.ERROR ->
           item {
             StatusText(
-                text = uiState.error?.message().orEmpty(),
+                text = uiState.profileError?.message().orEmpty(),
                 color = MaterialTheme.colorScheme.error,
                 tag = LenderProfileScreenTags.ERROR_MESSAGE,
             )
@@ -214,7 +214,7 @@ private fun LazyListScope.profileItems(
     }
   }
   item { ListingsTitle() }
-  val error = uiState.error
+  val error = uiState.listingsError
   when {
     // A failed load must not read as "no listings": offline, the user may well have some.
     error != null ->
