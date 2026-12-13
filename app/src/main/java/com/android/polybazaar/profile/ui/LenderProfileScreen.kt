@@ -51,6 +51,7 @@ import com.android.polybazaar.auth.ui.AuthCard
 import com.android.polybazaar.auth.ui.AuthTitleGroup
 import com.android.polybazaar.browse.ui.ListingCard
 import com.android.polybazaar.browse.viewmodel.BrowseListing
+import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.ui.message
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.profile.viewmodel.LenderProfileUiState
@@ -83,11 +84,15 @@ object LenderProfileScreenTags {
 }
 
 /** What the page shows under its header, decided by [lenderProfileBody]. */
-internal enum class LenderProfileBody {
-  LOADING,
-  ERROR,
-  NOT_FOUND,
-  PROFILE,
+internal sealed interface LenderProfileBody {
+  data object Loading : LenderProfileBody
+
+  /** The profile could not be read, because of [error]. */
+  class Error(val error: AppError) : LenderProfileBody
+
+  data object NotFound : LenderProfileBody
+
+  data object Profile : LenderProfileBody
 }
 
 /**
@@ -98,10 +103,10 @@ internal enum class LenderProfileBody {
  */
 internal fun lenderProfileBody(state: LenderProfileUiState): LenderProfileBody =
     when {
-      state.isLoading -> LenderProfileBody.LOADING
-      state.profile != null -> LenderProfileBody.PROFILE
-      state.profileError != null -> LenderProfileBody.ERROR
-      else -> LenderProfileBody.NOT_FOUND
+      state.isLoading -> LenderProfileBody.Loading
+      state.profile != null -> LenderProfileBody.Profile
+      state.profileError != null -> LenderProfileBody.Error(state.profileError)
+      else -> LenderProfileBody.NotFound
     }
 
 /** Gap between two listing cards, the same as on Browse. */
@@ -177,17 +182,17 @@ fun LenderProfileContent(
       contentPadding = PaddingValues(bottom = 16.dp),
   ) {
     item { Header(onBack = onBack, menu = menu) }
-    when (lenderProfileBody(uiState)) {
-      LenderProfileBody.LOADING -> item { LoadingIndicator() }
-      LenderProfileBody.ERROR ->
+    when (val body = lenderProfileBody(uiState)) {
+      LenderProfileBody.Loading -> item { LoadingIndicator() }
+      is LenderProfileBody.Error ->
           item {
             StatusText(
-                text = uiState.profileError?.message().orEmpty(),
+                text = body.error.message(),
                 color = MaterialTheme.colorScheme.error,
                 tag = LenderProfileScreenTags.ERROR_MESSAGE,
             )
           }
-      LenderProfileBody.NOT_FOUND ->
+      LenderProfileBody.NotFound ->
           item {
             StatusText(
                 text = stringResource(R.string.lender_profile_not_found),
@@ -195,7 +200,7 @@ fun LenderProfileContent(
                 tag = LenderProfileScreenTags.NOT_FOUND,
             )
           }
-      LenderProfileBody.PROFILE -> profileItems(uiState, onOpenListing, onOpenReviews)
+      LenderProfileBody.Profile -> profileItems(uiState, onOpenListing, onOpenReviews)
     }
   }
 }
@@ -206,7 +211,7 @@ private fun LazyListScope.profileItems(
     onOpenListing: (String) -> Unit,
     onOpenReviews: (String, ReviewRole) -> Unit,
 ) {
-  // Only called for LenderProfileBody.PROFILE, where the profile is never null.
+  // Only called for LenderProfileBody.Profile, where the profile is never null.
   val profile = uiState.profile ?: return
   item {
     IdentityCard(profile, uiState.photo) {
