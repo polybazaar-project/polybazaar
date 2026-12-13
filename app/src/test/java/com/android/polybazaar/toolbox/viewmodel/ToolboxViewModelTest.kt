@@ -25,6 +25,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -968,6 +969,18 @@ class ToolboxViewModelTest {
         assertEquals(myListings + published, viewModel.uiState.value.listings)
         assertFalse(viewModel.uiState.value.isLoading)
       }
+
+  @Test
+  fun reloadWhenBackOnline_reloadsThenReturns_whenTheOnlineStateEnds() = runTest {
+    val viewModel =
+        ToolboxViewModel(repository, bookings, uid, syncLog, isOnline = flowOf(false, true))
+
+    // Returns, instead of waiting for a change, once the flow has no more values.
+    viewModel.reloadWhenBackOnline()
+
+    assertEquals(2, repository.getMyListingsCalls)
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
 
   @Test
   fun aLoadQueuedByAReconnect_doesNotRunOnceTheViewModelIsCleared() = runTest {

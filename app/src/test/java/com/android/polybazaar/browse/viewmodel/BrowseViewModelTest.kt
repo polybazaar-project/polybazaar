@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -1370,6 +1371,17 @@ class BrowseViewModelTest {
     val photos = viewModel.uiState.value.photos
     assertSame(drillPhoto, photos["photos/drill"])
     assertArrayEquals(byteArrayOf(2), photos["photos/lamp"])
+  }
+
+  @Test
+  fun reloadWhenBackOnline_reloadsThenReturns_whenTheOnlineStateEnds() = runTest {
+    val viewModel = BrowseViewModel(repository, currentUid, centre, isOnline = flowOf(false, true))
+
+    // Returns, instead of waiting for a change, once the flow has no more values.
+    viewModel.reloadWhenBackOnline()
+
+    assertEquals(2, repository.getAllListingsCalls)
+    assertFalse(viewModel.uiState.value.isLoading)
   }
 
   @Test
