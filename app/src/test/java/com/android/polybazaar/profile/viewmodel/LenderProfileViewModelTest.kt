@@ -729,4 +729,82 @@ class LenderProfileViewModelTest {
     assertEquals(1, profiles.photoLoads[lenderPhotoPath])
     assertEquals(1, profiles.lookups[lender.uid])
   }
+
+  // After an error, coming back works as a retry.
+
+  @Test
+  fun loadLender_sameLenderAfterTheProfileFailed_loadsAgain() {
+    profiles.failingUids += lender.uid
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+
+    profiles.failingUids.clear()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(2, profiles.lookups[lender.uid])
+    assertEquals(lender, state.profile)
+    assertNull(state.error)
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterTheListingsFailed_loadsAgain() {
+    listings.failure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+
+    listings.failure = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertNull(state.error)
+    assertEquals(lender, state.profile)
+    assertFalse(state.isLoading)
+    // The profile stream was still running; the whole load starts again.
+    assertEquals(2, profiles.lookups[lender.uid])
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterTheRatingsFailed_loadsAgain() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+    trustSummaries.observeFailure = AppException(AppError.PERMISSION_DENIED)
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.trustSummaryError)
+
+    trustSummaries.observeFailure = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf(lender.uid, lender.uid), trustSummaries.observedUids)
+    assertEquals(rated, state.trustSummary)
+    assertNull(state.trustSummaryError)
+    assertEquals(lender, state.profile)
+  }
+
+  @Test
+  fun loadLender_backToTheFirstLenderAfterAnother_loadsThemAgain() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(2, profiles.lookups[lender.uid])
+    assertEquals(lender, state.profile)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertEquals(rated, state.trustSummary)
+    assertEquals(listOf(lender.uid, otherLender.uid, lender.uid), trustSummaries.observedUids)
+  }
 }
