@@ -630,4 +630,103 @@ class LenderProfileViewModelTest {
     assertEquals(listOf("projector"), state.listings.map { it.id })
     assertEquals(setOf("listings/projector/0"), state.photos.keys)
   }
+
+  // --- Coming back to the same lender (#240) ---
+  // The screen calls loadLender every time it comes back into view (back from a listing, or after
+  // a rotation).
+
+  @Test
+  fun loadLender_sameLenderAlreadyLoaded_keepsTheStateWithoutReading() {
+    giveTheLenderAPhoto()
+    listings.allListings = listingsWithPhotos(lender.uid, "drill" to listOf("listings/drill/0"))
+    listings.images["listings/drill/0"] = byteArrayOf(7)
+    trustSummaries.summaryOf(lender.uid).value = rated
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    val loaded = viewModel.uiState.value
+
+    // A new read of the listings would wait here and show the loading state again.
+    listings.gate = CompletableDeferred()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertSame(loaded, state)
+    assertFalse(state.isLoading)
+    assertEquals(lender.uid, state.profile?.uid)
+    assertSame(lenderPhoto, state.photo)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertEquals(setOf("listings/drill/0"), state.photos.keys)
+    assertEquals(rated, state.trustSummary)
+    assertEquals(mapOf(lender.uid to 1), profiles.lookups)
+    assertEquals(listOf(lender.uid), trustSummaries.observedUids)
+    assertEquals(listOf(lenderPhotoPath), profiles.loadedPhotoPaths)
+    assertEquals(listOf("listings/drill/0"), listings.loadedImagePaths)
+  }
+
+  @Test
+  fun loadLender_sameLenderStillLoading_keepsTheLoadGoing() {
+    val profileArrives = CompletableDeferred<Unit>()
+    profiles.gate = profileArrives
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Not restarted: the listings already read are still there, and the profile is read once.
+    val waiting = viewModel.uiState.value
+    assertTrue(waiting.isLoading)
+    assertEquals(listOf("drill"), waiting.listings.map { it.id })
+    assertEquals(1, profiles.lookups[lender.uid])
+
+    profileArrives.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.isLoading)
+    assertEquals(lender, state.profile)
+    assertNull(state.error)
+    assertEquals(1, profiles.lookups[lender.uid])
+    assertEquals(listOf(lender.uid), trustSummaries.observedUids)
+  }
+
+  @Test
+  fun loadLender_sameLenderAgain_stillFollowsTheirProfileAndRatings() {
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Edited while the user was on one of their listings.
+    profiles.users += lender.uid to lender.copy(bio = "New bio")
+    trustSummaries.summaryOf(lender.uid).value = rated
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals("New bio", state.profile?.bio)
+    assertEquals(rated, state.trustSummary)
+    assertEquals(1, profiles.lookups[lender.uid])
+  }
+
+  // A failed photo is not an error: coming back does not retry it (out of scope for #240).
+  @Test
+  fun loadLender_sameLenderAfterOnlyThePhotoFailed_keepsTheStateWithoutRetrying() {
+    giveTheLenderAPhoto()
+    profiles.failingPhotoPaths += lenderPhotoPath
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Back online: a retry would now succeed, but none is made.
+    profiles.failingPhotoPaths.clear()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.photo)
+    assertNull(state.error)
+    assertEquals(lender.uid, state.profile?.uid)
+    assertEquals(1, profiles.photoLoads[lenderPhotoPath])
+    assertEquals(1, profiles.lookups[lender.uid])
+  }
 }
