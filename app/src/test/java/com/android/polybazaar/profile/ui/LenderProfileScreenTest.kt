@@ -479,6 +479,37 @@ class LenderProfileScreenTest {
     node(LenderProfileScreenTags.NAME).assertDoesNotExist()
   }
 
+  // A profile stream that failed after its first value keeps the last profile on screen (#245).
+  @Test
+  fun profileFailedAfterItArrived_showsTheProfileAndTheListings_withNoError() {
+    setContent(loaded(profileError = AppError.NETWORK))
+
+    node(LenderProfileScreenTags.NAME).assertTextEquals("james")
+    node(LenderProfileScreenTags.listing("drill")).assertExists()
+    node(LenderProfileScreenTags.ERROR_MESSAGE).assertDoesNotExist()
+    node(LenderProfileScreenTags.NO_LISTINGS).assertDoesNotExist()
+  }
+
+  @Test
+  fun profileFailedAfterItArrived_withNoListings_showsTheEmptyText() {
+    setContent(loaded(listings = emptyList(), profileError = AppError.NETWORK))
+
+    node(LenderProfileScreenTags.NAME).assertTextEquals("james")
+    node(LenderProfileScreenTags.NO_LISTINGS)
+        .assertTextEquals(context.getString(R.string.lender_profile_no_listings))
+    node(LenderProfileScreenTags.ERROR_MESSAGE).assertDoesNotExist()
+  }
+
+  // The profile answered that it does not exist; only the listings failed.
+  @Test
+  fun missingProfile_withOnlyAListingsError_showsNotFound() {
+    setContent(loaded(profile = null, listings = emptyList(), listingsError = AppError.NETWORK))
+
+    node(LenderProfileScreenTags.NOT_FOUND)
+        .assertTextEquals(context.getString(R.string.lender_profile_not_found))
+    node(LenderProfileScreenTags.ERROR_MESSAGE).assertDoesNotExist()
+  }
+
   @Test
   fun missingProfile_showsNotFound() {
     setContent(loaded(profile = null, listings = emptyList()))
