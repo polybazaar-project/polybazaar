@@ -38,7 +38,10 @@ data class LenderProfileUiState(
     val photos: Map<String, ByteArray> = emptyMap(),
     val profileLoaded: Boolean = false,
     val listingsLoaded: Boolean = false,
-    val error: AppError? = null,
+    /** Why the profile could not be read. It is shown only when no profile arrived. */
+    val profileError: AppError? = null,
+    /** Why the listings could not be read. It is shown in place of "no listings". */
+    val listingsError: AppError? = null,
     /** The user's average rating as a lender and as a renter; null until it first arrives. */
     val trustSummary: TrustSummary? = null,
     /** Why the ratings could not be read. It hides only the ratings, never the profile. */
@@ -74,11 +77,30 @@ class LenderProfileViewModel(
   private var listingsJob: Job? = null
   private var trustSummaryJob: Job? = null
 
+  /** The user whose profile was last asked for. */
+  private var loadedUid: String? = null
+
   /**
    * Loads the profile, ratings and listings of [uid], dropping whatever was shown for a previous
    * user. The profile and ratings keep updating while the screen is open.
+   *
+   * The screen calls this every time it comes back into view (back from a listing, or after a
+   * rotation), so the current state is kept when [uid] is already loaded or loading: same user,
+   * profile still followed, and no listings or ratings error. After a profile, listings or ratings
+   * error it loads again, which works as a retry.
    */
   fun loadLender(uid: String) {
+    val state = _uiState.value
+    if (
+        uid == loadedUid &&
+            // A profile error ends profileJob, so this also reloads after one.
+            profileJob?.isActive == true &&
+            state.listingsError == null &&
+            state.trustSummaryError == null
+    ) {
+      return
+    }
+    loadedUid = uid
     profileJob?.cancel()
     listingsJob?.cancel()
     trustSummaryJob?.cancel()
@@ -108,7 +130,7 @@ class LenderProfileViewModel(
           }
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
-      _uiState.update { it.copy(error = exception.toAppError(), profileLoaded = true) }
+      _uiState.update { it.copy(profileError = exception.toAppError(), profileLoaded = true) }
     }
   }
 
@@ -123,7 +145,8 @@ class LenderProfileViewModel(
     }
   }
 
-  // Kept apart from [LenderProfileUiState.error]: a failure here hides only the ratings.
+  // Kept apart from [LenderProfileUiState.profileError] and [LenderProfileUiState.listingsError]:
+  // a failure here hides only the ratings.
   private suspend fun loadTrustSummary(uid: String) {
     try {
       trustSummaryRepository.observeTrustSummary(uid).collect { summary ->
@@ -155,7 +178,7 @@ class LenderProfileViewModel(
         }
         .onFailure { exception ->
           if (exception is CancellationException) throw exception
-          _uiState.update { it.copy(error = exception.toAppError(), listingsLoaded = true) }
+          _uiState.update { it.copy(listingsError = exception.toAppError(), listingsLoaded = true) }
         }
   }
 

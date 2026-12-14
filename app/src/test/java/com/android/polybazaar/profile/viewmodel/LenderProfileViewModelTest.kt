@@ -17,6 +17,7 @@ import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -107,7 +108,8 @@ class LenderProfileViewModelTest {
         state.listings,
     )
     assertEquals(false, state.isLoading)
-    assertNull(state.error)
+    assertNull(state.profileError)
+    assertNull(state.listingsError)
   }
 
   // The owner still sees a paused listing in their Toolbox, but other users do not.
@@ -154,7 +156,7 @@ class LenderProfileViewModelTest {
     val waiting = viewModel.uiState.value
     assertTrue(waiting.isLoading)
     assertNull(waiting.profile)
-    assertNull(waiting.error)
+    assertNull(waiting.profileError)
     assertEquals(listOf("drill"), waiting.listings.map { it.id })
 
     profileArrives.complete(Unit)
@@ -199,7 +201,7 @@ class LenderProfileViewModelTest {
     val state = viewModel.uiState.value
     assertEquals(lender, state.profile)
     assertTrue(state.listings.isEmpty())
-    assertTrue(state.error is AppError)
+    assertTrue(state.listingsError is AppError)
     assertEquals(false, state.isLoading)
   }
 
@@ -211,7 +213,10 @@ class LenderProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertNull(viewModel.uiState.value.profile)
-    assertTrue(viewModel.uiState.value.error is AppError)
+    assertTrue(viewModel.uiState.value.profileError is AppError)
+    // The listings answered fine: their part of the state has no error.
+    assertNull(viewModel.uiState.value.listingsError)
+    assertEquals(listOf("drill"), viewModel.uiState.value.listings.map { it.id })
   }
 
   // Offline, a summary missing from the cache may never arrive: the profile must not wait for it.
@@ -280,7 +285,8 @@ class LenderProfileViewModelTest {
     assertEquals(AppError.PERMISSION_DENIED, state.trustSummaryError)
     assertTrue(state.trustSummaryLoaded)
     assertNull(state.trustSummary)
-    assertNull(state.error)
+    assertNull(state.profileError)
+    assertNull(state.listingsError)
     assertEquals(lender, state.profile)
     assertEquals(listOf("drill"), state.listings.map { it.id })
     assertFalse(state.isLoading)
@@ -295,7 +301,7 @@ class LenderProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     val state = viewModel.uiState.value
-    assertEquals(AppError.NETWORK, state.error)
+    assertEquals(AppError.NETWORK, state.profileError)
     assertEquals(rated, state.trustSummary)
     assertTrue(state.trustSummaryLoaded)
     assertNull(state.trustSummaryError)
@@ -342,6 +348,137 @@ class LenderProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(listOf(lender.uid), trustSummaries.observedUids)
+  }
+
+  // --- Profile and listings errors kept apart (#245) ---
+
+  /**
+   * Makes [lender]'s profile stream emit them, then fail offline once the test completes the
+   * returned deferred, like a Firestore listener ended after its first snapshot.
+   */
+  private fun profileFailsLater(): CompletableDeferred<Unit> {
+    val failNow = CompletableDeferred<Unit>()
+    profiles.observations = {
+      flow {
+        emit(lender)
+        failNow.await()
+        throw UnknownHostException("offline")
+      }
+    }
+    return failNow
+  }
+
+  @Test
+  fun loadLender_profileFailsAfterListingsLoaded_keepsTheProfileAndTheListings() {
+    listings.allListings = listingsWithPhotos(lender.uid, "drill" to listOf("listings/drill/0"))
+    val drillPhoto = byteArrayOf(7)
+    listings.images["listings/drill/0"] = drillPhoto
+    val failNow = profileFailsLater()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf("drill"), viewModel.uiState.value.listings.map { it.id })
+
+    failNow.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(lender, state.profile)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertSame(drillPhoto, state.photos["listings/drill/0"])
+    assertNull(state.listingsError)
+    assertEquals(AppError.NETWORK, state.profileError)
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun loadLender_profileFailsAfterItsFirstValueWhileListingsLoad_showsTheListingsOnceRead() {
+    val listingsArrive = CompletableDeferred<Unit>()
+    listings.gate = listingsArrive
+    profileFailsLater().complete(Unit)
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The profile already failed, but the listings have not answered yet.
+    val waiting = viewModel.uiState.value
+    assertEquals(lender, waiting.profile)
+    assertEquals(AppError.NETWORK, waiting.profileError)
+    assertTrue(waiting.isLoading)
+
+    listingsArrive.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertNull(state.listingsError)
+    assertEquals(lender, state.profile)
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun loadLender_whenListingsFail_theProfileKeepsUpdatingWithNoProfileError() {
+    listings.failure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    profiles.users += lender.uid to lender.copy(bio = "New bio")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals("New bio", state.profile?.bio)
+    assertEquals(AppError.NETWORK, state.listingsError)
+    assertNull(state.profileError)
+  }
+
+  @Test
+  fun loadLender_whenProfileAndListingsBothFail_setsBothErrors() {
+    profiles.failingUids += lender.uid
+    listings.failure = AppException(AppError.PERMISSION_DENIED)
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.profile)
+    assertEquals(AppError.NETWORK, state.profileError)
+    assertEquals(AppError.PERMISSION_DENIED, state.listingsError)
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterALateProfileFailure_loadsAgain() {
+    profileFailsLater().complete(Unit)
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.profileError)
+
+    profiles.observations = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(2, profiles.lookups[lender.uid])
+    assertEquals(lender, state.profile)
+    assertNull(state.profileError)
+    assertNull(state.listingsError)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+  }
+
+  @Test
+  fun loadLender_anotherLenderAfterBothFailed_startsWithNoError() {
+    profiles.failingUids += lender.uid
+    listings.failure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    listings.failure = null
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(otherLender, state.profile)
+    assertEquals(listOf("projector"), state.listings.map { it.id })
+    assertNull(state.profileError)
+    assertNull(state.listingsError)
   }
 
   // --- Photos (#239) ---
@@ -399,7 +536,7 @@ class LenderProfileViewModelTest {
 
     val state = viewModel.uiState.value
     assertNull(state.photo)
-    assertNull(state.error)
+    assertNull(state.profileError)
     assertEquals(lender.uid, state.profile?.uid)
     assertEquals(listOf("drill"), state.listings.map { it.id })
     assertFalse(state.isLoading)
@@ -503,7 +640,7 @@ class LenderProfileViewModelTest {
 
     val state = viewModel.uiState.value
     assertNull(state.photo)
-    assertNull(state.error)
+    assertNull(state.profileError)
   }
 
   @Test
@@ -536,7 +673,7 @@ class LenderProfileViewModelTest {
     val state = viewModel.uiState.value
     assertEquals(otherLender, state.profile)
     assertNull(state.photo)
-    assertNull(state.error)
+    assertNull(state.profileError)
   }
 
   @Test
@@ -603,7 +740,7 @@ class LenderProfileViewModelTest {
 
     val state = viewModel.uiState.value
     assertTrue(state.photos.isEmpty())
-    assertNull(state.error)
+    assertNull(state.listingsError)
     assertEquals(listOf("drill"), state.listings.map { it.id })
     assertEquals(lender, state.profile)
     assertFalse(state.isLoading)
@@ -629,5 +766,182 @@ class LenderProfileViewModelTest {
     val state = viewModel.uiState.value
     assertEquals(listOf("projector"), state.listings.map { it.id })
     assertEquals(setOf("listings/projector/0"), state.photos.keys)
+  }
+
+  // --- Coming back to the same lender (#240) ---
+  // The screen calls loadLender every time it comes back into view (back from a listing, or after
+  // a rotation).
+
+  @Test
+  fun loadLender_sameLenderAlreadyLoaded_keepsTheStateWithoutReading() {
+    giveTheLenderAPhoto()
+    listings.allListings = listingsWithPhotos(lender.uid, "drill" to listOf("listings/drill/0"))
+    listings.images["listings/drill/0"] = byteArrayOf(7)
+    trustSummaries.summaryOf(lender.uid).value = rated
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    val loaded = viewModel.uiState.value
+
+    // A new read of the listings would wait here and show the loading state again.
+    listings.gate = CompletableDeferred()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertSame(loaded, state)
+    assertFalse(state.isLoading)
+    assertEquals(lender.uid, state.profile?.uid)
+    assertSame(lenderPhoto, state.photo)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertEquals(setOf("listings/drill/0"), state.photos.keys)
+    assertEquals(rated, state.trustSummary)
+    assertEquals(mapOf(lender.uid to 1), profiles.lookups)
+    assertEquals(listOf(lender.uid), trustSummaries.observedUids)
+    assertEquals(listOf(lenderPhotoPath), profiles.loadedPhotoPaths)
+    assertEquals(listOf("listings/drill/0"), listings.loadedImagePaths)
+  }
+
+  @Test
+  fun loadLender_sameLenderStillLoading_keepsTheLoadGoing() {
+    val profileArrives = CompletableDeferred<Unit>()
+    profiles.gate = profileArrives
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Not restarted: the listings already read are still there, and the profile is read once.
+    val waiting = viewModel.uiState.value
+    assertTrue(waiting.isLoading)
+    assertEquals(listOf("drill"), waiting.listings.map { it.id })
+    assertEquals(1, profiles.lookups[lender.uid])
+
+    profileArrives.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertFalse(state.isLoading)
+    assertEquals(lender, state.profile)
+    assertNull(state.profileError)
+    assertEquals(1, profiles.lookups[lender.uid])
+    assertEquals(listOf(lender.uid), trustSummaries.observedUids)
+  }
+
+  @Test
+  fun loadLender_sameLenderAgain_stillFollowsTheirProfileAndRatings() {
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Edited while the user was on one of their listings.
+    profiles.users += lender.uid to lender.copy(bio = "New bio")
+    trustSummaries.summaryOf(lender.uid).value = rated
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals("New bio", state.profile?.bio)
+    assertEquals(rated, state.trustSummary)
+    assertEquals(1, profiles.lookups[lender.uid])
+  }
+
+  // A failed photo is not an error: coming back does not retry it (out of scope for #240).
+  @Test
+  fun loadLender_sameLenderAfterOnlyThePhotoFailed_keepsTheStateWithoutRetrying() {
+    giveTheLenderAPhoto()
+    profiles.failingPhotoPaths += lenderPhotoPath
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Back online: a retry would now succeed, but none is made.
+    profiles.failingPhotoPaths.clear()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.photo)
+    assertNull(state.profileError)
+    assertEquals(lender.uid, state.profile?.uid)
+    assertEquals(1, profiles.photoLoads[lenderPhotoPath])
+    assertEquals(1, profiles.lookups[lender.uid])
+  }
+
+  // After an error, coming back works as a retry.
+
+  @Test
+  fun loadLender_sameLenderAfterTheProfileFailed_loadsAgain() {
+    profiles.failingUids += lender.uid
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.profileError)
+
+    profiles.failingUids.clear()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(2, profiles.lookups[lender.uid])
+    assertEquals(lender, state.profile)
+    assertNull(state.profileError)
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterTheListingsFailed_loadsAgain() {
+    listings.failure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.listingsError)
+
+    listings.failure = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertNull(state.listingsError)
+    assertEquals(lender, state.profile)
+    assertFalse(state.isLoading)
+    // The profile stream was still running; the whole load starts again.
+    assertEquals(2, profiles.lookups[lender.uid])
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterTheRatingsFailed_loadsAgain() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+    trustSummaries.observeFailure = AppException(AppError.PERMISSION_DENIED)
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(AppError.PERMISSION_DENIED, viewModel.uiState.value.trustSummaryError)
+
+    trustSummaries.observeFailure = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf(lender.uid, lender.uid), trustSummaries.observedUids)
+    assertEquals(rated, state.trustSummary)
+    assertNull(state.trustSummaryError)
+    assertEquals(lender, state.profile)
+  }
+
+  @Test
+  fun loadLender_backToTheFirstLenderAfterAnother_loadsThemAgain() {
+    trustSummaries.summaryOf(lender.uid).value = rated
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(2, profiles.lookups[lender.uid])
+    assertEquals(lender, state.profile)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+    assertEquals(rated, state.trustSummary)
+    assertEquals(listOf(lender.uid, otherLender.uid, lender.uid), trustSummaries.observedUids)
   }
 }
