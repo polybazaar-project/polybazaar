@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -19,10 +20,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
@@ -53,6 +57,7 @@ import com.android.polybazaar.ui.navigation.AppBottomBar
 import com.android.polybazaar.ui.navigation.BottomBarTags
 import com.android.polybazaar.ui.navigation.Routes
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appFine
 import java.time.Instant
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -146,10 +151,41 @@ class LargeFontScaleTest {
         )
       }
 
-  private fun setBottomBar(fontScale: Float, onTabSelected: (String) -> Unit = {}) =
+  /** The `appFine` size of the theme, the bar labels' size at the default font scale. */
+  private var appFineSize: TextUnit = TextUnit.Unspecified
+
+  private fun setBottomBar(
+      fontScale: Float,
+      currentRoute: String = Routes.BROWSE,
+      onTabSelected: (String) -> Unit = {},
+  ) =
       setContent(fontScale) {
-        AppBottomBar(currentRoute = Routes.BROWSE, onTabSelected = onTabSelected)
+        appFineSize = MaterialTheme.typography.appFine.fontSize
+        AppBottomBar(currentRoute = currentRoute, onTabSelected = onTabSelected)
       }
+
+  /** The label of each tab, in [tabTags] order. */
+  private fun tabLabelNodes() = tabLabels.map { textNode(context.getString(it)) }
+
+  /** The width of this text's first line on screen, in pixels. */
+  private val TextLayoutResult.lineWidth: Float
+    get() = getLineRight(0) - getLineLeft(0)
+
+  /**
+   * The width, in pixels, this text would have on one line at [fontSize], everything else as on
+   * screen. An auto-sized text keeps its largest size in `layoutInput.style`, so its chosen size
+   * only shows in its width.
+   */
+  private fun TextLayoutResult.lineWidthAt(fontSize: TextUnit): Float =
+      TextMeasurer(layoutInput.fontFamilyResolver, layoutInput.density, layoutInput.layoutDirection)
+          .measure(layoutInput.text, layoutInput.style.copy(fontSize = fontSize), maxLines = 1)
+          .lineWidth
+
+  /** Checks that this one-line text is shown at [fontSize], within a pixel. */
+  private fun SemanticsNodeInteraction.assertShownAt(fontSize: TextUnit) {
+    val layout = textLayout()
+    assertEquals(layout.lineWidthAt(fontSize), layout.lineWidth, 1f)
+  }
 
   /** The type selector in a full-width column tagged [SELECTOR], as on Create listing. */
   private fun setTypeSelector(fontScale: Float) =
@@ -324,6 +360,74 @@ class LargeFontScaleTest {
   }
 
   @Test
+  fun bottomBar_atLargestFont_showsEveryLabelWholeOnOneLineInsideItsTabWithoutOverlap() {
+    setBottomBar(fontScale = 2f)
+
+    val labels = tabLabelNodes()
+    labels.zip(tabTags).forEach { (label, tag) ->
+      assertEquals("Label of $tag has several lines", 1, label.textLayout().lineCount)
+      assertFullyShown(label, container = node(tag).bounds())
+    }
+    val bounds = labels.map { it.bounds() }
+    bounds.forEachIndexed { i, label ->
+      bounds.drop(i + 1).forEach { other ->
+        assertFalse("Label $label overlaps $other", label.overlaps(other))
+      }
+    }
+  }
+
+  @Test
+  fun bottomBar_atLargestFont_neverShrinksALabelBelowTheFloorNorGrowsItPastAppFine() {
+    setBottomBar(fontScale = 2f)
+
+    tabLabelNodes().forEach { label ->
+      val layout = label.textLayout()
+      val text = layout.layoutInput.text
+      // Sizes in sp grow with the font scale: the floor looks like 9sp at the default scale.
+      val floor = layout.lineWidthAt((LABEL_FLOOR_SP / 2f).sp)
+      assertTrue("$text is smaller than the floor", layout.lineWidth >= floor - 1f)
+      val full = layout.lineWidthAt(appFineSize)
+      assertTrue("$text is larger than appFine", layout.lineWidth <= full + 1f)
+    }
+  }
+
+  @Test
+  fun bottomBar_atLargestFont_keepsTheSelectedBoldLabelWholeOnOneLine() {
+    setBottomBar(fontScale = 2f, currentRoute = Routes.INBOX)
+
+    val label = textNode(context.getString(R.string.nav_conversations))
+    assertEquals(1, label.textLayout().lineCount)
+    assertFullyShown(label, container = node(BottomBarTags.CONVERSATIONS_TAB).bounds())
+  }
+
+  @Test
+  fun bottomBar_atLargeFont_keepsAShortLabelAtTheFullSize() {
+    setBottomBar(fontScale = 1.5f)
+
+    textNode(context.getString(R.string.nav_map)).assertShownAt(appFineSize)
+  }
+
+  @Test
+  fun bottomBar_atLargestFont_eachTabOpensItsOwnRoute() {
+    val selected = mutableListOf<String>()
+    setBottomBar(fontScale = 2f, onTabSelected = { selected += it })
+
+    tabTags.forEach { node(it).performClick() }
+
+    assertEquals(
+        listOf(Routes.BROWSE, Routes.MAP, Routes.CREATE_LISTING, Routes.INBOX, Routes.PROFILE),
+        selected,
+    )
+  }
+
+  @Test
+  fun bottomBar_justBelowTheLargeFontScale_keepsEveryLabelAtTheFullSize() {
+    setBottomBar(fontScale = 1.29f)
+
+    tabLabelNodes().forEach { it.assertShownAt(appFineSize) }
+  }
+
+  @Test
   fun typeCards_atLargeFont_stackAndFillTheWidth() {
     setTypeSelector(fontScale = 1.5f)
 
@@ -376,6 +480,9 @@ class LargeFontScaleTest {
   }
 
   private companion object {
+    /** The smallest a bar label may look with large text, in sp at the default font scale. */
+    const val LABEL_FLOOR_SP = 9f
+
     /** Test-only tag of the column holding the type selector. */
     const val SELECTOR = "type_selector"
 
