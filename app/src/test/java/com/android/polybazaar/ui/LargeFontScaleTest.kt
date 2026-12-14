@@ -44,10 +44,12 @@ import com.android.polybazaar.chat.viewmodel.InboxUiState
 import com.android.polybazaar.chat.viewmodel.ListingStatus
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.model.ListingRules.MAX_PHOTOS
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.ui.CreateListingScreenTags
 import com.android.polybazaar.listing.ui.ListingTypeSelector
+import com.android.polybazaar.listing.ui.PhotoPicker
 import com.android.polybazaar.profile.ui.ProfileContent
 import com.android.polybazaar.profile.ui.ProfileScreenTags
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
@@ -195,6 +197,23 @@ class LargeFontScaleTest {
         }
       }
 
+  /**
+   * The photo picker with no photo yet, in a full-width column tagged [PICKER], as on Create
+   * listing. Taps on Take photo and Gallery are recorded in [taps].
+   */
+  private fun setPhotoPicker(fontScale: Float, taps: MutableList<String> = mutableListOf()) =
+      setContent(fontScale) {
+        Column(modifier = Modifier.fillMaxWidth().testTag(PICKER)) {
+          PhotoPicker(
+              photos = emptyList(),
+              onAddPhotos = { taps += CreateListingScreenTags.PHOTO_PICKER },
+              onTakePhoto = { taps += CreateListingScreenTags.TAKE_PHOTO },
+              onRetakePhoto = {},
+              onRemovePhoto = {},
+          )
+        }
+      }
+
   private fun setToolbox(fontScale: Float, listing: ItemListing) =
       setContent(fontScale) {
         ToolboxContent(
@@ -241,6 +260,27 @@ class LargeFontScaleTest {
     val (service, item) = typeCards()
     assertEquals(service.top, item.top)
     assertTrue(item.left >= service.right)
+  }
+
+  /** The Take photo and Gallery cards, in that order. */
+  private fun photoCards() =
+      node(CreateListingScreenTags.TAKE_PHOTO).bounds() to
+          node(CreateListingScreenTags.PHOTO_PICKER).bounds()
+
+  /** Checks that the Gallery card is under the Take photo card, with the 10dp gap between them. */
+  private fun assertPhotoCardsStacked() {
+    val (takePhoto, gallery) = photoCards()
+    assertTrue(
+        "Gallery ${gallery.top} is not under Take photo ${takePhoto.bottom}",
+        gallery.top >= takePhoto.bottom + 10.dp,
+    )
+  }
+
+  /** Checks that the Take photo and Gallery cards sit side by side, at the same height. */
+  private fun assertPhotoCardsSideBySide() {
+    val (takePhoto, gallery) = photoCards()
+    assertEquals(takePhoto.top, gallery.top)
+    assertTrue(gallery.left >= takePhoto.right)
   }
 
   /**
@@ -461,6 +501,71 @@ class LargeFontScaleTest {
   }
 
   @Test
+  fun photoCards_atLargeFont_stackAndFillTheWidth() {
+    setPhotoPicker(fontScale = 1.5f)
+
+    assertPhotoCardsStacked()
+    val width = node(PICKER).bounds().width
+    val (takePhoto, gallery) = photoCards()
+    assertTrue(abs((takePhoto.width - width).value) < 1f)
+    assertTrue(abs((gallery.width - width).value) < 1f)
+  }
+
+  @Test
+  fun photoCards_atLargestFont_showEachSubtitleWholeOnOneLineInsideItsCard() {
+    setPhotoPicker(fontScale = 2f)
+
+    val limit =
+        context.resources.getQuantityString(R.plurals.listing_photo_limit, MAX_PHOTOS, MAX_PHOTOS)
+    listOf(
+            context.getString(R.string.listing_photo_take_help) to
+                CreateListingScreenTags.TAKE_PHOTO,
+            limit to CreateListingScreenTags.PHOTO_PICKER,
+        )
+        .forEach { (subtitle, card) ->
+          // Side by side, the cards were so narrow that "Show its real condition" wrapped.
+          val text = textNode(subtitle)
+          assertEquals("$subtitle has several lines", 1, text.textLayout().lineCount)
+          assertFullyShown(text, container = node(card).bounds())
+        }
+  }
+
+  @Test
+  fun photoCards_atDefaultFont_staySideBySide() {
+    setPhotoPicker(fontScale = 1f)
+
+    assertPhotoCardsSideBySide()
+  }
+
+  @Test
+  fun photoCards_justBelowTheLargeFontScale_staySideBySide() {
+    setPhotoPicker(fontScale = 1.29f)
+
+    assertPhotoCardsSideBySide()
+  }
+
+  @Test
+  fun photoCards_atTheLargeFontScale_stack() {
+    setPhotoPicker(fontScale = 1.3f)
+
+    assertPhotoCardsStacked()
+  }
+
+  @Test
+  fun photoCards_atLargeFont_takePhotoAndGalleryEachCallTheirOwnAction() {
+    val taps = mutableListOf<String>()
+    setPhotoPicker(fontScale = 1.5f, taps = taps)
+
+    node(CreateListingScreenTags.TAKE_PHOTO).performClick()
+    node(CreateListingScreenTags.PHOTO_PICKER).performClick()
+
+    assertEquals(
+        listOf(CreateListingScreenTags.TAKE_PHOTO, CreateListingScreenTags.PHOTO_PICKER),
+        taps,
+    )
+  }
+
+  @Test
   fun toolbox_atLargeFont_wrapsALongTitleOnTwoLinesAndKeepsTheBadgeInTheRow() {
     val longTitle = "Professional cordless drill with two batteries, a charger and a case"
     setToolbox(
@@ -482,6 +587,9 @@ class LargeFontScaleTest {
   private companion object {
     /** The smallest a bar label may look with large text, in sp at the default font scale. */
     const val LABEL_FLOOR_SP = 9f
+
+    /** Test-only tag of the column holding the photo picker. */
+    const val PICKER = "photo_picker_column"
 
     /** Test-only tag of the column holding the type selector. */
     const val SELECTOR = "type_selector"
