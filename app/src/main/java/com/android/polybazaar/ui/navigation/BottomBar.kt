@@ -25,6 +25,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -118,7 +119,20 @@ internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
  */
 @Composable
 internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit) {
-  val largeFont = LocalDensity.current.fontScale >= LargeFontScale
+  val fontScale = LocalDensity.current.fontScale
+  val largeFont = fontScale >= LargeFontScale
+  // With large text, a label stays on 1 line and shrinks to fit its tab, so words no longer
+  // break. Floor: 9sp as shown at the default font scale, just under its 11sp there, so
+  // "Conversations" still fits a fifth of a phone's width at 2.0x.
+  val labelSize = MaterialTheme.typography.appFine.fontSize
+  val labelAutoSize =
+      if (largeFont)
+          TextAutoSize.StepBased(
+              minFontSize = 9.sp / fontScale,
+              maxFontSize = labelSize,
+              stepSize = 0.5.sp,
+          )
+      else null
   Row(
       modifier =
           Modifier.fillMaxWidth()
@@ -151,8 +165,9 @@ internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit
           tab = tab,
           selected = tab.route == currentRoute,
           onClick = { onTabSelected(tab.route) },
-          // With large text, equal widths give each label a fixed width to wrap in.
+          // With large text, equal widths give each label a fixed width to fit in.
           modifier = if (largeFont) Modifier.weight(1f) else Modifier,
+          labelAutoSize = labelAutoSize,
       )
     }
   }
@@ -164,6 +179,7 @@ private fun BottomBarDestination(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    labelAutoSize: TextAutoSize? = null,
 ) {
   val contentColor =
       if (selected) MaterialTheme.colorScheme.primary
@@ -211,8 +227,9 @@ private fun BottomBarDestination(
         lineHeight = 14.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         textAlign = TextAlign.Center,
-        maxLines = 2,
+        maxLines = if (labelAutoSize != null) 1 else 2,
         overflow = TextOverflow.Ellipsis,
+        autoSize = labelAutoSize,
     )
   }
 }
