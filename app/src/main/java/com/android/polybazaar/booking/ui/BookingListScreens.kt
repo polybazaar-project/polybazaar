@@ -4,6 +4,7 @@ package com.android.polybazaar.booking.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,9 +37,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -89,6 +92,7 @@ object BookingListScreenTags {
   const val CANCEL_BUTTON = "booking_list_cancel_button"
   const val CANCELLING = "booking_list_cancelling"
   const val LABEL = "booking_list_label"
+  const val CARD = "booking_list_card"
   const val CONFIRMATION_STATUS = "booking_confirmation_status"
   const val CONFIRMATION_ACTION = "booking_confirmation_action"
   const val CONFIRMATION_PENDING = "booking_confirmation_pending"
@@ -109,7 +113,8 @@ object BookingListScreenTags {
  * The renter's own bookings, loaded by [viewModel]. A waiting request can be withdrawn, and a
  * confirmed booking cancelled while still to come. A completed booking not reviewed yet offers
  * "Rate lender", which calls [onRateLender] with its id. A confirmed USDC booking not paid yet
- * shows [payCard] under it (#559), and a paid one [settleCard] (#560).
+ * shows [payCard] under it (#559), and a paid one [settleCard] (#560). Tapping a booking calls
+ * [onOpenListing] with its listing's id.
  */
 @Composable
 fun RenterBookingsScreen(
@@ -118,6 +123,7 @@ fun RenterBookingsScreen(
     onRateLender: (String) -> Unit,
     payCard: @Composable (Booking) -> Unit = {},
     settleCard: @Composable (Booking) -> Unit = {},
+    onOpenListing: ((String) -> Unit)? = null,
 ) {
   val uiState by viewModel.uiState.collectAsState()
   DisposableEffect(viewModel) {
@@ -136,6 +142,7 @@ fun RenterBookingsScreen(
       onWithdraw = viewModel::withdrawBooking,
       payCard = payCard,
       settleCard = settleCard,
+      onOpenListing = onOpenListing,
   )
 }
 
@@ -149,7 +156,8 @@ fun RenterBookingsScreen(
  * overdue) shows "Rate lender" ([onRateLender]), or "Review sent" once reviewed. A waiting request
  * is withdrawn instead of cancelled (#400): after confirmation, [onWithdraw] deletes it. A
  * confirmed booking waiting for its USDC shows [payCard] under it (#559), and once paid into the
- * escrow, [settleCard] (#560).
+ * escrow, [settleCard] (#560). A booking whose listing has a title opens it with [onOpenListing];
+ * one without, such as a booking on a deleted listing, cannot be tapped.
  */
 @Composable
 fun BookingListContent(
@@ -166,6 +174,7 @@ fun BookingListContent(
     onWithdraw: (String) -> Unit = {},
     payCard: @Composable (Booking) -> Unit = {},
     settleCard: @Composable (Booking) -> Unit = {},
+    onOpenListing: ((String) -> Unit)? = null,
 ) {
   // The request waiting for the renter to confirm its withdrawal. Saveable, so the dialog survives
   // a rotation.
@@ -221,11 +230,12 @@ fun BookingListContent(
               // One column per item, so the Pay card sits 8dp under its booking and scrolls with
               // it.
               Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val label = uiState.listingTitles[booking.listingId]
                 BookingCard(
                     booking = booking,
                     uiState = uiState,
                     party = BookingParty.RENTER,
-                    label = uiState.listingTitles[booking.listingId],
+                    label = label,
                     today = today,
                     onCancel = onCancel,
                     onConfirm = onConfirm,
@@ -233,6 +243,11 @@ fun BookingListContent(
                     onReview = onRateLender,
                     utcToday = utcToday,
                     onWithdraw = { withdrawingId = it },
+                    modifier = Modifier.testTag(BookingListScreenTags.CARD),
+                    onOpen =
+                        if (label != null && onOpenListing != null) {
+                          { onOpenListing(booking.listingId) }
+                        } else null,
                 )
                 // Only once confirmed, only before any deposit (RentalEscrow.deposit refuses a
                 // settled booking), and only with a day still to come: a past booking no longer
@@ -390,7 +405,7 @@ private fun ErrorRow(
  * UTC day) offers "Rate lender" to the renter and "Rate renter" to the lender ([onReview] with its
  * id) once [BookingUiState.reviewedBookingIds] is known and does not hold it, and "Review sent"
  * once it does. A waiting request not over by [today] offers Withdraw to the renter ([onWithdraw]
- * with its id).
+ * with its id). With [onOpen], tapping the card outside its buttons calls it.
  */
 @Composable
 internal fun BookingCard(
@@ -410,6 +425,7 @@ internal fun BookingCard(
     // the next one (the bookings update live), so no timer is needed.
     utcToday: LocalDate = LocalDate.now(ZoneOffset.UTC),
     onWithdraw: (String) -> Unit = {},
+    onOpen: (() -> Unit)? = null,
 ) {
   BookingRow(
       booking = booking,
@@ -439,6 +455,7 @@ internal fun BookingCard(
               utcToday,
           ),
       onReview = { onReview(booking.id) },
+      onOpen = onOpen,
       modifier = modifier,
   )
 }
@@ -467,14 +484,24 @@ private fun BookingRow(
     reviewed: Boolean?,
     canReview: Boolean,
     onReview: () -> Unit,
+    onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+  val shape = RoundedCornerShape(20.dp)
+  val openLabel = stringResource(R.string.open_listing)
   Column(
       modifier =
           modifier
               .fillMaxWidth()
-              .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
-              .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+              .then(
+                  // Clipped first, so the ripple follows the rounded corners.
+                  if (onOpen == null) Modifier
+                  else
+                      Modifier.clip(shape)
+                          .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen)
+              )
+              .background(MaterialTheme.colorScheme.surface, shape)
+              .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .padding(14.dp),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
