@@ -2199,6 +2199,92 @@ class AppNavHostTest {
     assertEquals(Routes.RENTER_BOOKINGS, navController.previousBackStackEntry?.destination?.route)
   }
 
+  @Test
+  fun myBookingsCard_opensItsListing_andBackReturnsToMyBookings() {
+    openMyBookingsWithACompletedBooking()
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithTag(BookingListScreenTags.LABEL, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.LABEL, useUnmergedTree = true)
+        .performClick()
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.LISTING_DETAIL, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  /** Waits until "My bookings" names [title]'s card, the moment it can be tapped. */
+  private fun waitForCardOf(title: String) {
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithText(title, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+  }
+
+  @Test
+  fun myBookingsCard_thenItsOwnBookingsLine_returnsToTheSameMyBookings() {
+    // A request still to come, so the drill's screen shows "Your requests" back to My bookings.
+    listingRepository.allListings = listOf(gracesDrill)
+    bookingRepository.renterBookings =
+        listOf(
+            completedDrillBooking.copy(
+                days = setOf(LocalDate.now().plusDays(3)),
+                status = BookingStatus.REQUESTED,
+                handoverNotified = false,
+                renterHandoverConfirmed = false,
+                returnNotified = false,
+                lenderReturnConfirmed = false,
+            )
+        )
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    waitForCardOf(gracesDrill.title)
+    composeTestRule.onNodeWithText(gracesDrill.title, useUnmergedTree = true).performClick()
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.OWN_BOOKINGS).performClick()
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ProfileScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun myBookingsCards_secondTappedWhileTheFirstOpens_opensOnlyTheFirst() {
+    val saw = gracesDrill.copy(listingId = "saw", title = "Circular saw")
+    listingRepository.allListings = listOf(gracesDrill, saw)
+    bookingRepository.renterBookings =
+        listOf(completedDrillBooking, completedDrillBooking.copy(listingId = "saw", id = "b-saw"))
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    waitForCardOf(gracesDrill.title)
+    waitForCardOf(saw.title)
+
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.onNodeWithText(gracesDrill.title, useUnmergedTree = true).performClick()
+    composeTestRule.onNodeWithText(saw.title, useUnmergedTree = true).performClick()
+    composeTestRule.mainClock.autoAdvance = true
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.LISTING_DETAIL, Routes.LISTING_ID, "drill")
+    assertEquals(Routes.RENTER_BOOKINGS, navController.previousBackStackEntry?.destination?.route)
+  }
+
   /** Opens Profile → My bookings, with the drill booked in USDC, confirmed and not paid yet. */
   private fun openMyBookingsWithAUsdcBookingToPay() {
     listingRepository.allListings = listOf(gracesDrill)
