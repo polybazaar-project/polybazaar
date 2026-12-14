@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
+import com.android.polybazaar.ui.theme.LargeFontScale
 import com.android.polybazaar.ui.theme.appFine
 
 object BottomBarTags {
@@ -105,12 +106,6 @@ private val tabs =
 internal val tabRoutes = tabs.map { it.route }
 
 private val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-
-/**
- * System font scale from which layouts switch to a large-text arrangement, such as equal-width
- * bottom bar tabs or stacked cards: at 1.3× and above, labels no longer fit side by side.
- */
-internal const val LargeFontScale = 1.3f
 
 /** Whether [route] is one of the top-level destinations that show the bottom bar. */
 internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes

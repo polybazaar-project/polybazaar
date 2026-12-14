@@ -73,7 +73,7 @@ import com.android.polybazaar.listing.model.formatAmountLimit
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
 import com.android.polybazaar.map.model.Coordinates
-import com.android.polybazaar.ui.navigation.LargeFontScale
+import com.android.polybazaar.ui.theme.LargeFontScale
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appCardTitle
