@@ -10,22 +10,20 @@ import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.EscrowSyncRepository
 import com.android.polybazaar.booking.model.escrowTotal
 import com.android.polybazaar.connectivity.model.ConnectivityRepository
-import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.wallet.model.EscrowCalls
 import com.android.polybazaar.wallet.model.EvmCall
 import com.android.polybazaar.wallet.model.TransactionReceipts
 import com.android.polybazaar.wallet.model.WalletAddress
 import com.android.polybazaar.wallet.model.WalletConnection
+import com.android.polybazaar.wallet.model.WalletRepository
 import java.math.BigInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -124,7 +122,7 @@ data class EscrowPaymentUiState(
  */
 class EscrowPaymentViewModel(
     private val walletConnection: WalletConnection,
-    private val profileRepository: ProfileRepository,
+    private val walletRepository: WalletRepository,
     private val escrowSync: EscrowSyncRepository,
     private val connectivity: ConnectivityRepository,
     private val receipts: TransactionReceipts,
@@ -206,20 +204,19 @@ class EscrowPaymentViewModel(
    */
   private suspend fun checkWallets(booking: Booking): String? {
     val connected = walletConnection.address.value ?: return stop(PayError.NO_WALLET)
-    val profiles =
-        try {
-          val renter = profileRepository.observeProfile(booking.renterUid).first()
-          val lender = profileRepository.observeProfile(booking.lenderUid).first()
-          renter?.walletAddress to lender?.walletAddress
-        } catch (e: Exception) {
-          if (e is CancellationException) throw e
-          return stop(errorOf(e))
+    // From the server, not a cached profile: the deposit names these wallets, and syncEscrow only
+    // finds it if they are the saved ones (review of #721).
+    val renter =
+        walletRepository.savedWalletAddress(booking.renterUid).getOrElse {
+          return stop(errorOf(it))
+        }
+    val lender =
+        walletRepository.savedWalletAddress(booking.lenderUid).getOrElse {
+          return stop(errorOf(it))
         }
     // Addresses compare without case: wallets give checksummed or lowercase ones.
-    if (!connected.equals(profiles.first, ignoreCase = true)) {
-      return stop(PayError.WALLET_NOT_SAVED)
-    }
-    return profiles.second?.takeIf(WalletAddress::isValid) ?: stop(PayError.LENDER_NO_WALLET)
+    if (!connected.equals(renter, ignoreCase = true)) return stop(PayError.WALLET_NOT_SAVED)
+    return lender?.takeIf(WalletAddress::isValid) ?: stop(PayError.LENDER_NO_WALLET)
   }
 
   private suspend fun deposit(booking: Booking, lender: String, amount: BigInteger): String? =

@@ -41,9 +41,8 @@ class WalletServices(
     val receipts: TransactionReceipts = ArcTransactionReceipts(),
 )
 
-// Created on the first save: AppNavHost reads AppKitWallet as a default argument on every
+// Created on the first sync: AppNavHost reads AppKitWallet as a default argument on every
 // composition, including in tests where Firebase isn't set up.
-private val firebaseWallets by lazy { FirebaseWalletRepository() }
 private val firebaseEscrowSync by lazy { FirebaseEscrowSyncRepository() }
 
 /**
@@ -52,7 +51,8 @@ private val firebaseEscrowSync by lazy { FirebaseEscrowSyncRepository() }
  */
 val AppKitWallet: WalletServices by lazy {
   WalletServices(
-      repository = { uid, address -> firebaseWallets.saveWalletAddress(uid, address) },
+      // Reaches Firestore only on the first save or read.
+      repository = FirebaseWalletRepository(),
       connection = AppKitWalletConnection,
       start = AppKitWalletConnection::initialize,
       connectSheet = { onClose -> AppKitSheet(onClose) },
