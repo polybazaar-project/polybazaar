@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -74,6 +75,7 @@ import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appCardTitle
 import com.android.polybazaar.ui.theme.appNote
 import com.android.polybazaar.ui.theme.appNoteMultiline
+import kotlin.math.roundToInt
 
 object MapLocationTags {
   const val REASON_CARD = "map_location_reason_card"
@@ -101,6 +103,12 @@ class MapLocationActions(
 
 /** Side margin of the cards and pills, the page margin of the other screens. */
 private val PageMargin = 18.dp
+
+/**
+ * The most of the screen's height a bottom card takes, so a strip of dim stays above it to tap on
+ * Browse even when the card scrolls, as in landscape (#716).
+ */
+private const val MAX_CARD_HEIGHT_FRACTION = 0.85f
 
 /**
  * Whether any location is allowed: Android grants the approximate one with the precise one, and the
@@ -226,8 +234,9 @@ fun BoxScope.LocationCards(
 }
 
 /**
- * A card at the bottom of the screen, with the screen dimmed behind it. Its content scrolls when it
- * is taller than the space it has, as in landscape (#716), so its last button stays reachable.
+ * A card at the bottom of the screen, with the screen dimmed behind it. It takes at most
+ * [MAX_CARD_HEIGHT_FRACTION] of the height, and its content scrolls when it is taller, as in
+ * landscape (#716): its last button stays reachable, and the dim above it can still be tapped.
  *
  * @param onDismiss called on a tap on the dim; null to only block it.
  */
@@ -250,6 +259,7 @@ private fun BoxScope.BottomCard(
       modifier =
           Modifier.align(Alignment.BottomCenter)
               .fillMaxWidth()
+              .maxHeightFraction(MAX_CARD_HEIGHT_FRACTION)
               .background(MaterialTheme.colorScheme.surface, shape)
               .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .catchTouches()
@@ -270,6 +280,22 @@ private fun BoxScope.BottomCard(
     content()
   }
 }
+
+/** Caps this element's height at [fraction] of the most it may take, when that is bounded. */
+private fun Modifier.maxHeightFraction(fraction: Float): Modifier =
+    layout { measurable, constraints ->
+      val maxHeight =
+          if (constraints.hasBoundedHeight) (constraints.maxHeight * fraction).roundToInt()
+          else constraints.maxHeight
+      val placeable =
+          measurable.measure(
+              constraints.copy(
+                  minHeight = minOf(constraints.minHeight, maxHeight),
+                  maxHeight = maxHeight,
+              )
+          )
+      layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
 
 /**
  * Takes every touch on this element, so nothing behind it gets a tap, a long press, a scroll or a

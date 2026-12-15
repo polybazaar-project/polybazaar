@@ -671,6 +671,30 @@ class MapLocationLayerTest {
     assertEquals(0, dismissals)
   }
 
+  @Test
+  fun onBrowse_inAShortSpace_aStripOfDimStaysAboveTheCard_andATapOnItDismisses() {
+    var dismissals = 0
+    showInAShortSpace(MapCentre.NeedsChoice(current = Campus.EPFL), onDismiss = { dismissals++ })
+
+    // The card takes at most 85% of the height: 27dp of the 180dp stay dimmed above it.
+    val strip = with(composeTestRule.density) { cardTop(MapLocationTags.CHOOSER_CARD).toDp() }
+    assertTrue("No dim left above the card: $strip", strip >= SHORT_SPACE * 0.15f - 1.dp)
+    composeTestRule.onRoot().performTouchInput { click(Offset(centerX, 4f)) }
+
+    assertEquals(1, dismissals)
+    assertEquals(0, tapsBehind)
+  }
+
+  @Test
+  fun onTheMap_inAShortSpace_aTapOnTheStripOfDim_keepsTheCardUp() {
+    showInAShortSpace(MapCentre.NeedsChoice(current = Campus.EPFL))
+
+    composeTestRule.onRoot().performTouchInput { click(Offset(centerX, 4f)) }
+
+    node(MapLocationTags.CHOOSER_CARD).assertExists()
+    assertEquals(0, tapsBehind)
+  }
+
   private companion object {
     /**
      * Shorter than either card, like the space above the bottom bar on a small phone in landscape.
