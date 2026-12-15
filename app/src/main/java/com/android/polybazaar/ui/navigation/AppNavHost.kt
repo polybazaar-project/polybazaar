@@ -593,14 +593,7 @@ fun AppNavHost(
                           launchSingleTop = true
                         }
                       },
-                      onOpenMyBookings = {
-                        // Back to My bookings when it is already below, as when this listing was
-                        // opened from one of its cards, so the two screens never stack up.
-                        if (!navController.popBackStack(Routes.RENTER_BOOKINGS, inclusive = false))
-                            navController.navigate(Routes.RENTER_BOOKINGS) {
-                              launchSingleTop = true
-                            }
-                      },
+                      onOpenMyBookings = { navController.openMyBookings() },
                       onDeleted = {
                         // Deleted offline: the delete is saved once back online.
                         deletionQueuedMessage
@@ -1316,6 +1309,16 @@ private fun NavHostController.openReview(from: NavBackStackEntry, bookingId: Str
 private fun NavHostController.openListing(from: NavBackStackEntry, listingId: String) {
   if (from.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
     navigate(Routes.listingDetail(listingId)) { launchSingleTop = true }
+  }
+}
+
+/**
+ * Opens My bookings, going back to it when it is already below, as when the listing was opened from
+ * one of its cards, so My bookings and the listing never stack up.
+ */
+private fun NavHostController.openMyBookings() {
+  if (!popBackStack(Routes.RENTER_BOOKINGS, inclusive = false)) {
+    navigate(Routes.RENTER_BOOKINGS) { launchSingleTop = true }
   }
 }
 

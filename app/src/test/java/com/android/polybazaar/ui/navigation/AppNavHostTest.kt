@@ -2229,9 +2229,8 @@ class AppNavHostTest {
     }
   }
 
-  @Test
-  fun myBookingsCard_thenItsOwnBookingsLine_returnsToTheSameMyBookings() {
-    // A request still to come, so the drill's screen shows "Your requests" back to My bookings.
+  /** Ada's request for the drill, still to come, so the drill's screen shows "Your requests". */
+  private fun requestTheDrill() {
     listingRepository.allListings = listOf(gracesDrill)
     bookingRepository.renterBookings =
         listOf(
@@ -2244,6 +2243,24 @@ class AppNavHostTest {
                 lenderReturnConfirmed = false,
             )
         )
+  }
+
+  @Test
+  fun browseListingOwnBookingsLine_opensMyBookings_andBackReturnsToTheListing() {
+    requestTheDrill()
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.LISTING_CARD).performClick()
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.OWN_BOOKINGS).performClick()
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.BACK_BUTTON).performClick()
+    assertOnListingDetail(gracesDrill.title)
+  }
+
+  @Test
+  fun myBookingsCard_thenItsOwnBookingsLine_returnsToTheSameMyBookings() {
+    requestTheDrill()
     setContent(FakeAuthRepository(currentUser = user))
     openProfile()
     composeTestRule
