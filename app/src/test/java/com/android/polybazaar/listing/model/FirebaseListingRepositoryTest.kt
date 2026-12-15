@@ -1654,6 +1654,37 @@ class FirebaseListingRepositoryTest {
   }
 
   @Test
+  fun deleteDraftPhotos_deletesEachPhotoARefusedDraftMayHaveUploaded() = runTest {
+    givenImageSlots()
+
+    repository.deleteDraftPhotos(listingId, 2)
+
+    verify(imageAt(0)).delete()
+    verify(imageAt(1)).delete()
+    (2..4).forEach { verify(imageAt(it), never()).delete() }
+  }
+
+  @Test
+  fun deleteDraftPhotos_goesOnPastAPhotoThatIsMissingOrCannotBeDeleted() = runTest {
+    givenImageSlots()
+    whenever(imageAt(0).delete()).thenReturn(Tasks.forException(IllegalStateException("missing")))
+
+    repository.deleteDraftPhotos(listingId, 2)
+
+    verify(imageAt(1)).delete()
+  }
+
+  @Test
+  fun deleteDraftPhotos_signedOut_deletesNothing() = runTest {
+    givenImageSlots()
+    whenever(auth.currentUser).thenReturn(null)
+
+    repository.deleteDraftPhotos(listingId, 2)
+
+    (0..4).forEach { verify(imageAt(it), never()).delete() }
+  }
+
+  @Test
   fun updateListing_whenARemovedPhotoCannotBeDeleted_stillReturnsTheSavedListing() = runTest {
     givenStoredListing(storedService(listOf(path(0), path(1))))
     givenImageSlots()

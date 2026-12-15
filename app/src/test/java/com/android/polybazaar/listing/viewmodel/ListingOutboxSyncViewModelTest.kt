@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.listing.viewmodel
 
+import android.net.Uri
 import com.android.polybazaar.connectivity.model.FakeConnectivityRepository
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.FakePendingListingQueue
@@ -29,10 +30,12 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.mock
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ListingOutboxSyncViewModelTest {
@@ -619,10 +622,99 @@ class ListingOutboxSyncViewModelTest {
    * the ids of [setPaused], [deleteListing] and [applyQueuedEdit] in [changeAttempts] too, failing
    * with [changeFailures] or never answering the same way.
    */
+  // ---- A draft refused for good (#714) ----
+
+  /** A drill with [count] photos kept on the device, as a draft created offline has. */
+  private fun drillWithPhotos(count: Int) =
+      drill().copy(images = List(count) { mock<Uri>() }, imagePaths = emptyList())
+
+  @Test
+  fun aDraftTheRulesRefuse_isMarkedRefused_itsPhotosDeleted_andTheOthersStillPublished() = runTest {
+    queue.enqueue("d1", drillWithPhotos(2))
+    queue.enqueue("d2", tutoring)
+    fake.refusedPublishIds += "d1"
+
+    val viewModel = publisher()
+    advanceUntilIdle()
+
+    assertEquals(listOf("d1"), pendingIds())
+    assertTrue(queue.pending.value.single().isRefused)
+    assertEquals(listOf("d1" to 2), fake.deletedDraftPhotos)
+    assertEquals(listOf("d2"), fake.publishedListingIds)
+    assertEquals(
+        ListingSyncNotice(published = 1, failed = 0, draftsRefused = 1),
+        viewModel.notice.value,
+    )
+  }
+
+  @Test
+  fun aDraftTheAppsOwnChecksRefuse_isRefusedToo() = runTest {
+    queue.enqueue("d1", drillWithPhotos(1))
+    listings.publishErrors["d1"] =
+        IllegalArgumentException("Enter a price between CHF 0 and 10,000")
+
+    val viewModel = publisher()
+    advanceUntilIdle()
+
+    assertTrue(queue.pending.value.single().isRefused)
+    assertEquals(listOf("d1" to 1), fake.deletedDraftPhotos)
+    assertEquals(ListingSyncNotice(0, 0, draftsRefused = 1), viewModel.notice.value)
+  }
+
+  @Test
+  fun aRefusedDraft_isNeverTriedAgain_onReconnecting_signingInAgain_orRestarting() = runTest {
+    queue.enqueue("d1", drillWithPhotos(1))
+    fake.refusedPublishIds += "d1"
+    val viewModel = publisher()
+    advanceUntilIdle()
+    viewModel.clearNotice()
+
+    connectivity.isOnline.value = false
+    advanceUntilIdle()
+    connectivity.isOnline.value = true
+    advanceUntilIdle()
+    viewModel.setSignedInUser(null)
+    advanceUntilIdle()
+    viewModel.setSignedInUser(ada)
+    advanceUntilIdle()
+    // The app starting again, with the draft read back from the device.
+    val restarted = publisher()
+    advanceUntilIdle()
+
+    assertEquals(listOf("d1"), attemptedIds())
+    assertEquals(listOf("d1"), pendingIds())
+    assertNull(viewModel.notice.value)
+    assertNull(restarted.notice.value)
+  }
+
+  @Test
+  fun aDraftThatFailsForAnotherReason_isNotRefused_andIsTriedAgainOnReconnecting() = runTest {
+    queue.enqueue("d1", drillWithPhotos(1))
+    listings.publishErrors["d1"] =
+        FirebaseFirestoreException("Unavailable", FirebaseFirestoreException.Code.UNAVAILABLE)
+    val viewModel = publisher()
+    advanceUntilIdle()
+
+    assertFalse(queue.pending.value.single().isRefused)
+    assertTrue(fake.deletedDraftPhotos.isEmpty())
+    assertEquals(ListingSyncNotice(0, 1), viewModel.notice.value)
+
+    listings.publishErrors.clear()
+    connectivity.isOnline.value = false
+    advanceUntilIdle()
+    connectivity.isOnline.value = true
+    advanceUntilIdle()
+
+    assertEquals(listOf("d1", "d1"), attemptedIds())
+    assertTrue(queue.pending.value.isEmpty())
+  }
+
   private class RecordingListingRepository(private val fake: FakeListingRepository) :
       ListingRepository by fake {
     val attempts = mutableListOf<Pair<String, Listing>>()
     val failingIds = mutableSetOf<String>()
+    /** The error publishing each of these ids fails with. */
+    val publishErrors = mutableMapOf<String, Exception>()
     val hangingIds = mutableSetOf<String>()
     val changeAttempts = mutableListOf<String>()
     val changeFailures = mutableMapOf<String, Exception>()
@@ -630,6 +722,7 @@ class ListingOutboxSyncViewModelTest {
     override suspend fun publishListing(listingId: String, listing: Listing) {
       attempts += listingId to listing
       if (listingId in failingIds) throw IOException("Could not publish $listingId")
+      publishErrors[listingId]?.let { throw it }
       if (listingId in hangingIds) awaitCancellation()
       fake.publishListing(listingId, listing)
     }

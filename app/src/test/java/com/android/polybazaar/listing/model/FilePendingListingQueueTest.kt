@@ -375,4 +375,59 @@ class FilePendingListingQueueTest {
     assertEquals(1, changePhotos("l1").size)
     assertEquals(queue.changes.value, newQueue().changes.value)
   }
+
+  // ---- A draft refused for good (#714) ----
+
+  @Test
+  fun markRefused_isKeptOnTheDevice_withTheDraftAndItsPhotos() = runTest {
+    val queue = newQueue()
+    queue.enqueue("item1", item.copy(images = listOf(Uri.fromFile(cameraFile))))
+    queue.enqueue("service1", service)
+
+    queue.markRefused("item1")
+
+    val draft = queue.pending.value.single { it.id == "item1" }
+    assertTrue(draft.isRefused)
+    assertFalse(queue.pending.value.single { it.id == "service1" }.isRefused)
+    // A new queue, as after a restart, reads the mark back, with the photos still there.
+    val reloaded = newQueue().pending.value.single { it.id == "item1" }
+    assertEquals(draft, reloaded)
+    assertTrue(reloaded.listing.images.all { File(it.path!!).isFile })
+    assertFalse(newQueue().pending.value.single { it.id == "service1" }.isRefused)
+  }
+
+  @Test
+  fun markRefused_onADraftThatIsGone_doesNothing() = runTest {
+    val queue = newQueue()
+    queue.enqueue("service1", service)
+
+    queue.markRefused("other")
+
+    assertEquals(listOf("service1"), queue.pending.value.map { it.id })
+    assertFalse(File(directory, "other").exists())
+  }
+
+  @Test
+  fun aDraftSavedBeforeRefusalsExisted_isReadAsNotRefused() = runTest {
+    newQueue().enqueue("service1", service)
+    val file = File(directory, "service1/draft.json")
+    val json = JSONObject(file.readText())
+    json.remove("refused")
+    file.writeText(json.toString())
+
+    assertFalse(newQueue().pending.value.single().isRefused)
+  }
+
+  @Test
+  fun removingARefusedDraft_deletesItAndItsPhotos() = runTest {
+    val queue = newQueue()
+    queue.enqueue("item1", item.copy(images = listOf(Uri.fromFile(cameraFile))))
+    queue.markRefused("item1")
+
+    queue.remove("item1")
+
+    assertTrue(queue.pending.value.isEmpty())
+    assertFalse(File(directory, "item1").exists())
+    assertTrue(newQueue().pending.value.isEmpty())
+  }
 }

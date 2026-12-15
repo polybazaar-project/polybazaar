@@ -29,6 +29,10 @@ class FakePendingListingQueue(var ownerUid: String = "owner") : PendingListingQu
     _pending.update { drafts -> drafts.filterNot { it.id == id } }
   }
 
+  override suspend fun markRefused(id: String) {
+    _pending.update { drafts -> drafts.map { if (it.id == id) it.copy(isRefused = true) else it } }
+  }
+
   override suspend fun enqueueChange(
       listingId: String,
       paused: Boolean?,
