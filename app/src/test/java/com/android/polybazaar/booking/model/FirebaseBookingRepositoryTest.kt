@@ -53,6 +53,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
@@ -173,6 +174,27 @@ class FirebaseBookingRepositoryTest {
     assertEquals("USDC", stored.firstValue["paymentMethod"])
     assertEquals(12.5, stored.firstValue["agreedPrice"])
     assertFalse(stored.firstValue.containsKey("payment"))
+  }
+
+  @Test
+  fun requestBooking_ofAService_storesTheHoursPerDay_andAnItemNone() = runTest {
+    whenever(document.set(any<Map<String, Any>>())).thenReturn(Tasks.forResult(null))
+
+    repository.requestBooking(booking.copy(hoursPerDay = 3))
+    repository.requestBooking(booking)
+
+    val stored = argumentCaptor<Map<String, Any>>()
+    verify(document, times(2)).set(stored.capture())
+    // The rules check it is a service, from 1 to 12 (#692).
+    assertEquals(3, stored.firstValue["hoursPerDay"])
+    assertFalse(stored.secondValue.containsKey("hoursPerDay"))
+  }
+
+  @Test
+  fun getBookings_readsTheHoursPerDay_andNoneBeforeTheyExisted() = runTest {
+    // Whole numbers come back as Longs.
+    assertEquals(3, readStoredBooking(mapOf("hoursPerDay" to 3L)).hoursPerDay)
+    assertNull(readStoredBooking(emptyMap()).hoursPerDay)
   }
 
   /** A stored booking read as the lender, with [fields] added to the required ones. */
