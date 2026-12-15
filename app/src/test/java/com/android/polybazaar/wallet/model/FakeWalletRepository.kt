@@ -4,14 +4,22 @@ package com.android.polybazaar.wallet.model
 import kotlinx.coroutines.CompletableDeferred
 
 /**
- * A [WalletRepository] for tests. Every call is recorded in [saved] (null for a removal) and
- * answers [result]. Set [gate] to keep calls waiting until the test completes it, to look at a save
- * in progress or one that never answers.
+ * A [WalletRepository] for tests. Every save is recorded in [saved] (null for a removal) and
+ * answers [result]. Set [gate] to keep saves waiting until the test completes it, to look at a save
+ * in progress or one that never answers. Reads answer [addresses], else [defaultAddress], and fail
+ * offline for the uids in [failingReads].
  */
 class FakeWalletRepository : WalletRepository {
   val saved = mutableListOf<String?>()
   var result: Result<Unit> = Result.success(Unit)
   var gate: CompletableDeferred<Unit>? = null
+  val addresses = mutableMapOf<String, String?>()
+  var defaultAddress: String? = null
+  val failingReads = mutableSetOf<String>()
+
+  override suspend fun savedWalletAddress(uid: String): Result<String?> =
+      if (uid in failingReads) Result.failure(java.net.UnknownHostException("offline"))
+      else Result.success(addresses.getOrDefault(uid, defaultAddress))
 
   override suspend fun saveWalletAddress(uid: String, address: String?): Result<Unit> {
     saved += address
