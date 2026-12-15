@@ -101,6 +101,23 @@ class EscrowPaymentViewModelTest {
   }
 
   @Test
+  fun aServiceBookedByTheHour_depositsEveryHour() = runTest {
+    escrowAnswers += Result.success(null)
+    escrowAnswers += funded("0xhash2")
+
+    // 25.5 per hour, 4 hours a day (#692).
+    viewModel.pay(BOOKING.copy(hoursPerDay = 4))
+    advanceUntilIdle()
+
+    val amount = EscrowCalls.usdcUnits(25.5, BOOKING.days.size * 4)
+    assertEquals(
+        EscrowCalls.deposit(EscrowConfig.ESCROW_ADDRESS, BOOKING.id, LENDER_WALLET, amount),
+        wallet.sent.last(),
+    )
+    assertEquals(PayStep.PAID, viewModel.uiState.value.step)
+  }
+
+  @Test
   fun whileTheWalletWaits_theStepSaysSo_andASecondTapIsIgnored() = runTest {
     wallet.answerGate = CompletableDeferred()
 

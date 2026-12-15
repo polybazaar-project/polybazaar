@@ -8,6 +8,7 @@ import com.android.polybazaar.booking.model.EscrowConfig
 import com.android.polybazaar.booking.model.EscrowPayment
 import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.EscrowSyncRepository
+import com.android.polybazaar.booking.model.billedUnits
 import com.android.polybazaar.booking.model.escrowTotal
 import com.android.polybazaar.connectivity.model.ConnectivityRepository
 import com.android.polybazaar.wallet.model.EscrowCalls
@@ -185,9 +186,9 @@ class EscrowPaymentViewModel(
     // Already paid, for example from before the app was closed: never pay twice.
     val onchain = readEscrow(booking.id, txHash = null) ?: return
     if (onchain.isPaid) return _uiState.update { it.copy(step = PayStep.PAID) }
-    // From the price per day, not escrowTotal: rounding each day to cents first is how
+    // From the unit price, not escrowTotal: rounding the price to cents first is how
     // `expectedAmount` in functions/src/escrow.js counts, so the amounts always match.
-    val amount = EscrowCalls.usdcUnits(booking.agreedPrice ?: return, booking.days.size)
+    val amount = EscrowCalls.usdcUnits(booking.agreedPrice ?: return, booking.billedUnits)
     val approval =
         send(
             PayStep.APPROVING,
