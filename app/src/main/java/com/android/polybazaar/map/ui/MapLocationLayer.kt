@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -224,7 +226,8 @@ fun BoxScope.LocationCards(
 }
 
 /**
- * A card at the bottom of the screen, with the screen dimmed behind it.
+ * A card at the bottom of the screen, with the screen dimmed behind it. Its content scrolls when it
+ * is taller than the space it has, as in landscape (#716), so its last button stays reachable.
  *
  * @param onDismiss called on a tap on the dim; null to only block it.
  */
@@ -250,6 +253,8 @@ private fun BoxScope.BottomCard(
               .background(MaterialTheme.colorScheme.surface, shape)
               .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .catchTouches()
+              // After the background and border, so they stay on the card's edges while it scrolls.
+              .verticalScroll(rememberScrollState())
               .padding(start = PageMargin, end = PageMargin, top = 12.dp, bottom = PageMargin)
               .testTag(tag),
       horizontalAlignment = Alignment.CenterHorizontally,
