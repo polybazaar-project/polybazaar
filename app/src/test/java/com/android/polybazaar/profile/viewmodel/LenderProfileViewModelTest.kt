@@ -846,24 +846,24 @@ class LenderProfileViewModelTest {
     assertEquals(1, profiles.lookups[lender.uid])
   }
 
-  // A failed photo is not an error: coming back does not retry it (out of scope for #240).
+  // A failed photo is not an error, but coming back downloads it again (#730).
   @Test
-  fun loadLender_sameLenderAfterOnlyThePhotoFailed_keepsTheStateWithoutRetrying() {
+  fun loadLender_sameLenderAfterTheProfilePhotoFailed_retriesIt() {
     giveTheLenderAPhoto()
     profiles.failingPhotoPaths += lenderPhotoPath
     viewModel.loadLender(lender.uid)
     testDispatcher.scheduler.advanceUntilIdle()
 
-    // Back online: a retry would now succeed, but none is made.
+    // Back online: coming back downloads the photo again, without reading the profile again.
     profiles.failingPhotoPaths.clear()
     viewModel.loadLender(lender.uid)
     testDispatcher.scheduler.advanceUntilIdle()
 
     val state = viewModel.uiState.value
-    assertNull(state.photo)
+    assertSame(lenderPhoto, state.photo)
     assertNull(state.profileError)
     assertEquals(lender.uid, state.profile?.uid)
-    assertEquals(1, profiles.photoLoads[lenderPhotoPath])
+    assertEquals(2, profiles.photoLoads[lenderPhotoPath])
     assertEquals(1, profiles.lookups[lender.uid])
   }
 
