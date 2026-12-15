@@ -33,6 +33,12 @@ private val BodyStyle =
         letterSpacing = 0.5.sp,
     )
 
+/**
+ * System font scale from which layouts switch to a large-text arrangement, such as equal-width
+ * bottom bar tabs or stacked cards: at 1.3× and above, labels no longer fit side by side.
+ */
+internal const val LargeFontScale = 1.3f
+
 val Typography =
     Typography(
         bodyLarge = BodyStyle,

@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -72,6 +73,7 @@ import com.android.polybazaar.listing.model.formatAmountLimit
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
 import com.android.polybazaar.listing.viewmodel.ListingFormViewModel
 import com.android.polybazaar.map.model.Coordinates
+import com.android.polybazaar.ui.theme.LargeFontScale
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appCardTitle
@@ -336,10 +338,7 @@ internal fun ListingTypeSelector(
       fontWeight = FontWeight.SemiBold,
       modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
   )
-  Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
+  val service: @Composable (Modifier) -> Unit = { modifier ->
     TypeOption(
         title = stringResource(R.string.listing_offer_service),
         subtitle = stringResource(R.string.listing_offer_service_help),
@@ -348,8 +347,10 @@ internal fun ListingTypeSelector(
         enabled = enabled,
         onClick = { onSelect(ListingType.SERVICE) },
         tag = CreateListingScreenTags.TYPE_SERVICE,
-        modifier = Modifier.weight(1f),
+        modifier = modifier,
     )
+  }
+  val item: @Composable (Modifier) -> Unit = { modifier ->
     TypeOption(
         title = stringResource(R.string.listing_offer_item),
         subtitle = stringResource(R.string.listing_offer_item_help),
@@ -358,8 +359,26 @@ internal fun ListingTypeSelector(
         enabled = enabled,
         onClick = { onSelect(ListingType.ITEM) },
         tag = CreateListingScreenTags.TYPE_ITEM,
-        modifier = Modifier.weight(1f),
+        modifier = modifier,
     )
+  }
+  // With large text, side by side cards are too narrow: their subtitles wrap word by word.
+  if (LocalDensity.current.fontScale >= LargeFontScale) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      service(Modifier.fillMaxWidth())
+      item(Modifier.fillMaxWidth())
+    }
+  } else {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      service(Modifier.weight(1f))
+      item(Modifier.weight(1f))
+    }
   }
 }
 
