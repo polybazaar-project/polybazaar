@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1014,7 +1015,7 @@ internal fun ListingCard(
   Row(
       modifier =
           Modifier.fillMaxWidth()
-              .height(118.dp)
+              .heightIn(min = 118.dp)
               .then(clickModifier)
               .background(MaterialTheme.colorScheme.surface, shape)
               .border(1.dp, MaterialTheme.colorScheme.outline, shape)
