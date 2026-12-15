@@ -16,6 +16,7 @@ import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.model.TrustSummaryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 data class LenderProfileUiState(
@@ -78,6 +80,9 @@ class LenderProfileViewModel(
   private var listingsJob: Job? = null
   private var trustSummaryJob: Job? = null
 
+  /** Parent of the listing photo retries, so a full load cancels them all. */
+  private var listingPhotoRetryJob: Job? = null
+
   /** The user whose profile was last asked for. */
   private var loadedUid: String? = null
 
@@ -87,6 +92,9 @@ class LenderProfileViewModel(
   /** Bumped to download the current profile photo again. */
   private val profilePhotoRetries = MutableStateFlow(0)
 
+  /** The listing photos whose last download failed, so coming back tries them again. */
+  private var failedListingPhotos: Set<String> = emptySet()
+
   /**
    * Loads the profile, ratings and listings of [uid], dropping whatever was shown for a previous
    * user. The profile and ratings keep updating while the screen is open.
@@ -95,7 +103,8 @@ class LenderProfileViewModel(
    * rotation), so the current state is kept when [uid] is already loaded or loading: same user,
    * profile still followed, and no listings or ratings error. After a profile, listings or ratings
    * error it loads again, which works as a retry. When it keeps the state, it downloads again the
-   * profile photo if its last download failed (when offline, for example).
+   * profile and listing photos whose last download failed (when offline, for example), and only
+   * those.
    */
   fun loadLender(uid: String) {
     val state = _uiState.value
@@ -111,10 +120,14 @@ class LenderProfileViewModel(
         profilePhotoFailed = false
         profilePhotoRetries.update { it + 1 }
       }
+      retryListingPhotos()
       return
     }
     loadedUid = uid
     profilePhotoFailed = false
+    failedListingPhotos = emptySet()
+    listingPhotoRetryJob?.cancel()
+    listingPhotoRetryJob = null
     profileJob?.cancel()
     listingsJob?.cancel()
     trustSummaryJob?.cancel()
@@ -180,6 +193,20 @@ class LenderProfileViewModel(
     }
   }
 
+  /**
+   * Downloads again the listing photos that failed. Each path leaves the failed set as its retry
+   * starts, so coming back while it runs does not download it twice.
+   */
+  private fun retryListingPhotos() {
+    val paths = failedListingPhotos
+    if (paths.isEmpty()) return
+    failedListingPhotos = emptySet()
+    val parent =
+        listingPhotoRetryJob
+            ?: SupervisorJob(viewModelScope.coroutineContext.job).also { listingPhotoRetryJob = it }
+    paths.forEach { path -> viewModelScope.launch(parent) { loadListingPhoto(path) } }
+  }
+
   private suspend fun loadListings(uid: String) {
     listingRepository
         .getListingsByOwner(uid)
@@ -206,7 +233,7 @@ class LenderProfileViewModel(
 
   /**
    * Downloads the listing photo at [path] into [LenderProfileUiState.photos]. A failure leaves the
-   * placeholder, with no error.
+   * placeholder, with no error, and coming back to the screen tries again.
    */
   private suspend fun loadListingPhoto(path: String) {
     try {
@@ -215,6 +242,7 @@ class LenderProfileViewModel(
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
       Log.w(TAG, "Could not load a listing photo", exception)
+      failedListingPhotos = failedListingPhotos + path
     }
   }
 
