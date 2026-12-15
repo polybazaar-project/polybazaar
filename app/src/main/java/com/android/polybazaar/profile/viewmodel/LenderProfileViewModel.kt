@@ -17,7 +17,6 @@ import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.model.TrustSummaryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +27,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 data class LenderProfileUiState(
@@ -81,8 +79,11 @@ class LenderProfileViewModel(
   private var listingsJob: Job? = null
   private var trustSummaryJob: Job? = null
 
-  /** Parent of the listing photo retries, so a full load cancels them all. */
-  private var listingPhotoRetryJob: Job? = null
+  /**
+   * The listing photo downloads started outside the first load (retries, and new listings' photos
+   * after a re-read), so a full load cancels them all.
+   */
+  private var listingPhotoRetries: List<Job> = emptyList()
 
   /** The read of the listings started on return; it does not cover their photo downloads. */
   private var listingsRefreshJob: Job? = null
@@ -132,8 +133,8 @@ class LenderProfileViewModel(
     loadedUid = uid
     profilePhotoFailed = false
     failedListingPhotos = emptySet()
-    listingPhotoRetryJob?.cancel()
-    listingPhotoRetryJob = null
+    listingPhotoRetries.forEach { it.cancel() }
+    listingPhotoRetries = emptyList()
     listingsRefreshJob?.cancel()
     listingsRefreshJob = null
     profileJob?.cancel()
@@ -213,14 +214,13 @@ class LenderProfileViewModel(
   }
 
   /**
-   * Downloads the listing photo at [path] outside the first load, under [listingPhotoRetryJob], so
+   * Downloads the listing photo at [path] outside the first load, kept in [listingPhotoRetries] so
    * a full load cancels it.
    */
   private fun launchListingPhoto(path: String) {
-    val parent =
-        listingPhotoRetryJob
-            ?: SupervisorJob(viewModelScope.coroutineContext.job).also { listingPhotoRetryJob = it }
-    viewModelScope.launch(parent) { loadListingPhoto(path) }
+    listingPhotoRetries =
+        listingPhotoRetries.filter { it.isActive } +
+            viewModelScope.launch { loadListingPhoto(path) }
   }
 
   /**
