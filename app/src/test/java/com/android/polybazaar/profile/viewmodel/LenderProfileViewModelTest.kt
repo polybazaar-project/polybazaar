@@ -956,6 +956,193 @@ class LenderProfileViewModelTest {
     assertEquals(listOf(drillPhotoPath, sawPhotoPath), listings.loadedImagePaths.sorted())
   }
 
+  @Test
+  fun loadLender_sameLenderStillOffline_changesNothingAndRetriesNextTime() {
+    giveTheLenderAPhoto()
+    giveTheLenderListingPhotos()
+    profiles.failingPhotoPaths += lenderPhotoPath
+    listings.imageFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    val offline = viewModel.uiState.value
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Tried again, but the screen shows the same: no error, no loading, the placeholders.
+    val state = viewModel.uiState.value
+    assertEquals(offline, state)
+    assertNull(state.profileError)
+    assertNull(state.listingsError)
+    assertFalse(state.isLoading)
+    assertNull(state.photo)
+    assertTrue(state.photos.isEmpty())
+    assertEquals(2, profiles.photoLoads[lenderPhotoPath])
+    assertEquals(
+        listOf(drillPhotoPath, drillPhotoPath, sawPhotoPath, sawPhotoPath),
+        listings.loadedImagePaths.sorted(),
+    )
+
+    // Still failed, so the next return tries again.
+    profiles.failingPhotoPaths.clear()
+    listings.imageFailure = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val online = viewModel.uiState.value
+    assertSame(lenderPhoto, online.photo)
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), online.photos.keys)
+    assertEquals(3, profiles.photoLoads[lenderPhotoPath])
+    assertEquals(3, listings.loadedImagePaths.count { it == drillPhotoPath })
+    assertEquals(3, listings.loadedImagePaths.count { it == sawPhotoPath })
+  }
+
+  @Test
+  fun loadLender_sameLenderTwiceWhileARetryRuns_retriesEachPhotoOnce() {
+    giveTheLenderAPhoto()
+    giveTheLenderListingPhotos()
+    profiles.failingPhotoPaths += lenderPhotoPath
+    listings.imageFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    profiles.failingPhotoPaths.clear()
+    listings.imageFailure = null
+    val retries = CompletableDeferred<Unit>()
+    profiles.photoGates[lenderPhotoPath] = retries
+    listings.imageGate = retries
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    // Back again (a rotation, say) while the retries still wait.
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    retries.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertSame(lenderPhoto, state.photo)
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), state.photos.keys)
+    assertEquals(2, profiles.photoLoads[lenderPhotoPath])
+    assertEquals(
+        listOf(drillPhotoPath, drillPhotoPath, sawPhotoPath, sawPhotoPath),
+        listings.loadedImagePaths.sorted(),
+    )
+  }
+
+  @Test
+  fun loadLender_sameLenderWhileThePhotosStillDownload_doesNotRestartThem() {
+    giveTheLenderAPhoto()
+    giveTheLenderListingPhotos()
+    val downloads = CompletableDeferred<Unit>()
+    profiles.photoGates[lenderPhotoPath] = downloads
+    listings.imageGate = downloads
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertNull(viewModel.uiState.value.photo)
+    downloads.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertSame(lenderPhoto, state.photo)
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), state.photos.keys)
+    assertEquals(1, profiles.photoLoads[lenderPhotoPath])
+    assertEquals(listOf(drillPhotoPath, sawPhotoPath), listings.loadedImagePaths.sorted())
+  }
+
+  @Test
+  fun loadLender_anotherLenderWhileARetryRuns_neverShowsTheFirstOnesPhotos() {
+    giveTheLenderAPhoto()
+    giveTheLenderListingPhotos()
+    listings.allListings +=
+        listingsWithPhotos(otherLender.uid, "projector" to listOf("listings/projector/0"))
+    listings.images["listings/projector/0"] = byteArrayOf(9)
+    profiles.failingPhotoPaths += lenderPhotoPath
+    listings.imageFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    profiles.failingPhotoPaths.clear()
+    listings.imageFailure = null
+    val retries = CompletableDeferred<Unit>()
+    profiles.photoGates[lenderPhotoPath] = retries
+    listings.imageGate = retries
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    retries.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val other = viewModel.uiState.value
+    assertEquals(otherLender, other.profile)
+    assertNull(other.photo)
+    assertEquals(listOf("projector"), other.listings.map { it.id })
+    assertEquals(setOf("listings/projector/0"), other.photos.keys)
+
+    // Back to the first lender: one fresh download of their photo, not one more for the retry.
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertSame(lenderPhoto, viewModel.uiState.value.photo)
+    assertEquals(3, profiles.photoLoads[lenderPhotoPath])
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterTheProfilePhotoChangedWhileAway_retriesOnlyTheNewOne() {
+    giveTheLenderAPhoto()
+    val newPath = "profile_photos/${lender.uid}-2"
+    val newPhoto = byteArrayOf(4, 5)
+    profiles.photos[newPath] = newPhoto
+    profiles.failingPhotoPaths += setOf(lenderPhotoPath, newPath)
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The lender changed their photo while the user was on a listing, still offline.
+    profiles.users += lender.uid to lender.copy(photoPath = newPath)
+    testDispatcher.scheduler.advanceUntilIdle()
+    profiles.failingPhotoPaths.clear()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertSame(newPhoto, viewModel.uiState.value.photo)
+    assertEquals(1, profiles.photoLoads[lenderPhotoPath])
+    assertEquals(2, profiles.photoLoads[newPath])
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterAnError_downloadsThePhotosOnceInTheReload() {
+    giveTheLenderAPhoto()
+    giveTheLenderListingPhotos()
+    profiles.failingPhotoPaths += lenderPhotoPath
+    listings.imageFailure = UnknownHostException("offline")
+    trustSummaries.observeFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    profiles.failingPhotoPaths.clear()
+    listings.imageFailure = null
+    trustSummaries.observeFailure = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    // Everything arrived in the reload, so coming back again downloads nothing.
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertNull(state.trustSummaryError)
+    assertSame(lenderPhoto, state.photo)
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), state.photos.keys)
+    assertEquals(2, profiles.lookups[lender.uid])
+    assertEquals(2, profiles.photoLoads[lenderPhotoPath])
+    assertEquals(
+        listOf(drillPhotoPath, drillPhotoPath, sawPhotoPath, sawPhotoPath),
+        listings.loadedImagePaths.sorted(),
+    )
+  }
+
   // After an error, coming back works as a retry.
 
   @Test
