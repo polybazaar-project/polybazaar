@@ -41,17 +41,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.ui.theme.LargeFontScale
 import com.android.polybazaar.ui.theme.appFine
+import kotlin.math.floor
 
 object BottomBarTags {
   const val BAR = "bottom_bar"
@@ -67,6 +71,8 @@ private data class BottomBarTab(
     @param:StringRes val label: Int,
     @param:DrawableRes val icon: Int,
     val testTag: String,
+    /** The label shown when each tab has little room, as with large text. */
+    @param:StringRes val shortLabel: Int = label,
 )
 
 private val tabs =
@@ -89,12 +95,14 @@ private val tabs =
             R.string.nav_create_listing,
             R.drawable.ic_nav_create_listing,
             BottomBarTags.CREATE_LISTING_TAB,
+            shortLabel = R.string.nav_create_listing_short,
         ),
         BottomBarTab(
             Routes.INBOX,
             R.string.nav_conversations,
             R.drawable.ic_nav_conversations,
             BottomBarTags.CONVERSATIONS_TAB,
+            shortLabel = R.string.nav_conversations_short,
         ),
         BottomBarTab(
             Routes.PROFILE,
@@ -107,6 +115,19 @@ private val tabs =
 internal val tabRoutes = tabs.map { it.route }
 
 private val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+
+/** The step, in sp, by which an auto-sized bar label shrinks. */
+private const val LabelStep = 0.5f
+
+/**
+ * The smallest auto-size for a bar label of [size]: its size at the default font scale, raised onto
+ * the [LabelStep] grid below [size], since auto-size only tries sizes a whole number of steps above
+ * its minimum and would otherwise never try [size] itself.
+ */
+private fun labelFloor(size: TextUnit, fontScale: Float): TextUnit {
+  val steps = floor((size.value - size.value / fontScale) / LabelStep)
+  return (size.value - steps * LabelStep).sp
+}
 
 /** Whether [route] is one of the top-level destinations that show the bottom bar. */
 internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
@@ -121,16 +142,15 @@ internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
 internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit) {
   val fontScale = LocalDensity.current.fontScale
   val largeFont = fontScale >= LargeFontScale
-  // With large text, a label stays on 1 line and shrinks to fit its tab, so words no longer
-  // break. Floor: 9sp as shown at the default font scale, just under its 11sp there, so
-  // "Conversations" still fits a fifth of a phone's width at 2.0x.
+  // With large text, a short label stays on 1 line and shrinks to fit its tab, so words no
+  // longer break. Floor: its size at the default font scale, so it never looks smaller than there.
   val labelSize = MaterialTheme.typography.appFine.fontSize
   val labelAutoSize =
       if (largeFont)
           TextAutoSize.StepBased(
-              minFontSize = 9.sp / fontScale,
+              minFontSize = labelFloor(labelSize, fontScale),
               maxFontSize = labelSize,
-              stepSize = 0.5.sp,
+              stepSize = LabelStep.sp,
           )
       else null
   Row(
@@ -179,7 +199,7 @@ private fun BottomBarDestination(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    labelAutoSize: TextAutoSize? = null,
+    labelAutoSize: TextAutoSize?,
 ) {
   val contentColor =
       if (selected) MaterialTheme.colorScheme.primary
@@ -216,8 +236,12 @@ private fun BottomBarDestination(
           tint = contentColor,
       )
     }
+    val label = stringResource(tab.label)
+    val shortLabel = labelAutoSize != null && tab.shortLabel != tab.label
     Text(
-        text = stringResource(tab.label),
+        text = if (shortLabel) stringResource(tab.shortLabel) else label,
+        // A short label still reads in full to accessibility services.
+        modifier = if (shortLabel) Modifier.semantics { contentDescription = label } else Modifier,
         color = contentColor,
         // Hyphens, so a long word wraps as "Conver-sations" rather than mid-word without a mark.
         style =

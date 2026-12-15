@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,7 +27,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.polybazaar.R
@@ -166,8 +166,10 @@ class LargeFontScaleTest {
         AppBottomBar(currentRoute = currentRoute, onTabSelected = onTabSelected)
       }
 
-  /** The label of each tab, in [tabTags] order. */
-  private fun tabLabelNodes() = tabLabels.map { textNode(context.getString(it)) }
+  /** The label of each tab, in [tabTags] order: the full ones, or the [shortTabLabels]. */
+  private fun tabLabelNodes(labels: List<Int> = tabLabels) = labels.map {
+    textNode(context.getString(it))
+  }
 
   /** The width of this text's first line on screen, in pixels. */
   private val TextLayoutResult.lineWidth: Float
@@ -373,7 +375,7 @@ class LargeFontScaleTest {
   fun bottomBar_atLargeFont_showsEveryLabelWholeWithoutOverlapInEqualTabs() {
     setBottomBar(fontScale = 1.5f)
 
-    val labels = tabLabels.map { textNode(context.getString(it)).bounds() }
+    val labels = tabLabelNodes(shortTabLabels).map { it.bounds() }
     labels.forEachIndexed { i, label ->
       labels.drop(i + 1).forEach { other ->
         assertFalse("Label $label overlaps $other", label.overlaps(other))
@@ -403,7 +405,7 @@ class LargeFontScaleTest {
   fun bottomBar_atLargestFont_showsEveryLabelWholeOnOneLineInsideItsTabWithoutOverlap() {
     setBottomBar(fontScale = 2f)
 
-    val labels = tabLabelNodes()
+    val labels = tabLabelNodes(shortTabLabels)
     labels.zip(tabTags).forEach { (label, tag) ->
       assertEquals("Label of $tag has several lines", 1, label.textLayout().lineCount)
       assertFullyShown(label, container = node(tag).bounds())
@@ -417,15 +419,15 @@ class LargeFontScaleTest {
   }
 
   @Test
-  fun bottomBar_atLargestFont_neverShrinksALabelBelowTheFloorNorGrowsItPastAppFine() {
+  fun bottomBar_atLargestFont_neverShrinksALabelBelowItsDefaultSizeNorGrowsItPastAppFine() {
     setBottomBar(fontScale = 2f)
 
-    tabLabelNodes().forEach { label ->
+    tabLabelNodes(shortTabLabels).forEach { label ->
       val layout = label.textLayout()
       val text = layout.layoutInput.text
-      // Sizes in sp grow with the font scale: the floor looks like 9sp at the default scale.
-      val floor = layout.lineWidthAt((LABEL_FLOOR_SP / 2f).sp)
-      assertTrue("$text is smaller than the floor", layout.lineWidth >= floor - 1f)
+      // Sizes in sp grow with the font scale: appFine / 2 at 2.0x looks like appFine at 1.0x.
+      val floor = layout.lineWidthAt(appFineSize / 2f)
+      assertTrue("$text is smaller than at the default size", layout.lineWidth >= floor - 1f)
       val full = layout.lineWidthAt(appFineSize)
       assertTrue("$text is larger than appFine", layout.lineWidth <= full + 1f)
     }
@@ -435,9 +437,28 @@ class LargeFontScaleTest {
   fun bottomBar_atLargestFont_keepsTheSelectedBoldLabelWholeOnOneLine() {
     setBottomBar(fontScale = 2f, currentRoute = Routes.INBOX)
 
-    val label = textNode(context.getString(R.string.nav_conversations))
+    val label = textNode(context.getString(R.string.nav_conversations_short))
     assertEquals(1, label.textLayout().lineCount)
     assertFullyShown(label, container = node(BottomBarTags.CONVERSATIONS_TAB).bounds())
+  }
+
+  @Test
+  fun bottomBar_atLargeFont_readsEachShortLabelInFullToAccessibilityServices() {
+    setBottomBar(fontScale = 1.5f)
+
+    listOf(
+            R.string.nav_create_listing_short to R.string.nav_create_listing,
+            R.string.nav_conversations_short to R.string.nav_conversations,
+        )
+        .forEach { (short, full) ->
+          composeTestRule
+              .onNode(
+                  hasText(context.getString(short)) and
+                      hasContentDescription(context.getString(full)),
+                  useUnmergedTree = true,
+              )
+              .assertExists()
+        }
   }
 
   @Test
@@ -585,9 +606,6 @@ class LargeFontScaleTest {
   }
 
   private companion object {
-    /** The smallest a bar label may look with large text, in sp at the default font scale. */
-    const val LABEL_FLOOR_SP = 9f
-
     /** Test-only tag of the column holding the photo picker. */
     const val PICKER = "photo_picker_column"
 
@@ -609,6 +627,16 @@ class LargeFontScaleTest {
             R.string.nav_map,
             R.string.nav_create_listing,
             R.string.nav_conversations,
+            R.string.nav_profile,
+        )
+
+    /** The labels shown with large text, in [tabTags] order. */
+    val shortTabLabels =
+        listOf(
+            R.string.nav_browse,
+            R.string.nav_map,
+            R.string.nav_create_listing_short,
+            R.string.nav_conversations_short,
             R.string.nav_profile,
         )
   }
