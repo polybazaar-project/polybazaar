@@ -368,9 +368,10 @@ private fun ToolboxListingRow(
           color = MaterialTheme.colorScheme.onSurface,
           style = LocalTextStyle.current.merge(MaterialTheme.typography.appPrice),
           fontWeight = FontWeight.Bold,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis,
-          // Not filling: the badge follows a short title, and a long one is cut before the badge.
+          // Not filling: the badge follows a short title, and a long one wraps, then is cut, before
+          // the badge.
           modifier = Modifier.weight(1f, fill = false),
       )
       status?.let { StatusBadge(it) }
