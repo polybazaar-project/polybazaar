@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,16 +38,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import com.android.polybazaar.R
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
@@ -108,6 +113,19 @@ internal fun rememberListingErrorScroll(
       }
   return ListingErrorScroll(firstError, uiState.canAttemptSave, requester, scope, onSave)
 }
+
+/**
+ * The smallest height of a form field: one line of text with its padding, the same for every field
+ * so fields side by side line up (#710).
+ */
+internal val FormFieldMinHeight = 48.dp
+
+/**
+ * The style of the text inside a form field, typed or chosen. Every field uses it, without the 24sp
+ * line height of the surrounding text style, so their heights match at any font size (#710).
+ */
+internal val formFieldTextStyle: TextStyle
+  @Composable get() = MaterialTheme.typography.appNote
 
 @Composable
 internal fun FieldError(text: String, tag: String) {
@@ -177,7 +195,7 @@ internal fun FormTextField(
     prefix: String? = null,
     onFocusLost: () -> Unit = {},
 ) {
-  val textStyle = MaterialTheme.typography.appNote
+  val textStyle = formFieldTextStyle
   // onFocusChanged also fires when the field is first composed, so only react to losing focus.
   var wasFocused by remember { mutableStateOf(false) }
   BasicTextField(
@@ -196,11 +214,13 @@ internal fun FormTextField(
         Row(
             modifier =
                 Modifier.fillMaxWidth()
-                    .heightIn(min = minHeight)
+                    .heightIn(min = max(minHeight, FormFieldMinHeight))
                     .background(MaterialTheme.colorScheme.background, RoundedCornerShape(14.dp))
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                     .padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // A one-line field is centred in its minimum height; a longer text starts at the top.
+            verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         ) {
           prefix?.let {
             Text(
@@ -233,10 +253,14 @@ internal fun CategoryDropdown(
     onSelect: (ListingCategory) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
-  Box {
+  // The menu is as wide as the field it opens from.
+  var fieldWidth by remember { mutableStateOf(0.dp) }
+  val density = LocalDensity.current
+  Box(modifier = Modifier.onSizeChanged { fieldWidth = with(density) { it.width.toDp() } }) {
     Row(
         modifier =
             Modifier.fillMaxWidth()
+                .heightIn(min = FormFieldMinHeight)
                 .background(MaterialTheme.colorScheme.background, RoundedCornerShape(14.dp))
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                 .clickable(role = Role.DropdownList) { expanded = true }
@@ -249,7 +273,7 @@ internal fun CategoryDropdown(
           color =
               if (selected == null) MaterialTheme.colorScheme.onSurfaceVariant
               else MaterialTheme.colorScheme.onSurface,
-          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+          style = formFieldTextStyle,
           maxLines = 1,
           modifier = Modifier.weight(1f),
       )
@@ -264,6 +288,7 @@ internal fun CategoryDropdown(
         expanded = expanded,
         onDismissRequest = { expanded = false },
         containerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.width(fieldWidth),
     ) {
       options.forEach { option ->
         DropdownMenuItem(
