@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,6 +118,8 @@ internal val tabRoutes = tabs.map { it.route }
 
 private val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
+private val MinTabWidth = 56.dp
+
 /** The step, in sp, by which an auto-sized bar label shrinks. */
 private const val LabelStep = 0.5f
 
@@ -125,8 +129,22 @@ private const val LabelStep = 0.5f
  * its minimum and would otherwise never try [size] itself.
  */
 private fun labelFloor(size: TextUnit, fontScale: Float): TextUnit {
-  val steps = floor((size.value - size.value / fontScale) / LabelStep)
+  val steps = floor((size.value - size.value / fontScale) / LabelStep).coerceAtLeast(0f)
   return (size.value - steps * LabelStep).sp
+}
+
+/**
+ * Whether labels of [labelWidths] each get their whole width in a bar of [barWidth], the way a
+ * [Row] lays the tabs out: in order, each taking its label's width, at least [minTabWidth], from
+ * what is left.
+ */
+private fun labelsFit(labelWidths: List<Int>, minTabWidth: Int, barWidth: Int): Boolean {
+  var left = barWidth
+  for (width in labelWidths) {
+    if (width > left) return false
+    left -= minOf(maxOf(width, minTabWidth), left)
+  }
+  return true
 }
 
 /** Whether [route] is one of the top-level destinations that show the bottom bar. */
@@ -140,20 +158,12 @@ internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
  */
 @Composable
 internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit) {
-  val fontScale = LocalDensity.current.fontScale
-  val largeFont = fontScale >= LargeFontScale
-  // With large text, a short label stays on 1 line and shrinks to fit its tab, so words no
-  // longer break. Floor: its size at the default font scale, so it never looks smaller than there.
-  val labelSize = MaterialTheme.typography.appFine.fontSize
-  val labelAutoSize =
-      if (largeFont)
-          TextAutoSize.StepBased(
-              minFontSize = labelFloor(labelSize, fontScale),
-              maxFontSize = labelSize,
-              stepSize = LabelStep.sp,
-          )
-      else null
-  Row(
+  val density = LocalDensity.current
+  val fontScale = density.fontScale
+  val labelStyle = LocalTextStyle.current.merge(MaterialTheme.typography.appFine)
+  val labels = tabs.map { stringResource(it.label) }
+  val textMeasurer = rememberTextMeasurer()
+  BoxWithConstraints(
       modifier =
           Modifier.fillMaxWidth()
               .testTag(BottomBarTags.BAR)
@@ -175,7 +185,53 @@ internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit
               )
               .heightIn(min = 80.dp)
               .padding(start = 24.dp, top = 7.dp, end = 24.dp, bottom = 9.dp)
-              .selectableGroup(),
+              .selectableGroup()
+  ) {
+    // The full labels, each on 1 line and bold (as if selected, so the layout doesn't change with
+    // the selection). On a narrow phone they may not fit even below LargeFontScale: the last tab
+    // would then be crushed, so the bar goes compact there too.
+    val labelWidths = labels.map { label ->
+      textMeasurer
+          .measure(
+              label,
+              labelStyle.copy(fontWeight = FontWeight.Bold),
+              maxLines = 1,
+              softWrap = false,
+          )
+          .size
+          .width
+    }
+    val minTabWidth = with(density) { MinTabWidth.roundToPx() }
+    val compact =
+        fontScale >= LargeFontScale || !labelsFit(labelWidths, minTabWidth, constraints.maxWidth)
+    BottomBarRow(compact, fontScale, currentRoute, onTabSelected)
+  }
+}
+
+/**
+ * The bar's tabs, side by side. When [compact] (large text, or a bar too narrow for the full
+ * labels), the tabs share the width equally and show short labels on 1 line.
+ */
+@Composable
+private fun BottomBarRow(
+    compact: Boolean,
+    fontScale: Float,
+    currentRoute: String?,
+    onTabSelected: (String) -> Unit,
+) {
+  // When compact, a short label stays on 1 line and shrinks to fit its tab, so words no
+  // longer break. Floor: its size at the default font scale, so it never looks smaller than there.
+  val labelSize = MaterialTheme.typography.appFine.fontSize
+  val labelAutoSize =
+      if (compact)
+          TextAutoSize.StepBased(
+              minFontSize = labelFloor(labelSize, fontScale),
+              maxFontSize = labelSize,
+              stepSize = LabelStep.sp,
+          )
+      else null
+  Row(
+      modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
       // Top, so the icons stay level when some labels wrap to 2 lines.
       verticalAlignment = Alignment.Top,
@@ -185,8 +241,8 @@ internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit
           tab = tab,
           selected = tab.route == currentRoute,
           onClick = { onTabSelected(tab.route) },
-          // With large text, equal widths give each label a fixed width to fit in.
-          modifier = if (largeFont) Modifier.weight(1f) else Modifier,
+          // When compact, equal widths give each label a fixed width to fit in.
+          modifier = if (compact) Modifier.weight(1f) else Modifier,
           labelAutoSize = labelAutoSize,
       )
     }
@@ -207,7 +263,7 @@ private fun BottomBarDestination(
   Column(
       modifier =
           modifier
-              .widthIn(min = 56.dp)
+              .widthIn(min = MinTabWidth)
               .heightIn(min = 64.dp)
               .selectable(selected = selected, role = Role.Tab, onClick = onClick)
               .testTag(tab.testTag)

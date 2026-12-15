@@ -489,6 +489,54 @@ class LargeFontScaleTest {
   }
 
   @Test
+  @Config(qualifiers = NARROW_PHONE)
+  fun bottomBar_onANarrowPhoneAtLargestFont_showsEveryLabelWholeOnOneLineEvenWhenSelected() {
+    setBottomBar(fontScale = 2f, currentRoute = Routes.INBOX)
+
+    tabLabelNodes(shortTabLabels).zip(tabTags).forEach { (label, tag) ->
+      assertEquals("Label of $tag has several lines", 1, label.textLayout().lineCount)
+      assertFullyShown(label, container = node(tag).bounds())
+    }
+  }
+
+  @Test
+  @Config(qualifiers = NARROW_PHONE)
+  fun bottomBar_onANarrowPhoneAtLargestFont_neverShrinksALabelBelowItsDefaultSize() {
+    setBottomBar(fontScale = 2f)
+
+    tabLabelNodes(shortTabLabels).forEach { label ->
+      val layout = label.textLayout()
+      val floor = layout.lineWidthAt(appFineSize / 2f)
+      assertTrue(
+          "${layout.layoutInput.text} is smaller than at the default size",
+          layout.lineWidth >= floor - 1f,
+      )
+    }
+  }
+
+  @Test
+  @Config(qualifiers = NARROW_PHONE)
+  fun bottomBar_onANarrowPhoneJustBelowTheLargeFontScale_usesShortLabelsInEqualTabs() {
+    setBottomBar(fontScale = 1.29f)
+
+    // The full labels don't fit side by side: before, the Profile tab was crushed.
+    tabLabelNodes(shortTabLabels).zip(tabTags).forEach { (label, tag) ->
+      assertEquals("Label of $tag has several lines", 1, label.textLayout().lineCount)
+      assertFullyShown(label, container = node(tag).bounds())
+    }
+    val widths = tabTags.map { node(it).bounds().width.value }
+    assertTrue("Tab widths $widths differ", widths.max() - widths.min() < 1f)
+  }
+
+  @Test
+  @Config(qualifiers = NARROW_PHONE)
+  fun bottomBar_onANarrowPhoneAtDefaultFont_keepsTheFullLabelsAtTheFullSize() {
+    setBottomBar(fontScale = 1f)
+
+    tabLabelNodes().forEach { it.assertShownAt(appFineSize) }
+  }
+
+  @Test
   fun typeCards_atLargeFont_stackAndFillTheWidth() {
     setTypeSelector(fontScale = 1.5f)
 
@@ -606,6 +654,9 @@ class LargeFontScaleTest {
   }
 
   private companion object {
+    /** A common narrow phone: a fifth of its width is tight for a bar label. */
+    const val NARROW_PHONE = "w360dp-h800dp-xxhdpi"
+
     /** Test-only tag of the column holding the photo picker. */
     const val PICKER = "photo_picker_column"
 
