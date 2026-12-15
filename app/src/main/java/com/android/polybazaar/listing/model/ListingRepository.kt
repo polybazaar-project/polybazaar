@@ -29,6 +29,13 @@ interface ListingRepository {
   suspend fun publishListing(listingId: String, listing: Listing)
 
   /**
+   * Deletes the [photoCount] photos an earlier [publishListing] of the draft [listingId] may have
+   * uploaded, once the draft is refused for good and will never point to them (#714). Best effort:
+   * a photo that is missing or cannot be deleted is left as it is, and nothing is thrown.
+   */
+  suspend fun deleteDraftPhotos(listingId: String, photoCount: Int)
+
+  /**
    * Returns the listings created by the signed-in user, for the Toolbox (#20), and whether they
    * came from the on-device cache, for the Toolbox to say how old they are offline (#534).
    *

@@ -50,6 +50,8 @@ import kotlinx.coroutines.launch
  *   drafts created offline are shown.
  * @property draftIds the ids of the [listings] that are drafts created offline, not published yet.
  * @property waitingToSync the ids of the [listings] created or changed offline and not saved yet.
+ * @property refusedDraftIds the ids of the drafts refused for good when published (#714), which
+ *   will never sync: the user can only delete them.
  */
 data class ToolboxUiState(
     val listings: List<Listing> = emptyList(),
@@ -62,6 +64,7 @@ data class ToolboxUiState(
     val neverSynced: Boolean = false,
     val draftIds: Set<String> = emptySet(),
     val waitingToSync: Set<String> = emptySet(),
+    val refusedDraftIds: Set<String> = emptySet(),
 ) {
   /** Whether to say when the listings last loaded: they may be out of date. */
   val showsLastUpdated: Boolean
@@ -93,6 +96,7 @@ data class ToolboxUiState(
  *   or resume is shown on its listing, and a listing they deleted is hidden.
  * @param pendingDrafts the listings created offline and not published yet; the user's are listed
  *   first.
+ * @param removeDraft deletes a draft from the device, for [deleteRefusedDraft].
  * @param now the current time, recorded when the listings load from the server.
  */
 class ToolboxViewModel(
@@ -103,6 +107,7 @@ class ToolboxViewModel(
     private val pendingChanges: StateFlow<List<PendingListingChange>> =
         MutableStateFlow(emptyList()),
     private val pendingDrafts: StateFlow<List<PendingListing>> = MutableStateFlow(emptyList()),
+    private val removeDraft: suspend (String) -> Unit = {},
     private val now: () -> Instant = Instant::now,
 ) : ViewModel() {
 
@@ -137,8 +142,11 @@ class ToolboxViewModel(
           }
           .collect { (newDrafts, newChanges) ->
             // Only the sync removes a draft, once published, and a delete, once saved or the
-            // listing gone: until the reload, the listings are shown as Firestore now has them.
-            val published = drafts.filter { old -> newDrafts.none { it.id == old.id } }
+            // listing gone: until the reload, the listings are shown as Firestore now has them. A
+            // refused draft is never published: it goes only when the user deletes it.
+            val published = drafts.filter { old ->
+              !old.isRefused && newDrafts.none { it.id == old.id }
+            }
             val left = changes.filter { old -> newChanges.none { it.listingId == old.listingId } }
             val gone =
                 published.map { it.id }.toSet() + left.filter { it.isDeleted }.map { it.listingId }
@@ -155,6 +163,23 @@ class ToolboxViewModel(
               } else loadListings()
             }
           }
+    }
+  }
+
+  /**
+   * Deletes the user's draft [id] from the device, if it was refused for good (#714): it can never
+   * be published. A draft still waiting to sync is never deleted here.
+   */
+  fun deleteRefusedDraft(id: String) {
+    if (id !in _uiState.value.refusedDraftIds) return
+    viewModelScope.launch {
+      try {
+        removeDraft(id)
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        // The draft stays listed, so the user can try again.
+        Log.w(TAG, "Could not delete refused draft $id", exception)
+      }
     }
   }
 
@@ -247,7 +272,11 @@ class ToolboxViewModel(
             drafts.map { it.shown() } +
                 loadedListings.filter { it.listingId !in hidden }.withChanges(changes),
         draftIds = draftIds,
-        waitingToSync = draftIds + changes.filterNot { it.isDeleted }.map { it.listingId },
+        // A refused draft is not waiting: it will never sync.
+        waitingToSync =
+            drafts.filterNot { it.isRefused }.map { it.id }.toSet() +
+                changes.filterNot { it.isDeleted }.map { it.listingId },
+        refusedDraftIds = drafts.filter { it.isRefused }.map { it.id }.toSet(),
     )
   }
 

@@ -69,6 +69,11 @@ class FirebaseListingRepository(
     }
   }
 
+  override suspend fun deleteDraftPhotos(listingId: String, photoCount: Int) {
+    val ownerUid = auth.currentUser?.uid ?: return
+    deleteImagesQuietly((0 until photoCount).map { listingImagePath(ownerUid, listingId, it) })
+  }
+
   /**
    * Uploads [listing]'s photos and saves it as [document], owned by [ownerUid]. The photos uploaded
    * are deleted if saving fails, unless [keepPhotosOnFailure].

@@ -1015,6 +1015,7 @@ fun AppNavHost(
                               toolboxSyncLog,
                               pendingListingQueue.changes,
                               pendingListingQueue.pending,
+                              removeDraft = pendingListingQueue::remove,
                           )
                         }
                       },
@@ -1490,6 +1491,7 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
     listOf(
             R.plurals.listing_drafts_published to notice.published,
             R.plurals.listing_drafts_failed to notice.failed,
+            R.plurals.listing_drafts_refused to notice.draftsRefused,
             R.plurals.listing_changes_saved to notice.changesSaved,
             R.plurals.listing_changes_failed to notice.changesFailed,
             R.plurals.listing_changes_dropped to notice.changesDropped,
