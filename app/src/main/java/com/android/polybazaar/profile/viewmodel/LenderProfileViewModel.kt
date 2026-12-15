@@ -10,6 +10,7 @@ import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.browse.viewmodel.toBrowseListing
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
+import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.review.model.TrustSummary
@@ -83,6 +84,9 @@ class LenderProfileViewModel(
   /** Parent of the listing photo retries, so a full load cancels them all. */
   private var listingPhotoRetryJob: Job? = null
 
+  /** The read of the listings started on return; it does not cover their photo downloads. */
+  private var listingsRefreshJob: Job? = null
+
   /** The user whose profile was last asked for. */
   private var loadedUid: String? = null
 
@@ -104,7 +108,8 @@ class LenderProfileViewModel(
    * profile still followed, and no listings or ratings error. After a profile, listings or ratings
    * error it loads again, which works as a retry. When it keeps the state, it downloads again the
    * profile and listing photos whose last download failed (when offline, for example), and only
-   * those.
+   * those, and reads the listings again in the background, so one published, paused or deleted
+   * meanwhile shows without the loading state.
    */
   fun loadLender(uid: String) {
     val state = _uiState.value
@@ -121,6 +126,7 @@ class LenderProfileViewModel(
         profilePhotoRetries.update { it + 1 }
       }
       retryListingPhotos()
+      refreshListings(uid)
       return
     }
     loadedUid = uid
@@ -128,6 +134,8 @@ class LenderProfileViewModel(
     failedListingPhotos = emptySet()
     listingPhotoRetryJob?.cancel()
     listingPhotoRetryJob = null
+    listingsRefreshJob?.cancel()
+    listingsRefreshJob = null
     profileJob?.cancel()
     listingsJob?.cancel()
     trustSummaryJob?.cancel()
@@ -201,21 +209,58 @@ class LenderProfileViewModel(
     val paths = failedListingPhotos
     if (paths.isEmpty()) return
     failedListingPhotos = emptySet()
+    paths.forEach { path -> launchListingPhoto(path) }
+  }
+
+  /**
+   * Downloads the listing photo at [path] outside the first load, under [listingPhotoRetryJob], so
+   * a full load cancels it.
+   */
+  private fun launchListingPhoto(path: String) {
     val parent =
         listingPhotoRetryJob
             ?: SupervisorJob(viewModelScope.coroutineContext.job).also { listingPhotoRetryJob = it }
-    paths.forEach { path -> viewModelScope.launch(parent) { loadListingPhoto(path) } }
+    viewModelScope.launch(parent) { loadListingPhoto(path) }
   }
+
+  /**
+   * Reads the listings of [uid] again, once the first read has answered and when no other re-read
+   * runs. The listings shown are replaced only when the answer arrives, with no loading state, and
+   * only the photos no listing had before are downloaded: the others are downloaded, still
+   * downloading, or failed and retried by [retryListingPhotos]. A failed re-read keeps the listings
+   * shown, with no error, and the next return tries again.
+   */
+  private fun refreshListings(uid: String) {
+    if (!_uiState.value.listingsLoaded || listingsRefreshJob?.isActive == true) return
+    listingsRefreshJob = viewModelScope.launch {
+      listingRepository
+          .getListingsByOwner(uid)
+          .onSuccess { listings ->
+            val pathsBefore = _uiState.value.listings.mapNotNull { it.photoPath }.toSet()
+            val shown = shownListings(listings)
+            _uiState.update { it.copy(listings = shown) }
+            shown
+                .mapNotNull { it.photoPath }
+                .distinct()
+                .filterNot { it in pathsBefore }
+                .forEach { path -> launchListingPhoto(path) }
+          }
+          .onFailure { exception ->
+            if (exception is CancellationException) throw exception
+            Log.w(TAG, "Could not read the listings again", exception)
+          }
+    }
+  }
+
+  // A paused listing is hidden from other users; its owner sees it in the Toolbox.
+  private fun shownListings(listings: List<Listing>): List<BrowseListing> =
+      listings.filterNot { listing -> listing.isPaused }.mapNotNull { it.toBrowseListing() }
 
   private suspend fun loadListings(uid: String) {
     listingRepository
         .getListingsByOwner(uid)
         .onSuccess { listings ->
-          // A paused listing is hidden from other users; its owner sees it in the Toolbox.
-          val shown =
-              listings
-                  .filterNot { listing -> listing.isPaused }
-                  .mapNotNull { listing -> listing.toBrowseListing() }
+          val shown = shownListings(listings)
           _uiState.update { it.copy(listings = shown, listingsLoaded = true) }
           // Children of the listings job, so opening another user cancels them.
           coroutineScope {
