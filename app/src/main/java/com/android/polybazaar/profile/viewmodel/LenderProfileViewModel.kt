@@ -16,7 +16,6 @@ import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.model.TrustSummaryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +26,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 data class LenderProfileUiState(
@@ -80,8 +78,8 @@ class LenderProfileViewModel(
   private var listingsJob: Job? = null
   private var trustSummaryJob: Job? = null
 
-  /** Parent of the listing photo retries, so a full load cancels them all. */
-  private var listingPhotoRetryJob: Job? = null
+  /** The listing photo retries still running, so a full load cancels them all. */
+  private var listingPhotoRetries: List<Job> = emptyList()
 
   /** The user whose profile was last asked for. */
   private var loadedUid: String? = null
@@ -126,8 +124,8 @@ class LenderProfileViewModel(
     loadedUid = uid
     profilePhotoFailed = false
     failedListingPhotos = emptySet()
-    listingPhotoRetryJob?.cancel()
-    listingPhotoRetryJob = null
+    listingPhotoRetries.forEach { it.cancel() }
+    listingPhotoRetries = emptyList()
     profileJob?.cancel()
     listingsJob?.cancel()
     trustSummaryJob?.cancel()
@@ -201,10 +199,9 @@ class LenderProfileViewModel(
     val paths = failedListingPhotos
     if (paths.isEmpty()) return
     failedListingPhotos = emptySet()
-    val parent =
-        listingPhotoRetryJob
-            ?: SupervisorJob(viewModelScope.coroutineContext.job).also { listingPhotoRetryJob = it }
-    paths.forEach { path -> viewModelScope.launch(parent) { loadListingPhoto(path) } }
+    listingPhotoRetries =
+        listingPhotoRetries.filter { it.isActive } +
+            paths.map { path -> viewModelScope.launch { loadListingPhoto(path) } }
   }
 
   private suspend fun loadListings(uid: String) {
