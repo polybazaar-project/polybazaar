@@ -856,6 +856,7 @@ class LenderProfileViewModelTest {
 
     // Back online: coming back downloads the photo again, without reading the profile again.
     profiles.failingPhotoPaths.clear()
+    listings.gate = CompletableDeferred()
     viewModel.loadLender(lender.uid)
     testDispatcher.scheduler.advanceUntilIdle()
 
@@ -865,6 +866,94 @@ class LenderProfileViewModelTest {
     assertEquals(lender.uid, state.profile?.uid)
     assertEquals(2, profiles.photoLoads[lenderPhotoPath])
     assertEquals(1, profiles.lookups[lender.uid])
+    assertEquals(listOf(lender.uid), trustSummaries.observedUids)
+    // A new read of the listings would still wait at the gate.
+    assertFalse(state.isLoading)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+  }
+
+  private val drillPhotoPath = "listings/drill/0"
+  private val sawPhotoPath = "listings/saw/0"
+  private val drillPhoto = byteArrayOf(7)
+  private val sawPhoto = byteArrayOf(8)
+
+  /** Gives [lender] two listings, "drill" and "saw", each with a photo the fake can download. */
+  private fun giveTheLenderListingPhotos() {
+    listings.allListings =
+        listingsWithPhotos(
+            lender.uid,
+            "drill" to listOf(drillPhotoPath),
+            "saw" to listOf(sawPhotoPath),
+        )
+    listings.images[drillPhotoPath] = drillPhoto
+    listings.images[sawPhotoPath] = sawPhoto
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterTheListingPhotosFailed_retriesThem() {
+    giveTheLenderListingPhotos()
+    listings.imageFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.photos.isEmpty())
+
+    // Back online: a new read of the listings would wait here and show the loading state again.
+    listings.imageFailure = null
+    listings.gate = CompletableDeferred()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), state.photos.keys)
+    assertSame(drillPhoto, state.photos[drillPhotoPath])
+    assertSame(sawPhoto, state.photos[sawPhotoPath])
+    assertEquals(
+        listOf(drillPhotoPath, drillPhotoPath, sawPhotoPath, sawPhotoPath),
+        listings.loadedImagePaths.sorted(),
+    )
+    assertFalse(state.isLoading)
+    assertNull(state.listingsError)
+    assertEquals(listOf("drill", "saw"), state.listings.map { it.id })
+    assertEquals(1, profiles.lookups[lender.uid])
+    assertEquals(listOf(lender.uid), trustSummaries.observedUids)
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterOnlyTheListingPhotosFailed_retriesOnlyThem() {
+    giveTheLenderAPhoto()
+    giveTheLenderListingPhotos()
+    listings.imageFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertSame(lenderPhoto, viewModel.uiState.value.photo)
+
+    listings.imageFailure = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertSame(lenderPhoto, state.photo)
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), state.photos.keys)
+    assertEquals(1, profiles.photoLoads[lenderPhotoPath])
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterOnlyTheProfilePhotoFailed_retriesOnlyIt() {
+    giveTheLenderAPhoto()
+    giveTheLenderListingPhotos()
+    profiles.failingPhotoPaths += lenderPhotoPath
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), viewModel.uiState.value.photos.keys)
+
+    profiles.failingPhotoPaths.clear()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertSame(lenderPhoto, state.photo)
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), state.photos.keys)
+    assertEquals(listOf(drillPhotoPath, sawPhotoPath), listings.loadedImagePaths.sorted())
   }
 
   // After an error, coming back works as a retry.
