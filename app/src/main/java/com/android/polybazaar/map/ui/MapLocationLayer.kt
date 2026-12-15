@@ -281,12 +281,13 @@ private fun BoxScope.BottomCard(
   }
 }
 
-/** Caps this element's height at [fraction] of the most it may take, when that is bounded. */
+/**
+ * Caps this element's height at [fraction] of the most it may take. Its parent must bound its
+ * height, as the card's scroll needs anyway: the card is always in the screen's Box.
+ */
 private fun Modifier.maxHeightFraction(fraction: Float): Modifier =
     layout { measurable, constraints ->
-      val maxHeight =
-          if (constraints.hasBoundedHeight) (constraints.maxHeight * fraction).roundToInt()
-          else constraints.maxHeight
+      val maxHeight = (constraints.maxHeight * fraction).roundToInt()
       val placeable =
           measurable.measure(
               constraints.copy(
