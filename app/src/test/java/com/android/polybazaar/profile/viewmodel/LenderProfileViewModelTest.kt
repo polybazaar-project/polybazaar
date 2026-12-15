@@ -1287,6 +1287,208 @@ class LenderProfileViewModelTest {
     assertEquals(listOf(drillPhotoPath, sawPhotoPath), listings.loadedImagePaths.sorted())
   }
 
+  @Test
+  fun loadLender_sameLenderTwiceWhileAReReadRuns_readsTheListingsOnce() {
+    val reads = countListingReads()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    listings.allListings += ladderListing()
+    val reread = CompletableDeferred<Unit>()
+    listings.gate = reread
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    // Back again (a rotation, say) while the re-read still waits.
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    reread.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(lender.uid, lender.uid), reads.ownerReads)
+    assertEquals(listOf("drill", "ladder"), viewModel.uiState.value.listings.map { it.id })
+    assertEquals(listOf(ladderPhotoPath), listings.loadedImagePaths)
+  }
+
+  @Test
+  fun loadLender_sameLenderWhileTheFirstReadRuns_doesNotReadAgain() {
+    val reads = countListingReads()
+    val firstRead = CompletableDeferred<Unit>()
+    listings.gate = firstRead
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(viewModel.uiState.value.isLoading)
+
+    // The first read keeps going and its answer shows; no second read was started.
+    firstRead.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf(lender.uid), reads.ownerReads)
+    assertFalse(state.isLoading)
+    assertNull(state.listingsError)
+    assertEquals(listOf("drill"), state.listings.map { it.id })
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterAListingWasEdited_showsItWithItsNewPhoto() {
+    giveTheLenderListingPhotos()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The lender renamed the drill and put a new first photo while the user was away.
+    val newDrillPath = "listings/drill/1"
+    val newDrillPhoto = byteArrayOf(11)
+    listings.images[newDrillPath] = newDrillPhoto
+    listings.allListings =
+        listings.allListings.map {
+          if (it.listingId == "drill") {
+            (it as ItemListing).copy(title = "Cordless drill", imagePaths = listOf(newDrillPath))
+          } else {
+            it
+          }
+        }
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("Cordless drill", "saw"), state.listings.map { it.title })
+    assertEquals(setOf(newDrillPath, sawPhotoPath), state.photos.keys)
+    assertSame(newDrillPhoto, state.photos[newDrillPath])
+    assertEquals(
+        listOf(drillPhotoPath, newDrillPath, sawPhotoPath),
+        listings.loadedImagePaths.sorted(),
+    )
+  }
+
+  @Test
+  fun loadLender_sameLenderWhileThePhotosStillDownload_neitherRestartsNorKeepsRemovedOnes() {
+    giveTheLenderListingPhotos()
+    val downloads = CompletableDeferred<Unit>()
+    listings.imageGate = downloads
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The saw was deleted while the user was away; both photos still download.
+    listings.allListings = listings.allListings.filterNot { it.listingId == "saw" }
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf("drill"), viewModel.uiState.value.listings.map { it.id })
+    downloads.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The saw's late photo does not come back, and neither photo was downloaded twice.
+    val state = viewModel.uiState.value
+    assertEquals(setOf(drillPhotoPath), state.photos.keys)
+    assertSame(drillPhoto, state.photos[drillPhotoPath])
+    assertEquals(listOf(drillPhotoPath, sawPhotoPath), listings.loadedImagePaths.sorted())
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterAListingWithAFailedPhotoWasRemoved_stopsRetryingIt() {
+    giveTheLenderListingPhotos()
+    listings.imageFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The saw was deleted while the user was away. Coming back still offline retries both photos
+    // (they fail again) before the re-read answers and drops the saw.
+    listings.allListings = listings.allListings.filterNot { it.listingId == "saw" }
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf("drill"), viewModel.uiState.value.listings.map { it.id })
+
+    // Back online: only the drill's photo is retried.
+    listings.imageFailure = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(setOf(drillPhotoPath), state.photos.keys)
+    assertEquals(3, listings.loadedImagePaths.count { it == drillPhotoPath })
+    assertEquals(2, listings.loadedImagePaths.count { it == sawPhotoPath })
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterARemovedListingsPhotoFailedLate_neverRetriesIt() {
+    giveTheLenderListingPhotos()
+    val downloads = CompletableDeferred<Unit>()
+    listings.imageGate = downloads
+    listings.imageFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The saw is gone by the time its download fails.
+    listings.allListings = listings.allListings.filterNot { it.listingId == "saw" }
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    downloads.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Back online: only the drill's photo, which failed while shown, is retried.
+    listings.imageFailure = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(setOf(drillPhotoPath), state.photos.keys)
+    assertEquals(
+        listOf(drillPhotoPath, drillPhotoPath, sawPhotoPath),
+        listings.loadedImagePaths.sorted(),
+    )
+  }
+
+  @Test
+  fun loadLender_anotherLenderWhileAReReadRuns_neverShowsTheFirstOnesListings() {
+    giveTheLenderListingPhotos()
+    listings.allListings +=
+        listingsWithPhotos(otherLender.uid, "projector" to listOf("listings/projector/0"))
+    listings.images["listings/projector/0"] = byteArrayOf(9)
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    listings.allListings += ladderListing()
+    val reads = CompletableDeferred<Unit>()
+    listings.gate = reads
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    // The re-read for the first lender and the read for the other one both wait.
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    reads.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(otherLender, state.profile)
+    assertEquals(listOf("projector"), state.listings.map { it.id })
+    assertEquals(setOf("listings/projector/0"), state.photos.keys)
+    assertFalse(ladderPhotoPath in listings.loadedImagePaths)
+  }
+
+  @Test
+  fun loadLender_sameLenderAfterTheRatingsFailed_reloadsWithoutAReReadOnTop() {
+    val reads = countListingReads()
+    trustSummaries.observeFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    trustSummaries.observeFailure = null
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The full reload reads the listings once, with no re-read on top.
+    assertEquals(listOf(lender.uid, lender.uid), reads.ownerReads)
+    assertNull(viewModel.uiState.value.trustSummaryError)
+
+    // With the state kept again, the next return reads them again in the background.
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(lender.uid, lender.uid, lender.uid), reads.ownerReads)
+  }
+
   // After an error, coming back works as a retry.
 
   @Test
