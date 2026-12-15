@@ -9,10 +9,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -119,6 +122,19 @@ class ListingFormFieldsLayoutTest {
     assertSame(category.left, categoryError.left, "category error left")
     assertTrue("Category error above its field", categoryError.top >= category.bottom)
     assertTrue("Category error under the price", categoryError.left >= price.right)
+  }
+
+  @Test
+  fun aWrappedError_keepsItsLinesClose() {
+    setFields(ListingFormUiState(today = TODAY, saveAttempted = true))
+
+    val priceError = bounds(CreateListingScreenTags.PRICE_ERROR)
+    val layouts = mutableListOf<TextLayoutResult>()
+    composeTestRule
+        .onNodeWithTag(CreateListingScreenTags.PRICE_ERROR, useUnmergedTree = true)
+        .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+    // 17sp a line, not the 24sp of the body text, however many lines it wraps to.
+    assertSame(17.dp * layouts.single().lineCount, priceError.height, "price error height")
   }
 
   @Test
