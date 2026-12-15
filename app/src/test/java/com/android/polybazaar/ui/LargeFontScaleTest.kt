@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -13,15 +14,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -40,10 +44,12 @@ import com.android.polybazaar.chat.viewmodel.InboxUiState
 import com.android.polybazaar.chat.viewmodel.ListingStatus
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.model.ListingRules.MAX_PHOTOS
 import com.android.polybazaar.listing.model.ListingType
 import com.android.polybazaar.listing.model.formatChf
 import com.android.polybazaar.listing.ui.CreateListingScreenTags
 import com.android.polybazaar.listing.ui.ListingTypeSelector
+import com.android.polybazaar.listing.ui.PhotoPicker
 import com.android.polybazaar.profile.ui.ProfileContent
 import com.android.polybazaar.profile.ui.ProfileScreenTags
 import com.android.polybazaar.toolbox.ui.ToolboxCardTags
@@ -53,6 +59,7 @@ import com.android.polybazaar.ui.navigation.AppBottomBar
 import com.android.polybazaar.ui.navigation.BottomBarTags
 import com.android.polybazaar.ui.navigation.Routes
 import com.android.polybazaar.ui.theme.PolyBazaarTheme
+import com.android.polybazaar.ui.theme.appFine
 import java.time.Instant
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -146,16 +153,66 @@ class LargeFontScaleTest {
         )
       }
 
-  private fun setBottomBar(fontScale: Float, onTabSelected: (String) -> Unit = {}) =
+  /** The `appFine` size of the theme, the bar labels' size at the default font scale. */
+  private var appFineSize: TextUnit = TextUnit.Unspecified
+
+  private fun setBottomBar(
+      fontScale: Float,
+      currentRoute: String = Routes.BROWSE,
+      onTabSelected: (String) -> Unit = {},
+  ) =
       setContent(fontScale) {
-        AppBottomBar(currentRoute = Routes.BROWSE, onTabSelected = onTabSelected)
+        appFineSize = MaterialTheme.typography.appFine.fontSize
+        AppBottomBar(currentRoute = currentRoute, onTabSelected = onTabSelected)
       }
+
+  /** The label of each tab, in [tabTags] order: the full ones, or the [shortTabLabels]. */
+  private fun tabLabelNodes(labels: List<Int> = tabLabels) = labels.map {
+    textNode(context.getString(it))
+  }
+
+  /** The width of this text's first line on screen, in pixels. */
+  private val TextLayoutResult.lineWidth: Float
+    get() = getLineRight(0) - getLineLeft(0)
+
+  /**
+   * The width, in pixels, this text would have on one line at [fontSize], everything else as on
+   * screen. An auto-sized text keeps its largest size in `layoutInput.style`, so its chosen size
+   * only shows in its width.
+   */
+  private fun TextLayoutResult.lineWidthAt(fontSize: TextUnit): Float =
+      TextMeasurer(layoutInput.fontFamilyResolver, layoutInput.density, layoutInput.layoutDirection)
+          .measure(layoutInput.text, layoutInput.style.copy(fontSize = fontSize), maxLines = 1)
+          .lineWidth
+
+  /** Checks that this one-line text is shown at [fontSize], within a pixel. */
+  private fun SemanticsNodeInteraction.assertShownAt(fontSize: TextUnit) {
+    val layout = textLayout()
+    assertEquals(layout.lineWidthAt(fontSize), layout.lineWidth, 1f)
+  }
 
   /** The type selector in a full-width column tagged [SELECTOR], as on Create listing. */
   private fun setTypeSelector(fontScale: Float) =
       setContent(fontScale) {
         Column(modifier = Modifier.fillMaxWidth().testTag(SELECTOR)) {
           ListingTypeSelector(selected = ListingType.ITEM, onSelect = {})
+        }
+      }
+
+  /**
+   * The photo picker with no photo yet, in a full-width column tagged [PICKER], as on Create
+   * listing. Taps on Take photo and Gallery are recorded in [taps].
+   */
+  private fun setPhotoPicker(fontScale: Float, taps: MutableList<String> = mutableListOf()) =
+      setContent(fontScale) {
+        Column(modifier = Modifier.fillMaxWidth().testTag(PICKER)) {
+          PhotoPicker(
+              photos = emptyList(),
+              onAddPhotos = { taps += CreateListingScreenTags.PHOTO_PICKER },
+              onTakePhoto = { taps += CreateListingScreenTags.TAKE_PHOTO },
+              onRetakePhoto = {},
+              onRemovePhoto = {},
+          )
         }
       }
 
@@ -205,6 +262,27 @@ class LargeFontScaleTest {
     val (service, item) = typeCards()
     assertEquals(service.top, item.top)
     assertTrue(item.left >= service.right)
+  }
+
+  /** The Take photo and Gallery cards, in that order. */
+  private fun photoCards() =
+      node(CreateListingScreenTags.TAKE_PHOTO).bounds() to
+          node(CreateListingScreenTags.PHOTO_PICKER).bounds()
+
+  /** Checks that the Gallery card is under the Take photo card, with the 10dp gap between them. */
+  private fun assertPhotoCardsStacked() {
+    val (takePhoto, gallery) = photoCards()
+    assertTrue(
+        "Gallery ${gallery.top} is not under Take photo ${takePhoto.bottom}",
+        gallery.top >= takePhoto.bottom + 10.dp,
+    )
+  }
+
+  /** Checks that the Take photo and Gallery cards sit side by side, at the same height. */
+  private fun assertPhotoCardsSideBySide() {
+    val (takePhoto, gallery) = photoCards()
+    assertEquals(takePhoto.top, gallery.top)
+    assertTrue(gallery.left >= takePhoto.right)
   }
 
   /**
@@ -297,7 +375,7 @@ class LargeFontScaleTest {
   fun bottomBar_atLargeFont_showsEveryLabelWholeWithoutOverlapInEqualTabs() {
     setBottomBar(fontScale = 1.5f)
 
-    val labels = tabLabels.map { textNode(context.getString(it)).bounds() }
+    val labels = tabLabelNodes(shortTabLabels).map { it.bounds() }
     labels.forEachIndexed { i, label ->
       labels.drop(i + 1).forEach { other ->
         assertFalse("Label $label overlaps $other", label.overlaps(other))
@@ -321,6 +399,141 @@ class LargeFontScaleTest {
         listOf(Routes.BROWSE, Routes.MAP, Routes.CREATE_LISTING, Routes.INBOX, Routes.PROFILE),
         selected,
     )
+  }
+
+  @Test
+  fun bottomBar_atLargestFont_showsEveryLabelWholeOnOneLineInsideItsTabWithoutOverlap() {
+    setBottomBar(fontScale = 2f)
+
+    val labels = tabLabelNodes(shortTabLabels)
+    labels.zip(tabTags).forEach { (label, tag) ->
+      assertEquals("Label of $tag has several lines", 1, label.textLayout().lineCount)
+      assertFullyShown(label, container = node(tag).bounds())
+    }
+    val bounds = labels.map { it.bounds() }
+    bounds.forEachIndexed { i, label ->
+      bounds.drop(i + 1).forEach { other ->
+        assertFalse("Label $label overlaps $other", label.overlaps(other))
+      }
+    }
+  }
+
+  @Test
+  fun bottomBar_atLargestFont_neverShrinksALabelBelowItsDefaultSizeNorGrowsItPastAppFine() {
+    setBottomBar(fontScale = 2f)
+
+    tabLabelNodes(shortTabLabels).forEach { label ->
+      val layout = label.textLayout()
+      val text = layout.layoutInput.text
+      // Sizes in sp grow with the font scale: appFine / 2 at 2.0x looks like appFine at 1.0x.
+      val floor = layout.lineWidthAt(appFineSize / 2f)
+      assertTrue("$text is smaller than at the default size", layout.lineWidth >= floor - 1f)
+      val full = layout.lineWidthAt(appFineSize)
+      assertTrue("$text is larger than appFine", layout.lineWidth <= full + 1f)
+    }
+  }
+
+  @Test
+  fun bottomBar_atLargestFont_keepsTheSelectedBoldLabelWholeOnOneLine() {
+    setBottomBar(fontScale = 2f, currentRoute = Routes.INBOX)
+
+    val label = textNode(context.getString(R.string.nav_conversations_short))
+    assertEquals(1, label.textLayout().lineCount)
+    assertFullyShown(label, container = node(BottomBarTags.CONVERSATIONS_TAB).bounds())
+  }
+
+  @Test
+  fun bottomBar_atLargeFont_readsEachShortLabelInFullToAccessibilityServices() {
+    setBottomBar(fontScale = 1.5f)
+
+    listOf(
+            R.string.nav_create_listing_short to R.string.nav_create_listing,
+            R.string.nav_conversations_short to R.string.nav_conversations,
+        )
+        .forEach { (short, full) ->
+          composeTestRule
+              .onNode(
+                  hasText(context.getString(short)) and
+                      hasContentDescription(context.getString(full)),
+                  useUnmergedTree = true,
+              )
+              .assertExists()
+        }
+  }
+
+  @Test
+  fun bottomBar_atLargeFont_keepsAShortLabelAtTheFullSize() {
+    setBottomBar(fontScale = 1.5f)
+
+    textNode(context.getString(R.string.nav_map)).assertShownAt(appFineSize)
+  }
+
+  @Test
+  fun bottomBar_atLargestFont_eachTabOpensItsOwnRoute() {
+    val selected = mutableListOf<String>()
+    setBottomBar(fontScale = 2f, onTabSelected = { selected += it })
+
+    tabTags.forEach { node(it).performClick() }
+
+    assertEquals(
+        listOf(Routes.BROWSE, Routes.MAP, Routes.CREATE_LISTING, Routes.INBOX, Routes.PROFILE),
+        selected,
+    )
+  }
+
+  @Test
+  fun bottomBar_justBelowTheLargeFontScale_keepsEveryLabelAtTheFullSize() {
+    setBottomBar(fontScale = 1.29f)
+
+    tabLabelNodes().forEach { it.assertShownAt(appFineSize) }
+  }
+
+  @Test
+  @Config(qualifiers = NARROW_PHONE)
+  fun bottomBar_onANarrowPhoneAtLargestFont_showsEveryLabelWholeOnOneLineEvenWhenSelected() {
+    setBottomBar(fontScale = 2f, currentRoute = Routes.INBOX)
+
+    tabLabelNodes(shortTabLabels).zip(tabTags).forEach { (label, tag) ->
+      assertEquals("Label of $tag has several lines", 1, label.textLayout().lineCount)
+      assertFullyShown(label, container = node(tag).bounds())
+    }
+  }
+
+  @Test
+  @Config(qualifiers = NARROW_PHONE)
+  fun bottomBar_onANarrowPhoneAtLargestFont_neverShrinksALabelBelowItsDefaultSize() {
+    setBottomBar(fontScale = 2f)
+
+    tabLabelNodes(shortTabLabels).forEach { label ->
+      val layout = label.textLayout()
+      val floor = layout.lineWidthAt(appFineSize / 2f)
+      assertTrue(
+          "${layout.layoutInput.text} is smaller than at the default size",
+          layout.lineWidth >= floor - 1f,
+      )
+    }
+  }
+
+  @Test
+  @Config(qualifiers = NARROW_PHONE)
+  fun bottomBar_onANarrowPhoneJustBelowTheLargeFontScale_usesShortLabelsInEqualTabs() {
+    setBottomBar(fontScale = 1.29f)
+
+    // The full labels don't fit side by side: before, the Profile tab was crushed.
+    tabLabelNodes(shortTabLabels).zip(tabTags).forEach { (label, tag) ->
+      assertEquals("Label of $tag has several lines", 1, label.textLayout().lineCount)
+      assertFullyShown(label, container = node(tag).bounds())
+    }
+    val widths = tabTags.map { node(it).bounds().width.value }
+    assertTrue("Tab widths $widths differ", widths.max() - widths.min() < 1f)
+  }
+
+  @Test
+  @Config(qualifiers = NARROW_PHONE)
+  fun bottomBar_onANarrowPhoneAtDefaultFont_keepsTheFullLabelsAtTheFullSize() {
+    setBottomBar(fontScale = 1f)
+
+    tabLabelNodes().forEach { it.assertShownAt(appFineSize) }
   }
 
   @Test
@@ -357,6 +570,71 @@ class LargeFontScaleTest {
   }
 
   @Test
+  fun photoCards_atLargeFont_stackAndFillTheWidth() {
+    setPhotoPicker(fontScale = 1.5f)
+
+    assertPhotoCardsStacked()
+    val width = node(PICKER).bounds().width
+    val (takePhoto, gallery) = photoCards()
+    assertTrue(abs((takePhoto.width - width).value) < 1f)
+    assertTrue(abs((gallery.width - width).value) < 1f)
+  }
+
+  @Test
+  fun photoCards_atLargestFont_showEachSubtitleWholeOnOneLineInsideItsCard() {
+    setPhotoPicker(fontScale = 2f)
+
+    val limit =
+        context.resources.getQuantityString(R.plurals.listing_photo_limit, MAX_PHOTOS, MAX_PHOTOS)
+    listOf(
+            context.getString(R.string.listing_photo_take_help) to
+                CreateListingScreenTags.TAKE_PHOTO,
+            limit to CreateListingScreenTags.PHOTO_PICKER,
+        )
+        .forEach { (subtitle, card) ->
+          // Side by side, the cards were so narrow that "Show its real condition" wrapped.
+          val text = textNode(subtitle)
+          assertEquals("$subtitle has several lines", 1, text.textLayout().lineCount)
+          assertFullyShown(text, container = node(card).bounds())
+        }
+  }
+
+  @Test
+  fun photoCards_atDefaultFont_staySideBySide() {
+    setPhotoPicker(fontScale = 1f)
+
+    assertPhotoCardsSideBySide()
+  }
+
+  @Test
+  fun photoCards_justBelowTheLargeFontScale_staySideBySide() {
+    setPhotoPicker(fontScale = 1.29f)
+
+    assertPhotoCardsSideBySide()
+  }
+
+  @Test
+  fun photoCards_atTheLargeFontScale_stack() {
+    setPhotoPicker(fontScale = 1.3f)
+
+    assertPhotoCardsStacked()
+  }
+
+  @Test
+  fun photoCards_atLargeFont_takePhotoAndGalleryEachCallTheirOwnAction() {
+    val taps = mutableListOf<String>()
+    setPhotoPicker(fontScale = 1.5f, taps = taps)
+
+    node(CreateListingScreenTags.TAKE_PHOTO).performClick()
+    node(CreateListingScreenTags.PHOTO_PICKER).performClick()
+
+    assertEquals(
+        listOf(CreateListingScreenTags.TAKE_PHOTO, CreateListingScreenTags.PHOTO_PICKER),
+        taps,
+    )
+  }
+
+  @Test
   fun toolbox_atLargeFont_wrapsALongTitleOnTwoLinesAndKeepsTheBadgeInTheRow() {
     val longTitle = "Professional cordless drill with two batteries, a charger and a case"
     setToolbox(
@@ -376,6 +654,12 @@ class LargeFontScaleTest {
   }
 
   private companion object {
+    /** A common narrow phone: a fifth of its width is tight for a bar label. */
+    const val NARROW_PHONE = "w360dp-h800dp-xxhdpi"
+
+    /** Test-only tag of the column holding the photo picker. */
+    const val PICKER = "photo_picker_column"
+
     /** Test-only tag of the column holding the type selector. */
     const val SELECTOR = "type_selector"
 
@@ -394,6 +678,16 @@ class LargeFontScaleTest {
             R.string.nav_map,
             R.string.nav_create_listing,
             R.string.nav_conversations,
+            R.string.nav_profile,
+        )
+
+    /** The labels shown with large text, in [tabTags] order. */
+    val shortTabLabels =
+        listOf(
+            R.string.nav_browse,
+            R.string.nav_map,
+            R.string.nav_create_listing_short,
+            R.string.nav_conversations_short,
             R.string.nav_profile,
         )
   }
