@@ -2278,6 +2278,32 @@ class AppNavHostTest {
   }
 
   @Test
+  fun myBookingsCard_thenLenderListingsOwnBookingsLine_keepsTheWayBack() {
+    requestTheDrill()
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    waitForCardOf(gracesDrill.title)
+    composeTestRule.onNodeWithText(gracesDrill.title, useUnmergedTree = true).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.LENDER).performScrollTo().performClick()
+    composeTestRule
+        .onNodeWithTag(LenderProfileScreenTags.SCREEN)
+        .performScrollToNode(hasTestTag(LenderProfileScreenTags.listing("drill")))
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.listing("drill")).performClick()
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.OWN_BOOKINGS).performClick()
+
+    // My bookings is not right below this listing: a new one opens, and back keeps the way here.
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.BACK_BUTTON).performClick()
+    assertOnListingDetail(gracesDrill.title)
+    assertEquals(Routes.LENDER_PROFILE, navController.previousBackStackEntry?.destination?.route)
+  }
+
+  @Test
   fun myBookingsCards_secondTappedWhileTheFirstOpens_opensOnlyTheFirst() {
     val saw = gracesDrill.copy(listingId = "saw", title = "Circular saw")
     listingRepository.allListings = listOf(gracesDrill, saw)
