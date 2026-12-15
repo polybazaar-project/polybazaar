@@ -76,6 +76,13 @@ describe("isAboutEscrow", () => {
 });
 
 describe("expectedAmount", () => {
+  test("a service booked by the hour pays every hour of every day (#692)", () => {
+    // 12.5 × 3 days × 4 hours.
+    assert.equal(expectedAmount({ ...booking, hoursPerDay: 4 }), 150_000_000n);
+    // Without whole hours (before #692, or an item): one unit per day.
+    assert.equal(expectedAmount({ ...booking, hoursPerDay: 2.5 }), 37_500_000n);
+  });
+
   test("is the agreed price for each day, in USDC base units", () => {
     assert.equal(expectedAmount(booking), 37_500_000n);
   });
