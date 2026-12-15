@@ -238,12 +238,13 @@ class LenderProfileViewModel(
           .onSuccess { listings ->
             val pathsBefore = _uiState.value.listings.mapNotNull { it.photoPath }.toSet()
             val shown = shownListings(listings)
-            _uiState.update { it.copy(listings = shown) }
-            shown
-                .mapNotNull { it.photoPath }
-                .distinct()
-                .filterNot { it in pathsBefore }
-                .forEach { path -> launchListingPhoto(path) }
+            val paths = shown.mapNotNull { it.photoPath }.toSet()
+            // The photos of listings no longer shown are dropped, and not retried.
+            _uiState.update { state ->
+              state.copy(listings = shown, photos = state.photos.filterKeys { it in paths })
+            }
+            failedListingPhotos = failedListingPhotos intersect paths
+            paths.filterNot { it in pathsBefore }.forEach { path -> launchListingPhoto(path) }
           }
           .onFailure { exception ->
             if (exception is CancellationException) throw exception
@@ -278,17 +279,24 @@ class LenderProfileViewModel(
 
   /**
    * Downloads the listing photo at [path] into [LenderProfileUiState.photos]. A failure leaves the
-   * placeholder, with no error, and coming back to the screen tries again.
+   * placeholder, with no error, and coming back to the screen tries again. An answer that arrives
+   * after a re-read removed every listing with [path] is ignored, so the photo does not come back.
    */
   private suspend fun loadListingPhoto(path: String) {
     try {
       val photo = listingRepository.loadListingImage(path)
-      _uiState.update { it.copy(photos = it.photos + (path to photo)) }
+      _uiState.update { state ->
+        if (state.isShown(path)) state.copy(photos = state.photos + (path to photo)) else state
+      }
     } catch (exception: Exception) {
       if (exception is CancellationException) throw exception
       Log.w(TAG, "Could not load a listing photo", exception)
-      failedListingPhotos = failedListingPhotos + path
+      if (_uiState.value.isShown(path)) failedListingPhotos = failedListingPhotos + path
     }
+  }
+
+  private fun LenderProfileUiState.isShown(photoPath: String): Boolean = listings.any {
+    it.photoPath == photoPath
   }
 
   private companion object {
