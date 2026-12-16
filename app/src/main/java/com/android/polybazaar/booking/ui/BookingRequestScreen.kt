@@ -3,6 +3,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.booking.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -47,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -54,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.auth.ui.AuthBackButton
 import com.android.polybazaar.auth.ui.AuthPrimaryButton
+import com.android.polybazaar.booking.model.MAX_HOURS_PER_DAY
 import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.model.formatRuns
 import com.android.polybazaar.booking.model.groupIntoRuns
@@ -82,6 +87,9 @@ object BookingRequestScreenTags {
   const val LISTING_TITLE = "booking_request_listing_title"
   const val DATES_FIELD = "booking_request_dates_field"
   const val DATES_MESSAGE = "booking_request_dates_message"
+  const val HOURS_VALUE = "booking_request_hours_value"
+  const val HOURS_LESS = "booking_request_hours_less"
+  const val HOURS_MORE = "booking_request_hours_more"
   const val PRICE_LINE = "booking_request_price_line"
   const val TOTAL = "booking_request_total"
   const val DAMAGE = "booking_request_damage"
@@ -104,6 +112,7 @@ class BookingRequestActions(
     val onBack: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onSelectionChange: (Set<LocalDate>) -> Unit = {},
+    val onHoursPerDayChange: (Int) -> Unit = {},
     val onRequest: () -> Unit = {},
     val onPaymentMethodChange: (PaymentMethod) -> Unit = {},
     val onDone: () -> Unit = {},
@@ -137,6 +146,7 @@ fun BookingRequestScreen(
               onBack = onBack,
               onRetry = viewModel::loadListing,
               onSelectionChange = viewModel::updateSelection,
+              onHoursPerDayChange = viewModel::updateHoursPerDay,
               onPaymentMethodChange = viewModel::selectPaymentMethod,
               onRequest = { uiState.booking?.let(bookingViewModel::requestBooking) },
               // The request stays marked as sent: the screen is still shown while it leaves, and
@@ -206,6 +216,14 @@ private fun RequestForm(
         onChange = actions.onSelectionChange,
         enabled = !submitState.isSubmitting,
     )
+    // A service is booked by the hour (#692); an item by the day only.
+    if (uiState.isService) {
+      HoursField(
+          hours = uiState.hoursPerDay,
+          onChange = actions.onHoursPerDayChange,
+          enabled = !submitState.isSubmitting,
+      )
+    }
     Summary(listing, uiState)
     if (uiState.isUsdcOffered) {
       PaymentChoice(
@@ -369,6 +387,60 @@ private fun DatesField(
 }
 
 /**
+ * The hours booked on each chosen day of a service (#692), with a button on each side to take one
+ * away or add one, from 1 to [MAX_HOURS_PER_DAY]. A stepper rather than a text field: no keyboard,
+ * and no value the rules would refuse.
+ */
+@Composable
+private fun HoursField(hours: Int, onChange: (Int) -> Unit, enabled: Boolean) {
+  Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Text(
+        text = stringResource(R.string.booking_request_hours_label),
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.weight(1f),
+    )
+    HourButton(
+        icon = R.drawable.ic_minus,
+        description = stringResource(R.string.booking_request_hours_less),
+        onClick = { onChange(hours - 1) },
+        enabled = enabled && hours > 1,
+        tag = BookingRequestScreenTags.HOURS_LESS,
+    )
+    Text(
+        text = pluralStringResource(R.plurals.booking_request_hours_value, hours, hours),
+        color = MaterialTheme.colorScheme.onSurface,
+        style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
+        textAlign = TextAlign.Center,
+        // Wide enough for "12 hours", so the buttons don't move as the number changes.
+        modifier = Modifier.widthIn(min = 72.dp).testTag(BookingRequestScreenTags.HOURS_VALUE),
+    )
+    HourButton(
+        icon = R.drawable.ic_plus,
+        description = stringResource(R.string.booking_request_hours_more),
+        onClick = { onChange(hours + 1) },
+        enabled = enabled && hours < MAX_HOURS_PER_DAY,
+        tag = BookingRequestScreenTags.HOURS_MORE,
+    )
+  }
+}
+
+/** One of [HoursField]'s buttons: an IconButton, so it has a 48dp touch target and a label. */
+@Composable
+private fun HourButton(
+    @DrawableRes icon: Int,
+    description: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    tag: String,
+) {
+  IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag)) {
+    Icon(painter = painterResource(icon), contentDescription = description)
+  }
+}
+
+/**
  * What the request costs: the price for each day and the total once days are chosen, the damage
  * compensation of an item, and how payment works.
  */
@@ -377,16 +449,7 @@ private fun Summary(listing: Listing, uiState: BookingRequestUiState) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val total = uiState.total
     if (total != null) {
-      Message(
-          text =
-              pluralStringResource(
-                  R.plurals.booking_request_price_line,
-                  uiState.dayCount,
-                  formatChf(listing.price),
-                  uiState.dayCount,
-              ),
-          tag = BookingRequestScreenTags.PRICE_LINE,
-      )
+      Message(text = priceLine(listing, uiState), tag = BookingRequestScreenTags.PRICE_LINE)
       Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = stringResource(R.string.booking_request_total_label),
@@ -520,6 +583,27 @@ private fun RequestSent(uiState: BookingRequestUiState, onDone: () -> Unit) {
         modifier =
             Modifier.fillMaxWidth().height(48.dp).testTag(BookingRequestScreenTags.DONE_BUTTON),
     )
+  }
+}
+
+/**
+ * How the total is counted: "CHF 20 / day × 2 days" for an item, "CHF 20 / hour × 3 h × 2 days" for
+ * a service (#692).
+ */
+@Composable
+private fun priceLine(listing: Listing, uiState: BookingRequestUiState): String {
+  val price = formatChf(listing.price)
+  val days = uiState.dayCount
+  return if (uiState.isService) {
+    pluralStringResource(
+        R.plurals.booking_request_price_line_hours,
+        days,
+        price,
+        uiState.hoursPerDay,
+        days,
+    )
+  } else {
+    pluralStringResource(R.plurals.booking_request_price_line, days, price, days)
   }
 }
 
