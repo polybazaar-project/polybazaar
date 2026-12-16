@@ -55,8 +55,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -484,6 +486,7 @@ fun AppNavHost(
                               uid,
                               renterLocationViewModel.centre,
                               safetyRepository.observeBlocked(),
+                              connectivityRepository.isOnline,
                           )
                         }
                       },
@@ -491,6 +494,8 @@ fun AppNavHost(
           // Coming back to the tab shows listings created or paused meanwhile. On opening, the
           // ViewModel ignores this call while its first load runs.
           LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browseViewModel.refreshListings() }
+          // That reload answers from the cache when the network isn't back yet: reload once it is.
+          ReloadWhenBackOnline(browseViewModel, browseViewModel::reloadWhenBackOnline)
           BrowseScreen(
               viewModel = browseViewModel,
               locationViewModel = renterLocationViewModel,
@@ -593,9 +598,7 @@ fun AppNavHost(
                           launchSingleTop = true
                         }
                       },
-                      onOpenMyBookings = {
-                        navController.navigate(Routes.RENTER_BOOKINGS) { launchSingleTop = true }
-                      },
+                      onOpenMyBookings = { navController.openMyBookings() },
                       onDeleted = {
                         // Deleted offline: the delete is saved once back online.
                         deletionQueuedMessage
@@ -715,6 +718,7 @@ fun AppNavHost(
                         navController.navigate(Routes.WALLET) { launchSingleTop = true }
                       },
                   ),
+              onOpenListing = { listingId -> navController.openListing(from = entry, listingId) },
           )
         }
         composable(
@@ -953,6 +957,7 @@ fun AppNavHost(
                               currentUid = uid,
                               centre = renterLocationViewModel.centre,
                               blockedUids = safetyRepository.observeBlocked(),
+                              isOnline = connectivityRepository.isOnline,
                           )
                         }
                       },
@@ -960,6 +965,8 @@ fun AppNavHost(
           // Coming back to the tab shows listings created or paused meanwhile. On opening, the
           // ViewModel ignores this call while its first load runs.
           LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mapViewModel.loadListings() }
+          // That reload answers from the cache when the network isn't back yet: reload once it is.
+          ReloadWhenBackOnline(mapViewModel, mapViewModel::reloadWhenBackOnline)
           MapScreen(
               viewModel = mapViewModel,
               locationViewModel = renterLocationViewModel,
@@ -1016,6 +1023,7 @@ fun AppNavHost(
                               pendingListingQueue.changes,
                               pendingListingQueue.pending,
                               removeDraft = pendingListingQueue::remove,
+                              isOnline = connectivityRepository.isOnline,
                           )
                         }
                       },
@@ -1023,6 +1031,8 @@ fun AppNavHost(
           // Switching tabs keeps this ViewModel, so a listing published since it loaded needs a
           // reload to show up when the user comes back.
           LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { toolboxViewModel.loadListings() }
+          // That reload answers from the cache when the network isn't back yet: reload once it is.
+          ReloadWhenBackOnline(toolboxViewModel, toolboxViewModel::reloadWhenBackOnline)
 
           ProfileContent(
               profile = profileState.profile,
@@ -1304,6 +1314,29 @@ private fun NavHostController.openReview(from: NavBackStackEntry, bookingId: Str
   }
 }
 
+/**
+ * Opens the listing [listingId] from [from], only while [from] is resumed, like [openReview]: a tap
+ * on a second card while the list leaves would otherwise reuse the opening listing's screen.
+ */
+private fun NavHostController.openListing(from: NavBackStackEntry, listingId: String) {
+  if (from.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+    navigate(Routes.listingDetail(listingId)) { launchSingleTop = true }
+  }
+}
+
+/**
+ * Opens My bookings, going back to it when it is right below, as when the listing was opened from
+ * one of its cards, so My bookings and the listing never stack up. A My bookings further down is
+ * left there: popping to it would drop the screens the user opened since.
+ */
+private fun NavHostController.openMyBookings() {
+  if (previousBackStackEntry?.destination?.route == Routes.RENTER_BOOKINGS) {
+    popBackStack()
+  } else {
+    navigate(Routes.RENTER_BOOKINGS) { launchSingleTop = true }
+  }
+}
+
 private fun NavHostController.navigateToTab(route: String) {
   if (currentBackStackEntry?.destination?.route == route) return
   navigate(route) {
@@ -1339,6 +1372,20 @@ private fun NavHostController.renterLocationViewModel(
             initializer { RenterLocationViewModel(locationRepository, createSavedStateHandle()) }
           },
   )
+}
+
+/**
+ * Runs [reload], such as [BrowseViewModel.reloadWhenBackOnline], while this destination is resumed
+ * (#690), restarted when [key] changes. It is cancelled when the destination is not: a tab in the
+ * back stack or the app in the background doesn't reload, the reload on resume covers it.
+ */
+@Composable
+private fun ReloadWhenBackOnline(key: Any, reload: suspend () -> Unit) {
+  // The destination's back stack entry, not the activity: a tab in the back stack is not resumed.
+  val lifecycleOwner = LocalLifecycleOwner.current
+  LaunchedEffect(lifecycleOwner, key) {
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) { reload() }
+  }
 }
 
 /**

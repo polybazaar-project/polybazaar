@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
 import com.android.polybazaar.connectivity.model.Fetched
+import com.android.polybazaar.connectivity.model.onBackOnline
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.Listing
@@ -22,6 +23,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,6 +100,7 @@ data class ToolboxUiState(
  *   first.
  * @param removeDraft deletes a draft from the device, for [deleteRefusedDraft].
  * @param now the current time, recorded when the listings load from the server.
+ * @param isOnline whether the device is online, which [reloadWhenBackOnline] follows (#690).
  */
 class ToolboxViewModel(
     private val listingRepository: ListingRepository,
@@ -109,6 +112,7 @@ class ToolboxViewModel(
     private val pendingDrafts: StateFlow<List<PendingListing>> = MutableStateFlow(emptyList()),
     private val removeDraft: suspend (String) -> Unit = {},
     private val now: () -> Instant = Instant::now,
+    private val isOnline: Flow<Boolean> = MutableStateFlow(true),
 ) : ViewModel() {
 
   // Read up front, so a first load that fails can still say when the listings last loaded.
@@ -119,8 +123,9 @@ class ToolboxViewModel(
   private var loadedListings: List<Listing> = emptyList()
 
   /**
-   * Set when a draft or change left the queue during a load, which may have read before it was
-   * saved: the listings are then read again once that load ends.
+   * Set when a draft or change left the queue, or the connection came back, during a load, which
+   * may have read before it was saved or answered from the cache: the listings are then read again
+   * once that load ends.
    */
   private var reloadAfterLoad = false
 
@@ -225,6 +230,20 @@ class ToolboxViewModel(
         goneDuringLoad = emptySet()
         loadListings()
       }
+    }
+  }
+
+  /**
+   * Loads the listings again, as [loadListings] does, each time the device goes from offline to
+   * online, until cancelled (#690): coming back to the Toolbox offline, the resume reload answers
+   * from the cache, so listings changed meanwhile show once the connection is back. If a load is
+   * running, one load runs after it, however many times the connection came back, and the drafts
+   * published and listings deleted during it are kept as shown. Collect it only while the Toolbox
+   * is shown: coming back to it already reloads.
+   */
+  suspend fun reloadWhenBackOnline() {
+    isOnline.onBackOnline {
+      if (_uiState.value.isLoading) reloadAfterLoad = true else loadListings()
     }
   }
 

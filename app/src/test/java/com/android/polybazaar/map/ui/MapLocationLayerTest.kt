@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -47,6 +48,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.up
@@ -612,5 +614,91 @@ class MapLocationLayerTest {
 
     node(MapLocationTags.CHOOSER_CARD).assertIsDisplayed()
     node(MapLocationTags.LOCATION_ERROR).assertDoesNotExist()
+  }
+
+  // ---- A card taller than the space it has scrolls (#716) ----
+
+  /** [centre]'s card in a space shorter than it, like the one above the bottom bar in landscape. */
+  private fun showInAShortSpace(
+      centre: MapCentre,
+      actions: MapLocationActions = MapLocationActions(),
+      onDismiss: (() -> Unit)? = null,
+  ) {
+    composeTestRule.setContent {
+      Box(Modifier.fillMaxWidth().height(SHORT_SPACE)) {
+        ScreenBehind()
+        LocationCards(centre, actions, onDismiss)
+      }
+    }
+  }
+
+  @Test
+  fun chooser_inAShortSpace_cancelCanBeScrolledTo_andCallsBack() {
+    var cancels = 0
+    showInAShortSpace(
+        MapCentre.NeedsChoice(current = Campus.EPFL),
+        MapLocationActions(onCancelChoice = { cancels++ }),
+    )
+    // Below the space at first, as it was out of reach before #716.
+    node(MapLocationTags.CANCEL_BUTTON).assertIsNotDisplayed()
+
+    node(MapLocationTags.CANCEL_BUTTON).performScrollTo().assertIsDisplayed().performClick()
+
+    assertEquals(1, cancels)
+  }
+
+  @Test
+  fun reasonCard_inAShortSpace_notNowCanBeScrolledTo_andCallsBack() {
+    var notNows = 0
+    showInAShortSpace(MapCentre.Undecided, MapLocationActions(onNotNow = { notNows++ }))
+    node(MapLocationTags.NOT_NOW_BUTTON).assertIsNotDisplayed()
+
+    node(MapLocationTags.NOT_NOW_BUTTON).performScrollTo().assertIsDisplayed().performClick()
+
+    assertEquals(1, notNows)
+  }
+
+  @Test
+  fun onBrowse_inAShortSpace_aSwipeOnTheCard_scrollsItAlone_withoutDismissing() {
+    var dismissals = 0
+    showInAShortSpace(MapCentre.NeedsChoice(current = Campus.EPFL), onDismiss = { dismissals++ })
+
+    node(MapLocationTags.CHOOSER_CARD).performTouchInput { swipeUp() }
+
+    node(MapLocationTags.CANCEL_BUTTON).assertIsDisplayed()
+    assertEquals(0, scrollBehind.value)
+    assertEquals(0, tapsBehind)
+    assertEquals(0, dismissals)
+  }
+
+  @Test
+  fun onBrowse_inAShortSpace_aStripOfDimStaysAboveTheCard_andATapOnItDismisses() {
+    var dismissals = 0
+    showInAShortSpace(MapCentre.NeedsChoice(current = Campus.EPFL), onDismiss = { dismissals++ })
+
+    // The card takes at most 85% of the height: 27dp of the 180dp stay dimmed above it.
+    val strip = with(composeTestRule.density) { cardTop(MapLocationTags.CHOOSER_CARD).toDp() }
+    assertTrue("No dim left above the card: $strip", strip >= SHORT_SPACE * 0.15f - 1.dp)
+    composeTestRule.onRoot().performTouchInput { click(Offset(centerX, 4f)) }
+
+    assertEquals(1, dismissals)
+    assertEquals(0, tapsBehind)
+  }
+
+  @Test
+  fun onTheMap_inAShortSpace_aTapOnTheStripOfDim_keepsTheCardUp() {
+    showInAShortSpace(MapCentre.NeedsChoice(current = Campus.EPFL))
+
+    composeTestRule.onRoot().performTouchInput { click(Offset(centerX, 4f)) }
+
+    node(MapLocationTags.CHOOSER_CARD).assertExists()
+    assertEquals(0, tapsBehind)
+  }
+
+  private companion object {
+    /**
+     * Shorter than either card, like the space above the bottom bar on a small phone in landscape.
+     */
+    val SHORT_SPACE = 180.dp
   }
 }

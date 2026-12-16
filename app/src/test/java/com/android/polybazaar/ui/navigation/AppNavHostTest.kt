@@ -2219,6 +2219,135 @@ class AppNavHostTest {
     assertEquals(Routes.RENTER_BOOKINGS, navController.previousBackStackEntry?.destination?.route)
   }
 
+  @Test
+  fun myBookingsCard_opensItsListing_andBackReturnsToMyBookings() {
+    openMyBookingsWithACompletedBooking()
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithTag(BookingListScreenTags.LABEL, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.LABEL, useUnmergedTree = true)
+        .performClick()
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.LISTING_DETAIL, Routes.LISTING_ID, "drill")
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  /** Waits until "My bookings" names [title]'s card, the moment it can be tapped. */
+  private fun waitForCardOf(title: String) {
+    composeTestRule.waitUntil {
+      composeTestRule
+          .onAllNodesWithText(title, useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+  }
+
+  /** Ada's request for the drill, still to come, so the drill's screen shows "Your requests". */
+  private fun requestTheDrill() {
+    listingRepository.allListings = listOf(gracesDrill)
+    bookingRepository.renterBookings =
+        listOf(
+            completedDrillBooking.copy(
+                days = setOf(LocalDate.now().plusDays(3)),
+                status = BookingStatus.REQUESTED,
+                handoverNotified = false,
+                renterHandoverConfirmed = false,
+                returnNotified = false,
+                lenderReturnConfirmed = false,
+            )
+        )
+  }
+
+  @Test
+  fun browseListingOwnBookingsLine_opensMyBookings_andBackReturnsToTheListing() {
+    requestTheDrill()
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithTag(BrowseScreenTags.LISTING_CARD).performClick()
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.OWN_BOOKINGS).performClick()
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.BACK_BUTTON).performClick()
+    assertOnListingDetail(gracesDrill.title)
+  }
+
+  @Test
+  fun myBookingsCard_thenItsOwnBookingsLine_returnsToTheSameMyBookings() {
+    requestTheDrill()
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    waitForCardOf(gracesDrill.title)
+    composeTestRule.onNodeWithText(gracesDrill.title, useUnmergedTree = true).performClick()
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.OWN_BOOKINGS).performClick()
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.BACK_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(ProfileScreenTags.SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun myBookingsCard_thenLenderListingsOwnBookingsLine_keepsTheWayBack() {
+    requestTheDrill()
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    waitForCardOf(gracesDrill.title)
+    composeTestRule.onNodeWithText(gracesDrill.title, useUnmergedTree = true).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.LENDER).performScrollTo().performClick()
+    composeTestRule
+        .onNodeWithTag(LenderProfileScreenTags.SCREEN)
+        .performScrollToNode(hasTestTag(LenderProfileScreenTags.listing("drill")))
+    composeTestRule.onNodeWithTag(LenderProfileScreenTags.listing("drill")).performClick()
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.OWN_BOOKINGS).performClick()
+
+    // My bookings is not right below this listing: a new one opens, and back keeps the way here.
+    composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BookingListScreenTags.BACK_BUTTON).performClick()
+    assertOnListingDetail(gracesDrill.title)
+    assertEquals(Routes.LENDER_PROFILE, navController.previousBackStackEntry?.destination?.route)
+  }
+
+  @Test
+  fun myBookingsCards_secondTappedWhileTheFirstOpens_opensOnlyTheFirst() {
+    val saw = gracesDrill.copy(listingId = "saw", title = "Circular saw")
+    listingRepository.allListings = listOf(gracesDrill, saw)
+    bookingRepository.renterBookings =
+        listOf(completedDrillBooking, completedDrillBooking.copy(listingId = "saw", id = "b-saw"))
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule
+        .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
+        .performScrollTo()
+        .performClick()
+    waitForCardOf(gracesDrill.title)
+    waitForCardOf(saw.title)
+
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.onNodeWithText(gracesDrill.title, useUnmergedTree = true).performClick()
+    composeTestRule.onNodeWithText(saw.title, useUnmergedTree = true).performClick()
+    composeTestRule.mainClock.autoAdvance = true
+
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.SCREEN).assertIsDisplayed()
+    assertCurrentRoute(Routes.LISTING_DETAIL, Routes.LISTING_ID, "drill")
+    assertEquals(Routes.RENTER_BOOKINGS, navController.previousBackStackEntry?.destination?.route)
+  }
+
   /** Opens Profile → My bookings, with the drill booked in USDC, confirmed and not paid yet. */
   private fun openMyBookingsWithAUsdcBookingToPay() {
     listingRepository.allListings = listOf(gracesDrill)
@@ -3991,6 +4120,132 @@ class AppNavHostTest {
     composeTestRule.onNodeWithText("Listing 20").assertIsDisplayed()
     composeTestRule.onNodeWithText("Listing 0").assertDoesNotExist()
     assertEquals(3, listingRepository.getAllListingsCalls)
+  }
+
+  // ---- Reload when back online (#690) ----
+
+  private val nearRolex = ListingLocation(46.5185, 6.5683, "Rolex Learning Center")
+
+  /** Turns the connection off or back on, as Android would report it. */
+  private fun goOnline(online: Boolean) {
+    composeTestRule.runOnIdle { connectivity.isOnline.value = online }
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun browseShown_backOnline_showsTheListingsChangedWhileOffline() {
+    listingRepository.allListings = listOf(gracesDrill, gracesTent)
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    val calls = listingRepository.getAllListingsCalls
+
+    // Paused on the server while the renter was offline: the cache still has it.
+    listingRepository.allListings = listOf(gracesDrill, gracesTent.copy(isPaused = true))
+    goOnline(true)
+
+    composeTestRule.onNodeWithText("Camping tent").assertDoesNotExist()
+    composeTestRule.onAllNodesWithTag(BrowseScreenTags.LISTING_CARD).assertCountEquals(1)
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.ERROR).assertDoesNotExist()
+    assertEquals(calls + 1, listingRepository.getAllListingsCalls)
+  }
+
+  @Test
+  fun mapShown_backOnline_showsTheListingsChangedWhileOffline() {
+    listingRepository.allListings = listOf(gracesDrill.copy(location = nearRolex))
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    openMap()
+    assertEquals(listOf("drill"), mapState?.markers?.map { it.id })
+
+    // Placed on the server while the renter was offline.
+    publishedMeanwhile(gracesTent.copy(location = nearRolex))
+    goOnline(true)
+
+    assertEquals(listOf("tent", "drill"), mapState?.markers?.map { it.id })
+    composeTestRule.onNodeWithTag(MapScreenTags.ERROR).assertDoesNotExist()
+  }
+
+  @Test
+  fun mapShown_backOnline_doesNotReloadBrowseLeftBehind_untilItIsOpenedAgain() {
+    listingRepository.allListings = listOf(gracesDrill.copy(location = nearRolex))
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    openMap()
+    val calls = listingRepository.getAllListingsCalls
+
+    publishedMeanwhile(gracesTent.copy(location = nearRolex))
+    goOnline(true)
+    // The map's reload only: Browse, in the back stack, isn't shown.
+    assertEquals(calls + 1, listingRepository.getAllListingsCalls)
+
+    openBrowse()
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    assertEquals(calls + 2, listingRepository.getAllListingsCalls)
+  }
+
+  @Test
+  fun profileShown_backOnline_showsTheToolboxListingsChangedWhileOffline() {
+    val drill = gracesDrill.copy(ownerUid = user.uid)
+    listingRepository.myListings = listOf(drill)
+    connectivity.isOnline.value = false
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(1)
+    val calls = listingRepository.getMyListingsCalls
+
+    // Published from another device while this one was offline.
+    listingRepository.myListings = listOf(drill, gracesTent.copy(ownerUid = user.uid))
+    goOnline(true)
+
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW).assertCountEquals(2)
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.ERROR).assertDoesNotExist()
+    assertEquals(calls + 1, listingRepository.getMyListingsCalls)
+  }
+
+  @Test
+  fun appInTheBackground_backOnline_doesNotReload_andComingBackReloadsOnce() {
+    listingRepository.allListings = listOf(gracesDrill)
+    connectivity.isOnline.value = false
+    val lifecycleOwner = ManualLifecycleOwner()
+    setContent(FakeAuthRepository(currentUser = user), lifecycleOwner)
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.runOnIdle { lifecycleOwner.registry.currentState = Lifecycle.State.CREATED }
+    val calls = listingRepository.getAllListingsCalls
+
+    publishedMeanwhile(gracesTent)
+    goOnline(true)
+    assertEquals(calls, listingRepository.getAllListingsCalls)
+
+    composeTestRule.runOnIdle { lifecycleOwner.registry.currentState = Lifecycle.State.RESUMED }
+
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    // The reload on resume only: already online, so no second one for the connection.
+    assertEquals(calls + 1, listingRepository.getAllListingsCalls)
+  }
+
+  @Test
+  fun goingOffline_keepsTheCardsMarkersAndToolboxShown_withoutAnError() {
+    listingRepository.allListings = listOf(gracesDrill.copy(location = nearRolex))
+    listingRepository.myListings = listOf(gracesTent.copy(ownerUid = user.uid))
+    setContent(FakeAuthRepository(currentUser = user))
+    openProfile()
+    openMap()
+    openBrowse()
+
+    goOnline(false)
+    composeTestRule.onNodeWithText("Bosch drill set").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(BrowseScreenTags.ERROR).assertDoesNotExist()
+
+    openMap()
+    assertEquals(listOf("drill"), mapState?.markers?.map { it.id })
+    composeTestRule.onNodeWithTag(MapScreenTags.ERROR).assertDoesNotExist()
+
+    openProfile()
+    composeTestRule.onNodeWithText("Camping tent").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.ERROR).assertDoesNotExist()
   }
 
   /** Types "drill" in Browse's search and keeps only tools, then opens Create listing. */
