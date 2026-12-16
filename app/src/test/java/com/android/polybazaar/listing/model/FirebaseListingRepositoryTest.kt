@@ -2137,6 +2137,62 @@ class FirebaseListingRepositoryTest {
   }
 
   @Test
+  fun publishListing_refusedAfterTheUserSignedOut_failsAsUnauthenticated() = runTest {
+    val denied =
+        FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    whenever(firestore.waitForPendingWrites()).thenReturn(Tasks.forResult(null))
+    // Firebase signed out while the read was on its way: the rules refuse it.
+    whenever(document.get(Source.SERVER)).thenAnswer {
+      whenever(auth.currentUser).thenReturn(null)
+      Tasks.forException<DocumentSnapshot>(denied)
+    }
+
+    val failure = runCatching {
+      repository.publishListing(listingId, editedService(emptyList(), listOf(photo)))
+    }
+        .exceptionOrNull()
+
+    assertEquals(AppError.UNAUTHENTICATED, failure?.toAppError())
+    assertSame(denied, failure?.cause)
+  }
+
+  @Test
+  fun publishListing_refusedAfterSwitchingAccounts_failsAsUnauthenticated() = runTest {
+    givenServerListing(null)
+    givenImageSlots()
+    val other = mock<FirebaseUser>()
+    whenever(other.uid).thenReturn("someone-else")
+    val denied =
+        FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    whenever(document.set(any<Map<String, Any>>())).thenAnswer {
+      whenever(auth.currentUser).thenReturn(other)
+      Tasks.forException<Void>(denied)
+    }
+
+    val failure = runCatching {
+      repository.publishListing(listingId, editedService(emptyList(), listOf(photo)))
+    }
+        .exceptionOrNull()
+
+    assertEquals(AppError.UNAUTHENTICATED, failure?.toAppError())
+  }
+
+  @Test
+  fun publishListing_refusedWhileStillSignedIn_staysPermissionDenied() = runTest {
+    val denied =
+        FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    whenever(firestore.waitForPendingWrites()).thenReturn(Tasks.forResult(null))
+    whenever(document.get(Source.SERVER)).thenReturn(Tasks.forException(denied))
+
+    val failure = runCatching {
+      repository.publishListing(listingId, editedService(emptyList(), listOf(photo)))
+    }
+        .exceptionOrNull()
+
+    assertSame(denied, failure)
+  }
+
+  @Test
   fun publishListing_withoutAuthenticatedUser_failsWithoutTouchingFirebase() = runTest {
     whenever(auth.currentUser).thenReturn(null)
 

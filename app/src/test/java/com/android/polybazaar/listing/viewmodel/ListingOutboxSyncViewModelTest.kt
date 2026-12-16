@@ -616,12 +616,6 @@ class ListingOutboxSyncViewModelTest {
     val PHOTO_PATHS = listOf("listings/uid-ada/l1/images/0")
   }
 
-  /**
-   * Records every [publishListing] attempt, failing those whose id is in [failingIds], never
-   * answering those whose id is in [hangingIds], and otherwise answering as [fake] does. Records
-   * the ids of [setPaused], [deleteListing] and [applyQueuedEdit] in [changeAttempts] too, failing
-   * with [changeFailures] or never answering the same way.
-   */
   // ---- A draft refused for good (#714) ----
 
   /** A drill with [count] photos kept on the device, as a draft created offline has. */
@@ -688,6 +682,23 @@ class ListingOutboxSyncViewModelTest {
   }
 
   @Test
+  fun aDraftRefusedBecauseTheUserSignedOut_isNotRefused() = runTest {
+    queue.enqueue("d1", drillWithPhotos(1))
+    // What the repository answers when the user signed out during the publish (#738).
+    listings.publishErrors["d1"] =
+        FirebaseFirestoreException(
+            "Signed out during the request",
+            FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        )
+    val viewModel = publisher()
+    advanceUntilIdle()
+
+    assertFalse(queue.pending.value.single().isRefused)
+    assertTrue(fake.deletedDraftPhotos.isEmpty())
+    assertEquals(ListingSyncNotice(0, 1), viewModel.notice.value)
+  }
+
+  @Test
   fun aDraftThatFailsForAnotherReason_isNotRefused_andIsTriedAgainOnReconnecting() = runTest {
     queue.enqueue("d1", drillWithPhotos(1))
     listings.publishErrors["d1"] =
@@ -709,6 +720,12 @@ class ListingOutboxSyncViewModelTest {
     assertTrue(queue.pending.value.isEmpty())
   }
 
+  /**
+   * Records every [publishListing] attempt, failing those whose id is in [failingIds], never
+   * answering those whose id is in [hangingIds], and otherwise answering as [fake] does. Records
+   * the ids of [setPaused], [deleteListing] and [applyQueuedEdit] in [changeAttempts] too, failing
+   * with [changeFailures] or never answering the same way.
+   */
   private class RecordingListingRepository(private val fake: FakeListingRepository) :
       ListingRepository by fake {
     val attempts = mutableListOf<Pair<String, Listing>>()
