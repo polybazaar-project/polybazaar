@@ -13,6 +13,8 @@ import com.android.polybazaar.map.model.Coordinates
  * @property type an item or a service: the map draws them with different icons.
  * @property coordinates where the owner placed it (`Listing.location`).
  * @property price formatted by [formatChf], like the Browse cards; the screen adds the unit.
+ * @property photoPath Storage path of the listing's first photo, for the preview's thumbnail; null
+ *   when it has none.
  */
 data class MapMarker(
     val id: String,
@@ -20,6 +22,7 @@ data class MapMarker(
     val type: ListingType,
     val coordinates: Coordinates,
     val price: String,
+    val photoPath: String? = null,
 )
 
 /**
@@ -35,5 +38,6 @@ internal fun Listing.toMapMarker(): MapMarker? {
       type = type,
       coordinates = Coordinates(location.latitude, location.longitude),
       price = formatChf(price),
+      photoPath = imagePaths.firstOrNull(),
   )
 }
