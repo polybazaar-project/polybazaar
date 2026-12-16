@@ -462,4 +462,212 @@ class MapViewModelTest {
     assertEquals(2, listings.getAllListingsCalls)
     assertFalse(viewModel.uiState.value.isLoading)
   }
+
+  // ---- The preview's photo ----
+
+  private fun withPhoto(id: String) =
+      item(id, ownerUid = "lender").copy(imagePaths = listOf("listings/$id/0"))
+
+  @Test
+  fun selectMarker_downloadsItsPhoto_forThePreview() {
+    listings.allListings = listOf(withPhoto("drill"))
+    listings.images["listings/drill/0"] = byteArrayOf(1, 2)
+    val viewModel = loadedViewModel()
+    // Nothing is downloaded before a marker is tapped.
+    assertTrue(listings.loadedImagePaths.isEmpty())
+
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(byteArrayOf(1, 2).contentEquals(viewModel.uiState.value.selectedPhoto))
+  }
+
+  @Test
+  fun selectMarker_again_doesNotDownloadThePhotoTwice() {
+    listings.allListings = listOf(withPhoto("drill"), withPhoto("tent"))
+    val viewModel = loadedViewModel()
+
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.selectMarker("tent")
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.clearSelection()
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("listings/drill/0", "listings/tent/0"), listings.loadedImagePaths)
+    assertTrue(viewModel.uiState.value.selectedPhoto != null)
+  }
+
+  @Test
+  fun selectMarker_twiceWhileDownloading_downloadsOnce() {
+    listings.allListings = listOf(withPhoto("drill"))
+    val viewModel = loadedViewModel()
+    val gate = CompletableDeferred<Unit>()
+    listings.imageGate = gate
+
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.runCurrent()
+    viewModel.selectMarker("drill")
+    gate.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf("listings/drill/0"), listings.loadedImagePaths)
+  }
+
+  @Test
+  fun listingWithoutAPhoto_downloadsNothing() {
+    listings.allListings = listOf(item("drill", ownerUid = "lender"))
+    val viewModel = loadedViewModel()
+
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(listings.loadedImagePaths.isEmpty())
+    assertNull(viewModel.uiState.value.selectedPhoto)
+  }
+
+  @Test
+  fun failedPhotoDownload_isNoError_andTheNextTapTriesAgain() {
+    listings.allListings = listOf(withPhoto("drill"))
+    val viewModel = loadedViewModel()
+    listings.imageFailure = UnknownHostException("firebasestorage.googleapis.com")
+
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertNull(viewModel.uiState.value.selectedPhoto)
+    assertNull(viewModel.uiState.value.error)
+
+    listings.imageFailure = null
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(2, listings.loadedImagePaths.size)
+    assertTrue(viewModel.uiState.value.selectedPhoto != null)
+  }
+
+  @Test
+  fun selectedPhoto_isTheSelectedListings_notThePreviousOnes() {
+    listings.allListings = listOf(withPhoto("drill"), withPhoto("tent"))
+    listings.images["listings/drill/0"] = byteArrayOf(1)
+    val viewModel = loadedViewModel()
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+    val gate = CompletableDeferred<Unit>()
+    listings.imageGate = gate
+
+    viewModel.selectMarker("tent")
+    testDispatcher.scheduler.runCurrent()
+
+    // The tent's photo is still downloading: the placeholder shows, not the drill's photo.
+    assertNull(viewModel.uiState.value.selectedPhoto)
+    gate.complete(Unit)
+  }
+
+  @Test
+  fun afterAReload_theNextTapDownloadsThePhotoAgain_showingTheOldOneMeanwhile() {
+    listings.allListings = listOf(withPhoto("drill"))
+    listings.images["listings/drill/0"] = byteArrayOf(1)
+    val viewModel = loadedViewModel()
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The owner put a new photo at the same path; the tab coming back reloads the listings.
+    listings.images["listings/drill/0"] = byteArrayOf(2)
+    viewModel.loadListings()
+    testDispatcher.scheduler.advanceUntilIdle()
+    val gate = CompletableDeferred<Unit>()
+    listings.imageGate = gate
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.runCurrent()
+    assertTrue(byteArrayOf(1).contentEquals(viewModel.uiState.value.selectedPhoto))
+
+    gate.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(byteArrayOf(2).contentEquals(viewModel.uiState.value.selectedPhoto))
+    assertEquals(2, listings.loadedImagePaths.size)
+  }
+
+  @Test
+  fun reload_dropsThePhotosOfListingsNoLongerOnTheMap() {
+    listings.allListings = listOf(withPhoto("drill"), withPhoto("tent"))
+    val viewModel = loadedViewModel()
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.selectMarker("tent")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    listings.allListings = listOf(withPhoto("tent"))
+    viewModel.loadListings()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(setOf("listings/tent/0"), viewModel.uiState.value.photos.keys)
+  }
+
+  @Test
+  fun photoArrivingAfterItsListingLeftTheMap_isDropped() {
+    listings.allListings = listOf(withPhoto("drill"))
+    val viewModel = loadedViewModel()
+    val gate = CompletableDeferred<Unit>()
+    listings.imageGate = gate
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.runCurrent()
+
+    listings.allListings = emptyList()
+    viewModel.loadListings()
+    testDispatcher.scheduler.advanceUntilIdle()
+    gate.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(viewModel.uiState.value.photos.isEmpty())
+  }
+
+  @Test
+  fun unblockingTheOwner_thenTapping_downloadsThePhotoAgain() {
+    listings.allListings = listOf(withPhoto("drill"))
+    listings.images["listings/drill/0"] = byteArrayOf(1)
+    val blocked = MutableStateFlow(emptySet<String>())
+    val viewModel = MapViewModel(listings, "renter", centre, blocked)
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Blocking hides the listing and drops its photo; unblocking shows it again, with no reload.
+    blocked.value = setOf("lender")
+    testDispatcher.scheduler.advanceUntilIdle()
+    blocked.value = emptySet()
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(byteArrayOf(1).contentEquals(viewModel.uiState.value.selectedPhoto))
+    assertEquals(2, listings.loadedImagePaths.size)
+  }
+
+  @Test
+  fun photoDroppedWhileDownloading_isDownloadedOnTheNextTap() {
+    listings.allListings = listOf(withPhoto("drill"))
+    listings.images["listings/drill/0"] = byteArrayOf(1)
+    val blocked = MutableStateFlow(emptySet<String>())
+    val viewModel = MapViewModel(listings, "renter", centre, blocked)
+    testDispatcher.scheduler.advanceUntilIdle()
+    val gate = CompletableDeferred<Unit>()
+    listings.imageGate = gate
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.runCurrent()
+
+    // The owner is blocked while the photo downloads, so it arrives with no marker and is dropped.
+    blocked.value = setOf("lender")
+    testDispatcher.scheduler.advanceUntilIdle()
+    gate.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+    listings.imageGate = null
+    blocked.value = emptySet()
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(byteArrayOf(1).contentEquals(viewModel.uiState.value.selectedPhoto))
+  }
 }

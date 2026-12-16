@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -36,6 +37,7 @@ import com.android.polybazaar.map.viewmodel.MapMarker
 import com.android.polybazaar.map.viewmodel.MapUiState
 import com.android.polybazaar.map.viewmodel.MapViewModel
 import com.android.polybazaar.map.viewmodel.RenterLocationViewModel
+import com.android.polybazaar.photo.jpeg
 import java.net.UnknownHostException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,6 +47,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 class MapScreenTest {
@@ -400,6 +403,44 @@ class MapScreenTest {
     composeTestRule
         .onNodeWithText(context.getString(R.string.map_preview_skill))
         .assertIsDisplayed()
+  }
+
+  // Decoding a real photo needs Robolectric's native graphics. The photo is decoded on
+  // Dispatchers.IO, which the test clock does not wait for, so the test polls for it.
+  @Test
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  fun preview_showsTheListingsPhoto_inPlaceOfThePin() {
+    val withPhoto = drill.copy(photoPath = "listings/drill/0")
+    setContent(
+        MapUiState(
+            markers = listOf(withPhoto),
+            selectedMarkerId = "drill",
+            photos = mapOf("listings/drill/0" to jpeg()),
+        )
+    )
+
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule
+          .onAllNodes(hasTestTag(MapScreenTags.PREVIEW_PHOTO), useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .isNotEmpty()
+    }
+    node(MapScreenTags.PREVIEW_PHOTO).assertIsDisplayed()
+    node(MapScreenTags.PREVIEW_PHOTO_PLACEHOLDER).assertDoesNotExist()
+    // The photo fills the card from top to bottom, not a small square floating beside the text.
+    val photo = node(MapScreenTags.PREVIEW_PHOTO).getBoundsInRoot()
+    val card = node(MapScreenTags.PREVIEW).getBoundsInRoot()
+    assertEquals(card.top, photo.top)
+    assertEquals(card.bottom, photo.bottom)
+    assertEquals(card.left, photo.left)
+  }
+
+  @Test
+  fun preview_withoutAPhotoYet_showsAPlaceholder() {
+    setContent(MapUiState(markers = listOf(drill), selectedMarkerId = "drill"))
+
+    node(MapScreenTags.PREVIEW_PHOTO_PLACEHOLDER).assertIsDisplayed()
+    node(MapScreenTags.PREVIEW_PHOTO).assertDoesNotExist()
   }
 
   @Test
