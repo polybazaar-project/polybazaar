@@ -7,6 +7,7 @@ import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.FakeBookingRepository
+import com.android.polybazaar.booking.model.MAX_HOURS_PER_DAY
 import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.model.escrowTotal
 import com.android.polybazaar.error.model.AppError
@@ -324,8 +325,56 @@ class BookingRequestViewModelTest {
     assertEquals(days(13..16), viewModel.uiState.value.booking?.days)
   }
 
+  private val tutoring =
+      ServiceListing(
+          category = ListingCategory.SERVICE_TUTORING,
+          price = 25.5,
+          title = "Analysis tutoring",
+          description = "Before the exam",
+          listingId = "tutoring",
+          ownerUid = "lender",
+          availableDates = days(13..16),
+      )
+
   @Test
-  fun aService_isPricedByTheDay_withoutALimit() {
+  fun aService_isPricedByTheHour_onEachDay() {
+    val viewModel = loadedViewModel(listing = tutoring)
+    viewModel.updateSelection(days(13..14))
+
+    viewModel.updateHoursPerDay(3)
+    val state = viewModel.uiState.value
+
+    // 25.5 × 3 hours × 2 days (#692).
+    assertEquals(6, state.billedUnits)
+    assertEquals(153.0, state.total!!, 0.0)
+    assertEquals(3, state.booking?.hoursPerDay)
+  }
+
+  @Test
+  fun theHoursPerDay_stayBetweenOneAndTheMost() {
+    val viewModel = loadedViewModel(listing = tutoring)
+
+    viewModel.updateHoursPerDay(0)
+    assertEquals(1, viewModel.uiState.value.hoursPerDay)
+    viewModel.updateHoursPerDay(MAX_HOURS_PER_DAY + 1)
+    assertEquals(MAX_HOURS_PER_DAY, viewModel.uiState.value.hoursPerDay)
+  }
+
+  @Test
+  fun anItem_isPricedByTheDay_andSendsNoHours() {
+    val viewModel = loadedViewModel()
+    viewModel.updateSelection(days(13..14))
+
+    // Hours left over from nothing: an item ignores them, and the rules would refuse them.
+    viewModel.updateHoursPerDay(5)
+    val state = viewModel.uiState.value
+
+    assertEquals(16.0, state.total!!, 0.0)
+    assertNull(state.booking?.hoursPerDay)
+  }
+
+  @Test
+  fun aService_withOneHourADay_hasNoDayLimit() {
     val tutoring =
         ServiceListing(
             category = ListingCategory.SERVICE_TUTORING,

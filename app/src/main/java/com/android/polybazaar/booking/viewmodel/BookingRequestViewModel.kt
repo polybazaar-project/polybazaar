@@ -10,6 +10,7 @@ import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
 import com.android.polybazaar.booking.model.BookingStatus
 import com.android.polybazaar.booking.model.EscrowConfig
+import com.android.polybazaar.booking.model.MAX_HOURS_PER_DAY
 import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.model.stillGoing
 import com.android.polybazaar.booking.model.upcomingDays
@@ -19,6 +20,7 @@ import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.listing.model.ListingRules
+import com.android.polybazaar.listing.model.ServiceListing
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +51,8 @@ import kotlinx.coroutines.launch
  * @property isUsdcOffered whether the renter may pay in USDC through the escrow (#557): only once
  *   renters can pay into the escrow from the app ([EscrowConfig.IS_USDC_OFFERED]).
  * @property paymentMethod how the renter chose to pay; cash unless they pick USDC.
+ * @property hoursPerDay for a service, the hours the renter books on each chosen day (#692), from 1
+ *   to [MAX_HOURS_PER_DAY]. Ignored for an item, which is booked by the day.
  * @property isLoading true while the listing is being loaded.
  * @property error why the listing could not be loaded, or null.
  */
@@ -63,6 +67,7 @@ data class BookingRequestUiState(
     val today: LocalDate = LocalDate.now(),
     val isUsdcOffered: Boolean = false,
     val paymentMethod: PaymentMethod = PaymentMethod.CASH,
+    val hoursPerDay: Int = 1,
     val isLoading: Boolean = false,
     val error: AppError? = null,
 ) {
@@ -73,6 +78,17 @@ data class BookingRequestUiState(
   /** How many days are chosen, counted one by one, whether they follow each other or not. */
   val dayCount: Int
     get() = selection.size
+
+  /** Whether [listing] is a service, priced and booked by the hour (#692). */
+  val isService: Boolean
+    get() = listing is ServiceListing
+
+  /**
+   * How many times the price is paid for [selection]: once per day for an item, once per hour for a
+   * service ([hoursPerDay] on each day). The same count as [Booking.billedUnits].
+   */
+  val billedUnits: Int
+    get() = dayCount * (if (isService) hoursPerDay else 1)
 
   /** The longest the item can be kept, in days, or null for a service or an item without limit. */
   val maxRentalDays: Int?
@@ -86,12 +102,12 @@ data class BookingRequestUiState(
     get() = maxRentalDays?.let { dayCount > it } ?: false
 
   /**
-   * The price of [selection]: the listing's price for each day. Null without days that can be
-   * requested, so that no total is shown for days that [isTooLong]. It does not depend on
-   * [canRequest]: a user who may not request the listing still sees what the days would cost.
+   * The price of [selection]: the listing's price for each of the [billedUnits]. Null without days
+   * that can be requested, so that no total is shown for days that [isTooLong]. It does not depend
+   * on [canRequest]: a user who may not request the listing still sees what the days would cost.
    */
   val total: Double?
-    get() = listing?.takeIf { selection.isNotEmpty() && !isTooLong }?.let { it.price * dayCount }
+    get() = listing?.takeIf { selection.isNotEmpty() && !isTooLong }?.let { it.price * billedUnits }
 
   /**
    * The request to send, or null while it cannot be sent: no listing, a user who may not request
@@ -114,6 +130,8 @@ data class BookingRequestUiState(
           // The price the renter sees, kept for the escrow's amount (Booking.escrowTotal). The
           // rules check it is the listing's price.
           agreedPrice = listing.price.takeIf { paymentMethod == PaymentMethod.USDC },
+          // Services only: an item is booked by the day, and the rules refuse hours on it (#692).
+          hoursPerDay = hoursPerDay.takeIf { isService },
       )
     }
 }
@@ -172,6 +190,14 @@ class BookingRequestViewModel(
   /** Replaces the days chosen by [selection], leaving out any day the lender does not offer. */
   fun updateSelection(selection: Set<LocalDate>) {
     _uiState.update { it.copy(selection = selection intersect it.selectableDays) }
+  }
+
+  /**
+   * Sets the hours booked on each day of a service (#692), kept from 1 to [MAX_HOURS_PER_DAY], the
+   * range the rules accept, so the request can always be sent.
+   */
+  fun updateHoursPerDay(hours: Int) {
+    _uiState.update { it.copy(hoursPerDay = hours.coerceIn(1, MAX_HOURS_PER_DAY)) }
   }
 
   /** Chooses how to pay. USDC is ignored while it isn't offered, so a request stays payable. */
