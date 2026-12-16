@@ -60,6 +60,8 @@ object MapScreenTags {
   const val PREVIEW = "map_marker_preview"
   const val PREVIEW_CLOSE = "map_marker_preview_close"
   const val PREVIEW_AREA = "map_marker_preview_area"
+  const val PREVIEW_PHOTO = "map_marker_preview_photo"
+  const val PREVIEW_PHOTO_PLACEHOLDER = "map_marker_preview_photo_placeholder"
 }
 
 /**
@@ -258,6 +260,7 @@ fun MapContent(
         uiState.error?.let { ErrorPill(it, onRetry) }
         MarkerPreview(
             marker = selected,
+            photo = uiState.selectedPhoto,
             onOpen = { onOpenListing(selected.id) },
             onClose = onClosePreview,
         )
