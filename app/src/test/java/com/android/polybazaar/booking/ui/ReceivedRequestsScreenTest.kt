@@ -216,6 +216,23 @@ class ReceivedRequestsScreenTest {
   }
 
   @Test
+  fun aServiceRequest_showsItsHoursADay_beforeTheLenderAccepts() {
+    setContent(loaded.copy(requests = listOf(ann.copy(hoursPerDay = 3))))
+
+    // The lender sees what they agree to: the days and the hours on each (#692).
+    composeTestRule
+        .onNodeWithText(
+            context.resources.getQuantityString(
+                R.plurals.booking_card_days_with_hours,
+                3,
+                "20–21 Nov",
+                3,
+            )
+        )
+        .assertIsDisplayed()
+  }
+
+  @Test
   fun cancellingTheDialog_acceptsNothing() {
     val accepted = mutableListOf<Booking>()
     setContent(

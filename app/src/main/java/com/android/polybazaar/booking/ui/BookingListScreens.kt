@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -489,7 +490,7 @@ private fun BookingRow(
           )
         }
         Text(
-            text = formatRuns(groupIntoRuns(booking.days)),
+            text = bookedTime(booking),
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = if (label == null) FontWeight.Bold else FontWeight.Normal,
             style =
@@ -871,4 +872,15 @@ private fun BookingListContentPreview() {
       onRetry = {},
       onCancel = {},
   )
+}
+
+/**
+ * The days of [booking], and for a service booked by the hour how many hours a day (#692), so the
+ * lender sees what they accept: "13–14 Nov · 3 hours a day".
+ */
+@Composable
+internal fun bookedTime(booking: Booking): String {
+  val days = formatRuns(groupIntoRuns(booking.days))
+  val hours = booking.hoursPerDay ?: return days
+  return pluralStringResource(R.plurals.booking_card_days_with_hours, hours, days, hours)
 }

@@ -487,7 +487,8 @@ private fun RequestCard(
         fontWeight = FontWeight.SemiBold,
     )
     Text(
-        text = formatRuns(groupIntoRuns(booking.days)),
+        // With the hours a day of a service, so the lender sees what they accept (#692).
+        text = bookedTime(booking),
         color = MaterialTheme.colorScheme.onSurface,
         style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
     )
