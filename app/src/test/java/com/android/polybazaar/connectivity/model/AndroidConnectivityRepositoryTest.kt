@@ -77,4 +77,47 @@ class AndroidConnectivityRepositoryTest {
     callback.onLost(mobile)
     assertFalse(repository.isOnline.value)
   }
+
+  @Test
+  fun isOffline_whileAndroidBlocksThisAppsNetwork_asInTheBackground() {
+    val repository = repositoryOn(validated)
+    val callback = shadowOf(connectivityManager).networkCallbacks.single()
+    val network = connectivityManager.activeNetwork!!
+
+    // Doze or App Standby: the device stays connected, but this app may not use the network.
+    callback.onBlockedStatusChanged(network, true)
+    assertFalse(repository.isOnline.value)
+    // The network itself still reaches the internet: still offline for this app.
+    callback.onCapabilitiesChanged(network, validated)
+    assertFalse(repository.isOnline.value)
+
+    callback.onBlockedStatusChanged(network, false)
+    assertTrue(repository.isOnline.value)
+  }
+
+  @Test
+  fun unblocked_staysOffline_withoutAValidatedInternetNetwork() {
+    val repository = repositoryOn(validated)
+    val callback = shadowOf(connectivityManager).networkCallbacks.single()
+    val network = connectivityManager.activeNetwork!!
+    callback.onBlockedStatusChanged(network, true)
+    callback.onLost(network)
+
+    callback.onBlockedStatusChanged(network, false)
+
+    assertFalse(repository.isOnline.value)
+  }
+
+  @Test
+  fun ignoresTheBlockedStatusOfANetworkNoLongerTheDefault() {
+    val repository = repositoryOn(validated)
+    val callback = shadowOf(connectivityManager).networkCallbacks.single()
+    val wifi = connectivityManager.activeNetwork!!
+    val mobile = ShadowNetwork.newInstance(shadowOf(wifi).netId + 1)
+    callback.onCapabilitiesChanged(mobile, validated)
+
+    callback.onBlockedStatusChanged(wifi, true)
+
+    assertTrue(repository.isOnline.value)
+  }
 }
