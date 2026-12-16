@@ -7,13 +7,14 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -25,6 +26,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -35,17 +37,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
+import com.android.polybazaar.ui.theme.LargeFontScale
 import com.android.polybazaar.ui.theme.appFine
+import kotlin.math.floor
 
 object BottomBarTags {
   const val BAR = "bottom_bar"
@@ -61,6 +73,8 @@ private data class BottomBarTab(
     @param:StringRes val label: Int,
     @param:DrawableRes val icon: Int,
     val testTag: String,
+    /** The label shown when each tab has little room, as with large text. */
+    @param:StringRes val shortLabel: Int = label,
 )
 
 private val tabs =
@@ -83,12 +97,14 @@ private val tabs =
             R.string.nav_create_listing,
             R.drawable.ic_nav_create_listing,
             BottomBarTags.CREATE_LISTING_TAB,
+            shortLabel = R.string.nav_create_listing_short,
         ),
         BottomBarTab(
             Routes.INBOX,
             R.string.nav_conversations,
             R.drawable.ic_nav_conversations,
             BottomBarTags.CONVERSATIONS_TAB,
+            shortLabel = R.string.nav_conversations_short,
         ),
         BottomBarTab(
             Routes.PROFILE,
@@ -102,6 +118,35 @@ internal val tabRoutes = tabs.map { it.route }
 
 private val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
+private val MinTabWidth = 56.dp
+
+/** The step, in sp, by which an auto-sized bar label shrinks. */
+private const val LabelStep = 0.5f
+
+/**
+ * The smallest auto-size for a bar label of [size]: its size at the default font scale, raised onto
+ * the [LabelStep] grid below [size], since auto-size only tries sizes a whole number of steps above
+ * its minimum and would otherwise never try [size] itself.
+ */
+private fun labelFloor(size: TextUnit, fontScale: Float): TextUnit {
+  val steps = floor((size.value - size.value / fontScale) / LabelStep).coerceAtLeast(0f)
+  return (size.value - steps * LabelStep).sp
+}
+
+/**
+ * Whether labels of [labelWidths] each get their whole width in a bar of [barWidth], the way a
+ * [Row] lays the tabs out: in order, each taking its label's width, at least [minTabWidth], from
+ * what is left.
+ */
+private fun labelsFit(labelWidths: List<Int>, minTabWidth: Int, barWidth: Int): Boolean {
+  var left = barWidth
+  for (width in labelWidths) {
+    if (width > left) return false
+    left -= minOf(maxOf(width, minTabWidth), left)
+  }
+  return true
+}
+
 /** Whether [route] is one of the top-level destinations that show the bottom bar. */
 internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
 
@@ -113,7 +158,12 @@ internal fun showsBottomBar(route: String?): Boolean = route in tabRoutes
  */
 @Composable
 internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit) {
-  Row(
+  val density = LocalDensity.current
+  val fontScale = density.fontScale
+  val labelStyle = LocalTextStyle.current.merge(MaterialTheme.typography.appFine)
+  val labels = tabs.map { stringResource(it.label) }
+  val textMeasurer = rememberTextMeasurer()
+  BoxWithConstraints(
       modifier =
           Modifier.fillMaxWidth()
               .testTag(BottomBarTags.BAR)
@@ -133,34 +183,94 @@ internal fun AppBottomBar(currentRoute: String?, onTabSelected: (String) -> Unit
                       WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
                   )
               )
-              .height(80.dp)
+              .heightIn(min = 80.dp)
               .padding(start = 24.dp, top = 7.dp, end = 24.dp, bottom = 9.dp)
-              .selectableGroup(),
+              .selectableGroup()
+  ) {
+    // The full labels, each on 1 line and bold (as if selected, so the layout doesn't change with
+    // the selection). On a narrow phone they may not fit even below LargeFontScale: the last tab
+    // would then be crushed, so the bar goes compact there too.
+    val labelWidths = labels.map { label ->
+      textMeasurer
+          .measure(
+              label,
+              labelStyle.copy(fontWeight = FontWeight.Bold),
+              maxLines = 1,
+              softWrap = false,
+          )
+          .size
+          .width
+    }
+    val minTabWidth = with(density) { MinTabWidth.roundToPx() }
+    val compact =
+        fontScale >= LargeFontScale || !labelsFit(labelWidths, minTabWidth, constraints.maxWidth)
+    BottomBarRow(compact, fontScale, currentRoute, onTabSelected)
+  }
+}
+
+/**
+ * The bar's tabs, side by side. When [compact] (large text, or a bar too narrow for the full
+ * labels), the tabs share the width equally and show short labels on 1 line.
+ */
+@Composable
+private fun BottomBarRow(
+    compact: Boolean,
+    fontScale: Float,
+    currentRoute: String?,
+    onTabSelected: (String) -> Unit,
+) {
+  // When compact, a short label stays on 1 line and shrinks to fit its tab, so words no
+  // longer break. Floor: its size at the default font scale, so it never looks smaller than there.
+  val labelSize = MaterialTheme.typography.appFine.fontSize
+  val labelAutoSize =
+      if (compact)
+          TextAutoSize.StepBased(
+              minFontSize = labelFloor(labelSize, fontScale),
+              maxFontSize = labelSize,
+              stepSize = LabelStep.sp,
+          )
+      else null
+  Row(
+      modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+      // Top, so the icons stay level when some labels wrap to 2 lines.
+      verticalAlignment = Alignment.Top,
   ) {
     tabs.forEach { tab ->
       BottomBarDestination(
           tab = tab,
           selected = tab.route == currentRoute,
           onClick = { onTabSelected(tab.route) },
+          // When compact, equal widths give each label a fixed width to fit in.
+          modifier = if (compact) Modifier.weight(1f) else Modifier,
+          labelAutoSize = labelAutoSize,
       )
     }
   }
 }
 
 @Composable
-private fun BottomBarDestination(tab: BottomBarTab, selected: Boolean, onClick: () -> Unit) {
+private fun BottomBarDestination(
+    tab: BottomBarTab,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    labelAutoSize: TextAutoSize?,
+) {
   val contentColor =
       if (selected) MaterialTheme.colorScheme.primary
       else MaterialTheme.colorScheme.onSurfaceVariant
   Column(
       modifier =
-          Modifier.widthIn(min = 56.dp)
-              .height(64.dp)
+          modifier
+              .widthIn(min = MinTabWidth)
+              .heightIn(min = 64.dp)
               .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-              .testTag(tab.testTag),
-      verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+              .testTag(tab.testTag)
+              // From the top, so icons stay level when some labels wrap. 8dp: where centring put
+              // the pill (28dp), gap (6dp) and 1-line label (14sp) in 64dp at the default size.
+              .padding(top = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Top),
       horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Box(
@@ -182,14 +292,24 @@ private fun BottomBarDestination(tab: BottomBarTab, selected: Boolean, onClick: 
           tint = contentColor,
       )
     }
+    val label = stringResource(tab.label)
+    val shortLabel = labelAutoSize != null && tab.shortLabel != tab.label
     Text(
-        text = stringResource(tab.label),
+        text = if (shortLabel) stringResource(tab.shortLabel) else label,
+        // A short label still reads in full to accessibility services.
+        modifier = if (shortLabel) Modifier.semantics { contentDescription = label } else Modifier,
         color = contentColor,
-        style = LocalTextStyle.current.merge(MaterialTheme.typography.appFine),
+        // Hyphens, so a long word wraps as "Conver-sations" rather than mid-word without a mark.
+        style =
+            LocalTextStyle.current
+                .merge(MaterialTheme.typography.appFine)
+                .merge(TextStyle(hyphens = Hyphens.Auto)),
         lineHeight = 14.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        maxLines = 1,
+        textAlign = TextAlign.Center,
+        maxLines = if (labelAutoSize != null) 1 else 2,
         overflow = TextOverflow.Ellipsis,
+        autoSize = labelAutoSize,
     )
   }
 }
