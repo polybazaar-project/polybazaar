@@ -243,7 +243,7 @@ class ToolboxCardTest {
   @Test
   @Config(qualifiers = "w360dp")
   @GraphicsMode(GraphicsMode.Mode.NATIVE) // Measures the text for real, so truncation shows.
-  fun pausedListingWithALongTitle_cutsTheTitleAndKeepsTheBadgeInTheRow() {
+  fun pausedListingWithALongTitle_wrapsThenCutsTheTitleAndKeepsTheBadgeInTheRow() {
     val longTitle = "Professional cordless drill with two batteries, a charger and a case"
     val listing =
         ItemListing(ListingCategory.ITEM_TOOLS, 8.0, longTitle, "", listingId = "long")
@@ -270,7 +270,7 @@ class ToolboxCardTest {
     ) {
       it(layouts)
     }
-    assertTrue(layouts.single().isLineEllipsized(0))
+    assertTrue(layouts.single().isLineEllipsized(1))
   }
 
   @Test
