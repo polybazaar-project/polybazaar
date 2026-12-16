@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -48,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -72,6 +75,7 @@ import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appCardTitle
 import com.android.polybazaar.ui.theme.appNote
 import com.android.polybazaar.ui.theme.appNoteMultiline
+import kotlin.math.roundToInt
 
 object MapLocationTags {
   const val REASON_CARD = "map_location_reason_card"
@@ -99,6 +103,12 @@ class MapLocationActions(
 
 /** Side margin of the cards and pills, the page margin of the other screens. */
 private val PageMargin = 18.dp
+
+/**
+ * The most of the screen's height a bottom card takes, so a strip of dim stays above it to tap on
+ * Browse even when the card scrolls, as in landscape (#716).
+ */
+private const val MAX_CARD_HEIGHT_FRACTION = 0.85f
 
 /**
  * Whether any location is allowed: Android grants the approximate one with the precise one, and the
@@ -224,7 +234,9 @@ fun BoxScope.LocationCards(
 }
 
 /**
- * A card at the bottom of the screen, with the screen dimmed behind it.
+ * A card at the bottom of the screen, with the screen dimmed behind it. It takes at most
+ * [MAX_CARD_HEIGHT_FRACTION] of the height, and its content scrolls when it is taller, as in
+ * landscape (#716): its last button stays reachable, and the dim above it can still be tapped.
  *
  * @param onDismiss called on a tap on the dim; null to only block it.
  */
@@ -247,9 +259,12 @@ private fun BoxScope.BottomCard(
       modifier =
           Modifier.align(Alignment.BottomCenter)
               .fillMaxWidth()
+              .maxHeightFraction(MAX_CARD_HEIGHT_FRACTION)
               .background(MaterialTheme.colorScheme.surface, shape)
               .border(1.dp, MaterialTheme.colorScheme.outline, shape)
               .catchTouches()
+              // After the background and border, so they stay on the card's edges while it scrolls.
+              .verticalScroll(rememberScrollState())
               .padding(start = PageMargin, end = PageMargin, top = 12.dp, bottom = PageMargin)
               .testTag(tag),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -265,6 +280,23 @@ private fun BoxScope.BottomCard(
     content()
   }
 }
+
+/**
+ * Caps this element's height at [fraction] of the most it may take. Its parent must bound its
+ * height, as the card's scroll needs anyway: the card is always in the screen's Box.
+ */
+private fun Modifier.maxHeightFraction(fraction: Float): Modifier =
+    layout { measurable, constraints ->
+      val maxHeight = (constraints.maxHeight * fraction).roundToInt()
+      val placeable =
+          measurable.measure(
+              constraints.copy(
+                  minHeight = minOf(constraints.minHeight, maxHeight),
+                  maxHeight = maxHeight,
+              )
+          )
+      layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
 
 /**
  * Takes every touch on this element, so nothing behind it gets a tap, a long press, a scroll or a
