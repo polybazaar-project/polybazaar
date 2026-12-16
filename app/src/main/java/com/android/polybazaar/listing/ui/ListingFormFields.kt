@@ -52,11 +52,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
-import androidx.compose.ui.unit.sp
 import com.android.polybazaar.R
 import com.android.polybazaar.listing.model.ListingCategory
 import com.android.polybazaar.listing.viewmodel.ListingFormUiState
-import com.android.polybazaar.ui.theme.appCaption
+import com.android.polybazaar.ui.theme.appCaptionMultiline
 import com.android.polybazaar.ui.theme.appFine
 import com.android.polybazaar.ui.theme.appNote
 import kotlinx.coroutines.CoroutineScope
@@ -129,16 +128,16 @@ internal val formFieldTextStyle: TextStyle
   @Composable get() = MaterialTheme.typography.appNote
 
 /**
- * An error under a form field. Its lines are as close as the form's other captions: an error under
- * a half-width field, such as the price, wraps (#710).
+ * An error under a form field, on the listing form, sign-up and the photo picker. Its lines are as
+ * close as the app's other captions: an error under a half-width field, such as the price, wraps
+ * (#710).
  */
 @Composable
 internal fun FieldError(text: String, tag: String) {
   Text(
       text = text,
       color = MaterialTheme.colorScheme.error,
-      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
-      lineHeight = 17.sp,
+      style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaptionMultiline),
       modifier = Modifier.testTag(tag),
   )
 }
