@@ -1,6 +1,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.map.viewmodel
 
+import androidx.lifecycle.ViewModelStore
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
@@ -13,8 +14,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -273,5 +280,186 @@ class MapViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertNull(viewModel.uiState.value.selectedMarker)
+  }
+
+  // ---- Reload when back online (#690) ----
+
+  private val isOnline = MutableStateFlow(true)
+
+  /** A map whose first load has answered, following [isOnline]. */
+  private fun TestScope.loadedMap(): MapViewModel {
+    val viewModel = MapViewModel(listings, "renter", centre, isOnline = isOnline)
+    advanceUntilIdle()
+    return viewModel
+  }
+
+  /** Follows the connection as the Map destination does while it is shown, until cancelled. */
+  private fun TestScope.whileShown(viewModel: MapViewModel) =
+      backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+        viewModel.reloadWhenBackOnline()
+      }
+
+  private fun MapViewModel.markerIds() = uiState.value.markers.map { it.id }
+
+  @Test
+  fun backOnline_showsTheListingsChangedWhileTheResumeReloadAnsweredFromTheCache() = runTest {
+    val tent = item("tent", ownerUid = "lender")
+    listings.allListings = listOf(item("drill", ownerUid = "lender"), tent, item("saw", "lender"))
+    isOnline.value = false
+    val viewModel = loadedMap()
+    whileShown(viewModel)
+
+    // Back to the map offline: the resume reload answers with what the cache still has.
+    viewModel.loadListings()
+    advanceUntilIdle()
+    assertEquals(listOf("drill", "tent", "saw"), viewModel.markerIds())
+    // Meanwhile on the server: the tent paused, the saw deleted, a lamp published.
+    listings.allListings =
+        listOf(
+            item("drill", ownerUid = "lender"),
+            tent.copy(isPaused = true),
+            item("lamp", "lender"),
+        )
+
+    isOnline.value = true
+    advanceUntilIdle()
+
+    assertEquals(3, listings.getAllListingsCalls)
+    assertEquals(listOf("drill", "lamp"), viewModel.markerIds())
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun goingOffline_doesNotReload_andKeepsTheMarkersShown() = runTest {
+    listings.allListings = listOf(item("drill", ownerUid = "lender"))
+    val viewModel = loadedMap()
+    whileShown(viewModel)
+
+    isOnline.value = false
+    advanceUntilIdle()
+
+    assertEquals(1, listings.getAllListingsCalls)
+    assertEquals(listOf("drill"), viewModel.markerIds())
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun backOnlineDuringALoad_runsOneMoreLoadAfterIt_whoseAnswerIsShown() = runTest {
+    listings.allListings = listOf(item("drill", ownerUid = "lender"))
+    isOnline.value = false
+    val viewModel = loadedMap()
+    whileShown(viewModel)
+    val gate = CompletableDeferred<Unit>()
+    listings.gate = gate
+    viewModel.loadListings()
+    runCurrent()
+    // Changed after the running load read it: only the queued load sees it.
+    listings.allListings = listOf(item("drill", ownerUid = "lender"), item("lamp", "lender"))
+
+    isOnline.value = true
+    runCurrent()
+    assertEquals(2, listings.getAllListingsCalls)
+    assertTrue(viewModel.uiState.value.isLoading)
+
+    gate.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(3, listings.getAllListingsCalls)
+    assertEquals(listOf("drill", "lamp"), viewModel.markerIds())
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun severalReconnectsDuringALoad_queueASingleLoad_andTheNextReconnectReloadsAgain() = runTest {
+    isOnline.value = false
+    val viewModel = loadedMap()
+    whileShown(viewModel)
+    val gate = CompletableDeferred<Unit>()
+    listings.gate = gate
+    viewModel.loadListings()
+    runCurrent()
+
+    repeat(3) {
+      isOnline.value = true
+      isOnline.value = false
+    }
+    gate.complete(Unit)
+    advanceUntilIdle()
+    assertEquals(3, listings.getAllListingsCalls)
+
+    isOnline.value = true
+    advanceUntilIdle()
+    assertEquals(4, listings.getAllListingsCalls)
+  }
+
+  @Test
+  fun backOnline_whenTheReloadFails_keepsTheMarkersAndShowsTheError() = runTest {
+    listings.allListings = listOf(item("drill", ownerUid = "lender"))
+    isOnline.value = false
+    val viewModel = loadedMap()
+    whileShown(viewModel)
+    // The server still can't be reached.
+    listings.failure = UnknownHostException("firestore.googleapis.com")
+
+    isOnline.value = true
+    advanceUntilIdle()
+
+    assertEquals(2, listings.getAllListingsCalls)
+    assertEquals(AppError.NETWORK, viewModel.uiState.value.error)
+    assertEquals(listOf("drill"), viewModel.markerIds())
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun backOnline_onceTheMapIsNoLongerShown_doesNotReload() = runTest {
+    val viewModel = loadedMap()
+    val shown = whileShown(viewModel)
+
+    shown.cancel()
+    isOnline.value = false
+    isOnline.value = true
+    advanceUntilIdle()
+
+    assertEquals(1, listings.getAllListingsCalls)
+  }
+
+  @Test
+  fun backOnline_withoutTheSelectedListing_closesThePreview() = runTest {
+    listings.allListings = listOf(item("drill", ownerUid = "lender"), item("tent", "lender"))
+    isOnline.value = false
+    val viewModel = loadedMap()
+    whileShown(viewModel)
+    viewModel.selectMarker("tent")
+    assertEquals("tent", viewModel.uiState.value.selectedMarker?.id)
+
+    // Paused while the renter was offline.
+    listings.allListings = listOf(item("drill", ownerUid = "lender"))
+    isOnline.value = true
+    advanceUntilIdle()
+
+    assertEquals(listOf("drill"), viewModel.markerIds())
+    assertNull(viewModel.uiState.value.selectedMarker)
+  }
+
+  @Test
+  fun aLoadQueuedByAReconnect_doesNotRunOnceTheViewModelIsCleared() = runTest {
+    isOnline.value = false
+    val viewModel = loadedMap()
+    val store = ViewModelStore()
+    store.put("map", viewModel)
+    whileShown(viewModel)
+    val gate = CompletableDeferred<Unit>()
+    listings.gate = gate
+    viewModel.loadListings()
+    runCurrent()
+    isOnline.value = true
+
+    store.clear()
+    gate.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(2, listings.getAllListingsCalls)
+    assertFalse(viewModel.uiState.value.isLoading)
   }
 }

@@ -55,10 +55,10 @@ flowchart LR
   end
 
   f_auth --> AuthRepository & PushDeviceRepository
-  f_browse --> ListingRepository
+  f_browse --> ListingRepository & ConnectivityRepository
   f_notification --> NotificationPermissionStore
   f_listing --> AuthRepository & ProfileRepository & ListingRepository & ConnectivityRepository & PendingListingQueue & PhotoStorage & LocationRepository & PlaceNameRepository
-  f_map --> ListingRepository & LocationRepository
+  f_map --> ListingRepository & LocationRepository & ConnectivityRepository
   f_chat --> ChatRepository & ListingRepository & ProfileRepository & ConnectivityRepository & PhotoOutbox & PhotoStorage & SafetyRepository & BookingRepository
   f_booking --> AuthRepository & ProfileRepository & ListingRepository & BookingRepository
   f_profile --> ProfileRepository & ListingRepository & BookingRepository & PendingListingQueue & ProfilePhotoCache & PendingProfileEditStore & ToolboxSyncLog & ConnectivityRepository & SafetyRepository
@@ -103,7 +103,7 @@ Feature packages under `app/src/main/java/com/android/polybazaar/`:
 - **`toolbox/`**: the owner's own listings on the Profile tab, each with a `ToolboxListingStatus` derived from its bookings. `ToolboxViewModel` also shows what still waits in `PendingListingQueue`: the user's drafts first, an edit, pause or resume on its listing, and a listing deleted offline hidden, marking what is not saved yet as waiting to sync. `ToolboxSyncLog` (`SharedPreferencesToolboxSyncLog`) records when each user's Toolbox last loaded from the server.
 - **`settings/`**: the settings screen, opened from the profile, where the user opens their wallet, the app's notification settings, the Blocked users screen (with how many users they blocked), and signs out.
 - **`notification/`**: push notifications. `PushDeviceRepository` (`FirebasePushDeviceRepository`) stores this device under the user, and `PushMessagingService` receives FCM events. Each data message is parsed into a `PushNotification`, which `PushNotifier` shows on the "Messages" or "Booking updates" channel, one per conversation, one per booking and, for the admins, one per USDC escrow, unless it is for another user or for the conversation in `OpenConversation`. A tap opens `MainActivity` with a `NotificationTap`, the `NotificationTarget` and the user it is for; `MainActivity` keeps it, across a rotation too, until `OpenNotificationTarget` opens it for that user or drops it for anyone else. In `ui/`, `OpenConversationEffect` keeps `OpenConversation` up to date, `SignedInUserNotificationsEffect` clears the notifications of a user who signed out, and `NotificationPermissionPrompt` asks on Browse, from Android 13, to allow notifications, once per device as remembered by `NotificationPermissionStore` (`SharedPreferencesNotificationPermissionStore`).
-- **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online. `Fetched` wraps a value read from Firestore with whether it came from the on-device cache.
+- **`connectivity/`**: `ConnectivityRepository` (`AndroidConnectivityRepository`), whether the device is online, and `onBackOnline`, which acts each time it goes from offline to online. `Fetched` wraps a value read from Firestore with whether it came from the on-device cache.
 - **`error/`**: `AppError`, the failures a user can be told about, and their messages (see Errors below).
 - **`photo/`**: `JpegPhotoCompressor`, which shrinks every photo before upload (the repositories and `FilePhotoOutbox` use it), `rememberPhoto`, which decodes a downloaded photo for display, `DecodedPhotoCache`, which keeps the listing cards' decoded photos (`cardPhotoCache`, keyed by the downloaded bytes, so an edited photo is decoded again) so a card scrolled back shows its photo at once (#510), and the `photo.PhotoStorage` object with the JPEG metadata and the 10 MB cap that the Storage rules share. It is unrelated to `listing.model.PhotoStorage`.
 - **`ui/`**: shared outside-tap focus dismissal and the app shell. `ui/navigation` holds `AppNavHost`, `Routes` and `AppBottomBar`; `ui/theme` holds `PolyBazaarTheme`; `ui/components` holds composables shared by several features, such as `ScrollingStateColumn` for an empty or error state that scrolls in a short window.
@@ -170,7 +170,7 @@ Every collection and path needs a rule in `firestore.rules` or `storage.rules`, 
 - **Booking confirmations:** `ConfirmationJournal` records each handover or return confirmation until the server has it, so one made offline is recovered after the app closes, or reported as `CONFIRMATION_NOT_SAVED`.
 - **Toolbox:** `ListingRepository.getMyListings` says whether the listings came from the cache. `ToolboxSyncLog` records when the Toolbox last loaded from the server, per user. Offline the Toolbox shows that time, and asks to connect once when it never loaded, since the cache may then hold only some listings.
 - **Signed-in user:** `ViewerCache` reads the user once per screen, because every `AuthRepository.getCurrentUser` call also writes the profile document. A user whose session check fails offline stays signed in.
-- **Connectivity:** `ConnectivityRepository.isOnline` decides when the listing form saves a draft, the listing detail queues a change and Edit profile keeps an edit on the device, and starts the background senders. `AppNavHost` shows the offline banner on every screen while `isOnline` is false.
+- **Connectivity:** `ConnectivityRepository.isOnline` decides when the listing form saves a draft, the listing detail queues a change and Edit profile keeps an edit on the device, and starts the background senders. Browse, Map and the Toolbox reload when it comes back while they are shown (`onBackOnline`), as their reload on resume may have answered from the cache. `AppNavHost` shows the offline banner on every screen while `isOnline` is false.
 
 ## Errors
 

@@ -165,6 +165,9 @@
     <string name="nav_create_listing">Create listing</string>
     <string name="nav_conversations">Conversations</string>
     <string name="nav_profile">Profile</string>
+    <!-- Shorter labels for when the bar has little room per tab, e.g. with large text -->
+    <string name="nav_create_listing_short">Create</string>
+    <string name="nav_conversations_short">Chats</string>
 
     <!-- Listing cards, in Browse, the Toolbox and another user's profile -->
     <string name="open_listing">Open listing</string>

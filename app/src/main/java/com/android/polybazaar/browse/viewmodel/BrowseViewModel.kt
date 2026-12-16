@@ -5,6 +5,7 @@ package com.android.polybazaar.browse.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.polybazaar.connectivity.model.onBackOnline
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.attempt
 import com.android.polybazaar.error.model.toAppError
@@ -158,12 +159,14 @@ internal fun Listing.toBrowseListing(): BrowseListing? {
  *   distances are measured from its [origin] (#467).
  * @param blockedUids the users the signed-in user blocked, whose listings are left out too (#37),
  *   and shown again once unblocked, without reloading. A failure hides nobody's.
+ * @param isOnline whether the device is online, which [reloadWhenBackOnline] follows (#690).
  */
 class BrowseViewModel(
     private val listingRepository: ListingRepository,
     private val currentUid: String,
     centre: StateFlow<MapCentre>,
     blockedUids: Flow<Set<String>> = emptyFlow(),
+    private val isOnline: Flow<Boolean> = MutableStateFlow(true),
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BrowseUiState())
@@ -176,6 +179,12 @@ class BrowseViewModel(
   private var loaded: List<Listing>? = null
   /** The users I blocked, whose listings are left out (#37). */
   private var blocked = emptySet<String>()
+
+  /**
+   * Set when the connection came back during a load, which may have answered from the cache: the
+   * listings are then refreshed once that load ends.
+   */
+  private var reloadAfterLoad = false
 
   init {
     viewModelScope.launch { centre.collect { setOrigin(it.origin) } }
@@ -210,6 +219,19 @@ class BrowseViewModel(
   fun refreshListings() = load(downloadShownPhotos = false)
 
   /**
+   * Refreshes the listings, as [refreshListings] does, each time the device goes from offline to
+   * online, until cancelled (#690): coming back to Browse offline, the resume reload answers from
+   * the cache, so listings changed meanwhile show once the connection is back. If a load is
+   * running, one refresh runs after it, however many times the connection came back. Collect it
+   * only while Browse is shown: coming back to the tab already reloads.
+   */
+  suspend fun reloadWhenBackOnline() {
+    isOnline.onBackOnline {
+      if (_uiState.value.isLoading) reloadAfterLoad = true else refreshListings()
+    }
+  }
+
+  /**
    * The load shared by [loadListings] and [refreshListings]: with [downloadShownPhotos] false, the
    * photos already in [BrowseUiState.photos] are not downloaded again.
    */
@@ -231,6 +253,11 @@ class BrowseViewModel(
             }
       } finally {
         _uiState.update { it.copy(isLoading = false) }
+      }
+      // Not reached when the load was cancelled: the ViewModel was cleared.
+      if (reloadAfterLoad) {
+        reloadAfterLoad = false
+        refreshListings()
       }
     }
   }
