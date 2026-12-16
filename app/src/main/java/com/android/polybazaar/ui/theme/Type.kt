@@ -56,6 +56,9 @@ internal val Typography.appTiny: TextStyle
 internal val Typography.appCaption: TextStyle
   get() = TextStyle(fontSize = bodySmall.fontSize)
 
+internal val Typography.appCaptionMultiline: TextStyle
+  get() = appCaption.copy(lineHeight = 17.sp)
+
 internal val Typography.appNote: TextStyle
   get() = TextStyle(fontSize = 13.sp)
 
