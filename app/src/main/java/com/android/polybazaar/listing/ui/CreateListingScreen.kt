@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -453,27 +454,12 @@ internal fun ListingDetailsFields(
       priceLabel = texts.priceLabel,
       errorScroll = errorScroll,
   )
-  if (uiState.showPriceError) {
-    FieldError(
-        text =
-            stringResource(
-                R.string.listing_price_range_error,
-                formatAmountLimit(MAX_PRICE, LocalConfiguration.current.locales[0]),
-            ),
-        tag = CreateListingScreenTags.PRICE_ERROR,
-    )
-  } else if (priceHint != null) {
+  if (!uiState.showPriceError && priceHint != null) {
     Text(
         text = priceHint,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = LocalTextStyle.current.merge(MaterialTheme.typography.appCaption),
         modifier = Modifier.testTag(CreateListingScreenTags.PRICE_HINT),
-    )
-  }
-  if (uiState.showCategoryError) {
-    FieldError(
-        text = stringResource(R.string.listing_category_required),
-        tag = CreateListingScreenTags.CATEGORY_ERROR,
     )
   }
   if (uiState.type == ListingType.ITEM) {
@@ -536,6 +522,7 @@ private fun AvailabilityField(
     Row(
         modifier =
             Modifier.fillMaxWidth()
+                .heightIn(min = FormFieldMinHeight)
                 // Faded while it cannot be opened, as the type selector is.
                 .alpha(if (enabled) 1f else 0.45f)
                 .background(MaterialTheme.colorScheme.background, shape)
@@ -554,7 +541,7 @@ private fun AvailabilityField(
           color =
               if (availableDates.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
               else MaterialTheme.colorScheme.onSurface,
-          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+          style = formFieldTextStyle,
           // Days scattered over many months make a long text; the calendar shows them all.
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
@@ -597,6 +584,10 @@ private fun AvailabilityField(
   }
 }
 
+/**
+ * The price and the category side by side, each with its error under it (#710), so an error never
+ * sits under the other field.
+ */
 @Composable
 private fun PriceAndCategoryRow(
     uiState: ListingFormUiState,
@@ -620,6 +611,16 @@ private fun PriceAndCategoryRow(
           prefix = stringResource(R.string.listing_currency),
           onFocusLost = actions.onPriceFieldLeft,
       )
+      if (uiState.showPriceError) {
+        FieldError(
+            text =
+                stringResource(
+                    R.string.listing_price_range_error,
+                    formatAmountLimit(MAX_PRICE, LocalConfiguration.current.locales[0]),
+                ),
+            tag = CreateListingScreenTags.PRICE_ERROR,
+        )
+      }
     }
     FormField(
         label = stringResource(R.string.listing_category_label),
@@ -631,6 +632,12 @@ private fun PriceAndCategoryRow(
           options = uiState.categories,
           onSelect = actions.onCategorySelected,
       )
+      if (uiState.showCategoryError) {
+        FieldError(
+            text = stringResource(R.string.listing_category_required),
+            tag = CreateListingScreenTags.CATEGORY_ERROR,
+        )
+      }
     }
   }
 }
