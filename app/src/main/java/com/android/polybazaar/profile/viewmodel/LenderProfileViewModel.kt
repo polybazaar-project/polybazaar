@@ -10,13 +10,13 @@ import com.android.polybazaar.browse.viewmodel.BrowseListing
 import com.android.polybazaar.browse.viewmodel.toBrowseListing
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
+import com.android.polybazaar.listing.model.Listing
 import com.android.polybazaar.listing.model.ListingRepository
 import com.android.polybazaar.profile.model.ProfileRepository
 import com.android.polybazaar.review.model.TrustSummary
 import com.android.polybazaar.review.model.TrustSummaryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -78,8 +78,11 @@ class LenderProfileViewModel(
   private var listingsJob: Job? = null
   private var trustSummaryJob: Job? = null
 
-  /** The listing photo retries still running, so a full load cancels them all. */
-  private var listingPhotoRetryJobs: List<Job> = emptyList()
+  /** The listing photo downloads, so a full load cancels them all. */
+  private var listingPhotoJobs: List<Job> = emptyList()
+
+  /** The read of the listings started on return; it does not cover their photo downloads. */
+  private var listingsRefreshJob: Job? = null
 
   /** The user whose profile was last asked for. */
   private var loadedUid: String? = null
@@ -90,8 +93,8 @@ class LenderProfileViewModel(
   /** Bumped to download the current profile photo again. */
   private val profilePhotoRetries = MutableStateFlow(0)
 
-  /** The listing photos whose last download failed, so coming back tries them again. */
-  private var failedListingPhotos: Set<String> = emptySet()
+  /** The listing photos being downloaded, so coming back does not download them twice. */
+  private var downloadingListingPhotos: Set<String> = emptySet()
 
   /**
    * Loads the profile, ratings and listings of [uid], dropping whatever was shown for a previous
@@ -100,9 +103,10 @@ class LenderProfileViewModel(
    * The screen calls this every time it comes back into view (back from a listing, or after a
    * rotation), so the current state is kept when [uid] is already loaded or loading: same user,
    * profile still followed, and no listings or ratings error. After a profile, listings or ratings
-   * error it loads again, which works as a retry. When it keeps the state, it downloads again the
-   * profile and listing photos whose last download failed (when offline, for example), and only
-   * those.
+   * error it loads again, which works as a retry. When it keeps the state, it downloads the profile
+   * photo again if its last download failed (when offline, for example), and reads the listings
+   * again in the background, so one published, paused or deleted meanwhile shows without the
+   * loading state. The listing photos still missing are downloaded after that read.
    */
   fun loadLender(uid: String) {
     val state = _uiState.value
@@ -118,14 +122,16 @@ class LenderProfileViewModel(
         profilePhotoFailed = false
         profilePhotoRetries.update { it + 1 }
       }
-      retryListingPhotos()
+      refreshListings(uid)
       return
     }
     loadedUid = uid
     profilePhotoFailed = false
-    failedListingPhotos = emptySet()
-    listingPhotoRetryJobs.forEach { it.cancel() }
-    listingPhotoRetryJobs = emptyList()
+    listingPhotoJobs.forEach { it.cancel() }
+    listingPhotoJobs = emptyList()
+    downloadingListingPhotos = emptySet()
+    listingsRefreshJob?.cancel()
+    listingsRefreshJob = null
     profileJob?.cancel()
     listingsJob?.cancel()
     trustSummaryJob?.cancel()
@@ -192,35 +198,60 @@ class LenderProfileViewModel(
   }
 
   /**
-   * Downloads again the listing photos that failed. Each path leaves the failed set as its retry
-   * starts, so coming back while it runs does not download it twice.
+   * Downloads the photos of the listings shown that are neither downloaded nor downloading: those
+   * of new listings, and those whose last download failed.
    */
-  private fun retryListingPhotos() {
-    val paths = failedListingPhotos
-    if (paths.isEmpty()) return
-    failedListingPhotos = emptySet()
-    listingPhotoRetryJobs =
-        listingPhotoRetryJobs.filter { it.isActive } +
-            paths.map { path -> viewModelScope.launch { loadListingPhoto(path) } }
+  private fun downloadMissingListingPhotos() {
+    val state = _uiState.value
+    val missing =
+        state.listings
+            .mapNotNull { it.photoPath }
+            .distinct()
+            .filterNot { it in state.photos || it in downloadingListingPhotos }
+    downloadingListingPhotos = downloadingListingPhotos + missing
+    listingPhotoJobs =
+        listingPhotoJobs.filter { it.isActive } +
+            missing.map { path -> viewModelScope.launch { loadListingPhoto(path) } }
   }
+
+  /**
+   * Reads the listings of [uid] again, once the first read has answered and when no other re-read
+   * runs. The listings shown are replaced only when the answer arrives, with no loading state. A
+   * failed re-read keeps the listings shown, with no error, and the next return tries again. Either
+   * way the missing photos are downloaded only then, so none is for a listing just removed.
+   */
+  private fun refreshListings(uid: String) {
+    if (!_uiState.value.listingsLoaded || listingsRefreshJob?.isActive == true) return
+    listingsRefreshJob = viewModelScope.launch {
+      listingRepository
+          .getListingsByOwner(uid)
+          .onSuccess { listings ->
+            val shown = shownListings(listings)
+            val paths = shown.mapNotNull { it.photoPath }.toSet()
+            // The photos of listings no longer shown are dropped.
+            _uiState.update { state ->
+              state.copy(listings = shown, photos = state.photos.filterKeys { it in paths })
+            }
+          }
+          .onFailure { exception ->
+            if (exception is CancellationException) throw exception
+            Log.w(TAG, "Could not read the listings again", exception)
+          }
+      downloadMissingListingPhotos()
+    }
+  }
+
+  // A paused listing is hidden from other users; its owner sees it in the Toolbox.
+  private fun shownListings(listings: List<Listing>): List<BrowseListing> =
+      listings.filterNot { listing -> listing.isPaused }.mapNotNull { it.toBrowseListing() }
 
   private suspend fun loadListings(uid: String) {
     listingRepository
         .getListingsByOwner(uid)
         .onSuccess { listings ->
-          // A paused listing is hidden from other users; its owner sees it in the Toolbox.
-          val shown =
-              listings
-                  .filterNot { listing -> listing.isPaused }
-                  .mapNotNull { listing -> listing.toBrowseListing() }
+          val shown = shownListings(listings)
           _uiState.update { it.copy(listings = shown, listingsLoaded = true) }
-          // Children of the listings job, so opening another user cancels them.
-          coroutineScope {
-            shown
-                .mapNotNull { it.photoPath }
-                .distinct()
-                .forEach { path -> launch { loadListingPhoto(path) } }
-          }
+          downloadMissingListingPhotos()
         }
         .onFailure { exception ->
           if (exception is CancellationException) throw exception
@@ -230,16 +261,22 @@ class LenderProfileViewModel(
 
   /**
    * Downloads the listing photo at [path] into [LenderProfileUiState.photos]. A failure leaves the
-   * placeholder, with no error, and coming back to the screen tries again.
+   * placeholder, with no error, and coming back to the screen tries again. An answer that arrives
+   * after a re-read removed every listing with [path] is ignored, so the photo does not come back.
    */
   private suspend fun loadListingPhoto(path: String) {
     try {
       val photo = listingRepository.loadListingImage(path)
-      _uiState.update { it.copy(photos = it.photos + (path to photo)) }
+      _uiState.update { state ->
+        val isShown = state.listings.any { it.photoPath == path }
+        if (isShown) state.copy(photos = state.photos + (path to photo)) else state
+      }
+      downloadingListingPhotos = downloadingListingPhotos - path
     } catch (exception: Exception) {
+      // Cancelled only by a full load, which empties downloadingListingPhotos itself.
       if (exception is CancellationException) throw exception
       Log.w(TAG, "Could not load a listing photo", exception)
-      failedListingPhotos = failedListingPhotos + path
+      downloadingListingPhotos = downloadingListingPhotos - path
     }
   }
 
