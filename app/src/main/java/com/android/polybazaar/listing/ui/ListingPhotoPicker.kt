@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -53,6 +54,7 @@ import com.android.polybazaar.R
 import com.android.polybazaar.listing.model.ListingRules.MAX_PHOTOS
 import com.android.polybazaar.photo.PHOTO_PREVIEW_MAX_SIZE
 import com.android.polybazaar.photo.decodePhotoPreview
+import com.android.polybazaar.ui.theme.LargeFontScale
 import com.android.polybazaar.ui.theme.appBody
 import com.android.polybazaar.ui.theme.appCaption
 import com.android.polybazaar.ui.theme.appFine
@@ -229,7 +231,7 @@ internal fun PhotoPicker(
       )
     }
     if (photoCount == 0) {
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      val takePhoto: @Composable (Modifier) -> Unit = { modifier ->
         EmptyPhotoOption(
             title = stringResource(R.string.listing_photo_take),
             subtitle = stringResource(R.string.listing_photo_take_help),
@@ -237,8 +239,10 @@ internal fun PhotoPicker(
             onClick = onTakePhoto,
             enabled = enabled,
             tag = CreateListingScreenTags.TAKE_PHOTO,
-            modifier = Modifier.weight(1f),
+            modifier = modifier,
         )
+      }
+      val gallery: @Composable (Modifier) -> Unit = { modifier ->
         EmptyPhotoOption(
             title = stringResource(R.string.listing_photo_gallery),
             subtitle = pluralStringResource(R.plurals.listing_photo_limit, MAX_PHOTOS, MAX_PHOTOS),
@@ -246,8 +250,23 @@ internal fun PhotoPicker(
             onClick = onAddPhotos,
             enabled = enabled,
             tag = CreateListingScreenTags.PHOTO_PICKER,
-            modifier = Modifier.weight(1f),
+            modifier = modifier,
         )
+      }
+      // With large text, side by side cards are too narrow: their subtitles wrap word by word.
+      if (LocalDensity.current.fontScale >= LargeFontScale) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          takePhoto(Modifier.fillMaxWidth())
+          gallery(Modifier.fillMaxWidth())
+        }
+      } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          takePhoto(Modifier.weight(1f))
+          gallery(Modifier.weight(1f))
+        }
       }
     } else {
       Row(

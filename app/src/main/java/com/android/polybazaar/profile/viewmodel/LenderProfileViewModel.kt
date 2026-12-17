@@ -83,7 +83,7 @@ class LenderProfileViewModel(
    * The listing photo downloads started outside the first load (retries, and new listings' photos
    * after a re-read), so a full load cancels them all.
    */
-  private var listingPhotoRetries: List<Job> = emptyList()
+  private var listingPhotoRetryJobs: List<Job> = emptyList()
 
   /** The read of the listings started on return; it does not cover their photo downloads. */
   private var listingsRefreshJob: Job? = null
@@ -133,8 +133,8 @@ class LenderProfileViewModel(
     loadedUid = uid
     profilePhotoFailed = false
     failedListingPhotos = emptySet()
-    listingPhotoRetries.forEach { it.cancel() }
-    listingPhotoRetries = emptyList()
+    listingPhotoRetryJobs.forEach { it.cancel() }
+    listingPhotoRetryJobs = emptyList()
     listingsRefreshJob?.cancel()
     listingsRefreshJob = null
     profileJob?.cancel()
@@ -161,7 +161,7 @@ class LenderProfileViewModel(
           }
           .map { it?.photoPath }
           .distinctUntilChanged()
-          // The current count only lets the first path through; a later bump downloads it again.
+          // Emits the current path again each time profilePhotoRetries is bumped.
           .combine(profilePhotoRetries) { photoPath, _ -> photoPath }
           .collectLatest { photoPath ->
             profilePhotoFailed = false
@@ -214,12 +214,12 @@ class LenderProfileViewModel(
   }
 
   /**
-   * Downloads the listing photo at [path] outside the first load, kept in [listingPhotoRetries] so
-   * a full load cancels it.
+   * Downloads the listing photo at [path] outside the first load, kept in [listingPhotoRetryJobs]
+   * so a full load cancels it.
    */
   private fun launchListingPhoto(path: String) {
-    listingPhotoRetries =
-        listingPhotoRetries.filter { it.isActive } +
+    listingPhotoRetryJobs =
+        listingPhotoRetryJobs.filter { it.isActive } +
             viewModelScope.launch { loadListingPhoto(path) }
   }
 

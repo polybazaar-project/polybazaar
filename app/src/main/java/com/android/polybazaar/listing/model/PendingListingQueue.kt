@@ -31,8 +31,15 @@ import org.json.JSONObject
  * @property id the Firestore document id the listing will be published under.
  * @property ownerUid the user who created it.
  * @property listing the listing, its [Listing.images] pointing to copies kept with the draft.
+ * @property isRefused whether publishing it was refused for good, by the security rules or the
+ *   app's own checks (#714): it is kept for the user to see and delete, but never tried again.
  */
-data class PendingListing(val id: String, val ownerUid: String, val listing: Listing)
+data class PendingListing(
+    val id: String,
+    val ownerUid: String,
+    val listing: Listing,
+    val isRefused: Boolean = false,
+)
 
 /**
  * A change to a published listing made offline, kept on the device until it is saved.
@@ -96,6 +103,12 @@ interface PendingListingQueue {
 
   /** Deletes the draft [id] and its photo copies. */
   suspend fun remove(id: String)
+
+  /**
+   * Marks the draft [id] as refused for good (see [PendingListing.isRefused]), on the device too,
+   * so it is not tried again after a restart. Does nothing if there is no such draft.
+   */
+  suspend fun markRefused(id: String)
 
   /**
    * Keeps a change of the signed-in user to the published listing [listingId]: pausing it ([paused]
@@ -180,6 +193,23 @@ class FilePendingListingQueue(
       if (!deleteDraftFiles(folder)) Log.w(LOG_TAG, "Could not delete every file of draft $id")
     }
     _pending.update { drafts -> drafts.filterNot { it.id == id } }
+  }
+
+  override suspend fun markRefused(id: String) {
+    val draft = _pending.value.find { it.id == id } ?: return
+    val refused = draft.copy(isRefused = true)
+    withContext(ioDispatcher) {
+      val folder = folderOf(id)
+      // Written aside then moved over the draft in one step, so a crash leaves either version.
+      val temporary = File(folder, "$DRAFT_FILE.tmp")
+      temporary.writeText(refused.toJson().toString())
+      Files.move(
+          temporary.toPath(),
+          File(folder, DRAFT_FILE).toPath(),
+          StandardCopyOption.ATOMIC_MOVE,
+      )
+    }
+    _pending.update { drafts -> drafts.map { if (it.id == id) refused else it } }
   }
 
   override suspend fun enqueueChange(
@@ -386,7 +416,13 @@ class FilePendingListingQueue(
           if (!file.isFile) throw IOException("Photo $index is missing")
           Uri.fromFile(file)
         }
-    return PendingListing(folder.name, json.getString(OWNER_UID), readListing(json, photos, null))
+    return PendingListing(
+        folder.name,
+        json.getString(OWNER_UID),
+        readListing(json, photos, null),
+        // Absent from a draft saved before #714, or not refused.
+        isRefused = json.optBoolean(REFUSED, false),
+    )
   }
 
   /** The listing [toJson] kept in [json], with [photos] as its new photos and [listingId]. */
@@ -440,7 +476,11 @@ class FilePendingListingQueue(
   }
 
   private fun PendingListing.toJson(): JSONObject =
-      listing.toJson().put(OWNER_UID, ownerUid).put(PHOTO_COUNT, listing.images.size)
+      listing
+          .toJson()
+          .put(OWNER_UID, ownerUid)
+          .put(PHOTO_COUNT, listing.images.size)
+          .put(REFUSED, isRefused)
 
   /** The fields of the listing and its stored photos, read back by [readListing]. */
   private fun Listing.toJson(): JSONObject {
@@ -503,5 +543,6 @@ class FilePendingListingQueue(
     const val BASE = "base"
     const val PHOTOS = "photos"
     const val IMAGE_PATHS = "imagePaths"
+    const val REFUSED = "refused"
   }
 }

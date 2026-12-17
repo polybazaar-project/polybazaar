@@ -165,6 +165,9 @@
     <string name="nav_create_listing">Create listing</string>
     <string name="nav_conversations">Conversations</string>
     <string name="nav_profile">Profile</string>
+    <!-- Shorter labels for when the bar has little room per tab, e.g. with large text -->
+    <string name="nav_create_listing_short">Create</string>
+    <string name="nav_conversations_short">Chats</string>
 
     <!-- Listing cards, in Browse, the Toolbox and another user's profile -->
     <string name="open_listing">Open listing</string>
@@ -231,6 +234,10 @@
     <plurals name="listing_drafts_failed">
         <item quantity="one">A listing created offline couldn’t be published. We’ll try again later.</item>
         <item quantity="other">%d listings created offline couldn’t be published. We’ll try again later.</item>
+    </plurals>
+    <plurals name="listing_drafts_refused">
+        <item quantity="one">A listing created offline was refused and won’t be published. You can delete it from your Toolbox.</item>
+        <item quantity="other">%d listings created offline were refused and won’t be published. You can delete them from your Toolbox.</item>
     </plurals>
     <plurals name="listing_changes_saved">
         <item quantity="one">Your change made offline was saved.</item>
@@ -465,6 +472,11 @@
     <string name="toolbox_last_updated">Last updated %1$s at %2$s</string>
     <string name="toolbox_never_synced">Connect to the internet once to see your Toolbox offline.</string>
     <string name="toolbox_waiting_to_sync">Waiting to sync</string>
+    <string name="toolbox_refused">Couldn’t be published</string>
+    <string name="toolbox_refused_action">Delete listing</string>
+    <string name="toolbox_refused_dialog_title">Delete this listing?</string>
+    <string name="toolbox_refused_dialog_text">It was created offline, then refused when it was published, so it can’t be published as it is. Delete it, then create it again.</string>
+    <string name="toolbox_refused_delete">Delete</string>
 
     <!-- Forgot password screen -->
     <string name="forgot_password_title">Forgot password</string>
