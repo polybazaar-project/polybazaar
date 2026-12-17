@@ -217,7 +217,9 @@ class EscrowPaymentViewModel(
         }
     // Addresses compare without case: wallets give checksummed or lowercase ones.
     if (!connected.equals(renter, ignoreCase = true)) return stop(PayError.WALLET_NOT_SAVED)
-    return lender?.takeIf(WalletAddress::isValid) ?: stop(PayError.LENDER_NO_WALLET)
+    // A lender with no saved wallet (null) or a broken one can't be paid.
+    if (lender == null || !WalletAddress.isValid(lender)) return stop(PayError.LENDER_NO_WALLET)
+    return lender
   }
 
   private suspend fun deposit(booking: Booking, lender: String, amount: BigInteger): String? =
