@@ -79,7 +79,7 @@ class LenderProfileViewModel(
   private var trustSummaryJob: Job? = null
 
   /** The listing photo retries still running, so a full load cancels them all. */
-  private var listingPhotoRetries: List<Job> = emptyList()
+  private var listingPhotoRetryJobs: List<Job> = emptyList()
 
   /** The user whose profile was last asked for. */
   private var loadedUid: String? = null
@@ -124,8 +124,8 @@ class LenderProfileViewModel(
     loadedUid = uid
     profilePhotoFailed = false
     failedListingPhotos = emptySet()
-    listingPhotoRetries.forEach { it.cancel() }
-    listingPhotoRetries = emptyList()
+    listingPhotoRetryJobs.forEach { it.cancel() }
+    listingPhotoRetryJobs = emptyList()
     profileJob?.cancel()
     listingsJob?.cancel()
     trustSummaryJob?.cancel()
@@ -150,7 +150,7 @@ class LenderProfileViewModel(
           }
           .map { it?.photoPath }
           .distinctUntilChanged()
-          // The current count only lets the first path through; a later bump downloads it again.
+          // Emits the current path again each time profilePhotoRetries is bumped.
           .combine(profilePhotoRetries) { photoPath, _ -> photoPath }
           .collectLatest { photoPath ->
             profilePhotoFailed = false
@@ -199,8 +199,8 @@ class LenderProfileViewModel(
     val paths = failedListingPhotos
     if (paths.isEmpty()) return
     failedListingPhotos = emptySet()
-    listingPhotoRetries =
-        listingPhotoRetries.filter { it.isActive } +
+    listingPhotoRetryJobs =
+        listingPhotoRetryJobs.filter { it.isActive } +
             paths.map { path -> viewModelScope.launch { loadListingPhoto(path) } }
   }
 
