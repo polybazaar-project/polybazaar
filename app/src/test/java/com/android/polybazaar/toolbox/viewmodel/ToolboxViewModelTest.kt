@@ -483,6 +483,107 @@ class ToolboxViewModelTest {
     assertEquals(emptySet<String>(), state.waitingToSync)
   }
 
+  // ---- A draft refused for good (#714) ----
+
+  private val refusedDraft = myDraft.copy(isRefused = true)
+
+  /** The drafts [removeDraft] was asked to delete, in order. */
+  private val removedDrafts = mutableListOf<String>()
+
+  /** A Toolbox whose removeDraft takes the draft out of [pendingDrafts], as the queue does. */
+  private fun refusedDraftViewModel() =
+      ToolboxViewModel(
+          repository,
+          bookings,
+          uid,
+          syncLog,
+          pendingChanges,
+          pendingDrafts,
+          removeDraft = { id ->
+            removedDrafts += id
+            pendingDrafts.value = pendingDrafts.value.filterNot { it.id == id }
+          },
+      )
+
+  @Test
+  fun aRefusedDraft_isListedAsRefused_notAsWaitingToSync() {
+    val waiting = PendingListing("waiting", uid, novel)
+    pendingDrafts.value = listOf(refusedDraft, waiting)
+
+    val state = refusedDraftViewModel().uiState.value
+
+    assertEquals(
+        listOf(shownDraft, novel.saved("waiting", emptyList(), uid, false)) + myListings,
+        state.listings,
+    )
+    assertEquals(setOf("draft", "waiting"), state.draftIds)
+    assertEquals(setOf("draft"), state.refusedDraftIds)
+    assertEquals(setOf("waiting"), state.waitingToSync)
+    assertNull(state.statusOf(shownDraft, today))
+  }
+
+  @Test
+  fun aDraftRefusedWhileShown_stopsWaitingToSync() {
+    pendingDrafts.value = listOf(myDraft)
+    val viewModel = refusedDraftViewModel()
+    assertEquals(setOf("draft"), viewModel.uiState.value.waitingToSync)
+
+    pendingDrafts.value = listOf(refusedDraft)
+
+    val state = viewModel.uiState.value
+    assertEquals(setOf("draft"), state.refusedDraftIds)
+    assertEquals(emptySet<String>(), state.waitingToSync)
+    assertEquals(listOf(shownDraft) + myListings, state.listings)
+  }
+
+  @Test
+  fun deletingARefusedDraft_removesIt_withoutShowingItAsPublished() {
+    pendingDrafts.value = listOf(refusedDraft)
+    val viewModel = refusedDraftViewModel()
+    val loads = repository.getMyListingsCalls
+
+    viewModel.deleteRefusedDraft("draft")
+
+    val state = viewModel.uiState.value
+    assertEquals(listOf("draft"), removedDrafts)
+    assertEquals(myListings, state.listings)
+    assertEquals(emptySet<String>(), state.draftIds)
+    assertEquals(emptySet<String>(), state.refusedDraftIds)
+    // Not published: nothing new to read from the server.
+    assertEquals(loads, repository.getMyListingsCalls)
+  }
+
+  @Test
+  fun deleteRefusedDraft_neverDeletesADraftStillWaitingToSync() {
+    pendingDrafts.value = listOf(myDraft)
+    val viewModel = refusedDraftViewModel()
+
+    viewModel.deleteRefusedDraft("draft")
+
+    assertTrue(removedDrafts.isEmpty())
+    assertEquals(listOf(shownDraft) + myListings, viewModel.uiState.value.listings)
+  }
+
+  @Test
+  fun aRefusedDraftThatCannotBeDeleted_staysListed() {
+    pendingDrafts.value = listOf(refusedDraft)
+    val viewModel =
+        ToolboxViewModel(
+            repository,
+            bookings,
+            uid,
+            syncLog,
+            pendingChanges,
+            pendingDrafts,
+            removeDraft = { throw java.io.IOException("Disk full") },
+        )
+
+    viewModel.deleteRefusedDraft("draft")
+
+    assertEquals(setOf("draft"), viewModel.uiState.value.refusedDraftIds)
+    assertEquals(listOf(shownDraft) + myListings, viewModel.uiState.value.listings)
+  }
+
   @Test
   fun draftSavedDuringALoad_readsTheListingsAgainOnceAfterIt() {
     val gate = CompletableDeferred<Unit>()

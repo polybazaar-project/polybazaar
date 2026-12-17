@@ -797,6 +797,26 @@ class AppNavHostTest {
   }
 
   @Test
+  fun draftTheRulesRefuse_isKeptAsRefused_withAMessagePointingToTheToolbox() {
+    runBlocking { keepDraft("d1", "Math tutoring") }
+    listingRepository.refusedPublishIds += "d1"
+    setContent(FakeAuthRepository(currentUser = user))
+
+    val message =
+        "A listing created offline was refused and won’t be published. " +
+            "You can delete it from your Toolbox."
+    composeTestRule.waitUntil {
+      composeTestRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertEquals(
+        message,
+        context.resources.getQuantityString(R.plurals.listing_drafts_refused, 1, 1),
+    )
+    assertTrue(pendingQueue.pending.value.single().isRefused)
+    assertTrue(listingRepository.publishedListingIds.isEmpty())
+  }
+
+  @Test
   fun draftsPartlyPublished_tellBothOutcomesInOneMessage() {
     runBlocking {
       keepDraft("d1", "Math tutoring")
