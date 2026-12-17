@@ -590,6 +590,32 @@ class MapViewModelTest {
   }
 
   @Test
+  fun downloadStartedBeforeAReload_isShown_butTheNextTapDownloadsAgain() {
+    listings.allListings = listOf(withPhoto("drill"))
+    listings.images["listings/drill/0"] = byteArrayOf(1)
+    val viewModel = loadedViewModel()
+    val gate = CompletableDeferred<Unit>()
+    listings.imageGate = gate
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.runCurrent()
+
+    // A reload finishes while the photo downloads, so the download may hold the replaced photo.
+    viewModel.loadListings()
+    testDispatcher.scheduler.advanceUntilIdle()
+    gate.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertTrue(byteArrayOf(1).contentEquals(viewModel.uiState.value.selectedPhoto))
+
+    listings.imageGate = null
+    listings.images["listings/drill/0"] = byteArrayOf(2)
+    viewModel.selectMarker("drill")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(byteArrayOf(2).contentEquals(viewModel.uiState.value.selectedPhoto))
+    assertEquals(2, listings.loadedImagePaths.size)
+  }
+
+  @Test
   fun reload_dropsThePhotosOfListingsNoLongerOnTheMap() {
     listings.allListings = listOf(withPhoto("drill"), withPhoto("tent"))
     val viewModel = loadedViewModel()
