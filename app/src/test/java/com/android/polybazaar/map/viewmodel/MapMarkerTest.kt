@@ -56,6 +56,14 @@ class MapMarkerTest {
   }
 
   @Test
+  fun marker_carriesTheListingsFirstPhoto_orNone() {
+    val withPhotos = drill.copy(imagePaths = listOf("listings/drill/0", "listings/drill/1"))
+
+    assertEquals("listings/drill/0", withPhotos.toMapMarker()?.photoPath)
+    assertNull(drill.toMapMarker()?.photoPath)
+  }
+
+  @Test
   fun listingWithoutALocation_hasNoMarker() {
     assertNull(drill.copy(location = null).toMapMarker())
   }

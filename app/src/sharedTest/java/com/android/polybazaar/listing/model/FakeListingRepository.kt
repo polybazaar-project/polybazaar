@@ -23,12 +23,14 @@ import kotlinx.coroutines.flow.flow
  * set, then looks the id up in both lists and fails with a Firestore `NOT_FOUND` error like the
  * real repository when neither has it, [publishListing] adds to [allListings] under the given id
  * unless a listing already has it, recording each id in [publishedListingIds], and fails for the
- * ids in [failingPublishIds], [updateListing] replaces the listing in both, [deleteListing] removes
- * it from both, and [setPaused] changes its pause state in both. [applyQueuedEdit] fails with a
- * Firestore `NOT_FOUND` error when neither list has the listing, with [AppError.CHANGED_ELSEWHERE]
- * when it differs from the base, its pause state aside, and updates it like [updateListing]
- * otherwise. Every call except [loadListingImage] fails with [failure] when it is set. Set [gate]
- * to keep any of these calls waiting until the test completes it, to look at one in progress.
+ * ids in [failingPublishIds] like a network failure and in [refusedPublishIds] like the rules
+ * refusing it, [deleteDraftPhotos] records its call in [deletedDraftPhotos], [updateListing]
+ * replaces the listing in both, [deleteListing] removes it from both, and [setPaused] changes its
+ * pause state in both. [applyQueuedEdit] fails with a Firestore `NOT_FOUND` error when neither list
+ * has the listing, with [AppError.CHANGED_ELSEWHERE] when it differs from the base, its pause state
+ * aside, and updates it like [updateListing] otherwise. Every call except [loadListingImage] fails
+ * with [failure] when it is set. Set [gate] to keep any of these calls waiting until the test
+ * completes it, to look at one in progress.
  *
  * [createListing] records each call in [createdListings], and [updateListing] in [updatedListings]
  * and [updateBases], before the gate and the failure, so a call that is still waiting or that
@@ -166,17 +168,30 @@ class FakeListingRepository(
   /** The ids [publishListing] fails for, like a publish the network cuts short. */
   val failingPublishIds = mutableSetOf<String>()
 
+  /** The ids [publishListing] refuses, like the security rules refusing the listing (#714). */
+  val refusedPublishIds = mutableSetOf<String>()
+
+  /** The draft ids and photo counts passed to [deleteDraftPhotos], in order. */
+  val deletedDraftPhotos = mutableListOf<Pair<String, Int>>()
+
   override suspend fun publishListing(listingId: String, listing: Listing) {
     gate?.await()
     failure?.let { throw it }
     if (listingId in failingPublishIds) {
       throw FirebaseFirestoreException("Unavailable", FirebaseFirestoreException.Code.UNAVAILABLE)
     }
+    if (listingId in refusedPublishIds) {
+      throw FirebaseFirestoreException("Refused", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    }
     publishedListingIds += listingId
     if (allListings.none { it.listingId == listingId }) {
       allListings =
           allListings + listing.saved(listingId, emptyList(), ownerUid.orEmpty(), isPaused = false)
     }
+  }
+
+  override suspend fun deleteDraftPhotos(listingId: String, photoCount: Int) {
+    deletedDraftPhotos += listingId to photoCount
   }
 
   override suspend fun getMyListings(): Result<Fetched<List<Listing>>> {

@@ -598,9 +598,7 @@ fun AppNavHost(
                           launchSingleTop = true
                         }
                       },
-                      onOpenMyBookings = {
-                        navController.navigate(Routes.RENTER_BOOKINGS) { launchSingleTop = true }
-                      },
+                      onOpenMyBookings = { navController.openMyBookings() },
                       onDeleted = {
                         // Deleted offline: the delete is saved once back online.
                         deletionQueuedMessage
@@ -720,6 +718,7 @@ fun AppNavHost(
                         navController.navigate(Routes.WALLET) { launchSingleTop = true }
                       },
                   ),
+              onOpenListing = { listingId -> navController.openListing(from = entry, listingId) },
           )
         }
         composable(
@@ -1023,6 +1022,7 @@ fun AppNavHost(
                               toolboxSyncLog,
                               pendingListingQueue.changes,
                               pendingListingQueue.pending,
+                              removeDraft = pendingListingQueue::remove,
                               isOnline = connectivityRepository.isOnline,
                           )
                         }
@@ -1314,6 +1314,29 @@ private fun NavHostController.openReview(from: NavBackStackEntry, bookingId: Str
   }
 }
 
+/**
+ * Opens the listing [listingId] from [from], only while [from] is resumed, like [openReview]: a tap
+ * on a second card while the list leaves would otherwise reuse the opening listing's screen.
+ */
+private fun NavHostController.openListing(from: NavBackStackEntry, listingId: String) {
+  if (from.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+    navigate(Routes.listingDetail(listingId)) { launchSingleTop = true }
+  }
+}
+
+/**
+ * Opens My bookings, going back to it when it is right below, as when the listing was opened from
+ * one of its cards, so My bookings and the listing never stack up. A My bookings further down is
+ * left there: popping to it would drop the screens the user opened since.
+ */
+private fun NavHostController.openMyBookings() {
+  if (previousBackStackEntry?.destination?.route == Routes.RENTER_BOOKINGS) {
+    popBackStack()
+  } else {
+    navigate(Routes.RENTER_BOOKINGS) { launchSingleTop = true }
+  }
+}
+
 private fun NavHostController.navigateToTab(route: String) {
   if (currentBackStackEntry?.destination?.route == route) return
   navigate(route) {
@@ -1515,6 +1538,7 @@ private fun syncNoticeMessage(notice: ListingSyncNotice): String =
     listOf(
             R.plurals.listing_drafts_published to notice.published,
             R.plurals.listing_drafts_failed to notice.failed,
+            R.plurals.listing_drafts_refused to notice.draftsRefused,
             R.plurals.listing_changes_saved to notice.changesSaved,
             R.plurals.listing_changes_failed to notice.changesFailed,
             R.plurals.listing_changes_dropped to notice.changesDropped,

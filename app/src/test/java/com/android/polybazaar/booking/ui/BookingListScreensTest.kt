@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -550,6 +551,73 @@ class BookingListScreensTest {
     )
 
     composeTestRule.onNodeWithTag(BookingListScreenTags.LABEL).assertTextEquals("James Richard")
+  }
+
+  /**
+   * A renter's [bookings] on "My bookings", each tap on a card adding its listing to the result.
+   */
+  private fun showOpenable(
+      bookings: List<Booking>,
+      titles: Map<String, String> = mapOf("listing" to "Bosch drill set"),
+      onCancel: (String) -> Unit = {},
+  ): List<String> {
+    val opened = mutableListOf<String>()
+    composeTestRule.setContent {
+      BookingListContent(
+          title = "My bookings",
+          uiState = BookingUiState(bookings = bookings, listingTitles = titles),
+          onBack = {},
+          onRetry = {},
+          onCancel = onCancel,
+          onOpenListing = { opened += it },
+      )
+    }
+    return opened
+  }
+
+  @Test
+  fun renterCard_tapped_opensItsListing() {
+    val opened = showOpenable(listOf(booking("a", BookingStatus.CANCELLED)))
+
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.LABEL, useUnmergedTree = true)
+        .performClick()
+
+    assertEquals(listOf("listing"), opened)
+  }
+
+  @Test
+  fun renterCard_withoutListingTitle_cannotBeTapped() {
+    // A deleted listing has no title, and its detail screen could only show an error.
+    showOpenable(listOf(booking("a")), titles = emptyMap())
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.CARD).assertHasNoClickAction()
+  }
+
+  @Test
+  fun renterCard_cancelTapped_cancelsWithoutOpeningTheListing() {
+    val cancelled = mutableListOf<String>()
+    val opened =
+        showOpenable(listOf(booking("a", BookingStatus.CONFIRMED)), onCancel = { cancelled += it })
+
+    composeTestRule.onNodeWithTag(BookingListScreenTags.CANCEL_BUTTON).performClick()
+
+    assertEquals(listOf("a"), cancelled)
+    assertEquals(emptyList<String>(), opened)
+  }
+
+  @Test
+  fun lenderCard_cannotBeTapped() {
+    // The lender reaches these cards from the listing itself.
+    show(
+        BookingUiState(
+            bookings = listOf(booking("a", BookingStatus.CONFIRMED)),
+            listingTitles = mapOf("listing" to "Bosch drill set"),
+        ),
+        asLender = true,
+    )
+
+    composeTestRule.onNodeWithTag(ReceivedRequestsScreenTags.accepted("a")).assertHasNoClickAction()
   }
 
   @Test

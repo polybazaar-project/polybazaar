@@ -1654,6 +1654,37 @@ class FirebaseListingRepositoryTest {
   }
 
   @Test
+  fun deleteDraftPhotos_deletesEachPhotoARefusedDraftMayHaveUploaded() = runTest {
+    givenImageSlots()
+
+    repository.deleteDraftPhotos(listingId, 2)
+
+    verify(imageAt(0)).delete()
+    verify(imageAt(1)).delete()
+    (2..4).forEach { verify(imageAt(it), never()).delete() }
+  }
+
+  @Test
+  fun deleteDraftPhotos_goesOnPastAPhotoThatIsMissingOrCannotBeDeleted() = runTest {
+    givenImageSlots()
+    whenever(imageAt(0).delete()).thenReturn(Tasks.forException(IllegalStateException("missing")))
+
+    repository.deleteDraftPhotos(listingId, 2)
+
+    verify(imageAt(1)).delete()
+  }
+
+  @Test
+  fun deleteDraftPhotos_signedOut_deletesNothing() = runTest {
+    givenImageSlots()
+    whenever(auth.currentUser).thenReturn(null)
+
+    repository.deleteDraftPhotos(listingId, 2)
+
+    (0..4).forEach { verify(imageAt(it), never()).delete() }
+  }
+
+  @Test
   fun updateListing_whenARemovedPhotoCannotBeDeleted_stillReturnsTheSavedListing() = runTest {
     givenStoredListing(storedService(listOf(path(0), path(1))))
     givenImageSlots()
@@ -2103,6 +2134,62 @@ class FirebaseListingRepositoryTest {
     assertSame(unavailable, failure)
     verify(document, never()).set(any<Map<String, Any>>())
     verifyNoInteractions(storage)
+  }
+
+  @Test
+  fun publishListing_refusedAfterTheUserSignedOut_failsAsUnauthenticated() = runTest {
+    val denied =
+        FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    whenever(firestore.waitForPendingWrites()).thenReturn(Tasks.forResult(null))
+    // Firebase signed out while the read was on its way: the rules refuse it.
+    whenever(document.get(Source.SERVER)).thenAnswer {
+      whenever(auth.currentUser).thenReturn(null)
+      Tasks.forException<DocumentSnapshot>(denied)
+    }
+
+    val failure = runCatching {
+      repository.publishListing(listingId, editedService(emptyList(), listOf(photo)))
+    }
+        .exceptionOrNull()
+
+    assertEquals(AppError.UNAUTHENTICATED, failure?.toAppError())
+    assertSame(denied, failure?.cause)
+  }
+
+  @Test
+  fun publishListing_refusedAfterSwitchingAccounts_failsAsUnauthenticated() = runTest {
+    givenServerListing(null)
+    givenImageSlots()
+    val other = mock<FirebaseUser>()
+    whenever(other.uid).thenReturn("someone-else")
+    val denied =
+        FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    whenever(document.set(any<Map<String, Any>>())).thenAnswer {
+      whenever(auth.currentUser).thenReturn(other)
+      Tasks.forException<Void>(denied)
+    }
+
+    val failure = runCatching {
+      repository.publishListing(listingId, editedService(emptyList(), listOf(photo)))
+    }
+        .exceptionOrNull()
+
+    assertEquals(AppError.UNAUTHENTICATED, failure?.toAppError())
+  }
+
+  @Test
+  fun publishListing_refusedWhileStillSignedIn_staysPermissionDenied() = runTest {
+    val denied =
+        FirebaseFirestoreException("Denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+    whenever(firestore.waitForPendingWrites()).thenReturn(Tasks.forResult(null))
+    whenever(document.get(Source.SERVER)).thenReturn(Tasks.forException(denied))
+
+    val failure = runCatching {
+      repository.publishListing(listingId, editedService(emptyList(), listOf(photo)))
+    }
+        .exceptionOrNull()
+
+    assertSame(denied, failure)
   }
 
   @Test
