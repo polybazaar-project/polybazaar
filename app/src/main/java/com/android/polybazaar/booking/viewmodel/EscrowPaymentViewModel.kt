@@ -211,7 +211,8 @@ class EscrowPaymentViewModel(
         walletRepository.savedWalletAddress(booking.renterUid).getOrElse {
           return stop(errorOf(it))
         }
-    val lender =
+    // Null when the lender saved no wallet: typed so, because the check below depends on it.
+    val lender: String? =
         walletRepository.savedWalletAddress(booking.lenderUid).getOrElse {
           return stop(errorOf(it))
         }
