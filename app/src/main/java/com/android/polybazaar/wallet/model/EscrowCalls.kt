@@ -50,13 +50,14 @@ object EscrowCalls {
       "0x" + Keccak.Digest256().digest(bookingId.toByteArray(Charsets.UTF_8)).toHex()
 
   /**
-   * What the renter pays in USDC units: [pricePerDay] rounded to cents, times [days]. The same sum
-   * as `expectedAmount` in `functions/src/escrow.js`, which refuses an escrow that holds any other
-   * amount; counting in cents keeps a price like 25.5 from drifting in floating point.
+   * What the renter pays in USDC units: [price] rounded to cents, times [units] (days, or hours for
+   * a service: `Booking.billedUnits`). The same sum as `expectedAmount` in
+   * `functions/src/escrow.js`, which refuses an escrow that holds any other amount; counting in
+   * cents keeps a price like 25.5 from drifting in floating point.
    */
-  fun usdcUnits(pricePerDay: Double, days: Int): BigInteger =
-      BigInteger.valueOf((pricePerDay * 100).roundToLong()) *
-          BigInteger.valueOf(days.toLong()) *
+  fun usdcUnits(price: Double, units: Int): BigInteger =
+      BigInteger.valueOf((price * 100).roundToLong()) *
+          BigInteger.valueOf(units.toLong()) *
           BigInteger.valueOf(UNITS_PER_CENT)
 
   /** USDC's `approve(escrow, amount)` on [token]: lets `RentalEscrow.deposit` pull [amount]. */

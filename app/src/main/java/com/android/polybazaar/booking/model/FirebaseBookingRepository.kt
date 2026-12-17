@@ -66,6 +66,8 @@ class FirebaseBookingRepository(
               put(PAYMENT_METHOD, booking.paymentMethod.name)
               // USDC only; the rules check it is the listing's price (#557).
               booking.agreedPrice?.let { put(AGREED_PRICE, it) }
+              // Services only; the rules check it is from 1 to MAX_HOURS_PER_DAY (#692).
+              booking.hoursPerDay?.let { put(HOURS_PER_DAY, it) }
             }
         )
         .addOnFailureListener(Executor { it.run() }) {
@@ -537,6 +539,8 @@ class FirebaseBookingRepository(
         paymentMethod =
             getString(PAYMENT_METHOD)?.let(PaymentMethod::valueOf) ?: PaymentMethod.CASH,
         agreedPrice = (get(AGREED_PRICE) as? Number)?.toDouble(),
+        // Absent on an item and on a service booked before #692. Firestore returns a Long.
+        hoursPerDay = (get(HOURS_PER_DAY) as? Number)?.toInt(),
         payment = escrowPayment(get(PAYMENT)),
         renterRefundRequested = confirmation(RENTER_REFUND_REQUESTED),
         lenderSatisfied = confirmation(LENDER_SATISFIED),
@@ -580,6 +584,7 @@ class FirebaseBookingRepository(
     /** Cash or USDC, and the price agreed for a USDC booking (#557). */
     const val PAYMENT_METHOD = "paymentMethod"
     const val AGREED_PRICE = "agreedPrice"
+    const val HOURS_PER_DAY = "hoursPerDay"
 
     /** The escrow's mirror, written only by Cloud Functions (#559). */
     const val PAYMENT = "payment"

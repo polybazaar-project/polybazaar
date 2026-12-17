@@ -8,6 +8,7 @@ import com.android.polybazaar.booking.model.EscrowConfig
 import com.android.polybazaar.booking.model.EscrowPayment
 import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.EscrowSyncRepository
+import com.android.polybazaar.booking.model.billedUnits
 import com.android.polybazaar.booking.model.escrowTotal
 import com.android.polybazaar.connectivity.model.ConnectivityRepository
 import com.android.polybazaar.wallet.model.EscrowCalls
@@ -185,9 +186,9 @@ class EscrowPaymentViewModel(
     // Already paid, for example from before the app was closed: never pay twice.
     val onchain = readEscrow(booking.id, txHash = null) ?: return
     if (onchain.isPaid) return _uiState.update { it.copy(step = PayStep.PAID) }
-    // From the price per day, not escrowTotal: rounding each day to cents first is how
+    // From the unit price, not escrowTotal: rounding the price to cents first is how
     // `expectedAmount` in functions/src/escrow.js counts, so the amounts always match.
-    val amount = EscrowCalls.usdcUnits(booking.agreedPrice ?: return, booking.days.size)
+    val amount = EscrowCalls.usdcUnits(booking.agreedPrice ?: return, booking.billedUnits)
     val approval =
         send(
             PayStep.APPROVING,
@@ -210,13 +211,16 @@ class EscrowPaymentViewModel(
         walletRepository.savedWalletAddress(booking.renterUid).getOrElse {
           return stop(errorOf(it))
         }
-    val lender =
+    // Null when the lender saved no wallet: typed so, because the check below depends on it.
+    val lender: String? =
         walletRepository.savedWalletAddress(booking.lenderUid).getOrElse {
           return stop(errorOf(it))
         }
     // Addresses compare without case: wallets give checksummed or lowercase ones.
     if (!connected.equals(renter, ignoreCase = true)) return stop(PayError.WALLET_NOT_SAVED)
-    return lender?.takeIf(WalletAddress::isValid) ?: stop(PayError.LENDER_NO_WALLET)
+    // A lender with no saved wallet (null) or a broken one can't be paid.
+    if (lender == null || !WalletAddress.isValid(lender)) return stop(PayError.LENDER_NO_WALLET)
+    return lender
   }
 
   private suspend fun deposit(booking: Booking, lender: String, amount: BigInteger): String? =

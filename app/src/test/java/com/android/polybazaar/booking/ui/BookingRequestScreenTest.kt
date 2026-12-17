@@ -4,6 +4,13 @@
 package com.android.polybazaar.booking.ui
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -23,6 +30,7 @@ import com.android.polybazaar.auth.model.AuthRepository
 import com.android.polybazaar.auth.model.User
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.FakeBookingRepository
+import com.android.polybazaar.booking.model.MAX_HOURS_PER_DAY
 import com.android.polybazaar.booking.model.PaymentMethod
 import com.android.polybazaar.booking.viewmodel.BookingRequestUiState
 import com.android.polybazaar.booking.viewmodel.BookingRequestViewModel
@@ -205,6 +213,84 @@ class BookingRequestScreenTest {
     node(BookingRequestScreenTags.PAYMENT).assertIsDisplayed()
   }
 
+  private fun tutoringState(hours: Int) =
+      BookingRequestUiState(
+          listing = tutoring,
+          renterUid = "renter",
+          selectableDays = tutoring.availableDates,
+          selection = days(13..14),
+          hoursPerDay = hours,
+      )
+
+  @Test
+  fun theHours_areReadByTalkBack_whenTheyChange() {
+    setContent(tutoringState(hours = 3))
+
+    // Polite: TalkBack reads the new value after the tap, without moving its focus there.
+    node(BookingRequestScreenTags.HOURS_VALUE)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+  }
+
+  @Test
+  fun aService_showsItsHours_andIsPricedByTheHour() {
+    setContent(tutoringState(hours = 3))
+
+    node(BookingRequestScreenTags.HOURS_VALUE)
+        .assertTextEquals(
+            context.resources.getQuantityString(R.plurals.booking_request_hours_value, 3, 3)
+        )
+    node(BookingRequestScreenTags.PRICE_LINE)
+        .assertTextEquals(
+            context.resources.getQuantityString(
+                R.plurals.booking_request_price_line_hours,
+                2,
+                formatChf(25.5),
+                3,
+                2,
+            )
+        )
+    // 25.5 × 3 hours × 2 days (#692).
+    node(BookingRequestScreenTags.TOTAL).assertTextEquals(formatChf(153.0))
+  }
+
+  @Test
+  fun theHourButtons_changeTheHours_withinTheirRange() {
+    val changes = mutableListOf<Int>()
+    setContent(
+        tutoringState(hours = 3),
+        actions = BookingRequestActions(onHoursPerDayChange = { changes += it }),
+    )
+
+    node(BookingRequestScreenTags.HOURS_MORE).performClick()
+    node(BookingRequestScreenTags.HOURS_LESS).performClick()
+
+    assertEquals(listOf(4, 2), changes)
+  }
+
+  @Test
+  fun theHourButtons_stopAtOneAndAtTheMost() {
+    var hours by mutableIntStateOf(1)
+    composeTestRule.setContent {
+      BookingRequestContent(
+          uiState = tutoringState(hours),
+          submitState = BookingUiState(),
+          actions = BookingRequestActions(onHoursPerDayChange = { hours = it }),
+      )
+    }
+
+    node(BookingRequestScreenTags.HOURS_LESS).assertIsNotEnabled()
+    hours = MAX_HOURS_PER_DAY
+    node(BookingRequestScreenTags.HOURS_MORE).assertIsNotEnabled()
+    node(BookingRequestScreenTags.HOURS_LESS).assertIsEnabled()
+  }
+
+  @Test
+  fun anItem_hasNoHours() {
+    setContent(drillState(selection = days(13..14)))
+
+    node(BookingRequestScreenTags.HOURS_VALUE).assertDoesNotExist()
+  }
+
   @Test
   fun aListingWithoutDays_saysSo_andTheDatesCannotBeOpened() {
     setContent(drillState().copy(selectableDays = emptySet()))
@@ -296,6 +382,21 @@ class BookingRequestScreenTest {
 
     node(BookingRequestScreenTags.SUBMIT_ERROR).assertIsDisplayed()
     node(BookingRequestScreenTags.SUBMIT_BUTTON).assertIsEnabled()
+  }
+
+  @Test
+  fun onceSent_aService_confirmsTheHoursADay() {
+    setContent(tutoringState(hours = 3), BookingUiState(isQueued = true))
+
+    val time =
+        context.resources.getQuantityString(
+            R.plurals.booking_card_days_with_hours,
+            3,
+            "13–14 Nov",
+            3,
+        )
+    node(BookingRequestScreenTags.SENT_MESSAGE)
+        .assertTextEquals(context.getString(R.string.booking_request_sent_message, time))
   }
 
   @Test

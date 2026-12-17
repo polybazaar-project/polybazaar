@@ -37,14 +37,17 @@ export function isAboutEscrow(escrowTopics, bookingId, renterWallet) {
 }
 
 // What the renter must deposit, in USDC base units: Booking.escrowTotal in the app (agreed price ×
-// booked days). Counted in cents first so 12.1 × 3 doesn't drift in floating point. Null for a
+// booked days, × hoursPerDay for a service booked by the hour, #692). Counted in cents first so
+// 12.1 × 3 doesn't drift in floating point. Null for a
 // booking that isn't paid in USDC, or without a price or days to pay for: paymentFromEscrow then
 // refuses the escrow with a clear MismatchError instead of a TypeError.
 export function expectedAmount(booking) {
   if (booking.paymentMethod !== "USDC" || typeof booking.agreedPrice !== "number") return null;
   if (!Array.isArray(booking.days)) return null;
   const cents = BigInt(Math.round(booking.agreedPrice * 100));
-  return cents * BigInt(booking.days.length) * UNITS_PER_CENT;
+  // A service booked before #692, and every item, has no hours: one unit per day.
+  const hours = Number.isInteger(booking.hoursPerDay) ? booking.hoursPerDay : 1;
+  return cents * BigInt(booking.days.length) * BigInt(hours) * UNITS_PER_CENT;
 }
 
 // The `payment` map to store on the booking for `escrow`, the tuple RentalEscrow.escrows() returns

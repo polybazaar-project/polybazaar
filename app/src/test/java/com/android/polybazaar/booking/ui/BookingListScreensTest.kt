@@ -158,6 +158,28 @@ class BookingListScreensTest {
     composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(1)
   }
 
+  @Test
+  fun aServiceBookedByTheHour_showsItsHoursADay_toBothUsers() {
+    val service = booking("s", BookingStatus.CONFIRMED).copy(hoursPerDay = 3)
+    val days = formatRuns(groupIntoRuns(service.days))
+    val shown =
+        context.resources.getQuantityString(R.plurals.booking_card_days_with_hours, 3, days, 3)
+    var asLender by mutableStateOf(false)
+    composeTestRule.setContent { Bookings(BookingUiState(bookings = listOf(service)), asLender) }
+
+    // The renter on My bookings, then the lender among their accepted bookings (#692).
+    composeTestRule.onNodeWithText(shown).assertIsDisplayed()
+    asLender = true
+    composeTestRule.onNodeWithText(shown).assertIsDisplayed()
+  }
+
+  @Test
+  fun anItem_showsOnlyItsDays() {
+    show(BookingUiState(bookings = listOf(booking("i"))))
+
+    composeTestRule.onNodeWithText(formatRuns(groupIntoRuns(booking("i").days))).assertIsDisplayed()
+  }
+
   /** A confirmed USDC booking (#557), unpaid unless [payment] is given. */
   private fun usdcBooking(payment: EscrowPayment? = null) =
       booking("a", BookingStatus.CONFIRMED)

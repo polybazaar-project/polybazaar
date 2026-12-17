@@ -143,6 +143,17 @@ class BookingTest {
   }
 
   @Test
+  fun aServiceBookedByTheHour_isPaidForEveryHourOfEveryDay() {
+    // usdcBooking's two days at 12.5, 3 hours each (#692).
+    val service = usdcBooking.copy(hoursPerDay = 3)
+
+    assertEquals(6, service.billedUnits)
+    assertEquals(75.0, service.escrowTotal)
+    // An item, or a service booked before #692: one unit per day.
+    assertEquals(2, usdcBooking.billedUnits)
+  }
+
+  @Test
   fun aUsdcBookingAwaitsPayment_untilTheEscrowHasIt() {
     fun paid(state: EscrowState) = usdcBooking.copy(payment = EscrowPayment(state, 25.0, "0x1"))
 

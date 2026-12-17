@@ -52,6 +52,8 @@ import com.android.polybazaar.booking.model.EscrowState
 import com.android.polybazaar.booking.model.FakeBookingRepository
 import com.android.polybazaar.booking.model.ObservedBookings
 import com.android.polybazaar.booking.model.PaymentMethod
+import com.android.polybazaar.booking.model.formatRuns
+import com.android.polybazaar.booking.model.groupIntoRuns
 import com.android.polybazaar.booking.ui.AvailabilityCalendarSheetTags
 import com.android.polybazaar.booking.ui.AvailabilityCalendarTags
 import com.android.polybazaar.booking.ui.BookingListScreenTags
@@ -74,6 +76,7 @@ import com.android.polybazaar.listing.model.FakePendingListingQueue
 import com.android.polybazaar.listing.model.FilePhotoStorage
 import com.android.polybazaar.listing.model.ItemListing
 import com.android.polybazaar.listing.model.ListingCategory
+import com.android.polybazaar.listing.model.ServiceListing
 import com.android.polybazaar.listing.model.withPaused
 import com.android.polybazaar.listing.ui.CreateListingScreenTags
 import com.android.polybazaar.listing.ui.ListingDetailScreenTags
@@ -770,6 +773,65 @@ class EndToEndFlowTest {
     composeTestRule
         .onNodeWithTag(EscrowSettleCardTags.answer(EscrowAnswer.RENTER_SATISFIED))
         .assertDoesNotExist()
+  }
+
+  @Test
+  fun renterBooksAServiceByTheHour_lenderSeesTheHoursOnTheRequest() {
+    val lender =
+        backend.register(email = "lender@epfl.ch", password = "secret123", username = "lender")
+    val renter =
+        backend.register(email = "renter@epfl.ch", password = "secret456", username = "renter")
+    val day = LocalDate.now().plusDays(2)
+    val tutoring =
+        ServiceListing(
+            category = ListingCategory.SERVICE_TUTORING,
+            price = 20.0,
+            title = "Analysis tutoring",
+            description = "Before the exam",
+            listingId = "tutoring",
+            ownerUid = lender.uid,
+            availableDates = setOf(day),
+        )
+    listingRepository.allListings = listOf(tutoring)
+    listingRepository.myListings = listOf(tutoring)
+    backend.setSignedIn(renter.uid)
+    launchApp()
+
+    // The renter picks the day, then 3 hours on it (#692): 20 × 3 × 1 day.
+    composeTestRule.onNodeWithTag(BrowseScreenTags.LISTING_CARD).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.CHOOSE_DATES_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BookingRequestScreenTags.DATES_FIELD).performClick()
+    composeTestRule.onNodeWithTag(AvailabilityCalendarTags.day(day)).performClick()
+    composeTestRule.onNodeWithTag(AvailabilityCalendarSheetTags.DONE_BUTTON).performClick()
+    repeat(2) { composeTestRule.onNodeWithTag(BookingRequestScreenTags.HOURS_MORE).performClick() }
+    composeTestRule.onNodeWithTag(BookingRequestScreenTags.TOTAL).assertTextEquals("CHF 60")
+    composeTestRule.onNodeWithTag(BookingRequestScreenTags.SUBMIT_BUTTON).performClick()
+    composeTestRule.onNodeWithTag(BookingRequestScreenTags.DONE_BUTTON).performClick()
+
+    val sent = requireNotNull(bookingRepository.requestedBooking)
+    assertEquals(3, sent.hoursPerDay)
+    val request = sent.copy(id = "booking-tutoring")
+    bookingRepository.listingBookings = listOf(request)
+
+    // The lender sees the hours before accepting.
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BACK_BUTTON).performClick()
+    signOutFromSettings()
+    signIn("lender@epfl.ch", "secret123")
+    openProfileFromBrowse()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.LISTING_ROW).performClick()
+    composeTestRule.onNodeWithTag(ListingDetailScreenTags.BOOKING_REQUESTS_BUTTON).performClick()
+    composeTestRule
+        .onNodeWithText(
+            ApplicationProvider.getApplicationContext<Context>()
+                .resources
+                .getQuantityString(
+                    R.plurals.booking_card_days_with_hours,
+                    3,
+                    formatRuns(groupIntoRuns(setOf(day))),
+                    3,
+                )
+        )
+        .assertIsDisplayed()
   }
 
   @Test

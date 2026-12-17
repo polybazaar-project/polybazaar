@@ -92,6 +92,9 @@ fun ConfirmationAction.isRecorded(booking: Booking): Boolean =
  *   through the escrow.
  * @property agreedPrice for a USDC booking, the listing's price when it was requested, so that the
  *   escrow asks what the renter saw even if the listing changes (#557). Null when paying cash.
+ * @property hoursPerDay for a service, the hours booked on each day, priced per hour (#692): from 1
+ *   to [MAX_HOURS_PER_DAY]. Null for an item, priced per day, and for a service booked before,
+ *   which counts as one hour a day.
  * @property payment the escrow of a USDC booking once the renter has paid, or null.
  * @property renterRefundRequested the renter's "Refund" on a funded escrow (#560). Unlike the
  *   lender's refund, it moves no money: it only says the renter disagrees, kept in Firestore.
@@ -112,11 +115,23 @@ data class Booking(
     val agreedCompensation: Double? = null,
     val paymentMethod: PaymentMethod = PaymentMethod.CASH,
     val agreedPrice: Double? = null,
+    val hoursPerDay: Int? = null,
     val payment: EscrowPayment? = null,
     val renterRefundRequested: Boolean = false,
     val lenderSatisfied: Boolean = false,
     val damageClaim: DamageClaim? = null,
 )
+
+/** The most hours a service can be booked for on one day (#692); the Firestore rules agree. */
+const val MAX_HOURS_PER_DAY = 12
+
+/**
+ * How many times the price is paid: one per booked day for an item, one per hour for a service
+ * (#692), [Booking.hoursPerDay] on each day. A service booked before #692 has no hours and counts
+ * one per day, as it was priced then.
+ */
+val Booking.billedUnits: Int
+  get() = days.size * (hoursPerDay ?: 1)
 
 /**
  * Days after the last booked day for the two users to settle the escrow before the admins decide
@@ -155,15 +170,16 @@ val Booking.canConfirmSatisfied: Boolean
   get() = status == BookingStatus.CONFIRMED && isFunded && lenderReturnConfirmed && !lenderSatisfied
 
 /**
- * What the renter pays into the escrow: the agreed price for each booked day, like the total the
- * request screen shows. Null when paying cash. `RentalEscrow.deposit` gets it in 6-decimal units.
+ * What the renter pays into the escrow: the agreed price for each of the [billedUnits] (days, or
+ * hours for a service), like the total the request screen shows. Null when paying cash.
+ * `RentalEscrow.deposit` gets it in 6-decimal units.
  *
  * Prices are in CHF and the escrow holds USDC, counted 1 CHF = 1 USDC on purpose (#554): only test
  * USDC is used on Arc testnet, and a CHF stablecoin can replace USDC later by deploying the escrow
  * with another token, with no conversion. The request screen's USDC help says so.
  */
 val Booking.escrowTotal: Double?
-  get() = agreedPrice?.takeIf { paymentMethod == PaymentMethod.USDC }?.let { it * days.size }
+  get() = agreedPrice?.takeIf { paymentMethod == PaymentMethod.USDC }?.let { it * billedUnits }
 
 /**
  * Whether a USDC booking still waits for the renter's money before the handover: nothing deposited

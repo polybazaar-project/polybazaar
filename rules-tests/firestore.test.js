@@ -597,6 +597,32 @@ describe("listings", () => {
       await assertSucceeds(setDoc(doc(db, "bookings/b2"), serviceBooking));
     });
 
+    test("a service is booked by the hour, from 1 to 12 a day, and an item never (#692)", async () => {
+      await seed("listings/s1", serviceListing({ availableDates: days(day0, day0 + 2) }));
+      await seed("listings/l1", offering(days(day0, day0 + 2)));
+      const db = verified(BOB);
+      const { agreedCompensation, ...serviceBooking } = booking({ listingId: "s1" });
+      const service = (hoursPerDay) => ({ ...serviceBooking, hoursPerDay });
+      await assertSucceeds(setDoc(doc(db, "bookings/one"), service(1)));
+      await assertSucceeds(setDoc(doc(db, "bookings/twelve"), service(12)));
+      // Without hours, as the app booked services before: one hour a day.
+      await assertSucceeds(setDoc(doc(db, "bookings/before"), serviceBooking));
+      await refusedBooking("no hours", setDoc(doc(db, "bookings/b1"), service(0)));
+      await refusedBooking("more than 12", setDoc(doc(db, "bookings/b2"), service(13)));
+      await refusedBooking("part of an hour", setDoc(doc(db, "bookings/b3"), service(1.5)));
+      await refusedBooking("hours as text", setDoc(doc(db, "bookings/b4"), service("3")));
+      await refusedBooking("hours on an item", setDoc(doc(db, "bookings/b5"), booking({ hoursPerDay: 3 })));
+    });
+
+    test("neither party can change the hours once requested (#692)", async () => {
+      const { agreedCompensation, ...serviceBooking } = booking({ listingId: "s1", hoursPerDay: 3 });
+      await seed("listings/s1", serviceListing({ availableDates: days(day0, day0 + 2) }));
+      await seed("bookings/b1", { ...serviceBooking, status: "CONFIRMED" });
+      for (const uid of [ALICE, BOB]) {
+        await refusedBooking(`${uid} changing the hours`, updateDoc(doc(verified(uid), "bookings/b1"), { hoursPerDay: 1 }));
+      }
+    });
+
     test("neither party can change the agreed compensation once requested", async () => {
       // "Frozen" (#32) comes from the update rule, which only lets the status and the handover and
       // return steps change: this keeps a later change to that rule from silently undoing it. The
