@@ -96,7 +96,7 @@ class AndroidConnectivityRepositoryTest {
   }
 
   @Test
-  fun unblocked_staysOffline_withoutAValidatedInternetNetwork() {
+  fun ignoresTheUnblockingOfALostNetwork() {
     val repository = repositoryOn(validated)
     val callback = shadowOf(connectivityManager).networkCallbacks.single()
     val network = connectivityManager.activeNetwork!!
