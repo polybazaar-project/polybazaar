@@ -16,6 +16,7 @@ import com.android.polybazaar.review.model.FakeTrustSummaryRepository
 import com.android.polybazaar.review.model.RoleRating
 import com.android.polybazaar.review.model.TrustSummary
 import java.net.UnknownHostException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1454,6 +1455,24 @@ class LenderProfileViewModelTest {
 
     val state = viewModel.uiState.value
     assertEquals(setOf(drillPhotoPath, sawPhotoPath), state.photos.keys)
+    assertEquals(listOf(drillPhotoPath, sawPhotoPath), listings.loadedImagePaths.sorted())
+  }
+
+  @Test
+  fun loadLender_sameLenderWhenTheReReadIsCancelled_stopsThere() {
+    giveTheLenderListingPhotos()
+    listings.imageFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    val loaded = viewModel.uiState.value
+
+    // A cancellation is not a failed read: the coroutine ends, so no photo is retried.
+    listings.imageFailure = null
+    listings.failure = CancellationException("cancelled")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(loaded, viewModel.uiState.value)
     assertEquals(listOf(drillPhotoPath, sawPhotoPath), listings.loadedImagePaths.sorted())
   }
 
