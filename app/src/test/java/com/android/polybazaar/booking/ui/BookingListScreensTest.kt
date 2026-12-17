@@ -158,7 +158,6 @@ class BookingListScreensTest {
     composeTestRule.onAllNodesWithTag(BookingListScreenTags.CANCEL_BUTTON).assertCountEquals(1)
   }
 
-  /** A confirmed USDC booking (#557), unpaid unless [payment] is given. */
   @Test
   fun aServiceBookedByTheHour_showsItsHoursADay_toBothUsers() {
     val service = booking("s", BookingStatus.CONFIRMED).copy(hoursPerDay = 3)
@@ -181,6 +180,7 @@ class BookingListScreensTest {
     composeTestRule.onNodeWithText(formatRuns(groupIntoRuns(booking("i").days))).assertIsDisplayed()
   }
 
+  /** A confirmed USDC booking (#557), unpaid unless [payment] is given. */
   private fun usdcBooking(payment: EscrowPayment? = null) =
       booking("a", BookingStatus.CONFIRMED)
           .copy(paymentMethod = PaymentMethod.USDC, agreedPrice = 8.0, payment = payment)
