@@ -900,10 +900,14 @@ class LenderProfileViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
     assertTrue(viewModel.uiState.value.photos.isEmpty())
 
-    // Back online: a new read of the listings would wait here and show the loading state again.
+    // Back online: the photos are retried once the listings are read again, with no loading state.
     listings.imageFailure = null
-    listings.gate = CompletableDeferred()
+    val reread = CompletableDeferred<Unit>()
+    listings.gate = reread
     viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertFalse(viewModel.uiState.value.isLoading)
+    reread.complete(Unit)
     testDispatcher.scheduler.advanceUntilIdle()
 
     val state = viewModel.uiState.value
@@ -1393,8 +1397,8 @@ class LenderProfileViewModelTest {
     viewModel.loadLender(lender.uid)
     testDispatcher.scheduler.advanceUntilIdle()
 
-    // The saw was deleted while the user was away. Coming back still offline retries both photos
-    // (they fail again) before the re-read answers and drops the saw.
+    // The saw was deleted while the user was away. Coming back still offline drops it first, so
+    // only the drill's photo is retried (and fails again).
     listings.allListings = listings.allListings.filterNot { it.listingId == "saw" }
     viewModel.loadLender(lender.uid)
     testDispatcher.scheduler.advanceUntilIdle()
@@ -1408,7 +1412,49 @@ class LenderProfileViewModelTest {
     val state = viewModel.uiState.value
     assertEquals(setOf(drillPhotoPath), state.photos.keys)
     assertEquals(3, listings.loadedImagePaths.count { it == drillPhotoPath })
-    assertEquals(2, listings.loadedImagePaths.count { it == sawPhotoPath })
+    assertEquals(1, listings.loadedImagePaths.count { it == sawPhotoPath })
+  }
+
+  @Test
+  fun loadLender_sameLenderWhenTheReReadFails_stillRetriesTheFailedPhotos() {
+    giveTheLenderListingPhotos()
+    listings.imageFailure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    listings.imageFailure = null
+    listings.failure = UnknownHostException("offline")
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), state.photos.keys)
+    assertNull(state.listingsError)
+  }
+
+  @Test
+  fun loadLender_sameLenderWhenAListingComesBackDuringItsDownload_downloadsItsPhotoOnce() {
+    giveTheLenderListingPhotos()
+    val downloads = CompletableDeferred<Unit>()
+    listings.imageGate = downloads
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // The saw was paused, then resumed, over two returns; its first download still waits.
+    val all = listings.allListings
+    listings.allListings = all.filterNot { it.listingId == "saw" }
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf("drill"), viewModel.uiState.value.listings.map { it.id })
+    listings.allListings = all
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    downloads.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), state.photos.keys)
+    assertEquals(listOf(drillPhotoPath, sawPhotoPath), listings.loadedImagePaths.sorted())
   }
 
   @Test
