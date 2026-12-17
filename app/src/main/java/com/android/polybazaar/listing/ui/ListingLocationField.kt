@@ -165,7 +165,7 @@ internal fun ListingLocationField(
       Row(
           modifier =
               Modifier.fillMaxWidth()
-                  .heightIn(min = 48.dp)
+                  .heightIn(min = FormFieldMinHeight)
                   .alpha(if (canPick) 1f else 0.45f)
                   .background(MaterialTheme.colorScheme.background, shape)
                   .border(1.dp, MaterialTheme.colorScheme.outline, shape)
@@ -178,7 +178,7 @@ internal fun ListingLocationField(
         Text(
             text = placeholder,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+            style = formFieldTextStyle,
             modifier = Modifier.weight(1f),
         )
         Icon(

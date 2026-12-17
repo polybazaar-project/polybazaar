@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.android.polybazaar.booking.model.Booking
 import com.android.polybazaar.booking.model.BookingRepository
 import com.android.polybazaar.connectivity.model.Fetched
+import com.android.polybazaar.connectivity.model.onBackOnline
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.error.model.toAppError
 import com.android.polybazaar.listing.model.Listing
@@ -22,6 +23,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +52,8 @@ import kotlinx.coroutines.launch
  *   drafts created offline are shown.
  * @property draftIds the ids of the [listings] that are drafts created offline, not published yet.
  * @property waitingToSync the ids of the [listings] created or changed offline and not saved yet.
+ * @property refusedDraftIds the ids of the drafts refused for good when published (#714), which
+ *   will never sync: the user can only delete them.
  */
 data class ToolboxUiState(
     val listings: List<Listing> = emptyList(),
@@ -62,6 +66,7 @@ data class ToolboxUiState(
     val neverSynced: Boolean = false,
     val draftIds: Set<String> = emptySet(),
     val waitingToSync: Set<String> = emptySet(),
+    val refusedDraftIds: Set<String> = emptySet(),
 ) {
   /** Whether to say when the listings last loaded: they may be out of date. */
   val showsLastUpdated: Boolean
@@ -93,7 +98,9 @@ data class ToolboxUiState(
  *   or resume is shown on its listing, and a listing they deleted is hidden.
  * @param pendingDrafts the listings created offline and not published yet; the user's are listed
  *   first.
+ * @param removeDraft deletes a draft from the device, for [deleteRefusedDraft].
  * @param now the current time, recorded when the listings load from the server.
+ * @param isOnline whether the device is online, which [reloadWhenBackOnline] follows (#690).
  */
 class ToolboxViewModel(
     private val listingRepository: ListingRepository,
@@ -103,7 +110,9 @@ class ToolboxViewModel(
     private val pendingChanges: StateFlow<List<PendingListingChange>> =
         MutableStateFlow(emptyList()),
     private val pendingDrafts: StateFlow<List<PendingListing>> = MutableStateFlow(emptyList()),
+    private val removeDraft: suspend (String) -> Unit = {},
     private val now: () -> Instant = Instant::now,
+    private val isOnline: Flow<Boolean> = MutableStateFlow(true),
 ) : ViewModel() {
 
   // Read up front, so a first load that fails can still say when the listings last loaded.
@@ -114,8 +123,9 @@ class ToolboxViewModel(
   private var loadedListings: List<Listing> = emptyList()
 
   /**
-   * Set when a draft or change left the queue during a load, which may have read before it was
-   * saved: the listings are then read again once that load ends.
+   * Set when a draft or change left the queue, or the connection came back, during a load, which
+   * may have read before it was saved or answered from the cache: the listings are then read again
+   * once that load ends.
    */
   private var reloadAfterLoad = false
 
@@ -137,8 +147,11 @@ class ToolboxViewModel(
           }
           .collect { (newDrafts, newChanges) ->
             // Only the sync removes a draft, once published, and a delete, once saved or the
-            // listing gone: until the reload, the listings are shown as Firestore now has them.
-            val published = drafts.filter { old -> newDrafts.none { it.id == old.id } }
+            // listing gone: until the reload, the listings are shown as Firestore now has them. A
+            // refused draft is never published: it goes only when the user deletes it.
+            val published = drafts.filter { old ->
+              !old.isRefused && newDrafts.none { it.id == old.id }
+            }
             val left = changes.filter { old -> newChanges.none { it.listingId == old.listingId } }
             val gone =
                 published.map { it.id }.toSet() + left.filter { it.isDeleted }.map { it.listingId }
@@ -155,6 +168,23 @@ class ToolboxViewModel(
               } else loadListings()
             }
           }
+    }
+  }
+
+  /**
+   * Deletes the user's draft [id] from the device, if it was refused for good (#714): it can never
+   * be published. A draft still waiting to sync is never deleted here.
+   */
+  fun deleteRefusedDraft(id: String) {
+    if (id !in _uiState.value.refusedDraftIds) return
+    viewModelScope.launch {
+      try {
+        removeDraft(id)
+      } catch (exception: Exception) {
+        if (exception is CancellationException) throw exception
+        // The draft stays listed, so the user can try again.
+        Log.w(TAG, "Could not delete refused draft $id", exception)
+      }
     }
   }
 
@@ -204,6 +234,20 @@ class ToolboxViewModel(
   }
 
   /**
+   * Loads the listings again, as [loadListings] does, each time the device goes from offline to
+   * online, until cancelled (#690): coming back to the Toolbox offline, the resume reload answers
+   * from the cache, so listings changed meanwhile show once the connection is back. If a load is
+   * running, one load runs after it, however many times the connection came back, and the drafts
+   * published and listings deleted during it are kept as shown. Collect it only while the Toolbox
+   * is shown: coming back to it already reloads.
+   */
+  suspend fun reloadWhenBackOnline() {
+    isOnline.onBackOnline {
+      if (_uiState.value.isLoading) reloadAfterLoad = true else loadListings()
+    }
+  }
+
+  /**
    * Shows the [fetched] listings, recording when they loaded from the server. Listings read from
    * the cache are dropped if they never loaded from the server on this device. A draft published or
    * a listing deleted during the load stays as shown: the load may have read before it was saved.
@@ -247,7 +291,11 @@ class ToolboxViewModel(
             drafts.map { it.shown() } +
                 loadedListings.filter { it.listingId !in hidden }.withChanges(changes),
         draftIds = draftIds,
-        waitingToSync = draftIds + changes.filterNot { it.isDeleted }.map { it.listingId },
+        // A refused draft is not waiting: it will never sync.
+        waitingToSync =
+            drafts.filterNot { it.isRefused }.map { it.id }.toSet() +
+                changes.filterNot { it.isDeleted }.map { it.listingId },
+        refusedDraftIds = drafts.filter { it.isRefused }.map { it.id }.toSet(),
     )
   }
 

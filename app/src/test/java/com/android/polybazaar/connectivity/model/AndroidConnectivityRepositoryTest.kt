@@ -77,4 +77,109 @@ class AndroidConnectivityRepositoryTest {
     callback.onLost(mobile)
     assertFalse(repository.isOnline.value)
   }
+
+  @Test
+  fun isOffline_whileAndroidBlocksThisAppsNetwork_asInTheBackground() {
+    val repository = repositoryOn(validated)
+    val callback = shadowOf(connectivityManager).networkCallbacks.single()
+    val network = connectivityManager.activeNetwork!!
+
+    // Doze or App Standby: the device stays connected, but this app may not use the network.
+    callback.onBlockedStatusChanged(network, true)
+    assertFalse(repository.isOnline.value)
+    // The network itself still reaches the internet: still offline for this app.
+    callback.onCapabilitiesChanged(network, validated)
+    assertFalse(repository.isOnline.value)
+
+    callback.onBlockedStatusChanged(network, false)
+    assertTrue(repository.isOnline.value)
+  }
+
+  @Test
+  fun ignoresTheUnblockingOfALostNetwork() {
+    val repository = repositoryOn(validated)
+    val callback = shadowOf(connectivityManager).networkCallbacks.single()
+    val network = connectivityManager.activeNetwork!!
+    callback.onBlockedStatusChanged(network, true)
+    callback.onLost(network)
+
+    callback.onBlockedStatusChanged(network, false)
+
+    assertFalse(repository.isOnline.value)
+  }
+
+  @Test
+  fun ignoresTheBlockedStatusOfANetworkNoLongerTheDefault() {
+    val repository = repositoryOn(validated)
+    val callback = shadowOf(connectivityManager).networkCallbacks.single()
+    val wifi = connectivityManager.activeNetwork!!
+    val mobile = ShadowNetwork.newInstance(shadowOf(wifi).netId + 1)
+    callback.onCapabilitiesChanged(mobile, validated)
+
+    callback.onBlockedStatusChanged(wifi, true)
+
+    assertTrue(repository.isOnline.value)
+  }
+
+  @Test
+  fun ignoresTheUnblockingOfANetworkNoLongerTheDefault() {
+    val repository = repositoryOn(validated)
+    val callback = shadowOf(connectivityManager).networkCallbacks.single()
+    val wifi = connectivityManager.activeNetwork!!
+    val mobile = ShadowNetwork.newInstance(shadowOf(wifi).netId + 1)
+    callback.onCapabilitiesChanged(mobile, validated)
+    callback.onBlockedStatusChanged(mobile, true)
+
+    callback.onBlockedStatusChanged(wifi, false)
+
+    assertFalse(repository.isOnline.value)
+  }
+
+  @Test
+  fun followsTheNewDefaultNetworksStatus_afterAHandoffWhileBlocked() {
+    val repository = repositoryOn(validated)
+    val callback = shadowOf(connectivityManager).networkCallbacks.single()
+    val wifi = connectivityManager.activeNetwork!!
+    val mobile = ShadowNetwork.newInstance(shadowOf(wifi).netId + 1)
+    callback.onBlockedStatusChanged(wifi, true)
+
+    // Android reports the new default network's capabilities, then its blocked status: until
+    // then, the old network's status still applies.
+    callback.onCapabilitiesChanged(mobile, validated)
+    assertFalse(repository.isOnline.value)
+    callback.onBlockedStatusChanged(mobile, false)
+    assertTrue(repository.isOnline.value)
+  }
+
+  @Test
+  fun unblocked_staysOffline_onANetworkThatIsNotValidated() {
+    val repository = repositoryOn(validated)
+    val callback = shadowOf(connectivityManager).networkCallbacks.single()
+    val network = connectivityManager.activeNetwork!!
+    callback.onBlockedStatusChanged(network, true)
+    // Behind a login page: the internet capability, but not validated.
+    callback.onCapabilitiesChanged(
+        network,
+        capabilities(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+    )
+
+    callback.onBlockedStatusChanged(network, false)
+
+    assertFalse(repository.isOnline.value)
+  }
+
+  @Test
+  fun sameBlockedStatusTwice_keepsTheSameValue() {
+    val repository = repositoryOn(validated)
+    val callback = shadowOf(connectivityManager).networkCallbacks.single()
+    val network = connectivityManager.activeNetwork!!
+
+    callback.onBlockedStatusChanged(network, true)
+    callback.onBlockedStatusChanged(network, true)
+    assertFalse(repository.isOnline.value)
+
+    callback.onBlockedStatusChanged(network, false)
+    callback.onBlockedStatusChanged(network, false)
+    assertTrue(repository.isOnline.value)
+  }
 }

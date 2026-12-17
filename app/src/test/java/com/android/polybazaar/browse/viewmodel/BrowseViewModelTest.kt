@@ -2,6 +2,7 @@
 // Co-authored-by: Claude Code (Claude Opus 5.5)
 package com.android.polybazaar.browse.viewmodel
 
+import androidx.lifecycle.ViewModelStore
 import com.android.polybazaar.error.model.AppError
 import com.android.polybazaar.listing.model.FakeListingRepository
 import com.android.polybazaar.listing.model.ItemListing
@@ -19,8 +20,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -1220,5 +1225,181 @@ class BrowseViewModelTest {
 
     assertEquals(BrowseFilters(), viewModel.uiState.value.filters)
     assertEquals(listOf("drill", "odd-item", "math", "odd-job"), viewModel.shownIds())
+  }
+
+  // ---- Reload when back online (#690) ----
+
+  private val isOnline = MutableStateFlow(true)
+
+  private fun browse() = BrowseViewModel(repository, currentUid, centre, isOnline = isOnline)
+
+  /** Follows the connection as the Browse destination does while it is shown, until cancelled. */
+  private fun TestScope.whileShown(viewModel: BrowseViewModel) =
+      backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+        viewModel.reloadWhenBackOnline()
+      }
+
+  @Test
+  fun backOnline_showsTheListingsChangedWhileTheResumeReloadAnsweredFromTheCache() = runTest {
+    val projector = others("projector", ListingCategory.ITEM_ELECTRONICS)
+    repository.allListings = listOf(others("drill"), projector, others("saw"))
+    isOnline.value = false
+    val viewModel = browse()
+    whileShown(viewModel)
+
+    // Back to Browse offline: the resume reload answers with what the cache still has.
+    viewModel.refreshListings()
+    assertEquals(listOf("drill", "projector", "saw"), viewModel.shownIds())
+    // Meanwhile on the server: the projector paused, the saw deleted, a lamp published.
+    repository.allListings =
+        listOf(others("drill"), projector.copy(isPaused = true), others("lamp"))
+    assertEquals(2, repository.getAllListingsCalls)
+
+    isOnline.value = true
+
+    assertEquals(3, repository.getAllListingsCalls)
+    assertEquals(listOf("drill", "lamp"), viewModel.shownIds())
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertNull(viewModel.uiState.value.error)
+  }
+
+  @Test
+  fun goingOffline_doesNotReload_andKeepsTheListingsShown() = runTest {
+    val viewModel = browse()
+    whileShown(viewModel)
+
+    isOnline.value = false
+
+    assertEquals(1, repository.getAllListingsCalls)
+    assertEquals(listings, viewModel.uiState.value.listings)
+    assertNull(viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun backOnlineDuringALoad_runsOneMoreLoadAfterIt_whoseAnswerIsShown() = runTest {
+    isOnline.value = false
+    val viewModel = browse()
+    whileShown(viewModel)
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    viewModel.refreshListings()
+    // Changed after the running load read it: only the queued load sees it.
+    repository.allListings = repository.allListings.take(1)
+
+    isOnline.value = true
+    assertEquals(2, repository.getAllListingsCalls)
+    assertTrue(viewModel.uiState.value.isLoading)
+
+    gate.complete(Unit)
+
+    assertEquals(3, repository.getAllListingsCalls)
+    assertEquals(listOf(listings[0]), viewModel.uiState.value.listings)
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun severalReconnectsDuringALoad_queueASingleLoad_andTheNextReconnectReloadsAgain() = runTest {
+    isOnline.value = false
+    val viewModel = browse()
+    whileShown(viewModel)
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    viewModel.refreshListings()
+
+    repeat(3) {
+      isOnline.value = true
+      isOnline.value = false
+    }
+    gate.complete(Unit)
+    assertEquals(3, repository.getAllListingsCalls)
+
+    isOnline.value = true
+    assertEquals(4, repository.getAllListingsCalls)
+  }
+
+  @Test
+  fun backOnline_whenTheReloadFails_keepsTheListingsAndShowsTheError() = runTest {
+    isOnline.value = false
+    val viewModel = browse()
+    whileShown(viewModel)
+    // The server still can't be reached.
+    repository.failure = UnknownHostException("offline")
+
+    isOnline.value = true
+
+    val state = viewModel.uiState.value
+    assertEquals(2, repository.getAllListingsCalls)
+    assertEquals(AppError.NETWORK, state.error)
+    assertEquals(listings, state.listings)
+    assertFalse(state.isLoading)
+  }
+
+  @Test
+  fun backOnline_onceBrowseIsNoLongerShown_doesNotReload() = runTest {
+    val viewModel = browse()
+    val shown = whileShown(viewModel)
+
+    shown.cancel()
+    isOnline.value = false
+    isOnline.value = true
+
+    assertEquals(1, repository.getAllListingsCalls)
+  }
+
+  @Test
+  fun backOnline_downloadsOnlyThePhotosNotShownYet() = runTest {
+    repository.allListings = listOf(others("drill"))
+    repository.images["photos/drill"] = byteArrayOf(1)
+    val viewModel = browse()
+    whileShown(viewModel)
+    val drillPhoto = viewModel.uiState.value.photos["photos/drill"]
+
+    // Offline, the resume reload shows a lamp from the cache, but its photo can't download.
+    isOnline.value = false
+    repository.allListings = listOf(others("drill"), others("lamp"))
+    repository.imageFailure = UnknownHostException("offline")
+    viewModel.refreshListings()
+    assertEquals(setOf("photos/drill"), viewModel.uiState.value.photos.keys)
+    repository.loadedImagePaths.clear()
+
+    repository.imageFailure = null
+    repository.images["photos/lamp"] = byteArrayOf(2)
+    isOnline.value = true
+
+    assertEquals(listOf("photos/lamp"), repository.loadedImagePaths)
+    val photos = viewModel.uiState.value.photos
+    assertSame(drillPhoto, photos["photos/drill"])
+    assertArrayEquals(byteArrayOf(2), photos["photos/lamp"])
+  }
+
+  @Test
+  fun reloadWhenBackOnline_reloadsThenReturns_whenTheOnlineStateEnds() = runTest {
+    val viewModel = BrowseViewModel(repository, currentUid, centre, isOnline = flowOf(false, true))
+
+    // Returns, instead of waiting for a change, once the flow has no more values.
+    viewModel.reloadWhenBackOnline()
+
+    assertEquals(2, repository.getAllListingsCalls)
+    assertFalse(viewModel.uiState.value.isLoading)
+  }
+
+  @Test
+  fun aLoadQueuedByAReconnect_doesNotRunOnceTheViewModelIsCleared() = runTest {
+    isOnline.value = false
+    val viewModel = browse()
+    val store = ViewModelStore()
+    store.put("browse", viewModel)
+    whileShown(viewModel)
+    val gate = CompletableDeferred<Unit>()
+    repository.gate = gate
+    viewModel.refreshListings()
+    isOnline.value = true
+
+    store.clear()
+    gate.complete(Unit)
+
+    assertEquals(2, repository.getAllListingsCalls)
+    assertFalse(viewModel.uiState.value.isLoading)
   }
 }

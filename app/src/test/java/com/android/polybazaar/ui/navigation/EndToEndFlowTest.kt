@@ -657,9 +657,11 @@ class EndToEndFlowTest {
         .performScrollTo()
         .performClick()
     composeTestRule.onNodeWithTag(BookingListScreenTags.SCREEN).assertIsDisplayed()
-    composeTestRule.onNodeWithTag(BookingListScreenTags.STATUS).assertTextEquals("Confirmed")
     composeTestRule
-        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .onNodeWithTag(BookingListScreenTags.STATUS, useUnmergedTree = true)
+        .assertTextEquals("Confirmed")
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS, useUnmergedTree = true)
         .assertTextEquals("Handover notified")
     composeTestRule.onNodeWithTag(BookingListScreenTags.CONFIRMATION_ACTION).performClick()
     composeTestRule.waitForIdle()
@@ -667,7 +669,7 @@ class EndToEndFlowTest {
     val confirmed = handedOver.copy(renterHandoverConfirmed = true)
     pushBookings(confirmed)
     composeTestRule
-        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS)
+        .onNodeWithTag(BookingListScreenTags.CONFIRMATION_STATUS, useUnmergedTree = true)
         .assertTextEquals("Ready to return")
   }
 
@@ -885,7 +887,9 @@ class EndToEndFlowTest {
         .onNodeWithTag(ProfileScreenTags.MY_BOOKINGS_BUTTON)
         .performScrollTo()
         .performClick()
-    composeTestRule.onNodeWithTag(BookingListScreenTags.STATUS).assertTextEquals("Declined")
+    composeTestRule
+        .onNodeWithTag(BookingListScreenTags.STATUS, useUnmergedTree = true)
+        .assertTextEquals("Declined")
   }
 
   @Test

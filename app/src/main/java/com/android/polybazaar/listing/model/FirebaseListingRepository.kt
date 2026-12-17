@@ -50,23 +50,36 @@ class FirebaseListingRepository(
   override suspend fun publishListing(listingId: String, listing: Listing) {
     val ownerUid = auth.currentUser?.uid ?: throw unauthenticated()
     ListingRules.errorFor(listing)?.let { throw IllegalArgumentException(it) }
-    val document = firestore.collection(LISTINGS_COLLECTION).document(listingId)
-    // A set() queued by an earlier publish cut short must reach the server before the check below:
-    // otherwise the listing would look unpublished, and writing it again could undo an edit or a
-    // pause the user made since.
-    firestore.waitForPendingWrites().await()
-    // From the server: the cache may not know of a publish whose answer the device never got.
-    val stored = document.get(Source.SERVER).await()
-    if (!stored.exists()) {
-      // Photos are kept on failure: a set() cut short may still reach the server and point to them,
-      // and a retry overwrites them, their paths being fixed by the listing id.
-      create(document, ownerUid, listing, keepPhotosOnFailure = true)
-    } else if (stored.get("ownerUid") != ownerUid) {
-      throw FirebaseFirestoreException(
-          "Listing $listingId belongs to another user",
-          FirebaseFirestoreException.Code.PERMISSION_DENIED,
-      )
+    try {
+      val document = firestore.collection(LISTINGS_COLLECTION).document(listingId)
+      // A set() queued by an earlier publish cut short must reach the server before the check
+      // below: otherwise the listing would look unpublished, and writing it again could undo an
+      // edit or a pause the user made since.
+      firestore.waitForPendingWrites().await()
+      // From the server: the cache may not know of a publish whose answer the device never got.
+      val stored = document.get(Source.SERVER).await()
+      if (!stored.exists()) {
+        // Photos are kept on failure: a set() cut short may still reach the server and point to
+        // them, and a retry overwrites them, their paths being fixed by the listing id.
+        create(document, ownerUid, listing, keepPhotosOnFailure = true)
+      } else if (stored.get("ownerUid") != ownerUid) {
+        throw FirebaseFirestoreException(
+            "Listing $listingId belongs to another user",
+            FirebaseFirestoreException.Code.PERMISSION_DENIED,
+        )
+      }
+    } catch (e: Exception) {
+      if (e is CancellationException) throw e
+      // Signed out, or into another account, during the publish: the security rules then refuse
+      // it, but the draft may be fine. Told as unauthenticated, so it is not refused for good.
+      if (auth.currentUser?.uid != ownerUid) throw signedOutDuring(e)
+      throw e
     }
+  }
+
+  override suspend fun deleteDraftPhotos(listingId: String, photoCount: Int) {
+    val ownerUid = auth.currentUser?.uid ?: return
+    deleteImagesQuietly((0 until photoCount).map { listingImagePath(ownerUid, listingId, it) })
   }
 
   /**
@@ -581,6 +594,14 @@ class FirebaseListingRepository(
         FirebaseFirestoreException(
             "No authenticated user",
             FirebaseFirestoreException.Code.UNAUTHENTICATED,
+        )
+
+    /** [cause] came after the user who started the request signed out (#738). */
+    private fun signedOutDuring(cause: Exception) =
+        FirebaseFirestoreException(
+            "Signed out during the request",
+            FirebaseFirestoreException.Code.UNAUTHENTICATED,
+            cause,
         )
   }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +91,12 @@ object ToolboxCardTags {
   const val NEVER_SYNCED_RETRY_BUTTON = "toolbox_never_synced_retry_button"
   /** Under a listing created or changed offline and not saved yet. */
   const val WAITING_TO_SYNC = "toolbox_waiting_to_sync"
+  /** Under a draft created offline that was refused when published (#714). */
+  const val REFUSED = "toolbox_refused"
+  /** Asks to delete a refused draft, opened by tapping its row. */
+  const val REFUSED_DIALOG = "toolbox_refused_dialog"
+  const val REFUSED_DELETE_BUTTON = "toolbox_refused_delete_button"
+  const val REFUSED_CANCEL_BUTTON = "toolbox_refused_cancel_button"
 }
 
 /** @param onOpenListing called with a listing's id when the user taps its row. */
@@ -98,6 +108,7 @@ fun ToolboxCard(viewModel: ToolboxViewModel, onOpenListing: (String) -> Unit = {
       onRetry = viewModel::loadListings,
       onTypeSelected = viewModel::selectType,
       onOpenListing = onOpenListing,
+      onDeleteRefusedDraft = viewModel::deleteRefusedDraft,
   )
 }
 
@@ -111,12 +122,14 @@ fun ToolboxCard(viewModel: ToolboxViewModel, onOpenListing: (String) -> Unit = {
  *
  * Each row shows its listing's status on [today]: paused, booked today or available. A row whose
  * status needs bookings that could not be loaded shows none, and so does a draft created offline,
- * which cannot be opened until it is published. A row not saved yet says it is waiting to sync.
+ * which cannot be opened until it is published. A row not saved yet says it is waiting to sync. A
+ * draft refused when published says so instead (#714); tapping it asks to delete it.
  *
  * Under the title, when the listings may be out of date, it says when they last loaded from the
  * server, as a time in [zone], with its date unless that is [today].
  *
  * @param onOpenListing called with a listing's id when the user taps its row.
+ * @param onDeleteRefusedDraft called with a refused draft's id once the user confirms deleting it.
  */
 @Composable
 fun ToolboxContent(
@@ -127,7 +140,19 @@ fun ToolboxContent(
     onOpenListing: (String) -> Unit = {},
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
+    onDeleteRefusedDraft: (String) -> Unit = {},
 ) {
+  // Saveable, so the question survives a rotation.
+  var refusedToDelete by rememberSaveable { mutableStateOf<String?>(null) }
+  refusedToDelete?.let { id ->
+    DeleteRefusedDraftDialog(
+        onConfirm = {
+          refusedToDelete = null
+          onDeleteRefusedDraft(id)
+        },
+        onDismiss = { refusedToDelete = null },
+    )
+  }
   val shape = RoundedCornerShape(20.dp)
   Column(
       modifier =
@@ -235,11 +260,21 @@ fun ToolboxContent(
         items(filteredListings) { listing ->
           // A listing loaded from the repository always has its id.
           val id = listing.listingId
+          val isRefused = id in uiState.refusedDraftIds
+          // A draft opens nothing until it is published; a refused one asks to delete it (#714).
+          val onClick: (() -> Unit)? =
+              when {
+                id == null -> null
+                isRefused -> ({ refusedToDelete = id })
+                id in uiState.draftIds -> null
+                else -> ({ onOpenListing(id) })
+              }
           ToolboxListingRow(
               listing = listing,
               status = uiState.statusOf(listing, today),
               isWaitingToSync = id in uiState.waitingToSync,
-              onClick = id?.takeIf { it !in uiState.draftIds }?.let { { onOpenListing(it) } },
+              isRefused = isRefused,
+              onClick = onClick,
           )
         }
       }
@@ -327,9 +362,54 @@ private fun TypeFilterButton(
   )
 }
 
+/** Asks whether to delete a draft refused when published (#714). */
+@Composable
+private fun DeleteRefusedDraftDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      modifier = Modifier.testTag(ToolboxCardTags.REFUSED_DIALOG),
+      containerColor = MaterialTheme.colorScheme.surface,
+      title = {
+        Text(
+            text = stringResource(R.string.toolbox_refused_dialog_title),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+      },
+      text = {
+        Text(
+            text = stringResource(R.string.toolbox_refused_dialog_text),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      },
+      confirmButton = {
+        TextButton(
+            onClick = onConfirm,
+            modifier = Modifier.testTag(ToolboxCardTags.REFUSED_DELETE_BUTTON),
+        ) {
+          Text(
+              text = stringResource(R.string.toolbox_refused_delete),
+              color = MaterialTheme.colorScheme.error,
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.testTag(ToolboxCardTags.REFUSED_CANCEL_BUTTON),
+        ) {
+          Text(
+              text = stringResource(R.string.common_cancel),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      },
+  )
+}
+
 /**
  * @param status what the badge after the title says, or null for no badge.
  * @param isWaitingToSync whether to say the listing is not saved yet.
+ * @param isRefused whether it is a draft refused when published; tapping it then asks to delete it.
  * @param onClick called when the user taps the row, or null for a row that cannot be tapped.
  */
 @Composable
@@ -337,10 +417,12 @@ private fun ToolboxListingRow(
     listing: Listing,
     status: ToolboxListingStatus?,
     isWaitingToSync: Boolean,
+    isRefused: Boolean,
     onClick: (() -> Unit)?,
 ) {
   val shape = RoundedCornerShape(18.dp)
-  val openLabel = stringResource(R.string.open_listing)
+  val openLabel =
+      stringResource(if (isRefused) R.string.toolbox_refused_action else R.string.open_listing)
   // Clipped first, so the ripple follows the row's rounded corners.
   val clickModifier =
       // Merged, so TalkBack reads a row that cannot be tapped as one item, like the others.
@@ -401,6 +483,14 @@ private fun ToolboxListingRow(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
           modifier = Modifier.testTag(ToolboxCardTags.WAITING_TO_SYNC),
+      )
+    }
+    if (isRefused) {
+      Text(
+          text = stringResource(R.string.toolbox_refused),
+          color = MaterialTheme.colorScheme.error,
+          style = LocalTextStyle.current.merge(MaterialTheme.typography.appNote),
+          modifier = Modifier.testTag(ToolboxCardTags.REFUSED),
       )
     }
   }

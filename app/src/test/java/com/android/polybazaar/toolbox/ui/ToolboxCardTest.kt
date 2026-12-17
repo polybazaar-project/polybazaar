@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -544,6 +546,85 @@ class ToolboxCardTest {
     assertEquals(listOf("drill"), opened)
   }
 
+  // ---- A draft refused for good (#714) ----
+
+  /** [draft] refused, above a draft still waiting and the published listings. */
+  private fun setRefusedDraft(
+      onOpenListing: (String) -> Unit = {},
+      onDeleteRefusedDraft: (String) -> Unit = {},
+  ) {
+    val waiting = draft.copy(listingId = "d2", title = "Atlas")
+    setContent(
+        uiState =
+            ToolboxUiState(
+                listings = listOf(draft, waiting) + myListings,
+                bookings = emptyList(),
+                draftIds = setOf("d1", "d2"),
+                waitingToSync = setOf("d2"),
+                refusedDraftIds = setOf("d1"),
+            ),
+        onOpenListing = onOpenListing,
+        onDeleteRefusedDraft = onDeleteRefusedDraft,
+    )
+  }
+
+  @Test
+  fun aRefusedDraft_saysItCouldNotBePublished_notWaitingToSync() {
+    setRefusedDraft()
+
+    val rows = composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW)
+    rows[0]
+        .assert(hasText("Novel"))
+        .assert(hasText(string(R.string.toolbox_refused)))
+        .assert(!hasText(string(R.string.toolbox_waiting_to_sync)))
+    rows[1].assert(hasText(string(R.string.toolbox_waiting_to_sync))).assertHasNoClickAction()
+    composeTestRule
+        .onAllNodesWithTag(ToolboxCardTags.REFUSED, useUnmergedTree = true)
+        .assertCountEquals(1)
+  }
+
+  @Test
+  fun tappingARefusedDraft_asksFirst_thenDeleteDeletesIt() {
+    val deleted = mutableListOf<String>()
+    val opened = mutableListOf<String>()
+    setRefusedDraft(onOpenListing = { opened += it }, onDeleteRefusedDraft = { deleted += it })
+
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW)[0].performClick()
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.REFUSED_DIALOG).assertIsDisplayed()
+    assertTrue(deleted.isEmpty())
+    composeTestRule.onNodeWithTag(ToolboxCardTags.REFUSED_DELETE_BUTTON).performClick()
+    assertEquals(listOf("d1"), deleted)
+    assertTrue(opened.isEmpty())
+    composeTestRule.onNodeWithTag(ToolboxCardTags.REFUSED_DIALOG).assertDoesNotExist()
+  }
+
+  @Test
+  fun cancellingTheQuestion_keepsTheRefusedDraft() {
+    val deleted = mutableListOf<String>()
+    setRefusedDraft(onDeleteRefusedDraft = { deleted += it })
+
+    composeTestRule.onAllNodesWithTag(ToolboxCardTags.LISTING_ROW)[0].performClick()
+    composeTestRule.onNodeWithTag(ToolboxCardTags.REFUSED_CANCEL_BUTTON).performClick()
+
+    composeTestRule.onNodeWithTag(ToolboxCardTags.REFUSED_DIALOG).assertDoesNotExist()
+    assertTrue(deleted.isEmpty())
+  }
+
+  @Test
+  fun aRefusedDraft_isAnnouncedAsDeleteListing() {
+    setRefusedDraft()
+    val label = string(R.string.toolbox_refused_action)
+
+    composeTestRule
+        .onAllNodesWithTag(ToolboxCardTags.LISTING_ROW)[0]
+        .assert(
+            SemanticsMatcher("has the Delete listing click label") {
+              it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+            }
+        )
+  }
+
   @Test
   fun neverSyncedWithADraft_showsTheDraftUnderTheConnectOnceMessage_andTheItemsFilterKeepsIt() {
     setContent(
@@ -602,6 +683,7 @@ class ToolboxCardTest {
       onRetry: () -> Unit = {},
       onTypeSelected: (ListingType?) -> Unit = {},
       onOpenListing: (String) -> Unit = {},
+      onDeleteRefusedDraft: (String) -> Unit = {},
   ) {
     composeTestRule.setContent {
       ToolboxContent(
@@ -611,6 +693,7 @@ class ToolboxCardTest {
           onOpenListing = onOpenListing,
           today = today,
           zone = ZoneOffset.UTC,
+          onDeleteRefusedDraft = onDeleteRefusedDraft,
       )
     }
   }

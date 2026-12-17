@@ -36,6 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * @property changesConflicted edits forgotten because their listing was changed elsewhere.
  * @property draftsWithoutPhoto drafts removed because they have no photo.
  * @property editsWithoutPhoto edits forgotten because they leave their listing without a photo.
+ * @property draftsRefused drafts refused for good, kept for the user to delete (#714).
  */
 data class ListingSyncNotice(
     val published: Int,
@@ -46,6 +47,7 @@ data class ListingSyncNotice(
     val changesConflicted: Int = 0,
     val draftsWithoutPhoto: Int = 0,
     val editsWithoutPhoto: Int = 0,
+    val draftsRefused: Int = 0,
 )
 
 /**
@@ -69,6 +71,11 @@ data class ListingSyncNotice(
  * repository would refuse them every session, and the user cannot open a draft to fix it, so a
  * draft without a photo is removed and an edit without one is forgotten, its pause or resume still
  * saved, and the user is told.
+ *
+ * A draft the security rules or the app's own checks refuse is refused for good (#714): trying it
+ * again would fail the same way, on every start. It is marked refused on the device, never tried
+ * again, and the photos an earlier attempt may have uploaded are deleted. It stays in the queue, so
+ * the Toolbox can show it and the user delete it.
  *
  * A draft whose publishing takes longer than [publishTimeoutMillis] is kept and counted as failed:
  * the device may report being online while Firestore never answers, on a captive portal or a very
@@ -107,7 +114,7 @@ class ListingOutboxSyncViewModel(
             val triedChanges = mutableSetOf<PendingListingChange>()
             combine(pendingListingQueue.pending, pendingListingQueue.changes, ::Pair).collect {
                 (drafts, changes) ->
-              val untried = drafts.filter { it.ownerUid == uid && it.id !in tried }
+              val untried = drafts.filter { it.ownerUid == uid && !it.isRefused && it.id !in tried }
               val untriedChanges = changes.filter { it.ownerUid == uid && it !in triedChanges }
               if (untried.isEmpty() && untriedChanges.isEmpty()) return@collect
               tried += untried.map { it.id }
@@ -130,6 +137,7 @@ class ListingOutboxSyncViewModel(
   private suspend fun sync(drafts: List<PendingListing>, changes: List<PendingListingChange>) {
     var published = 0
     var failed = 0
+    var refused = 0
     var withoutPhoto = 0
     for (draft in drafts) {
       if (!ListingRules.hasPhoto(draft.listing)) {
@@ -154,7 +162,10 @@ class ListingOutboxSyncViewModel(
       } catch (exception: Exception) {
         if (exception is CancellationException) throw exception
         Log.w(LOG_TAG, "Could not publish draft ${draft.id}", exception)
-        failed++
+        if (isRefusal(exception)) {
+          refuse(draft)
+          refused++
+        } else failed++
       }
     }
     val outcomes = changes.map { saveChange(it) }
@@ -162,6 +173,7 @@ class ListingOutboxSyncViewModel(
         ListingSyncNotice(
             published,
             failed,
+            draftsRefused = refused,
             changesSaved = outcomes.count { it == ChangeOutcome.SAVED },
             changesFailed = outcomes.count { it == ChangeOutcome.FAILED },
             changesDropped = outcomes.count { it == ChangeOutcome.DROPPED },
@@ -169,6 +181,28 @@ class ListingOutboxSyncViewModel(
             draftsWithoutPhoto = withoutPhoto,
             editsWithoutPhoto = outcomes.count { it == ChangeOutcome.EDIT_WITHOUT_PHOTO },
         )
+  }
+
+  /**
+   * Whether [exception] refuses the draft itself, so publishing it again would fail the same way:
+   * the app's own checks ([ListingRules], as an [IllegalArgumentException]) or the security rules.
+   * Anything else, such as no connection, may pass next time.
+   */
+  private fun isRefusal(exception: Exception): Boolean =
+      exception is IllegalArgumentException ||
+          // Already logged above: nothing to log again when the error is not a known one.
+          exception.toAppError(log = {}) == AppError.PERMISSION_DENIED
+
+  /** Marks [draft] refused, then deletes the photos an earlier attempt may have uploaded. */
+  private suspend fun refuse(draft: PendingListing) {
+    try {
+      pendingListingQueue.markRefused(draft.id)
+    } catch (exception: Exception) {
+      if (exception is CancellationException) throw exception
+      // Not marked: it is tried again next session, and refused again.
+      Log.w(LOG_TAG, "Could not mark draft ${draft.id} as refused", exception)
+    }
+    listingRepository.deleteDraftPhotos(draft.id, draft.listing.images.size)
   }
 
   private enum class ChangeOutcome {
