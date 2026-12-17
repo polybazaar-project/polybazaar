@@ -1533,6 +1533,28 @@ class LenderProfileViewModelTest {
   }
 
   @Test
+  fun loadLender_backToTheFirstLenderWhileTheirPhotosDownload_downloadsThemAgain() {
+    giveTheLenderListingPhotos()
+    val downloads = CompletableDeferred<Unit>()
+    listings.imageGate = downloads
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    // Opening another lender cancels the downloads, so they no longer count as running.
+    viewModel.loadLender(otherLender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    viewModel.loadLender(lender.uid)
+    testDispatcher.scheduler.advanceUntilIdle()
+    downloads.complete(Unit)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.value
+    assertEquals(setOf(drillPhotoPath, sawPhotoPath), state.photos.keys)
+    assertSame(drillPhoto, state.photos[drillPhotoPath])
+    assertSame(sawPhoto, state.photos[sawPhotoPath])
+  }
+
+  @Test
   fun loadLender_sameLenderAfterTheRatingsFailed_reloadsWithoutAReReadOnTop() {
     val reads = countListingReads()
     trustSummaries.observeFailure = UnknownHostException("offline")
