@@ -562,6 +562,16 @@ private fun PaymentOption(
   }
 }
 
+/** The days asked for, and for a service the hours on each, as the booking cards write them. */
+@Composable
+private fun requestedTime(uiState: BookingRequestUiState): String {
+  val days = formatRuns(groupIntoRuns(uiState.selection))
+  // An item is booked by the day only; its request carries no hours.
+  if (!uiState.isService) return days
+  val hours = uiState.hoursPerDay
+  return pluralStringResource(R.plurals.booking_card_days_with_hours, hours, days, hours)
+}
+
 /** Shown once the request is sent: the days asked for, and "Done" to leave. */
 @Composable
 private fun RequestSent(uiState: BookingRequestUiState, onDone: () -> Unit) {
@@ -577,7 +587,7 @@ private fun RequestSent(uiState: BookingRequestUiState, onDone: () -> Unit) {
         text =
             stringResource(
                 R.string.booking_request_sent_message,
-                formatRuns(groupIntoRuns(uiState.selection)),
+                requestedTime(uiState),
             ),
         tag = BookingRequestScreenTags.SENT_MESSAGE,
         color = MaterialTheme.colorScheme.onSurface,

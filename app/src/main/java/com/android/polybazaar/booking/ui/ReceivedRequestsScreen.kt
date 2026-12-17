@@ -412,7 +412,8 @@ private fun RequestLists(
   if (confirming != null) {
     AcceptDialog(
         renterName = uiState.renterNames[confirming.renterUid],
-        days = formatRuns(groupIntoRuns(confirming.days)),
+        // With the hours a day of a service, as on the card the lender just tapped (#692).
+        days = bookedTime(confirming),
         conflicts = uiState.conflictsOf(confirming).size,
         onConfirm = {
           confirmingId = null

@@ -385,6 +385,21 @@ class BookingRequestScreenTest {
   }
 
   @Test
+  fun onceSent_aService_confirmsTheHoursADay() {
+    setContent(tutoringState(hours = 3), BookingUiState(isQueued = true))
+
+    val time =
+        context.resources.getQuantityString(
+            R.plurals.booking_card_days_with_hours,
+            3,
+            "13–14 Nov",
+            3,
+        )
+    node(BookingRequestScreenTags.SENT_MESSAGE)
+        .assertTextEquals(context.getString(R.string.booking_request_sent_message, time))
+  }
+
+  @Test
   fun onceSent_confirmsSeparateDays() {
     setContent(
         drillState(selection = setOf(day(13), day(15), day(16))),
