@@ -101,6 +101,12 @@ class MapViewModel(
    */
   private val photosUpToDate = mutableSetOf<String>()
 
+  /**
+   * How many times the listings were loaded, so that a download started before the last load
+   * doesn't count as up to date: it may have fetched the photo the edit replaced.
+   */
+  private var loads = 0
+
   init {
     viewModelScope.launch { centre.collect { c -> _uiState.update { it.copy(centre = c) } } }
     viewModelScope.launch {
@@ -130,6 +136,7 @@ class MapViewModel(
             .getAllListings()
             .onSuccess { listings ->
               loaded = listings
+              loads++
               photosUpToDate.clear()
               show(listings)
             }
@@ -197,10 +204,12 @@ class MapViewModel(
    * Downloads the photo at [path] into [MapUiState.photos], unless it was downloaded since the last
    * load or is downloading: only on tap, so the map spends no data on the photos of listings nobody
    * previews. A failure, offline for example, keeps what was shown, the placeholder or the photo
-   * downloaded before, without an error, and the next tap tries again.
+   * downloaded before, without an error, and the next tap tries again. A download started before
+   * the last load shows, but the next tap downloads the photo again.
    */
   private fun downloadPhoto(path: String) {
     if (path in photosUpToDate || !photosDownloading.add(path)) return
+    val loadsAtStart = loads
     viewModelScope.launch {
       try {
         attempt { listingRepository.loadListingImage(path) }
@@ -210,8 +219,10 @@ class MapViewModel(
                 if (state.markers.none { it.photoPath == path }) state
                 else state.copy(photos = state.photos + (path to photo))
               }
-              // Only a photo kept is up to date: a dropped one is downloaded on the next tap.
-              if (path in _uiState.value.photos) photosUpToDate += path
+              // Only a photo kept is up to date: a dropped one is downloaded on the next tap. So is
+              // one whose download started before a load, which may predate an edit: it shows
+              // until the next tap downloads the photo again.
+              if (path in _uiState.value.photos && loads == loadsAtStart) photosUpToDate += path
             }
       } finally {
         photosDownloading.remove(path)
