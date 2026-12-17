@@ -7,6 +7,10 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -217,6 +221,15 @@ class BookingRequestScreenTest {
           selection = days(13..14),
           hoursPerDay = hours,
       )
+
+  @Test
+  fun theHours_areReadByTalkBack_whenTheyChange() {
+    setContent(tutoringState(hours = 3))
+
+    // Polite: TalkBack reads the new value after the tap, without moving its focus there.
+    node(BookingRequestScreenTags.HOURS_VALUE)
+        .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+  }
 
   @Test
   fun aService_showsItsHours_andIsPricedByTheHour() {

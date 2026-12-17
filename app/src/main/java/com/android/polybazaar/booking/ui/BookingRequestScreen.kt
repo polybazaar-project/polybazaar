@@ -46,8 +46,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -414,7 +416,11 @@ private fun HoursField(hours: Int, onChange: (Int) -> Unit, enabled: Boolean) {
         style = LocalTextStyle.current.merge(MaterialTheme.typography.appBody),
         textAlign = TextAlign.Center,
         // Wide enough for "12 hours", so the buttons don't move as the number changes.
-        modifier = Modifier.widthIn(min = 72.dp).testTag(BookingRequestScreenTags.HOURS_VALUE),
+        modifier =
+            Modifier.widthIn(min = 72.dp)
+                // TalkBack reads the new hours after a tap on plus or minus, without moving there.
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag(BookingRequestScreenTags.HOURS_VALUE),
     )
     HourButton(
         icon = R.drawable.ic_plus,
